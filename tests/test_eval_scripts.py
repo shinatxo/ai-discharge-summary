@@ -2607,3 +2607,68 @@ def test_the_replacements_precheck_passes_only_when_every_task_has_stopped(tmp_p
     out = done.stdout + done.stderr
     assert says in out and "unplanned" not in out and "no desired status" not in out, out
     assert ("status 0" in done.stdout) is (says == "PASS") and ("PASS:" in done.stdout) is (says == "PASS")
+
+
+OLD = f"{TOPIC}:00000000-aaaa-bbbb-cccc-000000000000"
+
+
+def subs_stub(rows) -> str:
+    return ('case "$*" in\n'
+            f'  *"describe-stacks"*"AlertEmail"*) echo "{ADDRESS}" ;;\n'
+            f"  *\"list-subscriptions-by-topic\"*) cat <<'JSON'\n{json.dumps(rows)}\nJSON\n  ;;\n"
+            '  *) echo "unplanned: $*" >&2; exit 9 ;;\nesac\n')
+
+
+@pytest.mark.parametrize("rows, before, says", [
+    ([[SUB, ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "PASS: the old subscription is gone"),
+    # Codex's case: the update finished and the clean-up did not delete the old one.
+    ([[OLD, "old-address@example.invalid"], [SUB, ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n",
+     "STOP: the old subscription is still there: " + OLD),
+    ([[OLD, "old-address@example.invalid"]], f"OLD_SUB={OLD}\nSUB={SUB}\n",
+     "STOP: the old subscription is still there: " + OLD),
+    # Gone, and what is left is not exactly the one just confirmed for the stack's address.
+    ([], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 0 email subscription(s)"),
+    ([[SUB, "someone-else@example.invalid"]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 1 email"),
+    ([[f"{TOPIC}:9999", ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 1 email"),
+    ([[SUB, ADDRESS], [f"{TOPIC}:9999", "third@example.invalid"]], f"OLD_SUB={OLD}\nSUB={SUB}\n",
+     "STOP: the topic has 2 email"),
+    ([["PendingConfirmation", ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 1 email"),
+    ([[SUB, ADDRESS]], f"OLD_SUB={SUB}\nSUB={SUB}\n", "STOP: the old subscription is still there"),
+    ({"not": "a list"}, f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the subscriptions could not be read"),
+    ([[SUB]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the subscriptions could not be read"),
+    ([[SUB, ADDRESS]], f"SUB={SUB}\n", "STOP: OLD_SUB is not set"),
+    ([[SUB, ADDRESS]], f"OLD_SUB={OLD}\n", "STOP: SUB is not set"),
+    ([[SUB, ADDRESS]], f"OLD_SUB=arn:aws:sns:{REGION}:{ACCOUNT}:another-topic:1\nSUB={SUB}\n",
+     "STOP: OLD_SUB is not set")])
+def test_the_replacement_shows_the_old_subscription_gone_and_one_left(tmp_path, rows, before, says):
+    """Codex's review of PR #12, finding 5 (the author's ruling 4, 28 Nov 2026). The class:
+    a replacement believed because the new thing exists, without looking for the old
+    one. After the confirmation the old ARN must be gone, and exactly one email
+    subscription must remain: the one just confirmed, for the address the stack
+    holds. The block is run here, in zsh, against a stand-in aws. The address is
+    never printed; the one command it gives names the old ARN."""
+    block = one_block(RUNBOOK.read_text(encoding="utf-8"), '"${OLD_SUB}" "${SUB}" "${EMAIL}"')
+    done = run_block_in_zsh(tmp_path, block, subs_stub(rows), before)
+    out = done.stdout + done.stderr
+    assert says in out and "unplanned" not in out, out
+    assert ("status 0" in done.stdout) is says.startswith("PASS") and out.count("PASS:") == says.startswith("PASS")
+    assert ADDRESS not in out and "example.invalid" not in out                   # no address, ever
+    if "still there" in says:
+        assert f"  ws7_guard ${{ACCOUNT}} && aws sns unsubscribe --region eu-west-2 --subscription-arn " in out
+
+
+@pytest.mark.parametrize("found, says", [
+    ([OLD], "the subscription to be replaced: " + OLD),
+    ([], "STOP: the topic does not have exactly one confirmed email subscription"),
+    ([OLD, SUB], "STOP: the topic does not have exactly one confirmed email subscription"),
+    (["PendingConfirmation"], "STOP: the topic does not have exactly one confirmed email subscription"),
+    (None, "STOP: the topic does not have exactly one confirmed email subscription")])
+def test_the_replacement_records_the_old_subscriptions_arn_before_the_deploy(tmp_path, found, says):
+    block = one_block(RUNBOOK.read_text(encoding="utf-8"), "--desired-status ${WANTED}")
+    stub = tasks_stub("", "", "").replace(f'printf \'["{SUB}"]\\n\'', f"printf '%s\\n' '{json.dumps(found)}'")
+    done = run_block_in_zsh(tmp_path, block + '\nprint -r -- "OLD_SUB=[${OLD_SUB}]"\n', stub)
+    out = done.stdout + done.stderr
+    assert says in out and "unplanned" not in out, out
+    assert f"OLD_SUB=[{OLD if found == [OLD] else ''}]" in done.stdout          # it stays set for step 5
+    text = RUNBOOK.read_text(encoding="utf-8")
+    assert text.index("the subscription to be replaced") < text.index("infra/eval/deploy.sh --account ${ACCOUNT}\n   ```\n\n   The change set must show")

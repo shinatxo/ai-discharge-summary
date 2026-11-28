@@ -228,7 +228,8 @@ email**: until then every alert email carries a working unsubscribe link, and ch
    address changes (*AWS::SNS::Subscription*, `Endpoint`: "Update requires: Replacement"). You
    need an address that reaches your mailbox and is not the current one: a plus-address, if your
    provider delivers them. **Send one ordinary email to it first, and see it arrive.**
-2. **Both live schedules `DISABLED`, and no task running or stopping:**
+2. **Both live schedules `DISABLED`, no task running or stopping, and the old subscription's ARN
+   recorded** (its ARN, never its address):
 
    ```zsh
    ws7_guard ${ACCOUNT} && () {
@@ -256,7 +257,22 @@ email**: until then every alert email carries a working unsubscribe link, and ch
          [ "${STATE}" = STOPPED ] || { echo "STOP: a task is ${STATE}, not STOPPED. Not now: wait for it, and run this again."; return 1; }
        done
      done
-     echo "PASS: both live schedules are DISABLED, and no task is running or stopping"
+     # THE SUBSCRIPTION THAT IS TO GO, BY ITS ARN: exactly one confirmed email subscription.
+     # OLD_SUB stays set in this shell for the check after the confirmation.
+     TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+     OLD_SUB=$(aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
+       --query "Subscriptions[?Protocol=='email'].SubscriptionArn" --output json | python3 -c '
+import json, sys
+found = json.load(sys.stdin)
+one = type(found) is list and len(found) == 1 and type(found[0]) is str
+print(found[0] if one else "")
+') || { echo "STOP: the topic's subscriptions could not be read"; return 1; }
+     case "${OLD_SUB}" in
+       ${TOPIC}:?*) ;;
+       *) OLD_SUB=""; echo "STOP: the topic does not have exactly one confirmed email subscription to replace"; return 1 ;;
+     esac
+     echo "the subscription to be replaced: ${OLD_SUB}"
+     echo "PASS: both live schedules are DISABLED, no task is running or stopping, and the old subscription is recorded"
    }
    ```
 
@@ -273,12 +289,62 @@ email**: until then every alert email carries a working unsubscribe link, and ch
    the bucket policy's retention (section 9); what its row looks like is unchecked: record it.
    CloudFormation makes the new subscription, which is pending, and then deletes the old one in
    its clean-up. Note the time the script's last line is printed. Then `unset WS7_ALERT_EMAIL`.
-4. Confirm the new subscription with the block above. Note the time of its `PASS` line.
-5. **Record the two times as what they are:** the time between CloudFormation's clean-up and the
+4. Confirm the new subscription with the block above. Note the time of its `PASS` line. The
+   block leaves the new subscription's ARN in `SUB`.
+5. **The old subscription is gone, and the one just confirmed is the only one.** A stack can
+   finish its update although the clean-up that deletes the replaced resource failed (AWS,
+   *Monitor the progress of a stack update*). The old address would then still receive every
+   alert, A3's email could arrive through it, and its unsubscribe link would still work.
+
+   ```zsh
+   ws7_guard ${ACCOUNT} && () {
+     TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+     case "${OLD_SUB:-}" in
+       ${TOPIC}:?*) ;;
+       *) echo "STOP: OLD_SUB is not set. It is recorded by step 2, before the deploy."; return 1 ;;
+     esac
+     case "${SUB:-}" in
+       ${TOPIC}:?*) ;;
+       *) echo "STOP: SUB is not set. Confirm the new subscription first (step 4)."; return 1 ;;
+     esac
+     # The stack's own address, to compare with. It is held and never printed.
+     EMAIL=$(aws cloudformation describe-stacks --region eu-west-2 --stack-name discharge-eval \
+       --query "Stacks[0].Parameters[?ParameterKey=='AlertEmail'].ParameterValue | [0]" --output text) \
+       || { echo "STOP: the stack's AlertEmail could not be read"; return 1; }
+     aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
+       --query "Subscriptions[?Protocol=='email'].[SubscriptionArn,Endpoint]" --output json | python3 -c '
+import json, sys
+old, new, email = sys.argv[1:4]
+rows = json.load(sys.stdin)
+whole = type(rows) is list and all(
+    type(row) is list and len(row) == 2 and all(type(part) is str for part in row) for row in rows)
+if not whole:
+    print("STOP: the subscriptions could not be read")
+    sys.exit(1)
+if old in [row[0] for row in rows]:
+    print("STOP: the old subscription is still there: " + old)
+    print("The clean-up did not remove it, so its address still receives every alert.")
+    print("Remove it, with your own credentials, and run this block again:")
+    print("  ws7_guard ${ACCOUNT} && aws sns unsubscribe --region eu-west-2 --subscription-arn " + old)
+    sys.exit(1)
+if old == new or rows != [[new, email]]:
+    print("STOP: the topic has " + str(len(rows)) + " email subscription(s), and they are not exactly "
+          "the one just confirmed, for the address the stack holds")
+    sys.exit(1)
+print("PASS: the old subscription is gone, and the only email subscription is the one just "
+      "confirmed, for the address the stack holds")
+' "${OLD_SUB}" "${SUB}" "${EMAIL}"
+   }
+   ```
+
+   - **Pass:** the last line is `PASS`. Only then go on to A3.
+   - **If it says the old subscription is still there**, it prints the one command that removes
+     it. Run that, then this block again.
+6. **Record the two times as what they are:** the time between CloudFormation's clean-up and the
    confirmation. No alert email is delivered in it. It is not a gap a run could fall into: both
-   schedules are `DISABLED`, no task is running, and `schedules.sh on` refuses until the
-   subscription is confirmed with authentication.
-6. Check A3 again.
+   schedules are `DISABLED`, no task is running or stopping, and `schedules.sh on` refuses until
+   the subscription is confirmed with authentication.
+7. Check A3 again.
 
 ## 2. Build and push the image
 

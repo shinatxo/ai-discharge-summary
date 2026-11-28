@@ -53,10 +53,37 @@ it took, and stops if it did not. **No prefix is needed.**
 - **A check ends in a line that says `PASS`, or in a `STOP` or `FAIL`.** Where a check still asks
   you to read values against a list, it says so.
 
-Set this once in the shell you use. Type `ACCOUNT=` followed by the 12-digit account, on a line of
-your own. The account is the one in `.github/workflows/ci-cd.yml`. Then:
+- **A block is written to be pasted into an interactive zsh, which is not the shell a script
+  runs in** (Codex's review of PR #12; the author's ruling, 28 Nov 2026). The class: a block that
+  behaves differently when pasted at a prompt than when `zsh -n` parses it. Its members, and what
+  is done about each:
+  - **History expansion.** At a prompt, `!` followed by anything but a space, `=` or `(` is
+    replaced from the history, or stops the line with "no such event", even inside double quotes.
+    **No block has such a `!`**: a pattern that excludes characters is written `[^…]`. The set-up
+    lines below also switch history expansion off (`no_bang_hist`), so that a value you type
+    yourself cannot trip it either; the blocks do not rely on that, and a test runs every one
+    with it left on.
+  - **Comments.** At a prompt, `#` starts a comment only with `interactive_comments` set. Without
+    it, a comment line is run as a command, and the words after a `#` on a command's own line
+    are handed to that command. The set-up lines set it, and the blocks rely on it.
+  - **Aliases.** A prompt expands them and a script does not, so an alias named `aws`, `grep` or
+    `sort` would change what a block runs. The set-up lines switch alias expansion off
+    (`no_aliases`). If you reach `aws` through an alias, the identity check then stops: use the
+    real command in this shell.
+  - **Spelling correction** (`correct`, `correct_all`) asks a question at a prompt, and a pasted
+    block would answer it with its next line. The set-up lines switch it off.
+  - An option takes effect for what is read after it. **So the set-up lines are pasted first, on
+    their own**, and they hold no comment, no `!` and nothing an alias is likely to name.
+  - A test feeds every block to an interactive zsh (`zsh -f -i`, the block on its input). It
+    cannot press the keys: a paste into a real terminal is not what it runs.
+
+Set this once in the shell you use, and use that shell for nothing else. Type `ACCOUNT=` followed
+by the 12-digit account, on a line of your own. The account is the one in
+`.github/workflows/ci-cd.yml`. Then paste these three lines, by themselves:
 
 ```zsh
+setopt interactive_comments no_bang_hist
+setopt no_aliases no_correct no_correct_all
 source infra/eval/guard.sh
 ```
 
@@ -156,7 +183,7 @@ ws7_guard ${ACCOUNT} && () {
   TOKEN=${TOKEN%%&*}
   LINK=""
   case "${TOKEN}" in
-    ''|*[!0123456789abcdefABCDEF]*) echo "STOP: the token is not hex. Nothing was confirmed."; return 1 ;;
+    ''|*[^0123456789abcdefABCDEF]*) echo "STOP: the token is not hex. Nothing was confirmed."; return 1 ;;
   esac
   [ ${#TOKEN} -ge 64 ] && [ ${#TOKEN} -le 1024 ] \
     || { echo "STOP: the token is ${#TOKEN} characters long, which is not a token. Nothing was confirmed."; return 1; }

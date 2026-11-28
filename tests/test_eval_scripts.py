@@ -2327,7 +2327,7 @@ def test_the_runbook_confirms_the_subscription_from_the_command_line_and_reads_i
     text = RUNBOOK.read_text(encoding="utf-8")
     block = one_block(text, "confirm-subscription")
     assert "IFS= read -r LINK" in block and "TOKEN=${LINK##*[?&]Token=}" in block
-    assert block.index("*[!0123456789abcdefABCDEF]*") < block.index("aws sns confirm-subscription")
+    assert block.index("*[^0123456789abcdefABCDEF]*") < block.index("aws sns confirm-subscription")
     assert "--authenticate-on-unsubscribe true" in block
     for name in ("PendingConfirmation", "ConfirmationWasAuthenticated", "FilterPolicy"):
         assert f"--query Attributes.{name} --output text" in block
@@ -2407,3 +2407,138 @@ def one(pattern: str, text: str) -> str:
     found = re.findall(pattern, text, re.S)
     assert len(found) == 1, (pattern, len(found))
     return found[0]
+
+
+# ------------------------------------------- the blocks, at an interactive prompt
+#
+# THE CLASS (Codex's review of PR #12, finding 1; the author's ruling, 28 Nov 2026): a
+# runbook block that behaves differently when pasted into the author's interactive zsh
+# than when `zsh -n` parses it or a script runs it. `zsh -n` parsed the subscription
+# block, and at a prompt its `[!0123456789…]` stopped with "no such event" before the
+# token was asked for. So every block is fed to an interactive zsh here.
+
+SET_UP = "setopt interactive_comments no_bang_hist\nsetopt no_aliases no_correct no_correct_all\nsource infra/eval/guard.sh\n"
+NOT_AT_A_PROMPT = ("no such event", "event not found", "command not found", "parse error", "bad pattern",
+                   "bad substitution", "unmatched", "no matches found", "correct '")
+# A `!` that history expansion would take: one not followed by a space, `=`, `(` or the line's end.
+A_BANG = re.compile(r"!(?![ =(\n]|$)", re.M)
+
+
+class Prompt:
+    """An interactive zsh in a folder of stand-ins. `infra/eval/guard.sh` defines a
+    ws7_guard that says it was called and returns 1, so a guarded block is READ whole by
+    the interactive shell (which is where history expansion, comments and aliases
+    act) and its body is never run. The three scripts say what they were given."""
+
+    def __init__(self, tmp_path: Path):
+        self.zsh = shutil.which("zsh")
+        self.cwd = tmp_path / "at-a-prompt"
+        scripts = self.cwd / "infra" / "eval"
+        scripts.mkdir(parents=True)
+        (scripts / "guard.sh").write_text(
+            'WS7_ALARM_NAMES="discharge-eval-RunOk"\n'
+            'ws7_guard() { print -r -- "GUARD-CALLED $*"; return 1 }\n')
+        for name in EXECUTABLES:
+            stub = scripts / name
+            stub.write_text('#!/bin/sh\necho "SCRIPT-CALLED $(basename "$0") $# [$*]"\n')
+            stub.chmod(0o755)
+        self.bin = tmp_path / "prompt-bin"
+        self.bin.mkdir()
+        for tool in ("aws", "docker", "git", "gh", "python3"):
+            stub = self.bin / tool
+            stub.write_text(f'#!/bin/sh\necho "TOOL-CALLED {tool}"\n')
+            stub.chmod(0o755)
+
+    def paste(self, block: str, set_up: str = SET_UP):
+        import textwrap
+        said = ("alias ws7_guard='print -r -- ALIAS-TOOK'\nalias source='print -r -- ALIAS-TOOK'\n"
+                if "no_aliases" in set_up else "")
+        said += set_up + "ACCOUNT=000000000000\nC=" + "0" * 40 + "\nD=sha256:" + "0" * 64 + "\nRUN=invented\n"
+        said += textwrap.dedent(block) + '\nprint -r -- "END-OF-THE-BLOCK"\n'
+        return subprocess.run([self.zsh, "-f", "-i"], input=said, capture_output=True, text=True,
+                              timeout=RUN_LIMIT_S, cwd=str(self.cwd),
+                              env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.cwd), "TERM": "dumb"})
+
+
+def went_wrong(done) -> list:
+    return [word for word in NOT_AT_A_PROMPT if word in done.stdout + done.stderr]
+
+
+def test_the_set_up_lines_are_the_first_block_and_are_safe_before_any_option_takes():
+    text = RUNBOOK.read_text(encoding="utf-8")
+    blocks = zsh_blocks(text)
+    assert blocks[0] == SET_UP                                       # pasted first, by themselves
+    assert "#" not in blocks[0] and "!" not in blocks[0] and "$" not in blocks[0]
+    assert text.index("```zsh\n" + SET_UP) < text.index("ws7_guard ${ACCOUNT} && () {")
+    # The control for the next test's static half.
+    assert A_BANG.findall("''|*[!0123456789]*) x ;;\necho \"done!\"\nx=!$\n") == ["!", "!", "!"]
+    assert A_BANG.findall('[ "${A}" != b ] || ! true\nif ! x; then (! y)\n') == []
+    for block in blocks:
+        assert A_BANG.findall(block) == [], block[:200]              # no `!` history expansion can take
+
+
+@pytest.mark.parametrize("set_up, name", [
+    (SET_UP, "as the runbook sets the shell up"),
+    # History expansion left ON: the blocks hold no `!` it can take, so they do not rely on its being off.
+    ("setopt interactive_comments\nsetopt no_aliases no_correct no_correct_all\nsource infra/eval/guard.sh\n",
+     "with history expansion left on")])
+def test_every_runbook_block_can_be_pasted_at_an_interactive_prompt(tmp_path, set_up, name):
+    """Every zsh block of the runbook, fed to an interactive zsh after the set-up lines.
+    It is read to its end with no history expansion, no comment run as a command and
+    no alias taken; a guarded block reaches the guard and nothing after it; and a
+    script is handed its own arguments and not the words of a comment."""
+    prompt = Prompt(tmp_path)
+    if prompt.zsh is None:
+        pytest.skip("zsh is not installed here; the runbook's blocks are for the author's Mac")
+    blocks = zsh_blocks(RUNBOOK.read_text(encoding="utf-8"))
+    guarded = scripted = 0
+    for block in blocks[1:]:
+        done = prompt.paste(block, set_up)
+        out = done.stdout + done.stderr
+        assert went_wrong(done) == [] and "END-OF-THE-BLOCK" in done.stdout, (block[:200], out[-600:])
+        assert "ALIAS-TOOK" not in out and "TOOL-CALLED" not in out, (block[:200], out[-600:])
+        calls = [line for line in done.stdout.splitlines() if "SCRIPT-CALLED" in line]
+        if textwrap_first_word(block) == "ws7_guard":
+            assert out.count("GUARD-CALLED 000000000000") == 1 and calls == [], block[:200]
+            guarded += 1
+        else:
+            assert len(calls) == 1 and "#" not in calls[0] and "GUARD-CALLED" not in out, (block[:200], calls)
+            assert "--account 000000000000" in calls[0] or "--check-only" in calls[0]
+            scripted += 1
+    assert guarded >= 15 and scripted >= 8 and guarded + scripted == len(blocks) - 1
+
+
+def textwrap_first_word(block: str) -> str:
+    lines = [line.strip() for line in block.splitlines() if line.strip() and not line.strip().startswith("#")]
+    return lines[0].split()[0]
+
+
+def test_what_an_interactive_zsh_does_with_a_bang_a_comment_and_an_alias(tmp_path):
+    """The controls for the test above, and Codex's own case. With history expansion on,
+    the token pattern as it was written stops with "no such event" and the block never
+    reaches its end; written with `^` it is read. Without `interactive_comments` a
+    comment's words reach the command. Without `no_aliases` an alias is what runs."""
+    prompt = Prompt(tmp_path)
+    if prompt.zsh is None:
+        pytest.skip("zsh is not installed here; the runbook's blocks are for the author's Mac")
+    bang_on = "setopt interactive_comments\nsource infra/eval/guard.sh\n"
+    now = one_block(RUNBOOK.read_text(encoding="utf-8"), "confirm-subscription")
+    old = now.replace("*[^0123456789abcdefABCDEF]*", "*[!0123456789abcdefABCDEF]*")
+    assert old != now
+    done = prompt.paste(old, bang_on)
+    assert "no such event" in done.stdout + done.stderr                          # Codex's finding
+    assert "GUARD-CALLED" not in done.stdout                                     # the block never ran
+    done = prompt.paste(now, bang_on)
+    assert went_wrong(done) == [] and "GUARD-CALLED 000000000000" in done.stdout
+    # A comment, without the option: its words are the command's arguments.
+    on = "infra/eval/schedules.sh --account ${ACCOUNT} on      # type ENABLE to confirm\n"
+    done = prompt.paste(on, "source infra/eval/guard.sh\n")
+    assert "SCRIPT-CALLED schedules.sh 8 [--account 000000000000 on # type ENABLE to confirm]" in done.stdout
+    done = prompt.paste(on)
+    assert "SCRIPT-CALLED schedules.sh 3 [--account 000000000000 on]" in done.stdout
+    # An alias, without the option: it is what runs.
+    aliased = "alias ws7_guard='print -r -- ALIAS-TOOK'\n"
+    done = prompt.paste("ws7_guard ${ACCOUNT} && print never\n", aliased + "setopt interactive_comments\nsource infra/eval/guard.sh\n")
+    assert "ALIAS-TOOK" in done.stdout and "GUARD-CALLED" not in done.stdout
+    done = prompt.paste("ws7_guard ${ACCOUNT} && print never\n")
+    assert "GUARD-CALLED 000000000000" in done.stdout and "ALIAS-TOOK" not in done.stdout

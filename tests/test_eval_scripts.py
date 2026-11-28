@@ -2542,3 +2542,68 @@ def test_what_an_interactive_zsh_does_with_a_bang_a_comment_and_an_alias(tmp_pat
     assert "ALIAS-TOOK" in done.stdout and "GUARD-CALLED" not in done.stdout
     done = prompt.paste("ws7_guard ${ACCOUNT} && print never\n")
     assert "GUARD-CALLED 000000000000" in done.stdout and "ALIAS-TOOK" not in done.stdout
+
+
+def run_block_in_zsh(tmp_path: Path, block: str, aws_stub: str, before: str = "", stdin: str = ""):
+    """One runbook block, RUN in zsh (not interactive) with a stand-in `aws` and a guard
+    that passes. `aws_stub` is the body of a /bin/sh script that answers by its
+    arguments. Returns the finished process."""
+    import textwrap
+    zsh = shutil.which("zsh")
+    if zsh is None:
+        pytest.skip("zsh is not installed here; the runbook's blocks are for the author's Mac")
+    cwd = tmp_path / "run-a-block"
+    (cwd / "infra" / "eval").mkdir(parents=True, exist_ok=True)
+    (cwd / "infra" / "eval" / "schedules.sh").write_text(
+        "#!/bin/sh\necho \"the stack's ScheduleState is DISABLED\"\n")
+    (cwd / "infra" / "eval" / "schedules.sh").chmod(0o755)
+    bin_ = tmp_path / "run-a-block-bin"
+    bin_.mkdir(exist_ok=True)
+    (bin_ / "aws").write_text("#!/bin/sh\n" + aws_stub)
+    (bin_ / "aws").chmod(0o755)
+    script = ("ws7_guard() { return 0 }\nACCOUNT=000000000000\n" + before + textwrap.dedent(block)
+              + '\nprint -r -- "status $?"\n')
+    return subprocess.run([zsh, "-f", "-c", script], input=stdin, capture_output=True, text=True,
+                          timeout=RUN_LIMIT_S, cwd=str(cwd),
+                          env={"PATH": f"{bin_}:{Path(sys.executable).parent}:/usr/bin:/bin", "HOME": str(cwd)})
+
+
+TASK_A = f"arn:aws:ecs:{REGION}:{ACCOUNT}:task/discharge-eval/aaaa"
+TASK_B = f"arn:aws:ecs:{REGION}:{ACCOUNT}:task/discharge-eval/bbbb"
+
+
+def tasks_stub(running: str, stopping: str, states: str) -> str:
+    """`aws` for the replacement's precheck: what list-tasks gives for each desired
+    status, and what describe-tasks gives for the tasks' last statuses."""
+    return ('case "$*" in\n'
+            f'  *"list-tasks"*"--desired-status RUNNING"*) printf "%s\\n" "{running}" ;;\n'
+            f'  *"list-tasks"*"--desired-status STOPPED"*) printf "%s\\n" "{stopping}" ;;\n'
+            '  *"list-tasks"*) echo "list-tasks was asked with no desired status" >&2; exit 9 ;;\n'
+            f'  *"describe-tasks"*) printf "%s\\n" "{states}" ;;\n'
+            f'  *"list-subscriptions-by-topic"*) printf \'["{SUB}"]\\n\' ;;\n'
+            '  *) echo "unplanned: $*" >&2; exit 9 ;;\nesac\n')
+
+
+@pytest.mark.parametrize("running, stopping, states, says", [
+    ("", "", "", "PASS"),
+    ("None", "None", "", "PASS"),
+    ("", TASK_A, "STOPPED", "PASS"),                              # one that stopped in the last hour
+    ("", f"{TASK_A}\t{TASK_B}", "STOPPED\tSTOPPED", "PASS"),
+    (TASK_A, "", "RUNNING", "STOP: a task is RUNNING, not STOPPED"),
+    (TASK_A, "", "PENDING", "STOP: a task is PENDING, not STOPPED"),
+    # Codex's case: meant to stop, and not stopped yet. Unasked, list-tasks does not show it.
+    ("", TASK_A, "RUNNING", "STOP: a task is RUNNING, not STOPPED"),
+    ("", TASK_A, "DEPROVISIONING", "STOP: a task is DEPROVISIONING, not STOPPED"),
+    ("", f"{TASK_A}\t{TASK_B}", "STOPPED\tSTOPPING", "STOP: a task is STOPPING, not STOPPED"),
+    ("", f"{TASK_A}\t{TASK_B}", "STOPPED", "STOP: 2 task(s) were listed and the state of 1 was read")])
+def test_the_replacements_precheck_passes_only_when_every_task_has_stopped(tmp_path, running, stopping,
+                                                                           states, says):
+    """Codex's review of PR #12, finding 4 (the author's ruling 3, 28 Nov 2026). The class:
+    "nothing is running" judged from the tasks whose DESIRED status is RUNNING. A task
+    told to stop can still be running. The block lists both desired statuses and goes
+    by each task's own last status; it is run here, in zsh, against a stand-in aws."""
+    block = one_block(RUNBOOK.read_text(encoding="utf-8"), "--desired-status ${WANTED}")
+    done = run_block_in_zsh(tmp_path, block, tasks_stub(running, stopping, states))
+    out = done.stdout + done.stderr
+    assert says in out and "unplanned" not in out and "no desired status" not in out, out
+    assert ("status 0" in done.stdout) is (says == "PASS") and ("PASS:" in done.stdout) is (says == "PASS")

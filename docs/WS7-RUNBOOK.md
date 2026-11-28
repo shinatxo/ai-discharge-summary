@@ -228,7 +228,7 @@ email**: until then every alert email carries a working unsubscribe link, and ch
    address changes (*AWS::SNS::Subscription*, `Endpoint`: "Update requires: Replacement"). You
    need an address that reaches your mailbox and is not the current one: a plus-address, if your
    provider delivers them. **Send one ordinary email to it first, and see it arrive.**
-2. **Both live schedules `DISABLED`, and no task running:**
+2. **Both live schedules `DISABLED`, and no task running or stopping:**
 
    ```zsh
    ws7_guard ${ACCOUNT} && () {
@@ -238,12 +238,29 @@ email**: until then every alert email carries a working unsubscribe link, and ch
        *"the stack's ScheduleState is DISABLED"*) ;;
        *) echo "STOP: the schedules are not DISABLED. Not now."; return 1 ;;
      esac
-     RUNNING=$(aws ecs list-tasks --region eu-west-2 --cluster discharge-eval --query 'length(taskArns)' --output text) \
-       || { echo "STOP: the tasks could not be listed"; return 1; }
-     [ "${RUNNING}" = 0 ] || { echo "STOP: ${RUNNING} task(s) are running. Not now."; return 1; }
-     echo "PASS: both live schedules are DISABLED and no task is running"
+     # NO TASK IS RUNNING, AND NONE IS STILL STOPPING. list-tasks answers for one DESIRED
+     # status at a time, and RUNNING is what it gives unasked: a task that has been told
+     # to stop is not in that answer while it is still running. So both are listed, and
+     # every task found must have reached STOPPED by its own last status.
+     for WANTED in RUNNING STOPPED; do
+       ARNS=$(aws ecs list-tasks --region eu-west-2 --cluster discharge-eval --desired-status ${WANTED} \
+         --query 'taskArns' --output text) || { echo "STOP: the tasks could not be listed"; return 1; }
+       FOUND=(${=ARNS})
+       [ "${ARNS}" = None ] && FOUND=()
+       [ ${#FOUND} -eq 0 ] && continue
+       STATES=$(aws ecs describe-tasks --region eu-west-2 --cluster discharge-eval --tasks ${FOUND} \
+         --query 'tasks[].lastStatus' --output text) || { echo "STOP: the tasks could not be read"; return 1; }
+       SEEN=(${=STATES})
+       [ ${#SEEN} -eq ${#FOUND} ] || { echo "STOP: ${#FOUND} task(s) were listed and the state of ${#SEEN} was read. Not now."; return 1; }
+       for STATE in ${SEEN}; do
+         [ "${STATE}" = STOPPED ] || { echo "STOP: a task is ${STATE}, not STOPPED. Not now: wait for it, and run this again."; return 1; }
+       done
+     done
+     echo "PASS: both live schedules are DISABLED, and no task is running or stopping"
    }
    ```
+
+   A task that stopped in the last hour is still listed, as `STOPPED`: that is a pass.
 
 3. Type `export WS7_ALERT_EMAIL=` followed by the new address, on a line of your own. Then:
 

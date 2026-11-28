@@ -140,7 +140,7 @@ deleted, so:
 - compare commit to commit, never against the working tree;
 - pathspec-limit every git command that lists files;
 - stage named paths only (never `git add -A`, `git add .` or `git commit -a`);
-- before every push, run and report all three, with the PR's files written out in full (in zsh
+- before every push, run and report all four, with the PR's files written out in full (in zsh
   an unquoted variable does not split):
 
   ```
@@ -150,6 +150,9 @@ deleted, so:
       must succeed and print exactly those files
   (3) git diff --quiet <base>..HEAD -- . ':(exclude)evals/runs' ':(exclude)evals/calibration' ':(exclude)docs/_local' ':(exclude)<each file>'
       must exit 0 (1 means something else changed; any other status is a failure)
+  (4) git diff --quiet <base>..HEAD -- evals/runs evals/calibration docs/_local
+      must exit 0 (1 means a protected folder changed: stop and tell
+      Shina; any other status is a failure). It prints nothing.
   ```
 
 ## i) No spend, no deploys

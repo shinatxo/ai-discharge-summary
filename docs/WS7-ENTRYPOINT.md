@@ -2648,7 +2648,9 @@ first-parent chain in a fresh clone (a merge commit of the branch, never a commi
 merged task branch; the author's ruling, 26 Nov 2026); it goes by `check5`'s status against the
 image ID it pushes; it builds from a clone of GitHub, never from the local checkout; and it
 checks its export against the commit, file by file, so the commit label is true of every copied
-file. `tests/test_eval_scripts.py` holds each refusal.
+file. `tests/test_eval_scripts.py` holds each refusal. From `task/ws7-deploy-followups` (28 Nov 2026): the export's own list of names must be
+the commit's byte for byte, before any file is opened by name; what `docker push` prints is kept
+off the screen; and the script sets the C locale for itself ("Slice 3, PR 2", below).
 
 ### Slice 4: the baseline
 
@@ -2666,8 +2668,10 @@ file. `tests/test_eval_scripts.py` holds each refusal.
 
 ### Slice 3: the stack
 
-**Built, not deployed** (`infra/eval-template.yaml`, `docs/WS7-RUNBOOK.md`,
-`tests/test_eval_template.py`). Every note that stood here is in the template or the runbook:
+**Built, and deployed by hand on 28 Nov 2026** from commit `b44d8ac`
+(`infra/eval-template.yaml`, `docs/WS7-RUNBOOK.md` and its last section, "The first deploy,
+28 Nov 2026"; `tests/test_eval_template.py`). Both schedules are `DISABLED`. Every note that stood
+here is in the template or the runbook:
 
 | Note | Where it is now |
 |---|---|
@@ -2685,63 +2689,104 @@ file. `tests/test_eval_scripts.py` holds each refusal.
 
 ### Slice 3, PR 2
 
-Follow-ups from Codex's review of PR #11 (the stack's first pull request), ruled by the author
-on 26 Nov 2026 as not holding that merge. Each is for the set-up checks pull request unless it
-says otherwise.
+Slice 3's second pull request became two (the author's ruling, 28 Nov 2026):
+`task/ws7-deploy-followups`, which is everything in this section, and `task/ws7-setup-checks`,
+the scripts for set-up checks B0 to B6, C1 to C4 and R, which starts after the first has merged.
+Neither needs a new image: neither changes what the image runs (`docs/WS7-RUNBOOK.md`,
+section 9, as narrowed by the same ruling).
 
-- **Check the alarms by name, not by count** (Astra, P2). `infra/eval/schedules.sh on` counts 26
-  alarms under the prefix `discharge-eval-`. An alarm deleted and another made by hand under that
-  prefix would still count 26. Compare the alarm names with the template's own list.
-- **A confirmed and unfiltered subscription for the configured email.** `schedules.sh on` asks
-  only for some confirmed email subscription. It should be the stack's `AlertEmail`, confirmed,
-  with no filter policy that could drop an alarm.
-- **The bucket policy is not retained with the bucket.** The bucket has `DeletionPolicy: Retain`
-  and its policy does not, so after a tear-down the retained bucket loses the two denies
-  (insecure transport, the CI role).
-- **A2's fallback does not verify the manifest's hash.** If the CLI reformats the manifest, the
-  runbook falls back to `describe-images`, which shows the digest exists but not that the stored
-  bytes hash to it.
-- **The export's path spelling.** `push-image.sh` refuses a protected folder under another case,
-  and a name that is not plain ASCII. It does not compare the case of every exported path with
-  the commit's on a volume that ignores case.
-- **`docker push` prints a digest before the script has compared it.** The script's own `PUSHED`
-  line comes only after the comparison, but Docker's output above it shows a digest either way.
-  Say so where it is printed, or quiet the push.
-- **The set-up table's claims for C6, C7, and the CloudWatch and SNS error shapes and size
-  limits.** State for each exactly what is observed on AWS and what stays covered offline only.
-- **`guard.sh` reads `all=$(env)`** (Codex's re-check of PR #11, 26 Nov 2026). With shell tracing
-  on, that would print every exported value, credentials included. Read the variable NAMES
-  only, and keep the refusal if they cannot be listed.
-- **The future CI deny must name `schedule/discharge-eval/*`, not
-  `schedule-group/discharge-eval`.** `CreateSchedule` and `UpdateSchedule` authorise against the
-  schedule's ARN. **Done in PR #11** (the author's ruling, 27 Nov 2026): ADR-011 and the
-  runbook now name the schedule's ARN. The deny itself is still the CI-role pull request's.
-- **Tear-down's final image count must be an explicit success condition.** An image-level failure
-  inside a successful `BatchDeleteImage` reply left one image and exit 0: the block prints the
-  count and does not test it.
-- **The lifecycle status poll: `--no-paginate` on the status query only.**
-- **The target-change confirmation says "every alarm" follows the target.** It is both schedules
-  and 24 alarms, not 26: the two scheduler alarms have no `Target` dimension. The runbook's
-  section 9 says "all 26" as well.
-- **`deploy.sh` names only the first drifted schedule** (Codex's re-check 2 of PR #11, finding
-  3; the author's ruling, 27 Nov 2026). With both drifted, the preflight and the final check
-  stop after reading the Wednesday run and leave the Thursday check out of the STOP. Collect
-  both, as `schedules.sh` does.
-- **ADR-011's claim about `schedules.sh`'s exit 0 is too wide** (re-check 2, finding 4; the same
-  ruling). ADR-011 says every successful `schedules.sh` exit means the live schedules agree
-  with the stack, but `force-off` exits 0 when both read `DISABLED` even if the stack says
-  `ENABLED` or its parameter cannot be read. Limit that claim to `status`, `on` and `off`.
-- **`force-off` pins `GroupName` to `discharge-eval` in what it writes** (the same ruling). It
-  writes back the group name that `get-schedule` returned; it should write the one it asked
-  for.
-- **`force-off` can write back an older target definition** (the same ruling). It reads a
-  schedule and then writes it; a stack update between the two that changed the schedule's
-  target is undone by the write. The schedule is left `DISABLED` either way.
-- **Not for this pull request: the two conditions on slice 6** (`off` can roll back to
-  `ENABLED`; a deploy in flight can re-apply `ENABLED` after `force-off`). They are in ADR-011,
-  "The order of work", beside the CI-role pull request.
+#### The C locale (found on the deploy day)
+
+- **What happened.** On macOS, `/bin/bash` is 3.2.57. In a UTF-8 locale it compares a bracket
+  RANGE by the locale's collation order, not by byte. With `LANG=en_GB.UTF-8`, the range from
+  space to tilde holds 32 punctuation marks and no letter, digit or dollar sign, so
+  `push-image.sh` took every tracked path for "not plain ASCII" and refused the first rehearsal
+  with a false STOP. The range `0-9a-f` also takes `A` to `E`, accented letters and a fullwidth
+  `a`, so `--commit` and `--image-digest` were judged loosely. `0-9` gave no wrong answer for
+  the 500 or so characters tried; it is a member by form.
+- **Why no test saw it.** `tests/test_eval_scripts.py` runs every script with `LC_ALL=C`, and CI's
+  bash 5 compares a range by code point. The deploy ran every script with `LC_ALL=C` in front.
+- **The class:** any pattern, length or tool whose answer depends on the caller's locale.
+  - Ranges: `push-image.sh` (the commit, a tracked path, the image ID, the tests' summary line),
+    `deploy.sh` (the digest, a count), `guard.sh` (the account), `schedules.sh` (a count, now
+    gone), and check 5's own script, which already set the C locale inside the image.
+  - Lengths: `${#x}` counts characters, not bytes, in a UTF-8 locale.
+  - Tools: `sort`, `tr`, `grep`, `cut -c`, `wc`. None used a range or a class; `sort -u` in the
+    runbook's tear-down block could merge two names that collate equal.
+- **The fix, in the executable scripts** (`push-image.sh`, `deploy.sh`, `schedules.sh`). The
+  first statement after `set -u` is `LC_ALL=C; export LC_ALL`. Then the script sources
+  `infra/eval/locale.sh` and calls `ws7_locale_selftest`, with the call checked: a plain name
+  must pass, a non-ASCII name must not, `A` must not be hex, and a two-byte character must have
+  length 2. If it fails, or if `locale.sh` is missing, the script stops before its first pattern
+  and before any call. (In bash a failed `.` does not stop a script; that is why it is the call
+  that is checked.)
+  - **`LC_ALL`, and not another variable.** It is the one that wins over `LANG` and every other
+    `LC_` name. With the caller's `LC_ALL` exported as UTF-8, setting `LC_COLLATE=C` or `LANG=C`
+    changes nothing; a test shows that in bash 3.2.
+  - **Exported.** Every child gets the same locale: it is the environment the deploy and the
+    tests already used. git already got `LC_ALL=C` by name through `env -i`. docker is not
+    affected by locale. `aws` and `python3` see `LC_ALL=C`; the template is plain ASCII, and the
+    whole deploy ran this way with AWS CLI 2.34.49. (Claude Code's understanding is that Python
+    3.7 and later reads files as UTF-8 in the C locale. That is not checked here.)
+- **The fix, in `guard.sh`.** It is also sourced into the operator's own zsh by every runbook
+  block, so it must not change that shell's locale. Its one pattern has no range: the digits
+  are written out. A test holds that `guard.sh` has no range at all.
+- **The runbook's zsh blocks.** No block has a range in a pattern (zsh 5.9 compares one by code
+  point; the rule does not rest on that), and each `sort`, `tr` and `grep` is started with
+  `LC_ALL=C` in front of it. A test holds both.
+- **The runbook needs no prefix.** It never had an `LC_ALL=C` line: the prefix was the author's
+  decision on the day. From this pull request's merge on, the scripts need none.
+
+#### The follow-ups from PR #11's review, each closed by `task/ws7-deploy-followups`
+
+Rulings by the author on 26, 27 and 28 Nov 2026. Each is written as its class, and the tests
+named are in `tests/test_eval_scripts.py` unless they say otherwise.
+
+| Follow-up | The class | What changed | Held by |
+|---|---|---|---|
+| Check the alarms by name (Astra, P2) | A count standing in for identity | `schedules.sh on` compares the alarms' names with `WS7_ALARM_NAMES` in `guard.sh`, three times: all of them, those with their actions on, those whose one action is the eval topic. The runbook's check A1 does the same and ends in PASS or STOP | `test_the_schedules_are_not_switched_on_while_any_alarm_is_silent_or_nobody_is_listening`; the list is held to the template, both ways, by `tests/test_eval_template.py` |
+| A confirmed and unfiltered subscription for the configured email | "Someone is listening" judged by a subscription existing, not by the configured recipient's own path | Exactly one email subscription for the stack's `AlertEmail`; confirmed; **confirmed with authentication** (the ruling of 28 Nov 2026); no filter policy. The address is never printed | The same test |
+| The bucket policy is not retained with the bucket | A retained resource protected by a policy that is a separate resource the stack deletes | `DeletionPolicy` and `UpdateReplacePolicy: Retain` on `BucketPolicy` | `test_a_retained_resource_keeps_every_policy_that_is_a_resource_of_its_own` (template tests) |
+| A2's fallback does not verify the hash | A check that falls back to weaker proof and still passes | A2 reads the manifest as JSON, so the stored string is exact, hashes it, and has no fallback | `test_the_runbooks_own_checks_judge_by_name_and_end_in_a_verdict` |
+| The export's path spelling | A volume that ignores case answers for a path under another spelling | The export's own list of names must be the commit's, byte for byte, before any file is opened by name. It replaces the count and the "missing file" check, which it covers | `test_an_export_that_spells_a_path_another_way_is_never_built`, which asserts that comparison's own STOP, so it fails on a volume that keeps case as well |
+| `docker push` prints a digest before the comparison | Output that looks like a result before the verdict | The push's output goes to a file. On a failure its last lines are shown, each marked `docker:` under "NOT A RESULT"; on a success none is | `test_what_docker_push_prints_is_never_shown_as_a_result` |
+| The set-up table's claims for C6, C7, error shapes and size limits | A table read as more than it shows | The runbook's section 5 has a table of what is seen on AWS and what stays offline only | Documents only |
+| `guard.sh` reads `all=$(env)` | A secret held in a shell variable, which shell tracing prints | The names only, inside a pipe (`env \| awk`); nothing of the environment is ever assigned. Unreadable is still a STOP | `test_no_value_of_the_environment_is_printed_when_the_shell_traces` (a whole traced run of each script, and its control), `test_the_endpoint_check_reads_names_and_still_refuses`, and the same in zsh |
+| The CI deny must name `schedule/discharge-eval/*` | | Done in PR #11 | |
+| Tear-down's final image count | A block that prints a number for the reader to judge | The block counts what is left and ends in PASS or STOP; so does the copy to `retained/` | `test_the_runbooks_own_checks_judge_by_name_and_end_in_a_verdict` |
+| The lifecycle status poll | | `--no-paginate` on the status query only | The same test |
+| "Every alarm" follows the target | A count in a message that is not held to the template | 24 of the 26, in `deploy.sh` and the runbook's section 9 | `test_the_alarm_names_the_scripts_check_are_the_templates_own_and_24_follow_the_target` (template tests) |
+| `deploy.sh` names only the first drifted schedule | A loop that stops at its first finding | Both are read and every one out of step is named, before the change set and after the deploy | `test_deploy_names_every_live_schedule_that_is_out_of_step_not_only_the_first` |
+| ADR-011's claim about `schedules.sh`'s exit 0 | | Limited to `status`, `on` and `off` | Documents only |
+| `force-off` pins `GroupName` | Writing back an identifier the service returned | The name and the group written are the ones the script asked for | `test_force_off_writes_the_name_and_the_group_it_asked_for_not_the_ones_a_reply_carried` |
+| `force-off` can write back an older target definition | A read, then a write with no condition | The write is built from a read made just before it; the schedule is read again afterwards; a definition that moved at either point is said, with the schedule still switched off. **Narrowed, not closed**: `update-schedule` takes no condition. Closing it is condition 3 on slice 6 | `test_force_off_writes_from_the_read_made_just_before_the_write_and_says_if_it_moved`, `test_force_off_says_when_what_is_there_after_its_write_is_not_what_it_wrote` |
+
+From Codex's fourth re-check of PR #11 (27 Nov 2026):
+
+| Finding | What changed |
+|---|---|
+| The git rule's second check could print a false `0` | `CLAUDE.md` section (h): three steps. The base must be a commit; the named files must be exactly the ones changed; and a `git diff --quiet` over everything else, with the three protected folders excluded by name, must exit 0 |
+| "D2's assurance" (a finding label in that review, not ADR-011's section D2) | ADR-011 D4 and the runbook's "Known limits": a CI-scheduled task is counted, capped and reported only if it was started with the approved `scheduled` command and the alarms and the subscription are intact. "Cannot build" and "cannot change" are now statements about the CI role's direct grants; "and nothing else" now names the three denies |
+| The slice 6 conditions, where the operator reads them | ADR-011's sentence is narrowed: two of the failures need `ScheduleState = ENABLED`, two do not. The runbook lists the three directly above `schedules.sh on`, which is a block of its own |
+| A rejected change set's deletion | `discard` in both scripts reads the delete's status and says "It was deleted" or "ITS DELETION WAS TRIED AND COULD NOT BE CONFIRMED". `test_a_rejected_change_sets_deletion_is_said_to_be_tried_unless_it_was_made` |
+
+Also in that pull request, from the deploy day: no zsh block in the runbook holds a value to fill
+in, and zsh parses every block (`test_no_zsh_block_in_the_runbook_holds_a_value_to_fill_in_and_every_block_parses`);
+section 4 checks the newest `ci-cd.yml` run on `main` before the write and reads the parameter
+back after it; A1 reads the wall clock window both ways; and the release rule names its files,
+held by `test_the_release_rule_names_exactly_the_test_files_the_image_runs`.
+
+#### Still open
+
+- **The two conditions on slice 6** (`off` can roll back to `ENABLED`; a deploy in flight can
+  re-apply `ENABLED` after `force-off`), with the CI-role pull request: ADR-011, "The order of
+  work".
 - **For the next docs pull request: the KMS rotation wording** in ADR-011's Costs and
   `docs/COST.md` (when a rotated key version starts to be charged, and the cap).
+- **`task/ws7-setup-checks`**: the scripts for B0 to B6, C1 to C4 and R, by the author's rulings
+  of 26 and 28 Nov 2026 (B5 publishes `SpendGuardTrips` too and sends 23 emails; C2's one-off
+  schedule names Europe/Paris and copies the live check schedule's target; C3 is the one check
+  that can spend).
 
 ## Slice 3: the bucket's owner
 
@@ -2787,6 +2832,19 @@ PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider -q tests/test_eva
   model), to ADR-011's rules, and to 51,200 bytes.
 - `tests/test_eval_scripts.py`: the operator's scripts against stubs of `docker` and `aws` and a
   scratch repository. No test can reach a real `docker` or a real `aws`.
+  - **The locale** (28 Nov 2026). Every other test here runs the scripts with `LC_ALL=C`. These
+    run them in a UTF-8 locale, set each of the two ways a shell sets one (`LANG` alone, and
+    `LC_ALL` exported): a whole push, each pattern's refusal, a deploy, a switch on, and the
+    guard in bash and in zsh. **The control decides the skip**: the bare patterns must first give
+    the wrong answer in that shell and locale. On macOS's `/bin/bash` 3.2 they do, and the tests
+    run. On CI's bash 5 they do not, and those tests skip and say why.
+  - Statically: the locale line is the first statement of every executable script; no sourced
+    file runs a pattern at its top level; `guard.sh` has no range; and no zsh block in the runbook
+    has a range, a placeholder, or a locale-following tool without `LC_ALL=C` in front.
+  - The runbook: zsh parses every block; A1, A2, the tear-down and the `retained/` copy end in a
+    verdict; the subscription is confirmed from the command line and read back; the slice 6
+    conditions are directly above the command that switches on; and the release rule names
+    exactly the test files the image runs.
 
 - `tests/test_ws7_reserve.py`: the cited lines, the plan, the prices, the reservation against
   ADR-011's figures, the cost of a call, and the config loader. Each refusal has a partner that

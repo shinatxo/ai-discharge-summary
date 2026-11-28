@@ -72,11 +72,13 @@ Since the bill is ~99% Bedrock, every meaningful lever is about Bedrock tokens:
 At the floor (no canary, idle app) this deployment costs roughly the price of the KMS key
 (~£1/month). The cost *is* the assurance.
 
-## The eval stack (`discharge-eval`, ADR-011): designed, not deployed
+## The eval stack (`discharge-eval`, ADR-011): deployed 28 Nov 2026, estimates until there are actuals
 
-Added 26 Nov 2026 (WS7 slice 3). **These are estimates from ADR-011's Costs, not actuals: the
-stack is not deployed.** It is a separate stack, deployed by hand (`docs/WS7-RUNBOOK.md`), and
-none of it is in the table above. Converted at £0.80 to $1.
+Added 26 Nov 2026 (WS7 slice 3); the heading corrected 28 Nov 2026. **These are estimates from
+ADR-011's Costs, not actuals.** The stack was deployed by hand on 28 Nov 2026
+(`docs/WS7-RUNBOOK.md`, "The first deploy, 28 Nov 2026"), so its fixed cost has run since that
+day; no month of actuals exists yet. Both schedules are `DISABLED`, so there has been no model
+spend. It is a separate stack, and none of it is in the table above. Converted at £0.80 to $1.
 
 | Item | £/month | Basis |
 |---|---:|---|
@@ -94,7 +96,7 @@ none of it is in the table above. Converted at £0.80 to $1.
 - After tear-down the retained key keeps costing £0.80 a month until it is scheduled for
   deletion, and scheduling it makes the retained bucket unreadable (`docs/WS7-RUNBOOK.md`,
   section 10).
-- Replace this table with Cost Explorer actuals a month after the deploy. Use no Service filter
+- Replace this table with Cost Explorer actuals a month after the deploy, so from 28 Dec 2026. Use no Service filter
   for the model's cost: Anthropic models are billed under a service name of their own (ADR-011
   D7, point 4).
 

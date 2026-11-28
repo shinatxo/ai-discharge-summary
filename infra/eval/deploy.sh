@@ -29,7 +29,9 @@
 # THE TARGET IS KEPT TOO (the author's ruling, 26 Nov 2026). --target is for the first
 # deploy only. On an update the stack's Target is handed back unchanged, so a new
 # image after W11 cannot switch the pipeline back to v1. Only --change-target changes
-# it, and the script prints the old and the new value before you confirm.
+# it, and the script prints the old and the new value before you confirm. Both
+# schedules and 24 of the 26 alarms follow the target: the two scheduler alarms have
+# no Target dimension.
 #
 # The alert email comes from WS7_ALERT_EMAIL in the operator's environment. It is
 # never written to the repository. On an update, leave it unset to keep the address.
@@ -41,8 +43,14 @@
 # that this script STOPS: it chooses no bucket.
 
 set -u
+# THE C LOCALE, BEFORE ANY PATTERN (locale.sh says why). The call is checked: a
+# failed `.` does not stop bash, so a missing locale.sh is caught there.
+LC_ALL=C; export LC_ALL
 
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
+# shellcheck source=locale.sh
+. "$HERE/locale.sh"
+ws7_locale_selftest || { echo "STOP: this shell does not match patterns as this script needs (the C locale did not take, or infra/eval/locale.sh is missing). Nothing was done." >&2; exit 1; }
 # shellcheck source=guard.sh
 . "$HERE/guard.sh"
 TEMPLATE="$HERE/../eval-template.yaml"
@@ -110,6 +118,30 @@ else
   stop "the stack's state could not be read"
 fi
 
+# BOTH LIVE SCHEDULES ARE READ, AND EVERY ONE OUT OF STEP IS NAMED (Codex's re-check 2
+# of PR #11, finding 3). The class: a loop that stops at its first finding, so the
+# STOP names one schedule when two have drifted. Sets DRIFTED to a list such as
+# " discharge-eval-ws7-run is ENABLED, discharge-eval-ws7-check is ENABLED", or to
+# nothing. A schedule that cannot be read is a STOP of its own, at once.
+SCHEDULES="discharge-eval-ws7-run discharge-eval-ws7-check"
+read_live() {      # read_live <wanted state> <words that open a "could not be read" STOP> [say]
+  local name live
+  DRIFTED=""
+  for name in $SCHEDULES; do
+    if ! live=$(aws scheduler get-schedule --region "$WS7_REGION" \
+        --group-name "$WS7_SCHEDULE_GROUP" --name "$name" --query State --output text) \
+        || [ -z "$live" ]; then
+      stop "$2 $name could not be read"
+    fi
+    if [ "${3:-}" = say ]; then
+      echo "schedule $name is $live"
+    fi
+    if [ "$live" != "$1" ]; then
+      DRIFTED="$DRIFTED${DRIFTED:+,} $name is $live"
+    fi
+  done
+}
+
 stack_value() {   # stack_value <JMESPath under Stacks[0]>: prints it; fails if it cannot be read
   local value
   if ! value=$(cfn describe-stacks --stack-name "$WS7_STACK" --query "Stacks[0].$1" --output text) \
@@ -149,7 +181,7 @@ else
   if [ -n "$NEW_TARGET" ] && [ "$NEW_TARGET" != "$TARGET_NOW" ]; then
     WANT_TARGET="$NEW_TARGET"
     PARAMS=("ParameterKey=Target,ParameterValue=$NEW_TARGET")
-    echo "deploy: THE TARGET CHANGES from $TARGET_NOW to $NEW_TARGET (both schedules and every alarm follow it)"
+    echo "deploy: THE TARGET CHANGES from $TARGET_NOW to $NEW_TARGET (both schedules and 24 of the 26 alarms follow it; the two scheduler alarms have no target)"
   else
     WANT_TARGET="$TARGET_NOW"
     PARAMS=("ParameterKey=Target,UsePreviousValue=true")
@@ -165,16 +197,10 @@ else
   fi
   case "$DIGEST_NOW" in
     sha256:*)
-      for name in discharge-eval-ws7-run discharge-eval-ws7-check; do
-        if ! live=$(aws scheduler get-schedule --region "$WS7_REGION" \
-            --group-name "$WS7_SCHEDULE_GROUP" --name "$name" --query State --output text) \
-            || [ -z "$live" ]; then
-          stop "the live schedule $name could not be read"
-        fi
-        if [ "$live" != "$WANT_STATE" ]; then
-          stop "the live schedule $name is $live, and the stack's ScheduleState says $WANT_STATE. It was changed outside the stack. To switch every live eval schedule off first, enabling nothing: infra/eval/schedules.sh --account $ACCOUNT force-off"
-        fi
-      done ;;
+      read_live "$WANT_STATE" "the live schedule"
+      if [ -n "$DRIFTED" ]; then
+        stop "the stack's ScheduleState says $WANT_STATE, and not every live schedule does:$DRIFTED. Each was changed outside the stack. To switch every live eval schedule off first, enabling nothing: infra/eval/schedules.sh --account $ACCOUNT force-off"
+      fi ;;
     ''|None)         # no image yet, so the stack has no schedules
       # No script sets ScheduleState on such a stack: deploy.sh creates it DISABLED
       # and hands it back, and schedules.sh refuses a stack with no image.
@@ -212,9 +238,15 @@ cfn create-change-set --stack-name "$WS7_STACK" --change-set-name "$NAME" \
   --capabilities CAPABILITY_NAMED_IAM --parameters "${PARAMS[@]}" >/dev/null \
   || stop "the change set could not be created"
 
+# A CHANGE SET THIS SCRIPT REJECTS IS NOT EXECUTED; ITS DELETION IS TRIED (Codex's
+# re-check 4 of PR #11). The class: saying a thing was done when only the attempt was
+# made. The delete's own status is read, and the line says which it was.
 discard() {
-  cfn delete-change-set --stack-name "$WS7_STACK" --change-set-name "$NAME" >/dev/null 2>&1
-  echo "The change set was not executed." >&2
+  if cfn delete-change-set --stack-name "$WS7_STACK" --change-set-name "$NAME" >/dev/null 2>&1; then
+    echo "The change set was not executed. It was deleted." >&2
+  else
+    echo "The change set was not executed. ITS DELETION WAS TRIED AND COULD NOT BE CONFIRMED: $NAME may still be listed on $WS7_STACK. It changes nothing unless someone executes it. Delete it by hand." >&2
+  fi
 }
 
 if ! cfn wait change-set-create-complete --stack-name "$WS7_STACK" --change-set-name "$NAME"; then
@@ -293,17 +325,10 @@ cfn describe-stacks --stack-name "$WS7_STACK" --query 'Stacks[0].Outputs[].[Outp
 HAS_IMAGE="${DIGEST:-${DIGEST_NOW:-}}"
 case "$HAS_IMAGE" in
   sha256:*)
-    for name in discharge-eval-ws7-run discharge-eval-ws7-check; do
-      if ! live=$(aws scheduler get-schedule --region "$WS7_REGION" \
-          --group-name "$WS7_SCHEDULE_GROUP" --name "$name" --query State --output text) \
-          || [ -z "$live" ]; then
-        stop "the stack is deployed, but the live schedule $name could not be read"
-      fi
-      echo "schedule $name is $live"
-      if [ "$live" != "$WANT_STATE" ]; then
-        stop "the stack is deployed, but the live schedule $name is $live and the stack's ScheduleState says $WANT_STATE. To switch every live eval schedule off, enabling nothing: infra/eval/schedules.sh --account $ACCOUNT force-off"
-      fi
-    done
+    read_live "$WANT_STATE" "the stack is deployed, but the live schedule" say
+    if [ -n "$DRIFTED" ]; then
+      stop "the stack is deployed, but the live schedule state is not the stack's ScheduleState ($WANT_STATE):$DRIFTED. To switch every live eval schedule off, enabling nothing: infra/eval/schedules.sh --account $ACCOUNT force-off"
+    fi
     echo "deploy: done. The target is $WANT_TARGET. Both live schedules are $WANT_STATE." ;;
   *)
     echo "deploy: done. The target is $WANT_TARGET. There is no image yet, so there are no schedules." ;;

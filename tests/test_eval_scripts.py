@@ -164,14 +164,21 @@ class Bench:
                     "AWS_SHARED_CREDENTIALS_FILE": str(self.empty[1]),
                     "DOCKER_HOST": f"unix://{self.socket}"}
 
+    def environment(self, env: dict | None = None) -> dict:
+        """The bench's environment with `env` laid over it. A name given as None is
+        REMOVED: that is how a test runs a script with no LC_ALL at all."""
+        merged = {**self.env, **(env or {})}
+        return {name: value for name, value in merged.items() if value is not None}
+
     def run(self, script: str, argv: list, rules: list, stdin: str = "", env: dict | None = None,
-            allow_unplanned: bool = False):
+            allow_unplanned: bool = False, trace: bool = False):
         self.plan.write_text(json.dumps(rules))
         if self.log.exists():
             self.log.unlink()
-        done = subprocess.run(["/bin/bash", str(self.repo / "infra" / "eval" / script), *argv],
+        shell = ["/bin/bash", "-x"] if trace else ["/bin/bash"]
+        done = subprocess.run([*shell, str(self.repo / "infra" / "eval" / script), *argv],
                               input=stdin, capture_output=True, text=True, timeout=RUN_LIMIT_S,
-                              env={**self.env, **(env or {})}, cwd=str(self.tmp))
+                              env=self.environment(env), cwd=str(self.tmp))
         self.calls = [json.loads(line) for line in self.log.read_text().splitlines()] \
             if self.log.exists() else []
         if not allow_unplanned:
@@ -347,8 +354,8 @@ def test_the_scripts_call_docker_and_aws_by_name_only():
     assert paths_to("x=$(/usr/local/bin/docker ps); /opt/homebrew/bin/aws s3 ls; ./aws") == \
         ["/usr/local/bin/docker", "/opt/homebrew/bin/aws", "./aws"]                # the control
     scripts = sorted(SCRIPTS.glob("*.sh"))
-    assert [s.name for s in scripts] == ["check5.sh", "deploy.sh", "guard.sh", "push-image.sh",
-                                         "schedules.sh"]
+    assert [s.name for s in scripts] == ["check5.sh", "deploy.sh", "guard.sh", "locale.sh",
+                                         "push-image.sh", "schedules.sh"]
     for script in scripts:
         text = script.read_text()
         assert paths_to(text) == [], script.name
@@ -591,7 +598,7 @@ def _a_name_that_is_not_ascii(work: Path) -> None:
 
 @pytest.mark.parametrize("change, says", [
     (_a_link, "holds a link or an unusual file"),
-    (_an_export_ignore, "the export is missing a file of the commit"),
+    (_an_export_ignore, "the export's file names are not the commit's, byte for byte"),
     (_an_export_subst, "the export's bytes are not the commit's"),
     (_another_spelling, "a protected folder under another spelling"),
     (_a_name_that_is_not_ascii, "is not plain ASCII")])
@@ -610,19 +617,69 @@ def test_an_export_that_holds_a_file_the_commit_does_not_name_is_never_built(ben
     """The other direction: every file of the commit is there and right, and there is one
     more. `tar` is wrapped for this test only, to leave an extra file behind."""
     c = make_remote(bench)["tip"]
-    real_tar = shutil.which("tar")
-    wrapper = bench.bin / "tar"
-    wrapper.write_text(f"#!/bin/bash\n{real_tar} \"$@\" || exit 1\n"
-                       "for last; do :; done\necho extra > \"$last/src/not_in_the_commit.py\"\n")
-    wrapper.chmod(0o755)
+    wrapper = wrap_tar(bench, 'echo extra > "$last/src/not_in_the_commit.py"')
     done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c], push_rules(c))
     assert done.returncode == 1, done.stdout
+    assert "the export's file names are not the commit's, byte for byte" in done.stderr
     assert f"the export holds {len(IMAGE_FILES) + 1} files and the commit names {len(IMAGE_FILES)}" \
         in done.stderr
+    assert "> src/not_in_the_commit.py" in done.stderr                 # and the name is shown
     assert not bench.did("docker") and bench.left_behind() == []
     wrapper.unlink()
     done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c], push_rules(c))
     assert done.returncode == 0                                        # the partner
+
+
+def wrap_tar(bench: Bench, after: str) -> Path:
+    """`tar` wrapped for one test: the real tar unpacks, then `after` runs with "$last"
+    naming the export folder."""
+    wrapper = bench.bin / "tar"
+    wrapper.write_text(f"#!/bin/bash\n{shutil.which('tar')} \"$@\" || exit 1\n"
+                       f"for last; do :; done\n{after}\n")
+    wrapper.chmod(0o755)
+    return wrapper
+
+
+NAMES_DIFFER = "the export's file names are not the commit's, byte for byte"
+
+
+def test_an_export_that_spells_a_path_another_way_is_never_built(bench):
+    """The author's ruling, 26 Nov 2026 (a follow-up from Codex's review of PR #11; built
+    28 Nov). The class: a volume that ignores case answers for a path under another
+    spelling. Here the export holds src/APP.py where the commit names src/app.py.
+
+    On this Mac's volume "is src/app.py there?" is answered yes, its bytes hash to the
+    commit's blob and the count is right: WITHOUT the name comparison the image is
+    built. On a volume that keeps case the file is simply missing, and an older STOP
+    would catch it; so this test asserts the name comparison's OWN message, which
+    nothing else prints, and it fails on either kind of volume if that comparison is
+    removed. The comparison runs before any file is opened by name."""
+    c = make_remote(bench)["tip"]
+    wrapper = wrap_tar(bench, 'mv "$last/src/app.py" "$last/src/app.tmp" && mv "$last/src/app.tmp" "$last/src/APP.py"')
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c], push_rules(c))
+    assert done.returncode == 1, done.stdout
+    assert NAMES_DIFFER in done.stderr and "Nothing was pushed." in done.stderr
+    assert "< src/app.py" in done.stderr and "> src/APP.py" in done.stderr     # both spellings shown
+    assert "is not a plain file" not in done.stderr and "bytes are not the commit's" not in done.stderr
+    assert not bench.did("docker") and not bench.did("aws", "ecr") and bench.left_behind() == []
+    # No file of the export was hashed: the names are settled first.
+    assert not [g for g in bench.did("git") if "hash-object" in g["args"]]
+    script = (SCRIPTS / "push-image.sh").read_text()
+    assert script.index("cmp -s") < script.index("hash-object --no-filters")
+    wrapper.unlink()
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c], push_rules(c))
+    assert done.returncode == 0, done.stderr                           # the partner
+    assert [g for g in bench.did("git") if "hash-object" in g["args"]]
+
+
+def test_an_export_whose_file_is_a_link_is_never_built(bench):
+    """Every name is right and one of them is a link to another file of the export, so
+    its bytes would hash to a blob the commit does name. It is not a plain file."""
+    c = make_remote(bench)["tip"]
+    wrap_tar(bench, 'rm "$last/tests/test_x.py" && ln -s ../src/app.py "$last/tests/test_x.py"')
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c], push_rules(c))
+    assert done.returncode == 1 and "a file of the export is not a plain file: tests/test_x.py" in done.stderr
+    assert not bench.did("docker") and bench.left_behind() == []
 
 
 # Each check that must stop the push, by the answer that fails it.
@@ -989,6 +1046,55 @@ def test_deploy_stops_while_a_live_schedule_is_not_in_the_state_the_stack_says(b
         assert tells_to_switch_on(done.stderr) == []
 
 
+def test_deploy_names_every_live_schedule_that_is_out_of_step_not_only_the_first(bench):
+    """Codex's re-check 2 of PR #11, finding 3 (the author's ruling, 27 Nov 2026). The
+    class: a loop that stops at its first finding. With both schedules drifted, the
+    STOP before the change set and the one after the deploy each read BOTH and name
+    BOTH; the partner, one drifted, names one."""
+    both = {"run_state": {"out": "ENABLED\n"}, "check_state": {"out": "ENABLED\n"}}
+    done = bench.run("deploy.sh", LATER + ["--image-digest", IMAGE], deploy_rules(True, "DISABLED", **both),
+                     stdin=YES)
+    assert done.returncode == 1 and not bench.did("aws", *cfn("create-change-set"))
+    stop = one_line(done.stderr, "STOP: the stack's ScheduleState says DISABLED")
+    assert "discharge-eval-ws7-run is ENABLED, discharge-eval-ws7-check is ENABLED." in stop
+    assert bench.names().count("run_state") == 1 == bench.names().count("check_state")
+    assert tells_to_switch_on(done.stderr) == []
+    # After the deploy: both in step before it, both out of step when read again.
+    later = {name: {"seq": [{"out": "DISABLED\n"}, {"out": "ENABLED\n"}]} for name in both}
+    done = bench.run("deploy.sh", LATER + ["--image-digest", IMAGE], deploy_rules(True, "DISABLED", **later),
+                     stdin=YES)
+    assert done.returncode == 1 and bench.did("aws", *cfn("execute-change-set"))
+    stop = one_line(done.stderr, "STOP: the stack is deployed, but the live schedule state")
+    assert "discharge-eval-ws7-run is ENABLED, discharge-eval-ws7-check is ENABLED." in stop
+    assert "schedule discharge-eval-ws7-run is ENABLED\nschedule discharge-eval-ws7-check is ENABLED\n" \
+        in done.stdout
+    # The partner: one drifted, one named.
+    done = bench.run("deploy.sh", LATER + ["--image-digest", IMAGE],
+                     deploy_rules(True, "DISABLED", check_state={"out": "ENABLED\n"}), stdin=YES)
+    stop = one_line(done.stderr, "STOP: the stack's ScheduleState says DISABLED")
+    assert "ws7-check is ENABLED" in stop and "ws7-run is" not in stop
+
+
+@pytest.mark.parametrize("script, argv, rules, typed", [
+    ("deploy.sh", LATER, lambda **c: deploy_rules(True, **c), "no\n"),
+    ("schedules.sh", ["--account", ACCOUNT, "on"], lambda **c: schedule_rules("DISABLED", "ENABLED", **c), "no\n")])
+def test_a_rejected_change_sets_deletion_is_said_to_be_tried_unless_it_was_made(bench, script, argv,
+                                                                               rules, typed):
+    """Codex's re-check 4 of PR #11. The class: saying a thing was done when only the
+    attempt was made. A change set the operator does not confirm is never executed
+    either way; the line says "deleted" only when the delete succeeded."""
+    done = bench.run(script, argv, rules(), stdin=typed)
+    assert done.returncode == 1 and "not confirmed" in done.stderr
+    assert "The change set was not executed. It was deleted." in done.stderr
+    assert "COULD NOT BE CONFIRMED" not in done.stderr
+    done = bench.run(script, argv, rules(discard={"status": 255, "err": "AccessDenied\n"}), stdin=typed)
+    assert done.returncode == 1 and "not confirmed" in done.stderr
+    assert bench.did("aws", *cfn("delete-change-set")) and not bench.did("aws", *cfn("execute-change-set"))
+    said = one_line(done.stderr, "The change set was not executed.")
+    assert "ITS DELETION WAS TRIED AND COULD NOT BE CONFIRMED" in said and "It was deleted" not in said
+    assert "may still be listed on discharge-eval" in said and "Delete it by hand" in said
+
+
 @pytest.mark.parametrize("state, later, drifted", [
     ("DISABLED", {"run_state": "ENABLED"}, "discharge-eval-ws7-run is ENABLED"),
     ("DISABLED", {"check_state": "ENABLED"}, "discharge-eval-ws7-check is ENABLED"),
@@ -1134,6 +1240,26 @@ def test_a_template_over_the_inline_limit_stops_the_deploy_and_no_bucket_is_chos
 
 ALARMS = ["cloudwatch", "describe-alarms", "--region", REGION, "--alarm-name-prefix", "discharge-eval-",
           "--alarm-types", "MetricAlarm", "--query"]
+# The stack's alarms, by name, read from the template itself: what AWS would list.
+ALARM_NAMES = sorted(re.findall(r"^      AlarmName: (\S+)$",
+                                (ROOT / "infra" / "eval-template.yaml").read_text(), re.M))
+ADDRESS = "invented@example.invalid"
+SUB = f"{TOPIC}:11111111-2222-3333-4444-555555555555"          # an invented subscription
+EMAIL_QUERY = "Parameters[?ParameterKey=='AlertEmail'].ParameterValue | [0]"
+
+
+def listed(names) -> str:
+    """A list of names as the CLI's text output gives one: on a line, tabs between."""
+    return "\t".join(names) + "\n"
+
+
+def named(query: str) -> list:
+    return ALARMS + [f"MetricAlarms{query}.AlarmName", "--output", "text"]
+
+
+def attribute(name: str) -> list:
+    return ["sns", "get-subscription-attributes", "--region", REGION, "--subscription-arn", SUB,
+            "--query", f"Attributes.{name}", "--output", "text"]
 ONLY_SCHEDULES = ("length(Changes[?ResourceChange.ResourceType=='AWS::Scheduler::Schedule' && "
                   "ResourceChange.Action=='Modify' && (ResourceChange.LogicalResourceId=='RunSchedule' "
                   "|| ResourceChange.LogicalResourceId=='CheckSchedule')])")
@@ -1148,16 +1274,18 @@ def schedule_rules(now: str, after: str, /, **change) -> list:
              IMAGE),
         rule("topic", "aws", stack("Stacks[0].Outputs[?OutputKey=='AlertsTopicArn'].OutputValue | [0]"),
              TOPIC),
-        rule("alarms_total", "aws", ALARMS + ["length(MetricAlarms)", "--output", "text"], "26"),
-        rule("alarms_armed", "aws", ALARMS + ["length(MetricAlarms[?ActionsEnabled==`true`])",
-                                              "--output", "text"], "26"),
-        rule("alarms_wired", "aws", ALARMS + [
-            f"length(MetricAlarms[?length(AlarmActions)==`1` && AlarmActions[0]=='{TOPIC}'])",
-            "--output", "text"], "26"),
+        rule("alarms_named", "aws", named("[]"), listed(ALARM_NAMES)),
+        rule("alarms_armed", "aws", named("[?ActionsEnabled==`true`]"), listed(ALARM_NAMES)),
+        rule("alarms_wired", "aws", named(f"[?length(AlarmActions)==`1` && AlarmActions[0]=='{TOPIC}']"),
+             listed(ALARM_NAMES)),
+        rule("email", "aws", stack("Stacks[0]." + EMAIL_QUERY), ADDRESS),
         rule("subscribed", "aws", ["sns", "list-subscriptions-by-topic", "--region", REGION,
                                    "--topic-arn", TOPIC, "--query",
-                                   "length(Subscriptions[?Protocol=='email' && "
-                                   "starts_with(SubscriptionArn, 'arn:aws:sns:')])", "--output", "text"], "1"),
+                                   "Subscriptions[?Protocol=='email'].[SubscriptionArn,Endpoint]",
+                                   "--output", "text"], f"{SUB}\t{ADDRESS}"),
+        rule("pending", "aws", attribute("PendingConfirmation"), "false"),
+        rule("authenticated", "aws", attribute("ConfirmationWasAuthenticated"), "true"),
+        rule("filter", "aws", attribute("FilterPolicy"), "None"),
         rule("create_set", "aws", cfn("create-change-set", REST)),
         rule("wait_set", "aws", cfn("wait", "change-set-create-complete", *SET)),
         rule("set_all", "aws", cfn("describe-change-set", *SET, "--query", "length(Changes)",
@@ -1177,7 +1305,15 @@ def schedule_rules(now: str, after: str, /, **change) -> list:
 
 
 ON, OFF = ["--account", ACCOUNT, "on"], ["--account", ACCOUNT, "off"]
-ALARM_CHECKS = ["topic", "alarms_total", "alarms_armed", "alarms_wired", "subscribed"]
+ALARM_CHECKS = ["topic", "alarms_named", "alarms_armed", "alarms_wired", "email", "subscribed", "pending",
+                "authenticated", "filter"]
+ONE_ALARM = "discharge-eval-SpendGuardTrips"
+BY_HAND = "discharge-eval-MadeByHand"
+
+
+def without(name: str) -> list:
+    assert name in ALARM_NAMES
+    return [n for n in ALARM_NAMES if n != name]
 
 
 def test_switching_on_changes_one_parameter_after_every_alarm_is_shown_to_be_armed(bench):
@@ -1192,20 +1328,55 @@ def test_switching_on_changes_one_parameter_after_every_alarm_is_shown_to_be_arm
     made = bench.did("aws", *cfn("create-change-set"))[0]["args"]
     assert "--use-previous-template" in made and "--template-body" not in made
     assert done.stdout.splitlines()[-1] == "schedules: done. Both are ENABLED."
+    assert ("schedules: 26 alarms, each the template's by name, armed and wired to the eval topic; the "
+            "configured address is subscribed, confirmed with authentication, and unfiltered\n") in done.stdout
+    assert ADDRESS not in done.stdout + done.stderr                   # the address is never printed
+    assert len(ALARM_NAMES) == 26 == len(set(ALARM_NAMES))
 
 
 @pytest.mark.parametrize("change, says", [
-    ({"alarms_total": {"out": "25\n"}}, "the stack should have 26 alarms; 25 were found"),
-    ({"alarms_total": {"out": "27\n"}}, "the stack should have 26 alarms; 27 were found"),
-    ({"alarms_total": {"status": 255, "out": ""}}, "the alarms could not be read"),
-    ({"alarms_armed": {"out": "25\n"}}, "only 25 of 26 alarms have their actions on"),
-    ({"alarms_armed": {"out": "0\n"}}, "only 0 of 26 alarms have their actions on"),
-    ({"alarms_armed": {"out": ""}}, "the alarms could not be read"),
-    ({"alarms_wired": {"out": "25\n"}}, "only 25 of 26 alarms have the eval topic as their one action"),
+    # THE ALARMS, BY NAME. The third case is the one a count cannot see: 26 alarms under
+    # the prefix, one of the template's deleted and another made by hand.
+    ({"alarms_named": {"out": listed(without(ONE_ALARM))}}, f"Missing: {ONE_ALARM}. Not the template's:."),
+    ({"alarms_named": {"out": listed(ALARM_NAMES + [BY_HAND])}}, f"Missing:. Not the template's: {BY_HAND}."),
+    ({"alarms_named": {"out": listed(without(ONE_ALARM) + [BY_HAND])}},
+     f"Missing: {ONE_ALARM}. Not the template's: {BY_HAND}."),
+    ({"alarms_named": {"out": "None\n"}}, "the stack's alarms are not the 26 the template names"),
+    ({"alarms_named": {"out": ""}}, "the stack's alarms are not the 26 the template names"),
+    ({"alarms_named": {"status": 255, "out": ""}}, "the alarms could not be read"),
+    ({"alarms_armed": {"out": listed(without(ONE_ALARM))}},
+     f"these alarms do not have their actions on: {ONE_ALARM}. Run:"),
+    ({"alarms_armed": {"out": listed(without("discharge-eval-RunOk"))}},
+     "these alarms do not have their actions on: discharge-eval-RunOk. Run:"),
+    ({"alarms_armed": {"out": ""}}, "these alarms do not have their actions on: discharge-eval-RunOk "),
+    ({"alarms_armed": {"status": 255, "out": ""}}, "the alarms could not be read"),
+    ({"alarms_wired": {"out": listed(without(ONE_ALARM))}},
+     f"these alarms do not have the eval topic as their one action: {ONE_ALARM}."),
+    ({"alarms_wired": {"out": "None\n"}}, "do not have the eval topic as their one action: discharge-eval-"),
     ({"alarms_wired": {"status": 255, "out": ""}}, "the alarms could not be read"),
-    ({"subscribed": {"out": "0\n"}}, "no email subscription to the eval topic is confirmed"),
-    ({"subscribed": {"out": "None\n"}}, "no email subscription to the eval topic is confirmed"),
+    # SOMEONE IS LISTENING: the configured recipient, confirmed with authentication, unfiltered.
+    ({"email": {"out": "None\n"}}, "the stack has no AlertEmail"),
+    ({"email": {"out": "\n"}}, "the stack has no AlertEmail"),
+    ({"email": {"status": 255, "out": ""}}, "the stack's AlertEmail could not be read"),
+    ({"subscribed": {"out": "None\n"}}, "has 0 email subscription(s) for the stack's AlertEmail"),
+    # A confirmed subscription, for somebody else: the old check passed on this.
+    ({"subscribed": {"out": f"{SUB}\tsomeone-else@example.invalid\n"}}, "has 0 email subscription(s)"),
+    ({"subscribed": {"out": f"{SUB}\t{ADDRESS}\n{TOPIC}:6666\t{ADDRESS}\n"}}, "has 2 email subscription(s)"),
+    ({"subscribed": {"out": f"PendingConfirmation\t{ADDRESS}\n"}}, "is not confirmed"),
+    ({"subscribed": {"out": f"arn:aws:sns:{REGION}:{ACCOUNT}:another-topic:1111\t{ADDRESS}\n"}},
+     "is not confirmed"),
     ({"subscribed": {"status": 255, "out": ""}}, "subscriptions could not be read"),
+    ({"pending": {"out": "true\n"}}, "is not confirmed"),
+    ({"pending": {"out": ""}}, "the subscription's attributes could not be read"),
+    ({"pending": {"status": 255, "out": ""}}, "the subscription's attributes could not be read"),
+    # Confirmed through the email's link: anyone holding an alert email can remove it.
+    ({"authenticated": {"out": "false\n"}}, "was not confirmed with authentication"),
+    ({"authenticated": {"out": "None\n"}}, "was not confirmed with authentication"),
+    ({"authenticated": {"out": ""}}, "the subscription's attributes could not be read"),
+    ({"authenticated": {"status": 255, "out": ""}}, "the subscription's attributes could not be read"),
+    ({"filter": {"out": '{"severity":["high"]}\n'}}, "has a filter policy"),
+    ({"filter": {"out": "{}\n"}}, "has a filter policy"),
+    ({"filter": {"status": 255, "out": ""}}, "the subscription's attributes could not be read"),
     ({"topic": {"out": f"arn:aws:sns:{REGION}:{ACCOUNT}:discharge-audit-alerts\n"}},
      "not the one this script expects"),
     ({"topic": {"status": 255, "out": ""}}, "the eval topic's ARN could not be read"),
@@ -1213,10 +1384,14 @@ def test_switching_on_changes_one_parameter_after_every_alarm_is_shown_to_be_arm
     ({"digest": {"out": "None\n"}}, "the stack has no image yet")])
 def test_the_schedules_are_not_switched_on_while_any_alarm_is_silent_or_nobody_is_listening(
         bench, change, says):
-    """Ruling 3e. Every alarm's actions are on, each alarm's one action is the eval topic,
-    and an email subscription is confirmed, or no change set is even made."""
+    """Ruling 3e, and the rulings of 26 and 28 Nov 2026. The stack's alarms are the
+    template's 26 BY NAME, each with its actions on and the eval topic as its one
+    action; and the subscription for the stack's own AlertEmail is confirmed, WITH
+    AUTHENTICATION, and unfiltered. Otherwise no change set is even made. The address
+    is in no line the script prints."""
     done = bench.run("schedules.sh", ON, schedule_rules("DISABLED", "ENABLED", **change), stdin="ENABLE\n")
     assert done.returncode == 1 and says in done.stderr, done.stderr
+    assert ADDRESS not in done.stdout + done.stderr
     assert not bench.did("aws", *cfn("create-change-set")) and not bench.did("aws", *cfn("execute-change-set"))
 
 
@@ -1335,6 +1510,22 @@ def definition(name: str, state: str = "ENABLED") -> dict:
                        "Input": '{"containerOverrides":[{"name":"ws7","command":["python","x","<aws.scheduler.scheduled-time>"]}]}'}}
 
 
+def written_back(given: dict) -> dict:
+    """A schedule as it reads once force-off's write has landed: `given`, DISABLED, and
+    a later modification time."""
+    return dict(given, State="DISABLED", LastModificationDate="2026-12-02T09:00:00+00:00")
+
+
+def reads(name: str, before: dict | None = None, write: dict | None = None,
+          after: dict | None = None) -> dict:
+    """The three whole reads force-off makes of one schedule it writes, in order: before
+    the operator is asked, just before the write, and after it."""
+    before = before or definition(name)
+    write = write or before
+    after = after or written_back(write)
+    return {"seq": [{"out": json.dumps(each) + "\n"} for each in (before, write, after)]}
+
+
 def force_rules(stack_says: str, run: list, check: list, /, **change) -> list:
     """`run` and `check` are what each live schedule says, read by read."""
     def whole(name: str) -> list:
@@ -1343,8 +1534,8 @@ def force_rules(stack_says: str, run: list, check: list, /, **change) -> list:
     rules = [dict(r) for r in GUARD_RULES] + [
         rule("run_state", "aws", live_state(RUN), seq=[{"out": v + "\n"} for v in run]),
         rule("check_state", "aws", live_state(CHECK), seq=[{"out": v + "\n"} for v in check]),
-        rule("get_run", "aws", whole(RUN), json.dumps(definition(RUN))),
-        rule("get_check", "aws", whole(CHECK), json.dumps(definition(CHECK))),
+        rule("get_run", "aws", whole(RUN), **reads(RUN)),
+        rule("get_check", "aws", whole(CHECK), **reads(CHECK)),
         rule("update", "aws", ["scheduler", "update-schedule", "--region", REGION, "--cli-input-json", ANY],
              do="input"),
         rule("state_now", "aws", stack("Stacks[0]." + STATE_QUERY), stack_says),
@@ -1355,10 +1546,10 @@ def force_rules(stack_says: str, run: list, check: list, /, **change) -> list:
     return rules
 
 
-def as_written(name: str) -> dict:
+def as_written(name: str, given: dict | None = None) -> dict:
     """What force-off must write for `name`: the definition, the three fields the
     service sets and the empty ones left out, and State DISABLED. Nothing else differs."""
-    want = {k: v for k, v in definition(name).items()
+    want = {k: v for k, v in (given or definition(name)).items()
             if k not in ("Arn", "CreationDate", "LastModificationDate") and v is not None}
     return dict(want, State="DISABLED")
 
@@ -1371,8 +1562,11 @@ def test_force_off_disables_the_one_live_schedule_that_is_on_and_enables_nothing
     done = bench.run("schedules.sh", FORCE,
                      force_rules("DISABLED", ["DISABLED", "DISABLED"], ["ENABLED", "DISABLED"]), stdin=YES)
     assert done.returncode == 0, done.stderr
-    assert bench.names() == ["sts_account", "sts_arn", "run_state", "check_state", "get_check", "update",
-                             "run_state", "check_state", "state_now"]
+    # Three whole reads of the one it writes: before the operator is asked, just before
+    # the write, and after it.
+    assert bench.names() == ["sts_account", "sts_arn", "run_state", "check_state", "get_check",
+                             "get_check", "update", "get_check", "run_state", "check_state", "state_now"]
+    assert "WARNING" not in done.stderr
     written = [c["input"] for c in bench.did("aws", "scheduler", "update-schedule")]
     assert written == [as_written(CHECK)]
     assert written[0]["Target"] == definition(CHECK)["Target"]          # the task, the role, the input
@@ -1415,8 +1609,8 @@ def test_force_off_writes_nothing_unless_the_stack_name_is_typed(bench, typed):
     done = bench.run("schedules.sh", FORCE, force_rules("DISABLED", ["ENABLED"], ["ENABLED"]), stdin=typed)
     assert done.returncode == 1 and "not confirmed. Nothing was changed." in done.stderr
     assert not bench.did("aws", "scheduler", "update-schedule")
-    assert not bench.did("aws", "scheduler", "get-schedule", "--region", REGION, "--group-name",
-                         "discharge-eval", "--name", RUN, "--output")
+    # Each was read whole once, before the question, and not again.
+    assert bench.names().count("get_run") == 1 == bench.names().count("get_check")
 
 
 @pytest.mark.parametrize("env, change, account", [
@@ -1434,11 +1628,21 @@ def test_force_off_is_behind_the_guard(bench, env, change, account):
 @pytest.mark.parametrize("change, says", [
     ({"run_state": {"seq": [{"status": 255, "out": ""}]}}, "could not be read. Nothing was changed."),
     ({"run_state": {"seq": [{"out": "PAUSED\n"}]}}, "neither ENABLED nor DISABLED. Nothing was changed."),
-    ({"get_run": {"status": 255, "out": ""}}, "could not be read. It was not changed."),
-    ({"get_run": {"out": "not json\n"}}, "could not be copied. It was not changed."),
+    # The whole read made before the operator is asked.
+    ({"get_run": {"seq": [{"status": 255, "out": ""}]}}, "could not be read. Nothing was changed."),
+    ({"get_run": {"seq": [{"out": "not json\n"}, {"out": json.dumps(definition(RUN))}]}},
+     "could not be copied. It was not changed."),
+    # The whole read made just before the write.
+    ({"get_run": {"seq": [{"out": json.dumps(definition(RUN))}, {"status": 255, "out": ""}]}},
+     "could not be read. It was not changed."),
+    ({"get_run": {"seq": [{"out": json.dumps(definition(RUN))}, {"out": "not json\n"}]}},
+     "could not be copied. It was not changed."),
     # The whole definition says something else than the state that was read: not written.
-    ({"get_run": {"out": json.dumps(definition(RUN, "DISABLED"))}}, "could not be copied. It was not changed."),
-    ({"get_run": {"out": json.dumps(definition(CHECK))}}, "could not be copied. It was not changed."),
+    ({"get_run": {"seq": [{"out": json.dumps(definition(RUN))},
+                          {"out": json.dumps(definition(RUN, "DISABLED"))}]}},
+     "could not be copied. It was not changed."),
+    ({"get_run": {"seq": [{"out": json.dumps(definition(RUN))}, {"out": json.dumps(definition(CHECK))}]}},
+     "could not be copied. It was not changed."),
     ({"update": {"status": 255}}, "could not be written")])
 def test_force_off_stops_at_the_first_thing_it_cannot_read_or_write(bench, change, says):
     done = bench.run("schedules.sh", FORCE,
@@ -1446,6 +1650,71 @@ def test_force_off_stops_at_the_first_thing_it_cannot_read_or_write(bench, chang
     assert done.returncode == 1 and says in done.stderr, done.stderr
     if "update" not in change:
         assert not bench.did("aws", "scheduler", "update-schedule")
+
+
+def moved_target(name: str, revision: int) -> dict:
+    """The schedule with another task definition revision, as a stack update leaves it."""
+    given = definition(name)
+    target = dict(given["Target"], EcsParameters=dict(
+        given["Target"]["EcsParameters"],
+        TaskDefinitionArn=f"arn:invented:task-definition/discharge-eval-ws7:{revision}"))
+    return dict(given, Target=target, LastModificationDate=f"2026-12-01T09:0{revision}:00+00:00")
+
+
+def test_force_off_writes_from_the_read_made_just_before_the_write_and_says_if_it_moved(bench):
+    """The author's rulings, 27 and 28 Nov 2026. The class: a read, then a write with no
+    condition. A stack update that lands between force-off's first read and its write
+    changes the schedule's target; a write built from the first read would undo it.
+    So the write is built from a read made JUST BEFORE it, and a definition that
+    differs between the two reads is said, with the schedule still switched off."""
+    newer = moved_target(RUN, 4)
+    done = bench.run("schedules.sh", FORCE,
+                     force_rules("DISABLED", ["ENABLED", "DISABLED"], ["DISABLED"],
+                                 get_run=reads(RUN, write=newer)), stdin=YES)
+    assert done.returncode == 0, done.stderr
+    written = [c["input"] for c in bench.did("aws", "scheduler", "update-schedule")]
+    assert written == [as_written(RUN, newer)] and written != [as_written(RUN)]
+    assert written[0]["Target"]["EcsParameters"]["TaskDefinitionArn"].endswith(":4")
+    warned = one_line(done.stderr, "WARNING: a definition changed while this script ran:")
+    assert warned.endswith(f": {RUN}(before-the-write).")
+    assert "re-apply the" in done.stderr and "infra/eval/deploy.sh" in done.stderr
+    assert "force-off: both live eval schedules are DISABLED." in done.stdout
+    assert tells_to_switch_on(done.stdout + done.stderr) == []
+
+
+@pytest.mark.parametrize("after, label", [
+    (written_back(moved_target(RUN, 5)), "after-the-write"),
+    ({"status": 255, "out": ""}, "could-not-be-read-after-the-write"),
+    ({"out": "not json\n"}, "after-the-write")])
+def test_force_off_says_when_what_is_there_after_its_write_is_not_what_it_wrote(bench, after, label):
+    """The other side of the same gap: another writer after this one. The State is judged
+    from its own read (both DISABLED here); the definition having moved is said."""
+    seq = reads(RUN)["seq"][:2] + [after if "out" in after or "status" in after
+                                   else {"out": json.dumps(after) + "\n"}]
+    done = bench.run("schedules.sh", FORCE,
+                     force_rules("DISABLED", ["ENABLED", "DISABLED"], ["DISABLED"], get_run={"seq": seq}),
+                     stdin=YES)
+    assert done.returncode == 0, done.stderr
+    warned = one_line(done.stderr, "WARNING: a definition changed while this script ran:")
+    assert warned.endswith(f": {RUN}({label}).")
+    assert [c["input"] for c in bench.did("aws", "scheduler", "update-schedule")] == [as_written(RUN)]
+
+
+def test_force_off_writes_the_name_and_the_group_it_asked_for_not_the_ones_a_reply_carried(bench):
+    """The author's ruling, 27 Nov 2026. The class: writing back an identifier the service
+    returned. A reply that carries another group is written to the group this script
+    asked for; a reply that carries another NAME is not copied at all (above)."""
+    elsewhere = dict(definition(RUN), GroupName="another-group")
+    done = bench.run("schedules.sh", FORCE,
+                     force_rules("DISABLED", ["ENABLED", "DISABLED"], ["DISABLED"],
+                                 get_run=reads(RUN, before=elsewhere, after=written_back(definition(RUN)))),
+                     stdin=YES)
+    assert done.returncode == 0, done.stderr
+    written = [c["input"] for c in bench.did("aws", "scheduler", "update-schedule")]
+    assert written == [as_written(RUN)]
+    assert written[0]["GroupName"] == "discharge-eval" and written[0]["Name"] == RUN
+    script = (SCRIPTS / "schedules.sh").read_text()
+    assert 'want["Name"], want["GroupName"] = sys.argv[3], sys.argv[4]\n' in script
 
 
 @pytest.mark.parametrize("change", [{"run_state": {"status": 255, "out": ""}},
@@ -1495,6 +1764,385 @@ def test_every_aws_call_is_made_with_configured_endpoints_ignored(bench, script)
     assert [c["ignores_endpoints"] for c in calls] == ["true"] * len(calls)
 
 
+# ===================================================== docker's own output ==
+
+DOCKERS_DIGEST = "sha256:" + "ef" * 32
+
+
+def test_what_docker_push_prints_is_never_shown_as_a_result(bench):
+    """The author's ruling, 26 Nov 2026 (a follow-up from Codex's review of PR #11). The
+    class: output that looks like a result before the script has given its verdict.
+    `docker push` prints a digest, and the comparison with the image ID comes after.
+    On a success none of Docker's lines is shown; when ECR's digest is not the image
+    ID, none either; on a failure the last lines are shown, each marked."""
+    c = make_remote(bench)["tip"]
+    noise = f"The push refers to repository [{URI}]\nlatest: digest: {DOCKERS_DIGEST} size: 1234\n"
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c], push_rules(c, push={"out": noise}))
+    assert done.returncode == 0, done.stderr
+    assert DOCKERS_DIGEST not in done.stdout + done.stderr and "The push refers" not in done.stdout
+    assert [line for line in done.stdout.splitlines() if line.startswith("digest ")] == \
+        [f"digest {IMAGE}   (the ImageDigest for infra/eval/deploy.sh)"]
+    assert "NOTHING DOCKER PRINTS IS A RESULT" in done.stdout
+    assert done.stdout.index("NOTHING DOCKER PRINTS IS A RESULT") < done.stdout.index("push: built image")
+
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c],
+                     push_rules(c, push={"out": noise}, pushed={"out": DOCKERS_DIGEST + "\n"}))
+    assert done.returncode == 1 and "DO NOT DEPLOY IT" in done.stderr
+    assert DOCKERS_DIGEST not in done.stdout + done.stderr           # not Docker's, and not ECR's
+
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c],
+                     push_rules(c, push={"out": noise, "status": 1}))
+    assert done.returncode == 1 and "the push failed" in done.stderr and "PUSHED" not in done.stdout
+    shown = [line for line in (done.stdout + done.stderr).splitlines() if DOCKERS_DIGEST in line]
+    assert shown == [f"docker: latest: digest: {DOCKERS_DIGEST} size: 1234"]
+    assert done.stderr.index("NOT A RESULT") < done.stderr.index(shown[0])
+    script = (SCRIPTS / "push-image.sh").read_text()
+    assert 'docker push "$URI:$TAG" >"$PUSH_OUT" 2>&1' in script and script.count('docker push "') == 1
+
+
+# ============================================================ shell tracing ==
+
+SENTINEL = "SENTINEL-" + "7" * 30
+SECRETS = {"AWS_SECRET_ACCESS_KEY": SENTINEL, "AWS_SESSION_TOKEN": SENTINEL + "-token",
+           "SOMETHING_ELSE_PRIVATE": "a first line\n" + SENTINEL + " on a second line"}
+
+
+@pytest.mark.parametrize("script", ["push-image.sh", "deploy.sh", "schedules.sh"])
+def test_no_value_of_the_environment_is_printed_when_the_shell_traces(bench, script):
+    """Codex's re-check of PR #11 (26 Nov 2026). The class: a secret held in a shell
+    variable. With tracing on, bash prints every assignment with its value, and the
+    guard used to read `all=$(env)`: every exported value, credentials included. Now
+    it reads the variables' NAMES, inside a pipe, and nothing of the environment is
+    ever assigned. A whole run of each script, traced, with a sentinel in three
+    variables (one of them on the second line of a value): it is in no line.
+
+    The control is the old form, in the same shell and the same environment."""
+    old = subprocess.run(["/bin/bash", "-x", "-c", "all=$(env); : read"], capture_output=True, text=True,
+                         env=bench.environment(SECRETS))
+    assert SENTINEL in old.stderr                                      # the control: it WAS printed
+    if script == "push-image.sh":
+        c = make_remote(bench)["tip"]
+        done = bench.run(script, ["--account", ACCOUNT, "--commit", c], push_rules(c), env=SECRETS, trace=True)
+    elif script == "deploy.sh":
+        done = bench.run(script, LATER + ["--image-digest", IMAGE], deploy_rules(True), stdin=YES,
+                         env=SECRETS, trace=True)
+    else:
+        done = bench.run(script, ON, schedule_rules("DISABLED", "ENABLED"), stdin="ENABLE\n",
+                         env=SECRETS, trace=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "+ env\n" in done.stderr and "++ aws sts get-caller-identity" in done.stderr   # it did trace
+    assert SENTINEL not in done.stdout + done.stderr
+    guard = (SCRIPTS / "guard.sh").read_text()
+    code = "\n".join(line for line in guard.splitlines() if not line.lstrip().startswith("#"))
+    assert "$(env)" not in code and "`env`" not in code and "printenv" not in code
+    assert code.count("env |") == 1
+
+
+@pytest.mark.parametrize("change, says", [
+    ({"AWS_ENDPOINT_URL_STS": "x"}, "AWS_ENDPOINT_URL... is set"),
+    # A line of a value that itself begins with the name: a STOP too. It fails closed.
+    ({"NOTE": "first\nAWS_ENDPOINT_URL_looks_like_a_name"}, "AWS_ENDPOINT_URL... is set")])
+def test_the_endpoint_check_reads_names_and_still_refuses(bench, change, says):
+    done = bench.run("schedules.sh", ["--account", ACCOUNT, "status"],
+                     schedule_rules("DISABLED", "DISABLED"), env=change)
+    assert done.returncode == 1 and says in done.stderr and not bench.did("aws")
+    # The environment cannot be listed (no `env` or `awk` to be found): a STOP, not a pass.
+    empty = bench.tmp / "no-tools"
+    empty.mkdir(exist_ok=True)
+    for tool in ("dirname", "sort"):                  # what the script needs before the guard
+        os.symlink(shutil.which(tool), empty / tool)
+    done = bench.run("schedules.sh", ["--account", ACCOUNT, "status"],
+                     schedule_rules("DISABLED", "DISABLED"), env={"PATH": f"{bench.bin}:{empty}"})
+    assert done.returncode == 1 and "the environment could not be read. Nothing was done." in done.stderr
+    assert not bench.did("aws")
+
+
+# ================================================================ the locale ==
+#
+# THE CLASS (found on the deploy day, 28 Nov 2026): any pattern, length or tool whose
+# answer depends on the caller's locale. In a UTF-8 locale, bash 3.2 (macOS's /bin/bash)
+# compares a bracket range by collation order. Every other test in this file runs the
+# scripts with LC_ALL=C, as CI does, so none of them could see it. The tests below run
+# them in the operator's own kind of locale.
+
+EXECUTABLES = ("deploy.sh", "push-image.sh", "schedules.sh")
+SOURCED = ("check5.sh", "guard.sh", "locale.sh")
+LOCALE_LINE = "LC_ALL=C; export LC_ALL"
+SELFTEST_STOP = "STOP: this shell does not match patterns as this script needs"
+# A range inside a pattern's brackets: `[0-9]`, `[!\ -~]`. Not a test's brackets, `[ a -eq b ]`.
+A_RANGE = re.compile(r"\[(?! )!?[^\]\n\[]*[^\]\n\[!]-[^\]\n\[]+\]")
+BARE_PATTERNS = """
+plain() { case "$1" in *[!\\ -~]*) echo "not-plain" ;; *) echo "plain" ;; esac; }
+hex() { case "$1" in ""|*[!0-9a-f]*) echo "not-hex" ;; *) echo "hex" ;; esac; }
+plain "tests/test_eval_scripts.py"; plain 'a$1'; hex "ABCDE"; hex "abcdef0123456789"
+"""
+NOT_SHOWN_HERE = ("this /bin/bash compares a bracket range by code point in a UTF-8 locale, as bash 5 "
+                  "does, so the hazard cannot be shown here. It is shown on macOS's /bin/bash 3.2, "
+                  "which is where the scripts are run.")
+
+
+def code_lines(text: str) -> list:
+    return [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+
+
+def utf8_locale() -> str | None:
+    listed = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+    return next((name for name in ("en_GB.UTF-8", "en_US.UTF-8", "C.UTF-8") if name in listed), None)
+
+
+CALLERS = {"LANG alone": lambda name: {"LC_ALL": None, "LANG": name},
+           "LC_ALL exported": lambda name: {"LC_ALL": name, "LANG": name}}
+
+
+@pytest.fixture(params=list(CALLERS))
+def utf8(request, bench) -> dict:
+    """The caller's environment in a UTF-8 locale, set each of the two ways a shell sets
+    one. THE CONTROL DECIDES THE SKIP: the bare patterns must first give the wrong
+    answer in this shell and this locale. Where they do not, there is nothing to show."""
+    name = utf8_locale()
+    if name is None:
+        pytest.skip("no UTF-8 locale is installed here")
+    env = CALLERS[request.param](name)
+    bare = subprocess.run(["/bin/bash", "-c", BARE_PATTERNS], capture_output=True, text=True,
+                          env=bench.environment(env))
+    if bare.stdout.split() != ["not-plain", "not-plain", "hex", "hex"]:
+        pytest.skip(NOT_SHOWN_HERE)
+    return env
+
+
+def test_the_range_detector_finds_a_range_and_only_a_range():
+    """The control for the static tests below."""
+    for held in ("''|*[!0-9]*) x ;;", r"*[!\ -~]*|\"*)", "[0-9a-f]) return 1 ;;", "*[0-9]\\ passed*) ;;"):
+        assert A_RANGE.search(held), held
+    for free in ('[ "$found" -eq 3 ]', "''|*[!0123456789]*) x ;;", "[Rr][Uu][Nn][Ss])",
+                 '"${PARAMS[@]}"', '[ -n "${3:-}" ]', "grep '^[<>]'"):
+        assert not A_RANGE.search(free), free
+
+
+def test_every_executable_script_sets_the_c_locale_before_anything_else():
+    """The fix, held statically. In each executable script the first statement after
+    `set -u` is the C locale, assigned AND exported; then the self-test is sourced
+    and CALLED, with the call checked; and nothing but an assignment comes between.
+    So no pattern of the script's own, and no tool it starts, runs in the caller's
+    locale. No script sets any other locale variable."""
+    scripts = sorted(SCRIPTS.glob("*.sh"))
+    assert sorted(s.name for s in scripts if os.access(s, os.X_OK)) == sorted(EXECUTABLES)
+    assert sorted(s.name for s in scripts if not os.access(s, os.X_OK)) == sorted(SOURCED)
+    for name in EXECUTABLES:
+        code = code_lines((SCRIPTS / name).read_text())
+        assert code[:2] == ["set -u", LOCALE_LINE], (name, code[:3])
+        called = [i for i, line in enumerate(code) if line.startswith("ws7_locale_selftest || {")]
+        assert len(called) == 1 and code[called[0]].rstrip().endswith("exit 1; }"), name
+        assert SELFTEST_STOP in code[called[0]] and ">&2" in code[called[0]]
+        between = code[2:called[0]]
+        assert between[-1] == '. "$HERE/locale.sh"', (name, between)
+        for line in between[:-1]:
+            assert re.fullmatch(r"[A-Z_]+=\S.*", line) and not A_RANGE.search(line), (name, line)
+        assert not any(A_RANGE.search(line) for line in code[:called[0]]), name
+        assert "\n".join(code).count(LOCALE_LINE) == 1
+        others = re.findall(r"\b(LANG|LANGUAGE|LC_[A-Z]+)=(\S*)", "\n".join(code))
+        # push-image.sh gives git the same locale by name, inside `env -i`.
+        assert others == [("LC_ALL", "C;")] + ([("LC_ALL", "C")] if name == "push-image.sh" else []), name
+
+
+def test_a_sourced_file_runs_no_pattern_of_its_own_and_the_guard_has_no_range_at_all():
+    """A sourced file is read before or after the locale line, and guard.sh is also
+    sourced into the operator's zsh, whose locale it must not change. So: no sourced
+    file does anything at its top level but assign and define; and guard.sh, which
+    runs in a locale it did not choose, has NO RANGE in any pattern: its digits are
+    written out. (locale.sh and check5.sh hold ranges inside functions that are
+    called only after the C locale is set: check 5's own script sets it itself.)"""
+    for name in SOURCED:
+        text = (SCRIPTS / name).read_text()
+        body = re.sub(r"^CHECK5_SCRIPT='[^']*'$", "CHECK5_SCRIPT=text", text, flags=re.M)
+        body = re.sub(r'^([A-Z0-9_]+)="[^"]*"$', r"\1=text", body, flags=re.M)
+        depth, top = 0, []
+        for line in code_lines(body):
+            if depth == 0 and re.fullmatch(r"[a-z0-9_]+\(\) \{.*", line):
+                depth = 1
+                continue
+            if depth and line == "}":
+                depth = 0
+                continue
+            if depth == 0:
+                top.append(line)
+        assert all(re.fullmatch(r"[A-Z0-9_]+=\S*", line) for line in top), (name, top)
+        assert bool(top) is (name != "locale.sh"), (name, top)
+    guard = "\n".join(code_lines((SCRIPTS / "guard.sh").read_text()))
+    assert A_RANGE.findall(guard) == []
+    assert "''|*[!0123456789]*) echo" in guard
+    assert "LC_ALL=C awk" in guard and not re.search(r"^\s*(export )?(LC_ALL|LANG)=", guard, re.M)
+    # Every range in the folder, by file: none where the locale is not the script's own.
+    ranged = {s.name for s in SCRIPTS.glob("*.sh") if A_RANGE.search("\n".join(code_lines(s.read_text())))}
+    assert ranged == {"check5.sh", "deploy.sh", "locale.sh", "push-image.sh"}
+    check5 = (SCRIPTS / "check5.sh").read_text()
+    assert check5.index("LC_ALL=C; export LC_ALL") < check5.index("plain() {")
+
+
+@pytest.mark.parametrize("script, argv", [
+    ("push-image.sh", ["--check-only", "--commit", "0" * 40]),
+    ("deploy.sh", LATER), ("schedules.sh", ["--account", ACCOUNT, "status"])])
+def test_a_script_stops_at_once_when_the_self_test_cannot_be_run(bench, script, argv):
+    """In bash a failed `.` does not stop a script. So it is the CALL that is checked:
+    with locale.sh missing the function is not found, the call fails, and the script
+    stops before its first pattern and before any call to anything."""
+    (bench.repo / "infra" / "eval" / "locale.sh").unlink()
+    done = bench.run(script, argv, [], allow_unplanned=True)
+    assert done.returncode == 1 and SELFTEST_STOP in done.stderr, done.stderr
+    assert "Nothing was done." in done.stderr and bench.calls == []
+
+
+def test_what_bash_does_with_a_range_in_a_utf8_locale_and_what_the_scripts_line_changes(utf8, bench):
+    """The control for the whole section, and the probe of the deploy day. In this shell
+    and this locale the bare patterns are WRONG: a plain path "is not plain ASCII"
+    (rehearsal 1's false STOP), and upper-case A to E "is lower-case hex". With the
+    scripts' own first line in front, in the SAME shell, they are right. So the form
+    chosen changes the shell's own matching. Setting LC_COLLATE or LANG instead does
+    not, when the caller exports LC_ALL."""
+    env = bench.environment(utf8)
+
+    def answers(first_line: str) -> list:
+        done = subprocess.run(["/bin/bash", "-c", first_line + BARE_PATTERNS], capture_output=True,
+                              text=True, env=env)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.split()
+    assert answers("") == ["not-plain", "not-plain", "hex", "hex"]              # wrong, twice over
+    assert answers(LOCALE_LINE) == ["plain", "plain", "not-hex", "hex"]         # right
+    if utf8.get("LC_ALL"):                                                      # the caller exports LC_ALL
+        assert answers("LC_COLLATE=C; LANG=C; export LC_COLLATE LANG") == ["not-plain", "not-plain", "hex", "hex"]
+    # And every child gets the same locale.
+    child = subprocess.run(["/bin/bash", "-c", LOCALE_LINE + "\nenv | grep '^LC_ALL='"], capture_output=True,
+                           text=True, env=env)
+    assert child.stdout.split() == ["LC_ALL=C"]
+    selftest = (SCRIPTS / "locale.sh").read_text()
+    for first_line, status in (("", 1), (LOCALE_LINE, 0)):
+        done = subprocess.run(["/bin/bash", "-c", first_line + "\n" + selftest + "\nws7_locale_selftest"],
+                              capture_output=True, text=True, env=env)
+        assert done.returncode == status, (first_line, done.stderr)
+
+
+def test_a_push_passes_in_a_utf8_locale(utf8, bench):
+    """Rehearsal 1 of the deploy day, put right: the same push, in the operator's own
+    kind of locale, with no LC_ALL=C in front. Every tracked path is exported."""
+    c = make_remote(bench)["tip"]
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", c], push_rules(c), env=utf8)
+    assert done.returncode == 0, done.stderr
+    assert bench.did("docker", "build")[0]["context"] == IMAGE_FILES
+    assert done.stdout.splitlines()[-1] == f"digest {IMAGE}   (the ImageDigest for infra/eval/deploy.sh)"
+    # git is given the C locale by name, and so is every other child.
+    assert all("LC_ALL" in call["environment"] for call in bench.did("git"))
+
+
+PUSH_IN_UTF8 = {
+    # line 75: an upper-case commit. Bare, the range takes A to E and the script goes on.
+    "an upper-case commit": (lambda made: "ABCDE" * 8, {}, None, "--commit must be the full 40-character commit"),
+    # line 157: a name that is not plain ASCII is still refused.
+    "a path that is not ascii": (lambda made: made["tip"], {}, _a_name_that_is_not_ascii, "is not plain ASCII"),
+    # line 224: an image ID in upper-case hex.
+    "an upper-case image id": (lambda made: made["tip"],
+                               {"inspect_local": {"out": "sha256:" + "ABCDE" * 12 + "ABCD\n"}}, None,
+                               "is not a sha256 digest"),
+    # line 246: a summary with no count of passes.
+    "no count of passes": (lambda made: made["tip"], {"tests": {"out": "no tests ran in 0.01s\n"}}, None,
+                           "check 3"),
+}
+
+
+@pytest.mark.parametrize("case", list(PUSH_IN_UTF8))
+def test_each_pattern_of_the_push_script_refuses_in_a_utf8_locale_what_it_refuses_in_c(utf8, bench, case):
+    commit, change, tree, says = PUSH_IN_UTF8[case]
+    made = make_remote(bench, tree)
+    done = bench.run("push-image.sh", ["--account", ACCOUNT, "--commit", commit(made)],
+                     push_rules(made["tip"], **change), env=utf8)
+    assert done.returncode == 1 and says in done.stderr, done.stderr
+    nothing_reached_the_registry(bench)
+    if case == "an upper-case commit":
+        assert bench.calls == []                                      # refused before anything
+
+
+def test_deploy_and_schedules_judge_their_values_in_a_utf8_locale_as_in_c(utf8, bench):
+    """deploy.sh lines 81 and 258, the guard's line 29, and a whole switch on."""
+    done = bench.run("deploy.sh", LATER + ["--image-digest", "sha256:" + "ABCDE" * 12 + "ABCD"],
+                     deploy_rules(True), stdin=YES, env=utf8)
+    assert done.returncode == 1 and "--image-digest must be sha256: and 64 hex characters" in done.stderr
+    assert bench.calls == []
+    done = bench.run("deploy.sh", LATER + ["--image-digest", IMAGE],
+                     deploy_rules(True, set_created={"out": "٣\n"}), stdin=YES, env=utf8)
+    assert done.returncode == 1 and "new schedules could not be read" in done.stderr
+    done = bench.run("deploy.sh", LATER + ["--image-digest", IMAGE], deploy_rules(True), stdin=YES, env=utf8)
+    assert done.returncode == 0, done.stderr
+    for account in ("00000000000٣", "１２３４５６７８９０１２", "00000000000²"):
+        done = bench.run("schedules.sh", ["--account", account, "status"],
+                         schedule_rules("DISABLED", "DISABLED"), env=utf8)
+        assert done.returncode == 1 and "give the 12-digit AWS account" in done.stderr and not bench.did("aws")
+    done = bench.run("schedules.sh", ON, schedule_rules("DISABLED", "ENABLED"), stdin="ENABLE\n", env=utf8)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("script, argv", [
+    ("push-image.sh", ["--check-only", "--commit", "0" * 40]),
+    ("deploy.sh", LATER), ("schedules.sh", ["--account", ACCOUNT, "status"])])
+def test_the_self_test_stops_a_script_whose_locale_did_not_take(utf8, bench, script, argv):
+    """The self-test's own control. A copy of the script WITHOUT its locale line, in a
+    UTF-8 locale: the self-test fails, and the script stops before its first pattern
+    and before any call. With the line, the same script in the same locale goes on."""
+    path = bench.repo / "infra" / "eval" / script
+    whole = path.read_text()
+    assert whole.count(LOCALE_LINE + "\n") == 1
+    path.write_text(whole.replace(LOCALE_LINE + "\n", ""))
+    done = bench.run(script, argv, [], env=utf8, allow_unplanned=True)
+    assert done.returncode == 1 and SELFTEST_STOP in done.stderr and bench.calls == []
+    path.write_text(whole)
+    done = bench.run(script, argv, [], env=utf8, allow_unplanned=True)
+    assert SELFTEST_STOP not in done.stderr and bench.calls                    # it went on, to its first call
+
+
+# --------------------------------------------------------- the guard, in zsh
+
+def zsh_guard(bench: Bench, account: str, env: dict | None = None, trace: bool = False):
+    """`ws7_guard` as a runbook block calls it: sourced into zsh, with the stubs first
+    on PATH. Prints the function's status, and the shell's locale variables after it."""
+    zsh = shutil.which("zsh")
+    if zsh is None:
+        pytest.skip("zsh is not installed here; the runbook's blocks are for the author's Mac")
+    bench.plan.write_text(json.dumps(GUARD_RULES))
+    if bench.log.exists():
+        bench.log.unlink()
+    block = (f'source {bench.repo}/infra/eval/guard.sh; ws7_guard "$1"; print -r -- "status $?"; '
+             'print -r -- "after: LC_ALL=[${LC_ALL-unset}] LANG=[${LANG-unset}]"')
+    done = subprocess.run([zsh, "-f", *(["-x"] if trace else []), "-c", block, "zsh", account],
+                          capture_output=True, text=True, timeout=RUN_LIMIT_S, env=bench.environment(env),
+                          cwd=str(bench.tmp))
+    bench.calls = [json.loads(line) for line in bench.log.read_text().splitlines()] if bench.log.exists() else []
+    return done
+
+
+def test_the_guard_in_zsh_in_a_utf8_locale_takes_twelve_ascii_digits_and_changes_no_locale(bench):
+    """guard.sh is sourced into the operator's zsh by every runbook block. It runs in
+    the locale that shell has, and leaves it as it found it."""
+    name = utf8_locale()
+    if name is None:
+        pytest.skip("no UTF-8 locale is installed here")
+    env = {"LC_ALL": None, "LANG": name}
+    done = zsh_guard(bench, ACCOUNT, env)
+    assert f"guard: account {ACCOUNT}, region {REGION}, as arn:aws:iam::{ACCOUNT}:user/invented" in done.stdout
+    assert "status 0" in done.stdout and f"after: LC_ALL=[unset] LANG=[{name}]" in done.stdout
+    assert [c["rule"] for c in bench.calls] == ["sts_account", "sts_arn"]
+    for account in ("00000000000٣", "１２３４５６７８９０１２", "00000000000²", "0000000000000", "", "0000 0000000"):
+        done = zsh_guard(bench, account, env)
+        assert "status 1" in done.stdout and "give the 12-digit AWS account" in done.stderr, account
+        assert bench.calls == []
+    for extra in ({"AWS_ENDPOINT_URL_STS": "x"}, {"AWS_REGION": "us-east-1"}):
+        done = zsh_guard(bench, ACCOUNT, {**env, **extra})
+        assert "status 1" in done.stdout and "STOP:" in done.stderr and bench.calls == []
+
+
+def test_the_guard_in_zsh_prints_no_value_of_the_environment_when_the_shell_traces(bench):
+    done = zsh_guard(bench, ACCOUNT, SECRETS, trace=True)
+    assert "status 0" in done.stdout and "ws7_guard" in done.stderr              # it did trace
+    assert SENTINEL not in done.stdout + done.stderr
+
+
 # ================================================================ the runbook ==
 
 RUNBOOK = ROOT / "docs" / "WS7-RUNBOOK.md"
@@ -1532,3 +2180,186 @@ def test_what_zsh_does_with_a_bare_name_before_a_colon():
     done = subprocess.run([zsh, "-f", "-c", 'A=000000000000; print -r -- "x:$A:role" "x:${A}:role"'],
                           capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
     assert done.stdout.split() == ["x:000000000000ole", "x:000000000000:role"]
+
+
+def test_no_zsh_block_in_the_runbook_holds_a_value_to_fill_in_and_every_block_parses():
+    """Found on the deploy day (28 Nov 2026). The class: a block that cannot be pasted as
+    written. `ACCOUNT=<the 12-digit account>` inside a block is a parse error in zsh, so
+    nothing in the block runs: it fails safe, and it cost two attempts. Every value the
+    author supplies is now named in words above its block and typed on a line of its
+    own; no block holds a placeholder; and zsh itself parses every block."""
+    placeholder = re.compile(r"<[A-Za-z][^<>\n]*>")
+    assert placeholder.findall("ACCOUNT=<the 12-digit account>\nD=<the pushed digest>") == \
+        ["<the 12-digit account>", "<the pushed digest>"]                # the control
+    assert placeholder.findall("python3 - \"${D}\" <<'PY'\ndiff <(print a) <(print b) 2>&1 >/dev/null") == []
+    blocks = zsh_blocks(RUNBOOK.read_text(encoding="utf-8"))
+    assert len(blocks) >= 25
+    for block in blocks:
+        assert placeholder.findall(block) == [], block[:200]
+        assert "https://" not in block and "http://" not in block, block[:200]   # no link is ever pasted in
+    zsh = shutil.which("zsh")
+    if zsh is None:
+        pytest.skip("zsh is not installed here: the blocks were read, and could not be parsed")
+
+    def parses(source: str) -> bool:
+        return subprocess.run([zsh, "-f", "-n", "-c", source], capture_output=True, text=True,
+                              env={"PATH": "/usr/bin:/bin"}).returncode == 0
+    assert not parses("ACCOUNT=<the 12-digit account>\nsource infra/eval/guard.sh\n")   # the control
+    assert parses("source infra/eval/guard.sh\n")
+    import textwrap
+    for block in blocks:
+        assert parses(textwrap.dedent(block)), block[:300]
+
+
+LOCALE_TOOLS = ("sort", "tr", "grep", "sed", "awk", "uniq", "comm", "ls")
+
+
+def test_no_zsh_block_in_the_runbook_depends_on_the_callers_locale():
+    """The locale class, in the runbook's own blocks, which run in the operator's zsh and
+    in the operator's locale. No block has a range in a pattern (zsh 5.9 compares one
+    by code point, and the rule does not rest on that); and every tool whose order or
+    classes follow the locale is started with LC_ALL=C on its own line."""
+    started = re.compile(r"(?<![A-Za-z0-9_./=-])(" + "|".join(LOCALE_TOOLS) + r")\s+[-'\"]")
+
+    def in_the_callers_locale(line: str) -> list:
+        """Each such tool a line starts WITHOUT `LC_ALL=C` straight in front of it."""
+        return [m.group(1) for m in started.finditer(line)
+                if not line[:m.start()].rstrip().endswith("LC_ALL=C")]
+    assert in_the_callers_locale("print -l -- a | sort -u") == ["sort"]        # the controls
+    assert in_the_callers_locale("x | tr '\\t' '\\n' | LC_ALL=C grep -c 'y' | uniq -c") == ["tr", "uniq"]
+    assert in_the_callers_locale("x | LC_ALL=C sort -u | LC_ALL=C grep -o -F 'y'") == []
+    assert in_the_callers_locale("aws s3api list-objects-v2 --sort-by name") == []
+    seen = 0
+    for block in zsh_blocks(RUNBOOK.read_text(encoding="utf-8")):
+        for line in block.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            # (`[?name==...]` is a JMESPath filter inside a quoted query, not a pattern.)
+            assert [m for m in A_RANGE.findall(line) if not m.startswith("[?")] == [], line
+            assert in_the_callers_locale(line) == [], line
+            seen += len(started.findall(line))
+    assert seen >= 6                                                 # it did find the tools
+
+
+def one_block(text: str, holding: str) -> str:
+    found = [block for block in zsh_blocks(text) if holding in block]
+    assert len(found) == 1, (holding, len(found))
+    return found[0]
+
+
+def test_the_runbooks_own_checks_judge_by_name_and_end_in_a_verdict():
+    """The same classes, where the operator reads them (the author's rulings, 26 and
+    28 Nov 2026). A1 compares the alarms' NAMES with the list the scripts use, which a
+    test holds to the template; A2 hashes the stored bytes and has no weaker fallback;
+    and a block that deletes or copies ends in PASS or STOP, never in a number to judge."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    a1 = one_block(text, "describe-security-groups")
+    assert "${=WS7_ALARM_NAMES}" in a1 and 'MetricAlarms${Q}.AlarmName' in a1
+    assert "'[]' '[?ActionsEnabled==`true`]'" in a1 and "AlarmActions[0]=='${TOPIC}'" in a1
+    assert 'echo "PASS: the 26 alarms are the template\'s by name' in a1
+    assert all("length(MetricAlarms" not in block for block in zsh_blocks(text))      # no count anywhere
+    # The wall clock window: read both ways, and a --debug log never reaches a file.
+    assert "EvaluationWindow.WallClockWindow.Timezone" in a1
+    debug = [line for block in zsh_blocks(text) for line in block.splitlines() if "--debug" in line
+             and not line.lstrip().startswith("#")]
+    assert len(debug) == 1 and debug[0].rstrip().endswith("--debug 2>&1 >/dev/null \\")
+    a2 = one_block(text, "batch-get-image --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \\\n    --image-ids imageDigest=${D} --output json")
+    assert "describe-images" not in a2 and 'hashlib.sha256(raw).hexdigest()' in a2
+    assert 'sys.exit(0 if ok else 1)' in a2 and "the list (the OCI index)" in a2
+    assert "There is no fallback" in text and "describe-images --image-ids imageDigest=$D` instead" not in text
+    down = one_block(text, "batch-delete-image")
+    assert '[ "${LEFT}" = 0 ] || { echo "STOP:' in down and 'echo "PASS: the repository holds no image"' in down
+    kept = one_block(text, "copy-object")
+    assert '[ "${N}" -gt 0 ] && [ "${M}" = "${N}" ]' in kept and 'echo "PASS: retained/' in kept
+    poll = one_block(text, "start-lifecycle-policy-preview")
+    assert "\n".join(code_lines(poll)).count("--no-paginate") == 1          # the status query only
+    assert "--repository-name discharge-eval --no-paginate --query status --output text" in poll
+
+
+def test_the_runbook_confirms_the_subscription_from_the_command_line_and_reads_it_back():
+    """The author's ruling 5, 28 Nov 2026. The link's address is read from the keyboard,
+    never put on a command line; the token's shape is checked before it is used; the
+    confirmation asks for authentication; and PASS needs all three attributes."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    block = one_block(text, "confirm-subscription")
+    assert "IFS= read -r LINK" in block and "TOKEN=${LINK##*[?&]Token=}" in block
+    assert block.index("*[!0123456789abcdefABCDEF]*") < block.index("aws sns confirm-subscription")
+    assert "--authenticate-on-unsubscribe true" in block
+    for name in ("PendingConfirmation", "ConfirmationWasAuthenticated", "FilterPolicy"):
+        assert f"--query Attributes.{name} --output text" in block
+    assert ('[ "${PENDING}" = false ] && [ "${AUTHENTICATED}" = true ] && [ "${FILTER}" = None ]'
+            in block)
+    assert block.rstrip().splitlines()[-2].strip().startswith('echo "PASS:')
+    assert "**Do not choose the link in it.**" in text and "Replace it again" in text
+    assert "Send one ordinary email to it first" in text and "Check A3 again" in text
+
+
+def test_the_slice_6_conditions_are_directly_above_the_command_that_switches_on():
+    """Codex's re-check 4 of PR #11. The three conditions are where the operator reads
+    them: straight above `schedules.sh ... on`, which is a block of its own, so pasting
+    another command cannot run it."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    on = "```zsh\ninfra/eval/schedules.sh --account ${ACCOUNT} on      # type ENABLE to confirm\n```\n"
+    assert text.count(on) == 1
+    above = text[:text.index(on)]
+    said = above[above.rindex("**Switching on is slice 6."):]
+    assert "```" not in said                                       # nothing between them and the command
+    for needed in ("the CSO has approved", "a baseline is frozen", "the author says yes",
+                   "the three conditions for slice 6 are met", "1. **The CI-role pull request",
+                   "2. **`schedules.sh off` can no longer roll back", "3. **A deploy and a recovery are serialised"):
+        assert needed in said, needed
+    assert tells_to_switch_on("\n".join(zsh_blocks(text))) == \
+        ["infra/eval/schedules.sh --account ${ACCOUNT} on      # type ENABLE to confirm"]
+
+
+def local_imports(path: Path) -> set:
+    """The modules in tests/ that a file imports, by name."""
+    import ast
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name.split(".")[0] for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names = [(node.module or "").split(".")[0]] + [alias.name for alias in node.names]
+        found |= {name for name in names if name and (ROOT / "tests" / f"{name}.py").is_file()}
+    return found
+
+
+def test_the_release_rule_names_exactly_the_test_files_the_image_runs():
+    """The author's ruling 2, 28 Nov 2026. The runbook's release rule (section 9) names the
+    files a change to which needs a new image. Of tests/, those are the nine WS7 test
+    files, conftest.py, and each helper the nine import, BY NAME. This holds the named
+    files to what is on disk and to what the nine actually import, both ways: a new
+    helper that is not in the rule fails here."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    rule_text = text[text.index("**A new image is needed whenever"):text.index("When one is needed:")]
+    nine_line = one(r"- the nine WS7 test files.*?;\n", rule_text)
+    helper_line = one(r"- each helper the nine import, by name: .*?\.\n", rule_text)
+    nine = sorted(p.name for p in (ROOT / "tests").glob("test_ws7_*.py"))
+    assert len(nine) == 9
+    assert sorted(re.findall(r"`tests/(test_ws7_\w+\.py)`", nine_line)) == nine
+    todo, helpers = [ROOT / "tests" / name for name in nine] + [ROOT / "tests" / "conftest.py"], set()
+    while todo:
+        for name in local_imports(todo.pop()):
+            if name not in helpers and not name.startswith("test_") and name != "conftest":
+                helpers.add(name)
+                todo.append(ROOT / "tests" / f"{name}.py")
+    assert helpers and sorted(re.findall(r"`tests/(\w+)\.py`", helper_line)) == sorted(helpers)
+    assert "- `tests/conftest.py`, which pytest loads for them;\n" in rule_text
+    for whole in ("`src/`", "`prompts/`", "`evals/`", "`requirements-eval.txt`", "the `Dockerfile`",
+                  "`.dockerignore`"):
+        assert whole in rule_text, whole
+    assert "`tests/`," not in rule_text                              # never the whole folder
+    # The image's own command is those nine and nothing else (tests/test_image_files.py pins it).
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert sorted(re.findall(r'"tests/(test_\w+\.py)"', dockerfile)) == nine
+    # And the files this pull request and the next change under tests/ are not among them.
+    for ours in ("test_eval_scripts.py", "test_eval_template.py", "test_eval_checks.py"):
+        assert ours not in nine and ours.removesuffix(".py") not in helpers
+
+
+def one(pattern: str, text: str) -> str:
+    found = re.findall(pattern, text, re.S)
+    assert len(found) == 1, (pattern, len(found))
+    return found[0]

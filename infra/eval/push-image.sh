@@ -34,10 +34,16 @@
 # STOP, never a match. docker, aws and git are called by name only.
 
 set -u
+# THE C LOCALE, BEFORE ANY PATTERN (locale.sh says why). The call is checked: a
+# failed `.` does not stop bash, so a missing locale.sh is caught there.
+LC_ALL=C; export LC_ALL
 
 REMOTE=https://github.com/shinatxo/ai-discharge-summary.git
 BRANCH=feat/agentic-pipeline
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
+# shellcheck source=locale.sh
+. "$HERE/locale.sh"
+ws7_locale_selftest || { echo "STOP: this shell does not match patterns as this script needs (the C locale did not take, or infra/eval/locale.sh is missing). Nothing was done." >&2; exit 1; }
 # shellcheck source=guard.sh
 . "$HERE/guard.sh"
 # shellcheck source=check5.sh
@@ -181,26 +187,48 @@ g --git-dir="$REPO" archive --format=tar "$C" -- \
   || stop "the commit could not be exported"
 tar -x -f "$WORK/export.tar" -C "$EXPORT" || stop "the export could not be unpacked"
 
-# The export against the commit, both ways. First: every file the commit names is
-# there, is a plain file, and its raw bytes hash to the blob the commit names.
+# The export against the commit. FIRST, THE NAMES, BYTE FOR BYTE, before any file is
+# opened by name (the author's ruling, 26 Nov 2026; built 28 Nov). The class: a volume
+# that ignores case answers for a path under another spelling, so asking "is
+# src/app.py there?" is answered yes for src/APP.py, and a count cannot tell the two
+# apart. So the export's own list of names, as the volume gives them, must be the
+# commit's list: the same names, in the same spelling, and no other. A missing file
+# and an extra file are both caught here too.
+FOUND="$WORK/found.txt" HAVE="$WORK/have.txt" NAMES="$WORK/names.txt"
+( cd "$EXPORT" && find . -mindepth 1 ! -type d -print ) >"$FOUND" \
+  || stop "the export could not be listed"
+: >"$HAVE" || stop "the temporary folder cannot be written"
+found=0
+while IFS= read -r line || [ -n "$line" ]; do
+  printf '%s\n' "${line#./}" >>"$HAVE" || stop "the temporary folder cannot be written"
+  found=$((found + 1))
+done <"$FOUND"
+: >"$NAMES" || stop "the temporary folder cannot be written"
+while IFS= read -r line || [ -n "$line" ]; do
+  printf '%s\n' "${line#* }" >>"$NAMES" || stop "the temporary folder cannot be written"
+done <"$WANT"
+sort "$HAVE" >"$HAVE.sorted" || stop "the export's names could not be sorted"
+sort "$NAMES" >"$NAMES.sorted" || stop "the commit's names could not be sorted"
+if ! cmp -s "$HAVE.sorted" "$NAMES.sorted"; then
+  echo "Only in the commit (<) or only in the export (>), the first few:" >&2
+  diff "$NAMES.sorted" "$HAVE.sorted" | grep '^[<>]' | head -n 6 >&2
+  stop "the export's file names are not the commit's, byte for byte (the export holds $found files and the commit names $count)"
+fi
+# Then: every file the commit names is a plain file, and its raw bytes hash to the
+# blob the commit names.
 while IFS= read -r line || [ -n "$line" ]; do
   sha=${line%% *}
   path=${line#* }
   file="$EXPORT/$path"
   if [ -L "$file" ] || [ ! -f "$file" ]; then
-    stop "the export is missing a file of the commit: $path"
+    stop "a file of the export is not a plain file: $path"
   fi
   if ! have=$(g --git-dir="$REPO" hash-object --no-filters -- "$file") || [ -z "$have" ]; then
     stop "a file of the export could not be hashed: $path"
   fi
   [ "$have" = "$sha" ] || stop "the export's bytes are not the commit's: $path"
 done <"$WANT"
-# Second: the export holds nothing else. Every entry that is not a folder is counted.
-if ! found=$(find "$EXPORT" -mindepth 1 ! -type d -print | wc -l) || [ -z "$found" ]; then
-  stop "the export could not be listed"
-fi
-found=$((found + 0))
-[ "$found" -eq "$count" ] || stop "the export holds $found files and the commit names $count"
+# (That the export holds nothing else was shown by the names, above.)
 if [ -e "$EXPORT/evals/runs" ] || [ -L "$EXPORT/evals/runs" ] \
     || [ -e "$EXPORT/evals/calibration" ] || [ -L "$EXPORT/evals/calibration" ]; then
   stop "the export holds a protected folder"
@@ -214,6 +242,7 @@ echo "push: the export is the commit's $count files, byte for byte"
 # --------------------------------------------------------------- the build
 
 LOCAL="discharge-eval:push-$(printf '%s' "$C" | cut -c1-12)"
+echo "push: building. NOTHING DOCKER PRINTS IS A RESULT: the one digest to deploy is on this script's last 'digest' line."
 docker build --platform linux/arm64 --build-arg "WS7_GIT_COMMIT=$C" -t "$LOCAL" "$EXPORT" \
   || stop "the build failed"
 if ! ID=$(docker image inspect --format '{{.Id}}' "$LOCAL") || [ -z "$ID" ]; then
@@ -329,7 +358,20 @@ if ! GOT=$(docker image inspect --format '{{.Id}}' "$URI:$TAG") || [ -z "$GOT" ]
 fi
 [ "$GOT" = "$ID" ] || stop "the tag does not name the image the checks ran on"
 
-docker push "$URI:$TAG" || stop "the push failed"
+# DOCKER'S OWN OUTPUT IS KEPT OFF THE SCREEN (the author's ruling, 26 Nov 2026). The
+# class: output that looks like a result before this script has given its verdict.
+# `docker push` prints a digest, and the comparison with the image ID comes after it.
+# So its output goes to a file. On a failure the last lines are shown, each marked;
+# on a success none is. The only digest this script prints after the push is its own.
+PUSH_OUT="$WORK/push.txt"
+if ! docker push "$URI:$TAG" >"$PUSH_OUT" 2>&1; then
+  echo "What docker push printed, NOT A RESULT (a digest in it has not been compared with anything):" >&2
+  tail -n 20 "$PUSH_OUT" | while IFS= read -r line || [ -n "$line" ]; do
+    printf 'docker: %s\n' "$line" >&2
+  done
+  stop "the push failed"
+fi
+echo "push: sent. Reading the digest back from ECR."
 
 # What ECR holds under that tag must be the image ID check 5 ran on.
 if ! PUSHED=$(aws ecr describe-images --region "$WS7_REGION" --registry-id "$ACCOUNT" \

@@ -17,9 +17,15 @@ each one.
 Slice 3 (the stack, `docs/WS7-RUNBOOK.md`) changes one thing in the job: every S3 request names
 the bucket's owner ("Slice 3: the bucket's owner", below).
 
-Nothing here makes an AWS call or a model call, and nothing has been deployed or run live. No
-image has been pushed to a registry.
-Every reply, usage figure and request text in the tests is invented.
+Nothing in the tests makes an AWS call or a model call. Every reply, usage figure and request
+text in them is invented.
+
+**Deployed by hand on 28 Nov 2026** (corrected that day: this said nothing had been deployed and
+no image pushed). The eval stack was created from commit `b44d8ac`, and one image, built from that
+commit, was pushed and is pinned by the task definition (`docs/WS7-RUNBOOK.md`, "The first deploy,
+28 Nov 2026"). The job has run once on AWS, with no arguments, and exited 2 as a usage error
+(set-up check C10). Both schedules are `DISABLED`: no scheduled run has been made and no model has
+been called.
 
 ## Part 1: the client wrapper and the reservation
 
@@ -2051,9 +2057,11 @@ with the task role:
 ## Part 6: the image
 
 Two files change, `Dockerfile` and `.dockerignore`, and one test file is new,
-`tests/test_image_files.py`. No file in `evals/` or `src/` is changed. **No image has been pushed
-to a registry, and nothing has been deployed or run.** The image is built and checked by hand, on
-the author's machine only (the checks below); the pull request records what they printed.
+`tests/test_image_files.py`. No file in `evals/` or `src/` is changed. **When part 6 was written
+(23 Nov 2026), no image had been pushed to a registry and nothing had been deployed or run**: the
+image was built and checked by hand, on the author's machine only (the checks below), and that
+pull request records what they printed. Since 28 Nov 2026 one image is pushed and deployed; it
+was built and checked by `infra/eval/push-image.sh`, which runs these checks by image ID.
 
 ### The commit
 
@@ -2776,6 +2784,19 @@ section 4 checks the newest `ci-cd.yml` run on `main` before the write and reads
 back after it; A1 reads the wall clock window both ways; and the release rule names its files,
 held by `test_the_release_rule_names_exactly_the_test_files_the_image_runs`.
 
+#### Review round 1 of PR #12 (Codex, at `193d82f`): what was fixed in that pull request
+
+The author's rulings, 28 Nov 2026. Six findings were fixed there, each as its class.
+
+| Finding | The class | What changed | Held by |
+|---|---|---|---|
+| 1. The subscription block could not be pasted | A runbook block that behaves differently at an interactive prompt than when `zsh -n` parses it | No block holds a `!` that history expansion can take (a pattern that excludes is written `[^…]`). The runbook's set-up lines set `interactive_comments` and switch off history expansion, aliases and spelling correction | `test_every_runbook_block_can_be_pasted_at_an_interactive_prompt` (every block fed to `zsh -f -i`, with history expansion off and again with it on), its controls, and `test_the_set_up_lines_are_the_first_block_and_are_safe_before_any_option_takes` |
+| 2. Alarm names split into words | A list from AWS judged after the shell has split it on white space | `schedules.sh on` and the runbook's A1 read the names as a JSON array of complete names; a name that holds white space or is not plain ASCII is refused | Six new cases of `test_the_schedules_are_not_switched_on_while_any_alarm_is_silent_or_nobody_is_listening`; `test_a1_reads_whole_names_and_refuses_one_that_holds_white_space` |
+| 4. "No task running" judged by desired status | Idle judged from what is meant to run, not from what is running | The replacement's precheck lists both desired statuses and needs every task's last status to be `STOPPED` | `test_the_replacements_precheck_passes_only_when_every_task_has_stopped` (the block run in zsh) |
+| 5. The old subscription not shown gone | A replacement believed because the new thing exists | The old ARN is recorded before the deploy. After the confirmation it must be gone, and exactly one email subscription must remain, the one just confirmed, for the stack's address | `test_the_replacement_shows_the_old_subscription_gone_and_one_left`, `test_the_replacement_records_the_old_subscriptions_arn_before_the_deploy` |
+| 10. The git rule's third step could not see a protected folder change | An exclusion that hides the thing it protects | `CLAUDE.md` section (h): a fourth step compares the three protected folders, commit to commit, by status alone | Used before every push |
+| 13. This guide's opening | | Corrected, above; part 6's wording is dated | |
+
 #### Still open
 
 - **The two conditions on slice 6** (`off` can roll back to `ENABLED`; a deploy in flight can
@@ -2787,6 +2808,33 @@ held by `test_the_release_rule_names_exactly_the_test_files_the_image_runs`.
   of 26 and 28 Nov 2026 (B5 publishes `SpendGuardTrips` too and sends 23 emails; C2's one-off
   schedule names Europe/Paris and copies the live check schedule's target; C3 is the one check
   that can spend).
+
+### Slice 3: from PR #12's review
+
+Follow-ups from Codex's review of PR #12 at `193d82f` (GPT-6.2 Astra), ruled by the author on
+28 Nov 2026 as not for that pull request. The number is Astra's. Where each goes is decided at
+the plan for `task/ws7-setup-checks`.
+
+- **3. The guard's pipeline status.** `env | awk` goes by `awk`'s status, so an `env` that prints
+  a line and then fails passes the endpoint check. Check both. And narrow the claim that no value
+  of the environment is held: the region check copies the two region values into a variable.
+- **6. Section 4's prompt-hash pipelines.** A failed `git show` hashes empty input, and its
+  64-character digest is accepted. Check each read, and each whole pipeline, before `WRITE` is
+  offered.
+- **7. The subscription list and the attributes, read as JSON.** In `schedules.sh on`, a
+  malformed row is ignored by the loop, and an absent `Attributes` map reads as no filter policy.
+  Refuse a malformed row and an absent map.
+- **8. The locale tests' skip.** They skip on any answer but the exact macOS signature, a partial
+  hazard or a failed probe included. Skip only after the fully correct answers; check the probe's
+  status; and find UTF-8 locales under other spellings (`C.utf8`).
+- **9. The `.` of `locale.sh`.** Only the call is checked, and bash imports exported functions,
+  so a function of that name in the caller's environment satisfies the call after the source
+  failed. Check the source too.
+- **11. `force-off`'s repair advice.** Re-running `deploy.sh` with the same template gives
+  CloudFormation no target change to apply. Compare the live target with the stack's, and point
+  to a repair that restores it and verifies it.
+- **12. Tear-down's empty-repository branch.** It returns before the final count and prints no
+  `PASS`. Route it through the same count and verdict.
 
 ## Slice 3: the bucket's owner
 

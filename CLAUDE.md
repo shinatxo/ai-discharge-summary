@@ -43,7 +43,7 @@ Infrastructure:
 - `infra/eval-template.yaml` is the `discharge-eval` stack (ADR-011): the WS7 scheduled
   re-evaluation, a Fargate task in its own VPC with its own bucket, key, alert topic and alarms.
   It is deployed by hand from `docs/WS7-RUNBOOK.md`, never by CI, and holds no permission on any
-  resource of the live stack. It is not deployed yet.
+  resource of the live stack. It was deployed by hand on 28 Nov 2026 from `b44d8ac`; both schedules are DISABLED.
 - `infra/template.yaml` is the `discharge-audit` stack. `infra/web-template.yaml` is the
   `discharge-web` stack. CI deploys only `discharge-audit`; `discharge-web` is deployed by hand.
 - Region `eu-west-2`. The one exception is the CloudFront viewer certificate (ACM, `us-east-1`).

@@ -575,13 +575,22 @@ ws7_guard ${ACCOUNT} && () {
   # 26 alarms, BY NAME: the template's own list (WS7_ALARM_NAMES, which a test holds to
   # the template), each with its actions on and the eval topic as its one action. A
   # count would also be 26 with one alarm deleted and another made by hand.
+  # COMPLETE NAMES, NEVER WORDS: CloudWatch allows a space in a name, so the reply is
+  # read as a JSON array and a name that holds white space, or is not plain ASCII, is
+  # refused. Split into words, one alarm named with two of these names would be both.
   TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
   WANT=$(print -l -- ${=WS7_ALARM_NAMES} | LC_ALL=C sort)
   for Q in '[]' '[?ActionsEnabled==`true`]' "[?length(AlarmActions)==\`1\` && AlarmActions[0]=='${TOPIC}']"; do
-    GOT=$(aws cloudwatch describe-alarms --region eu-west-2 --alarm-name-prefix discharge-eval- \
-      --alarm-types MetricAlarm --query "MetricAlarms${Q}.AlarmName" --output text) \
-      || { echo "STOP: the alarms could not be read"; return 1; }
-    HAVE=$(print -l -- ${=GOT} | LC_ALL=C sort)
+    HAVE=$(aws cloudwatch describe-alarms --region eu-west-2 --alarm-name-prefix discharge-eval- \
+      --alarm-types MetricAlarm --query "MetricAlarms${Q}.AlarmName" --output json | python3 -c '
+import json, sys
+names = json.load(sys.stdin)
+plain = type(names) is list and all(
+    type(n) is str and n and n.isascii() and n.isprintable() and " " not in n for n in names)
+if not plain:
+    sys.exit(1)
+print("\n".join(sorted(names)))
+') || { echo "STOP: the alarms could not be read, or a name holds white space or is not plain ASCII"; return 1; }
     if [ "${HAVE}" != "${WANT}" ]; then
       echo "STOP: the alarms that match ${Q} are not the template's 26 by name. The template's (<) and these (>):"
       diff <(print -r -- "${WANT}") <(print -r -- "${HAVE}")
@@ -908,7 +917,8 @@ changed outside the stack): run `force-off`. The STOP names each schedule that i
   the stack into line with the schedules. Switch on again, when you mean to, with `on`.
 - It needs `python3`, to copy the schedule's definition.
 
-- `on` refuses unless **the stack's alarms are the template's 26 by name**, each with its actions
+- `on` refuses unless **the stack's alarms are the template's 26 by name**, each a complete name
+  (an alarm whose name holds white space is refused, never split into words), each with its actions
   on and the eval topic as its one action; and unless **the email subscription for the stack's own
   `AlertEmail` is confirmed, was confirmed with authentication, and has no filter policy**
   (section 1, "The alert subscription"). The address is never printed. If it names alarms with

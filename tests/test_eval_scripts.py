@@ -1249,12 +1249,12 @@ EMAIL_QUERY = "Parameters[?ParameterKey=='AlertEmail'].ParameterValue | [0]"
 
 
 def listed(names) -> str:
-    """A list of names as the CLI's text output gives one: on a line, tabs between."""
-    return "\t".join(names) + "\n"
+    """A list of names as the CLI's JSON output gives one: an array of whole names."""
+    return json.dumps(list(names), indent=4) + "\n"
 
 
 def named(query: str) -> list:
-    return ALARMS + [f"MetricAlarms{query}.AlarmName", "--output", "text"]
+    return ALARMS + [f"MetricAlarms{query}.AlarmName", "--output", "json"]
 
 
 def attribute(name: str) -> list:
@@ -1311,9 +1311,12 @@ ONE_ALARM = "discharge-eval-SpendGuardTrips"
 BY_HAND = "discharge-eval-MadeByHand"
 
 
-def without(name: str) -> list:
-    assert name in ALARM_NAMES
-    return [n for n in ALARM_NAMES if n != name]
+WHITE_SPACE = "has a name that holds white space or is not plain ASCII"
+
+
+def without(*names: str) -> list:
+    assert set(names) <= set(ALARM_NAMES)
+    return [n for n in ALARM_NAMES if n not in names]
 
 
 def test_switching_on_changes_one_parameter_after_every_alarm_is_shown_to_be_armed(bench):
@@ -1341,18 +1344,33 @@ def test_switching_on_changes_one_parameter_after_every_alarm_is_shown_to_be_arm
     ({"alarms_named": {"out": listed(ALARM_NAMES + [BY_HAND])}}, f"Missing:. Not the template's: {BY_HAND}."),
     ({"alarms_named": {"out": listed(without(ONE_ALARM) + [BY_HAND])}},
      f"Missing: {ONE_ALARM}. Not the template's: {BY_HAND}."),
-    ({"alarms_named": {"out": "None\n"}}, "the stack's alarms are not the 26 the template names"),
-    ({"alarms_named": {"out": ""}}, "the stack's alarms are not the 26 the template names"),
+    ({"alarms_named": {"out": "[]\n"}}, "the stack's alarms are not the 26 the template names"),
+    ({"alarms_named": {"out": "null\n"}}, "the alarms could not be read"),
+    ({"alarms_named": {"out": ""}}, "the alarms could not be read"),
+    ({"alarms_named": {"out": "\t".join(ALARM_NAMES) + "\n"}}, "the alarms could not be read"),   # not JSON
     ({"alarms_named": {"status": 255, "out": ""}}, "the alarms could not be read"),
+    # COMPLETE NAMES, NEVER WORDS (Codex, PR #12, finding 2). CloudWatch allows a space in a
+    # name. ONE alarm named with two of the template's names, a space (or a newline, or a
+    # tab) between them, and one of those two alarms missing: split into words it is all 26.
+    ({"alarms_named": {"out": listed(without(ONE_ALARM, "discharge-eval-RunOk")
+                                       + [f"discharge-eval-RunOk {ONE_ALARM}"])}}, WHITE_SPACE),
+    ({"alarms_named": {"out": listed(without(ONE_ALARM, "discharge-eval-RunOk")
+                                       + [f"discharge-eval-RunOk\n{ONE_ALARM}"])}}, WHITE_SPACE),
+    ({"alarms_armed": {"out": listed(without(ONE_ALARM, "discharge-eval-RunOk")
+                                       + [f"discharge-eval-RunOk\t{ONE_ALARM}"])}}, WHITE_SPACE),
+    ({"alarms_wired": {"out": listed(without(ONE_ALARM, "discharge-eval-RunOk")
+                                       + [f"discharge-eval-RunOk {ONE_ALARM}"])}}, WHITE_SPACE),
+    ({"alarms_named": {"out": listed(without(ONE_ALARM) + ["discharge-eval-Spénd"])}}, WHITE_SPACE),
+    ({"alarms_named": {"out": json.dumps(without(ONE_ALARM) + [26]) + "\n"}}, WHITE_SPACE),
     ({"alarms_armed": {"out": listed(without(ONE_ALARM))}},
      f"these alarms do not have their actions on: {ONE_ALARM}. Run:"),
     ({"alarms_armed": {"out": listed(without("discharge-eval-RunOk"))}},
      "these alarms do not have their actions on: discharge-eval-RunOk. Run:"),
-    ({"alarms_armed": {"out": ""}}, "these alarms do not have their actions on: discharge-eval-RunOk "),
+    ({"alarms_armed": {"out": "[]\n"}}, "these alarms do not have their actions on: discharge-eval-RunOk "),
     ({"alarms_armed": {"status": 255, "out": ""}}, "the alarms could not be read"),
     ({"alarms_wired": {"out": listed(without(ONE_ALARM))}},
      f"these alarms do not have the eval topic as their one action: {ONE_ALARM}."),
-    ({"alarms_wired": {"out": "None\n"}}, "do not have the eval topic as their one action: discharge-eval-"),
+    ({"alarms_wired": {"out": "[]\n"}}, "do not have the eval topic as their one action: discharge-eval-"),
     ({"alarms_wired": {"status": 255, "out": ""}}, "the alarms could not be read"),
     # SOMEONE IS LISTENING: the configured recipient, confirmed with authentication, unfiltered.
     ({"email": {"out": "None\n"}}, "the stack has no AlertEmail"),
@@ -2257,6 +2275,10 @@ def test_the_runbooks_own_checks_judge_by_name_and_end_in_a_verdict():
     assert "${=WS7_ALARM_NAMES}" in a1 and 'MetricAlarms${Q}.AlarmName' in a1
     assert "'[]' '[?ActionsEnabled==`true`]'" in a1 and "AlarmActions[0]=='${TOPIC}'" in a1
     assert 'echo "PASS: the 26 alarms are the template\'s by name' in a1
+    # Complete names, never words: a JSON array, and no reply of names is split by the shell.
+    assert '--query "MetricAlarms${Q}.AlarmName" --output json | python3 -c' in a1
+    assert '" " not in n for n in names' in a1 and "n.isprintable()" in a1
+    assert "${=GOT}" not in a1 and "AlarmName\" --output text" not in a1
     assert all("length(MetricAlarms" not in block for block in zsh_blocks(text))      # no count anywhere
     # The wall clock window: read both ways, and a --debug log never reaches a file.
     assert "EvaluationWindow.WallClockWindow.Timezone" in a1
@@ -2274,6 +2296,28 @@ def test_the_runbooks_own_checks_judge_by_name_and_end_in_a_verdict():
     poll = one_block(text, "start-lifecycle-policy-preview")
     assert "\n".join(code_lines(poll)).count("--no-paginate") == 1          # the status query only
     assert "--repository-name discharge-eval --no-paginate --query status --output text" in poll
+
+
+def test_a1_reads_whole_names_and_refuses_one_that_holds_white_space(tmp_path):
+    """Codex's review of PR #12, finding 2, in the runbook's A1. The block's own python,
+    taken from the block, given what AWS would send: the template's 26 pass and come
+    back one a line; one alarm named with two of the names and a space, a newline or a
+    tab between them is refused, where splitting into words would have made it both."""
+    a1 = one_block(RUNBOOK.read_text(encoding="utf-8"), "describe-security-groups")
+    code = a1[a1.index("python3 -c '") + len("python3 -c '"):]
+    code = code[:code.index("\n') ||")]
+
+    def judge(names) -> tuple:
+        done = subprocess.run([sys.executable, "-c", code], input=json.dumps(names), capture_output=True,
+                              text=True)
+        return done.returncode, done.stdout.split("\n")[:-1]
+    assert judge(list(reversed(ALARM_NAMES))) == (0, ALARM_NAMES)
+    for between in (" ", "\n", "\t"):
+        merged = without(ONE_ALARM, "discharge-eval-RunOk") + [f"discharge-eval-RunOk{between}{ONE_ALARM}"]
+        assert sorted(" ".join(merged).split()) == ALARM_NAMES          # as words, it is all 26
+        assert judge(merged) == (1, [])
+    for bad in (None, {"a": 1}, ALARM_NAMES + [7], ALARM_NAMES + [""], ALARM_NAMES + ["discharge-eval-é"]):
+        assert judge(bad)[0] == 1, bad
 
 
 def test_the_runbook_confirms_the_subscription_from_the_command_line_and_reads_it_back():

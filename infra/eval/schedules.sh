@@ -13,7 +13,7 @@
 # DISABLED and its definition otherwise unchanged. It changes nothing else, reads both
 # again, and exits 0 only if both are DISABLED. It does not touch the stack; if the
 # stack's ScheduleState is ENABLED it says to run `off` afterwards. It needs python3
-# to copy the schedule's definition.
+# to copy the schedule's definition. (`on` needs python3 too, to read the alarms' names.)
 #
 # It changes the stack's ScheduleState parameter through a change set that reuses
 # the deployed template and every other parameter, and it refuses a change set that
@@ -270,14 +270,42 @@ if [ "$ACTION" = on ]; then
   # (WS7_ALARM_NAMES in guard.sh, which a test holds to the template), and the same
   # list must come back when only the alarms with their actions on are asked for, and
   # again when only those whose one action is the eval topic are.
-  alarm_names() {       # alarm_names <[] or a JMESPath filter>: the names, sorted, one a line
-    local got
-    if ! got=$(aws cloudwatch describe-alarms --region "$WS7_REGION" --alarm-name-prefix "$WS7_ALARM_PREFIX" \
-        --alarm-types MetricAlarm --query "MetricAlarms$1.AlarmName" --output text); then
+  #
+  # THE NAMES ARE COMPLETE NAMES, NEVER WORDS (Codex's review of PR #12, finding 2; the
+  # author's ruling, 28 Nov 2026). The class: a list from AWS judged after the shell
+  # has split it on white space. CloudWatch allows a space in an alarm's name, so ONE
+  # alarm named with two of the template's names and a space between them would count
+  # as both, and a required alarm could be missing while the comparison passed. So
+  # the reply is read as a JSON array, each element is one name, and a name that
+  # holds white space or is not plain printable ASCII is refused outright: no alarm
+  # of the template has one. Only then are the names put one a line.
+  alarm_names() {       # alarm_names <[] or a JMESPath filter>: the names, sorted, one a line.
+    local raw           # Status 1: not read. Status 3: a name that is not a plain word.
+    if ! raw=$(aws cloudwatch describe-alarms --region "$WS7_REGION" --alarm-name-prefix "$WS7_ALARM_PREFIX" \
+        --alarm-types MetricAlarm --query "MetricAlarms$1.AlarmName" --output json); then
       return 1
     fi
-    # shellcheck disable=SC2086
-    printf '%s\n' $got | sort
+    printf '%s' "$raw" | python3 -c '
+import json, sys
+try:
+    names = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+if type(names) is not list:
+    sys.exit(1)
+for name in names:
+    if type(name) is not str or not name or not name.isascii() or not name.isprintable() or " " in name:
+        sys.exit(3)
+sys.stdout.write("".join(name + "\n" for name in sorted(names)))
+'
+  }
+  names_or_stop() {     # names_or_stop <filter>: sets NAMES, or stops
+    NAMES=$(alarm_names "$1")
+    case "$?" in
+      0) ;;
+      3) stop "an alarm under $WS7_ALARM_PREFIX has a name that holds white space or is not plain ASCII. The stack's alarms are not the template's: no alarm of the template is named so." ;;
+      *) stop "the alarms could not be read" ;;
+    esac
   }
   missing_from() {      # missing_from <names found>: the template's names that are not among them
     local name out=""
@@ -295,7 +323,7 @@ $name
   }
   # shellcheck disable=SC2086
   WANT_NAMES=$(printf '%s\n' $WS7_ALARM_NAMES | sort) || stop "the alarm names could not be sorted"
-  have=$(alarm_names "[]") || stop "the alarms could not be read"
+  names_or_stop "[]"; have=$NAMES
   if [ "$have" != "$WANT_NAMES" ]; then
     extra=""
     for name in $have; do
@@ -306,11 +334,10 @@ $name
     done
     stop "the stack's alarms are not the $WS7_ALARM_COUNT the template names. Missing:$(missing_from "$have"). Not the template's:$extra."
   fi
-  armed=$(alarm_names '[?ActionsEnabled==`true`]') || stop "the alarms could not be read"
+  names_or_stop '[?ActionsEnabled==`true`]'; armed=$NAMES
   [ "$armed" = "$WANT_NAMES" ] \
     || stop "these alarms do not have their actions on:$(missing_from "$armed"). Run: aws cloudwatch enable-alarm-actions, then try again."
-  wired=$(alarm_names "[?length(AlarmActions)==\`1\` && AlarmActions[0]=='$TOPIC']") \
-    || stop "the alarms could not be read"
+  names_or_stop "[?length(AlarmActions)==\`1\` && AlarmActions[0]=='$TOPIC']"; wired=$NAMES
   [ "$wired" = "$WANT_NAMES" ] \
     || stop "these alarms do not have the eval topic as their one action:$(missing_from "$wired")."
 

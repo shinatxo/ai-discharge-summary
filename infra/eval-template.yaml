@@ -17,8 +17,9 @@ Parameters:
     Type: String
     AllowedValues: [v1, pipeline]
     Description: >-
-      What the two schedules run and what every alarm watches (ADR-011 D2): v1 until
-      W11, the pipeline after it. No default: every deploy states it.
+      What the two schedules run and what the 24 alarms on the job's own metrics
+      watch (ADR-011 D2): v1 until W11, the pipeline after it. No default: every
+      deploy states it.
   ImageDigest:
     Type: String
     Default: ''
@@ -208,6 +209,11 @@ Resources:
 
   BucketPolicy:
     Type: AWS::S3::BucketPolicy
+    # Retained WITH the bucket: a retained bucket whose policy was deleted would lose
+    # both denies (insecure transport, the CI role). tests/test_eval_template.py
+    # holds every policy attached to a retained resource to this.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Bucket: !Ref Bucket
       PolicyDocument:

@@ -43,7 +43,7 @@ Infrastructure:
 - `infra/eval-template.yaml` is the `discharge-eval` stack (ADR-011): the WS7 scheduled
   re-evaluation, a Fargate task in its own VPC with its own bucket, key, alert topic and alarms.
   It is deployed by hand from `docs/WS7-RUNBOOK.md`, never by CI, and holds no permission on any
-  resource of the live stack. It is not deployed yet.
+  resource of the live stack. It was deployed by hand on 28 Nov 2026 from `b44d8ac`; both schedules are DISABLED.
 - `infra/template.yaml` is the `discharge-audit` stack. `infra/web-template.yaml` is the
   `discharge-web` stack. CI deploys only `discharge-audit`; `discharge-web` is deployed by hand.
 - Region `eu-west-2`. The one exception is the CloudFront viewer certificate (ACM, `us-east-1`).
@@ -140,15 +140,19 @@ deleted, so:
 - compare commit to commit, never against the working tree;
 - pathspec-limit every git command that lists files;
 - stage named paths only (never `git add -A`, `git add .` or `git commit -a`);
-- before every push, run and report both checks with the PR's files written out in full (in zsh
+- before every push, run and report all three, with the PR's files written out in full (in zsh
   an unquoted variable does not split):
 
   ```
-  git diff --name-only <base>..HEAD -- <those files>
-  git diff --name-only <base>..HEAD -- . ':(exclude)<each file>' | wc -l
+  (1) git rev-parse --verify -q '<base>^{commit}'
+      must succeed
+  (2) git diff --name-only <base>..HEAD -- <those files>
+      must succeed and print exactly those files
+  (3) git diff --quiet <base>..HEAD -- . ':(exclude)<each file>'
+      must exit 0 (1 means something else changed, a protected folder
+      included: stop and tell Shina; any other status is a failure). It
+      prints nothing.
   ```
-
-  The second must print 0.
 
 ## i) No spend, no deploys
 

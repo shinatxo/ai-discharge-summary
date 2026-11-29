@@ -127,7 +127,11 @@ def test_it_is_plain_cloudformation_with_no_tie_to_the_live_stack(text, res):
     assert len(res) == 54, sorted(res)
 
 
-def test_every_role_is_named_discharge_eval_so_the_ci_role_cannot_manage_it(res):
+def test_every_role_is_named_discharge_eval_which_the_ci_roles_direct_grants_do_not_cover(res):
+    """Renamed 28 Nov 2026 (Codex's re-check 4 of PR #11): this said the CI role "cannot
+    manage" these roles. What the name gives is narrower: the CI role's own IAM grants
+    name `discharge-audit-*` roles only. It does not show that a workflow on `main`
+    cannot reach them another way (ADR-011 D4, "Known limits of the stack")."""
     roles = of_type(res, "AWS::IAM::Role")
     names = {one(r"RoleName: (\S+)", block) for block in roles.values()}
     assert names == {"discharge-eval-task-role", "discharge-eval-execution-role",
@@ -298,6 +302,45 @@ def test_the_bucket_is_encrypted_versioned_private_and_named_as_the_store_accept
     assert store.Store(object(), real, ACCOUNT).bucket == real       # the store's own rule for a name
 
 
+# What attaches a policy to another resource from a resource of its own. A control
+# written inside the resource it protects (a key's policy, a bucket's public access
+# block, its encryption) is kept or lost with that resource and needs no rule here.
+ATTACHED_POLICIES = ("AWS::S3::BucketPolicy", "AWS::SNS::TopicPolicy", "AWS::SQS::QueuePolicy",
+                     "AWS::ECR::RepositoryPolicy", "AWS::KMS::Alias", "AWS::Logs::ResourcePolicy")
+RETAIN = ("    DeletionPolicy: Retain\n", "    UpdateReplacePolicy: Retain\n")
+
+
+def refers_to(block: str, name: str) -> bool:
+    return bool(re.search(rf"(!Ref {name}\b|!GetAtt {name}\.|\${{{name}[.}}])", block))
+
+
+def test_a_retained_resource_keeps_every_policy_that_is_a_resource_of_its_own(res):
+    """The author's ruling, 26 Nov 2026 (a follow-up from Codex's review of PR #11). The
+    class: a resource the stack retains, protected by a policy that is a SEPARATE
+    resource the stack deletes. After a tear-down the retained bucket would keep its
+    objects and lose both denies (insecure transport, the CI role). So every policy
+    resource that names a retained resource is retained with it, on a delete and on a
+    replacement alike."""
+    assert refers_to("Bucket: !Ref Bucket\n", "Bucket") and refers_to("!Sub '${Bucket.Arn}/*'", "Bucket")
+    assert refers_to("!GetAtt Bucket.Arn", "Bucket") and not refers_to("!Ref BucketPolicy", "Bucket")
+    retained = {name for name, block in res.items() if RETAIN[0] in block}
+    assert {"Bucket", "Key"} <= retained
+    for name in retained:
+        assert RETAIN[1] in res[name], name                          # on a replacement too
+    attached = {name: block for name, block in res.items()
+                if any(f"Type: {kind}\n" in block for kind in ATTACHED_POLICIES)}
+    assert {"BucketPolicy", "AlertsTopicPolicy", "KeyAlias"} <= set(attached)
+    must = {name for name, block in attached.items()
+            if any(refers_to(block, kept) for kept in retained - {name})
+            and "Type: AWS::KMS::Alias\n" not in block}             # an alias protects nothing
+    assert must == {"BucketPolicy"}
+    for name in must:
+        assert RETAIN[0] in res[name] and RETAIN[1] in res[name], name
+    # The control: the topic is not retained, so its policy is not either.
+    assert "AlertsTopic" not in retained and "AlertsTopicPolicy" not in retained
+    assert retained == {"Bucket", "Key", "BucketPolicy"}
+
+
 def test_the_one_lifecycle_rule_expires_scheduled_runs_and_nothing_else(res):
     """D8. One rule, one prefix: the prefix the store gives a scheduled run, under which
     nothing that is kept sits (tests/test_ws7_store.py). Versioned, so the rule also
@@ -437,6 +480,28 @@ def test_every_alarm_is_armed_and_its_one_action_is_the_eval_topic(res):
         assert one(r"AlarmName: (\S+)", block).startswith(prefix)
         assert one(r"AlarmName: \S+-(\w+)\n", block)[:5] in one(r"MetricName: (\w+)", block) \
             or "Scheduler" in block
+
+
+def test_the_alarm_names_the_scripts_check_are_the_templates_own_and_24_follow_the_target(res):
+    """The author's rulings, 26 and 28 Nov 2026. The class: a count standing in for
+    identity. `schedules.sh on` and the runbook's check A1 compare the live alarms'
+    NAMES with one list, WS7_ALARM_NAMES in guard.sh. That list is the template's, both
+    ways: an alarm added here and not there, or there and not here, fails this test.
+    And the count in a message is held to the template too: 24 of the 26 alarms carry
+    the Target dimension, which is what deploy.sh says when the target changes."""
+    alarms = of_type(res, "AWS::CloudWatch::Alarm")
+    ours = sorted(one(r"AlarmName: (\S+)", block) for block in alarms.values())
+    listed = one(r'WS7_ALARM_NAMES="([^"]+)"', GUARD.read_text()).split()
+    assert sorted(listed) == ours and len(set(listed)) == len(listed) == 26
+    with_target = [name for name, block in alarms.items() if "        - Name: Target\n" in block]
+    without = sorted(set(alarms) - set(with_target))
+    assert len(with_target) == 24 and without == ["SchedulerDroppedAlarm", "SchedulerTargetErrorAlarm"]
+    for name in with_target:
+        assert "          Value: !Ref Target\n" in alarms[name], name
+    deploy = (GUARD.parent / "deploy.sh").read_text()
+    said = [line for line in deploy.splitlines() if "THE TARGET CHANGES" in line and "echo" in line]
+    assert len(said) == 1 and "both schedules and 24 of the 26 alarms follow it" in said[0]
+    assert "every alarm" not in code_only(deploy)
 
 
 def test_there_is_one_breach_alarm_for_each_family_and_kind_the_job_can_publish(res):

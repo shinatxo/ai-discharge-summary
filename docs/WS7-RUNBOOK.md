@@ -3,10 +3,31 @@
 How the author deploys and operates the WS7 eval stack by hand (ADR-011 D4; slice 3). The design
 is in `docs/adr/ADR-011-ws7-scheduled-eval.md`; the job is described in `docs/WS7-ENTRYPOINT.md`.
 
-**Nothing in this runbook has been run.** It was written and tested offline (26 Nov 2026): the
-template against `cfn-lint`, and the scripts against stubs. Every AWS fact marked
-"unchecked" below is from AWS's documentation or from memory, not from this account. The first
-deploy is what checks them, and each section says what to do if AWS disagrees.
+**What has been run, and what has not.** Sections 1 to 4, the lifecycle check (L) and the set-up
+checks A1 to A5 and C10 were run on 28 Nov 2026, from commit `b44d8ac`; "The first deploy,
+28 Nov 2026", at the end, is the record. A fact that deploy settled is marked **Seen 28 Nov 2026**
+where it is used, with what was observed. Nothing else here has been run: not sections 6 to 10, and
+not the set-up checks B0 to B6, C1 to C4 and R.
+
+**These AWS facts are still unchecked.** Each is from AWS's documentation or from memory, not from
+this account, and each section says what to do if AWS disagrees:
+
+- that EventBridge Scheduler substitutes `<aws.scheduler.scheduled-time>` inside an ECS target's
+  input (check C2);
+- that `update-schedule` accepts `get-schedule`'s own output, which is `force-off`'s write path
+  (section 6);
+- that the AWS CLI honours `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` against a configured endpoint (the
+  tests show only that the guard sets it before its first call);
+- what ECR does when the very same image is pushed twice (section 2);
+- the price of about 2 pence a month for each image kept in ECR;
+- what a change set shows for a change to a `DeletionPolicy` alone (section 9);
+- how AWS counts the 8,192 characters of a task's overrides (the set-up checks' scripts).
+
+**The 28 Nov deploy ran every `infra/eval/*.sh` call with `LC_ALL=C` in front** (the author's
+decision that morning, after a false STOP: in a UTF-8 locale macOS's bash compares a character
+range by collation order, and `push-image.sh` took every tracked path for "not plain ASCII"). From
+the merge of `task/ws7-deploy-followups` on, each script sets the C locale for itself, tests that
+it took, and stops if it did not. **No prefix is needed.**
 
 ## The rules
 
@@ -24,13 +45,50 @@ deploy is what checks them, and each section says what to do if AWS disagrees.
   name starts a modifier, so `$ACCOUNT:role` loses its `:r`. A test fails on the bare form.
   Each block is `ws7_guard $ACCOUNT && () { … }`: the guard first, then an anonymous function, so
   that a `STOP` inside it ends the block and not your shell.
+- **No block holds a value for you to fill in.** A placeholder inside a block is a parse error in
+  zsh, so nothing in the block runs: it fails safe, and it cost two attempts on the deploy day.
+  Every value you supply is named in words above its block and typed on a line of your own. The
+  block then checks the value's shape before it uses it. A test fails on a placeholder in a block,
+  and every block is parsed by zsh itself.
+- **A check ends in a line that says `PASS`, or in a `STOP` or `FAIL`.** Where a check still asks
+  you to read values against a list, it says so.
 
-Set this once in the shell you use. The account is the one in `.github/workflows/ci-cd.yml`.
+- **A block is written to be pasted into an interactive zsh, which is not the shell a script
+  runs in** (Codex's review of PR #12; the author's ruling, 28 Nov 2026). The class: a block that
+  behaves differently when pasted at a prompt than when `zsh -n` parses it. Its members, and what
+  is done about each:
+  - **History expansion.** At a prompt, `!` followed by anything but a space, `=` or `(` is
+    replaced from the history, or stops the line with "no such event", even inside double quotes.
+    **No block has such a `!`**: a pattern that excludes characters is written `[^…]`. The set-up
+    lines below also switch history expansion off (`no_bang_hist`), so that a value you type
+    yourself cannot trip it either; the blocks do not rely on that, and a test runs every one
+    with it left on.
+  - **Comments.** At a prompt, `#` starts a comment only with `interactive_comments` set. Without
+    it, a comment line is run as a command, and the words after a `#` on a command's own line
+    are handed to that command. The set-up lines set it, and the blocks rely on it.
+  - **Aliases.** A prompt expands them and a script does not, so an alias named `aws`, `grep` or
+    `sort` would change what a block runs. The set-up lines switch alias expansion off
+    (`no_aliases`). If you reach `aws` through an alias, the identity check then stops: use the
+    real command in this shell.
+  - **Spelling correction** (`correct`, `correct_all`) asks a question at a prompt, and a pasted
+    block would answer it with its next line. The set-up lines switch it off.
+  - An option takes effect for what is read after it. **So the set-up lines are pasted first, on
+    their own**, and they hold no comment, no `!` and nothing an alias is likely to name.
+  - A test feeds every block to an interactive zsh (`zsh -f -i`, the block on its input). It
+    cannot press the keys: a paste into a real terminal is not what it runs.
+
+Set this once in the shell you use, and use that shell for nothing else. Type `ACCOUNT=` followed
+by the 12-digit account, on a line of your own. The account is the one in
+`.github/workflows/ci-cd.yml`. Then paste these three lines, by themselves:
 
 ```zsh
-ACCOUNT=<the 12-digit account>
+setopt interactive_comments no_bang_hist
+setopt no_aliases no_correct no_correct_all
 source infra/eval/guard.sh
 ```
+
+`ws7_guard` refuses anything but twelve ASCII digits, so a mistyped or missing account stops every
+block at its first line.
 
 ## What it costs
 
@@ -48,18 +106,29 @@ source infra/eval/guard.sh
 
 Phase 1 has no image, so it has no task definition and no schedule. Nothing can run.
 
+The alert address comes from your shell and is never written here or in the repository. Type
+`export WS7_ALERT_EMAIL=` followed by the address, on a line of your own. Then:
+
 ```zsh
-WS7_ALERT_EMAIL=<your address> infra/eval/deploy.sh --account ${ACCOUNT} --target v1
+infra/eval/deploy.sh --account ${ACCOUNT} --target v1
 ```
+
+Afterwards, `unset WS7_ALERT_EMAIL`: a later deploy with it unset keeps the address.
 
 - `--target` is `v1` until W11 and `pipeline` after it (ADR-011 D2). If the stack is not up by about
   30 Nov 2026, the v1 target is dropped (D4): use `pipeline`, and nothing runs until W11.
 - **`--target` is for this first deploy only.** Every later deploy keeps the stack's target and
   refuses `--target`. The one way to change it is `--change-target` (section 9, at W11).
 - The script makes a change set, prints its table, and waits for you to type the stack name.
-  Read the table first. A first deploy adds 50 resources.
-- AWS then emails a subscription confirmation. **Confirm it.** An alarm cannot tell you anything
-  until you do.
+  Read the table first. A first deploy adds 50 resources. **Seen 28 Nov 2026:** 50 rows, all
+  `Add`, replacement `None`; created in about eight minutes; 14 outputs.
+- AWS then emails a subscription confirmation. **Do not choose the link in it.** Confirm it from
+  the command line, with authentication: "The alert subscription", below. An alarm cannot tell
+  you anything until you do.
+- **`discharge-eval-RunOk` goes to `ALARM` within minutes of the create, before you can have
+  confirmed.** That is expected (check A4), and its one email is therefore not sent. **Seen
+  28 Nov 2026:** in `ALARM` at 07:48:19 UTC, about a minute after the stack finished; the
+  subscription was confirmed between 07:47 and 07:50; no email arrived for it.
 - The script switches on termination protection.
 
 If it fails:
@@ -70,21 +139,228 @@ If it fails:
 | A policy is refused for an invalid principal or action | The statement that denies the CI role, or a service principal. Stop: it is a template change |
 | The bucket name is taken | Someone else owns `discharge-eval-<account>-eu-west-2`. Stop |
 
-A failed first create leaves the stack in `ROLLBACK_COMPLETE`. Delete it (section 9) before the next
-try. The key and the bucket are retained when a create rolls back: remove them by hand, or the next
-create fails on the bucket's name.
+A failed first create leaves the stack in `ROLLBACK_COMPLETE`. Delete it (section 10) before the
+next try. The key, the bucket and the bucket's policy are retained when a create rolls back: remove
+them by hand, or the next create fails on the bucket's name.
+
+**Seen 28 Nov 2026:** none of the three happened. CloudWatch accepted seven one-day periods with a
+wall clock window, and every policy was accepted.
+
+### The alert subscription: confirmed from the command line, never by the link
+
+**Why.** A subscription confirmed by choosing the link in the email can be removed by anyone who
+holds one alert email: every message carries an unsubscribe link at its foot, and it works without
+signing in to AWS. One click would silence every alert. A subscription confirmed with
+`AuthenticateOnUnsubscribe` can be removed only by the topic's owner or the subscription's owner,
+signed in; anyone else who uses the link is told "Subscription not removed".
+
+- Sources, read 28 Nov 2026: AWS, *How do I keep mailing list recipients from unsubscribing
+  everyone on the list from my Amazon SNS topic emails?*
+  (<https://aws.amazon.com/premiumsupport/knowledge-center/prevent-unsubscribe-all-sns-topic/>,
+  read by Claude in Cowork; Claude Code could not fetch it); the SNS API reference,
+  *ConfirmSubscription* ("Disallows unauthenticated unsubscribes of the subscription"),
+  *Unsubscribe* and *GetSubscriptionAttributes* (`ConfirmationWasAuthenticated`: "true if the
+  subscription confirmation request was authenticated").
+- AWS's article says to delete an existing subscription and create a new one that requires
+  authentication. It says nothing of changing one in place, so this runbook does not try to.
+- A confirmation token is valid for two days (*Subscribe*).
+- `infra/eval/schedules.sh on` refuses unless the subscription for the stack's own `AlertEmail`
+  is confirmed, was confirmed with authentication, and has no filter policy.
+
+**To confirm.** Open the confirmation email. **Do not choose "Confirm subscription".** Copy the
+link's address instead (in most mail programs: a secondary click on the link, then "Copy Link").
+Run the block, and paste the address when it asks. The address holds `&` and `?`, so it is never
+typed or pasted into a command line: the block reads it from the keyboard, takes the token out and
+checks the token's shape before it uses it.
+
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+  printf 'Paste the address of the "Confirm subscription" link, then press Return: '
+  IFS= read -r LINK || { echo "STOP: nothing was read. Nothing was confirmed."; return 1; }
+  TOKEN=${LINK##*[?&]Token=}
+  [ "${TOKEN}" != "${LINK}" ] || { echo "STOP: there is no Token= in what was pasted. Nothing was confirmed."; return 1; }
+  TOKEN=${TOKEN%%&*}
+  LINK=""
+  case "${TOKEN}" in
+    ''|*[^0123456789abcdefABCDEF]*) echo "STOP: the token is not hex. Nothing was confirmed."; return 1 ;;
+  esac
+  [ ${#TOKEN} -ge 64 ] && [ ${#TOKEN} -le 1024 ] \
+    || { echo "STOP: the token is ${#TOKEN} characters long, which is not a token. Nothing was confirmed."; return 1; }
+  SUB=$(aws sns confirm-subscription --region eu-west-2 --topic-arn ${TOPIC} --token ${TOKEN} \
+    --authenticate-on-unsubscribe true --query SubscriptionArn --output text) \
+    || { echo "STOP: AWS did not confirm the subscription"; return 1; }
+  case "${SUB}" in
+    ${TOPIC}:?*) ;;
+    *) echo "STOP: no subscription ARN came back"; return 1 ;;
+  esac
+  # Read back, each attribute on its own.
+  PENDING=$(aws sns get-subscription-attributes --region eu-west-2 --subscription-arn ${SUB} \
+    --query Attributes.PendingConfirmation --output text) || { echo "STOP: the attributes could not be read"; return 1; }
+  AUTHENTICATED=$(aws sns get-subscription-attributes --region eu-west-2 --subscription-arn ${SUB} \
+    --query Attributes.ConfirmationWasAuthenticated --output text) || { echo "STOP: the attributes could not be read"; return 1; }
+  FILTER=$(aws sns get-subscription-attributes --region eu-west-2 --subscription-arn ${SUB} \
+    --query Attributes.FilterPolicy --output text) || { echo "STOP: the attributes could not be read"; return 1; }
+  echo "PendingConfirmation ${PENDING}; ConfirmationWasAuthenticated ${AUTHENTICATED}; FilterPolicy ${FILTER}"
+  [ "${PENDING}" = false ] && [ "${AUTHENTICATED}" = true ] && [ "${FILTER}" = None ] \
+    || { echo "STOP: the subscription is not confirmed with authentication and unfiltered. Replace it (below)."; return 1; }
+  echo "PASS: the subscription is confirmed, with authentication, and has no filter policy"
+}
+```
+
+- **Pass:** the last line is `PASS`. That needs all three: `ConfirmationWasAuthenticated` is
+  `true`, `PendingConfirmation` is `false`, and there is no `FilterPolicy` (`None`).
+- **If `ConfirmationWasAuthenticated` reads `false`:** something followed the link before you ran
+  the block, most likely a mail scanner. The subscription is confirmed, and its unsubscribe link
+  works. **Replace it again** (below), with another address.
+- If the token's shape is refused, or AWS refuses the token, nothing was confirmed. A token is
+  valid for two days; after that, replace the subscription to get a new one. The token's shape
+  (hex, 64 to 1,024 characters) is unchecked against this account: if a real token is refused for
+  its shape, stop and tell Claude.
+- Then run check A3 (section 5): an alarm email arrives through the new subscription.
+
+**To replace a subscription** (the one made on 28 Nov 2026 was confirmed through the link, so it
+is replaced once, after `task/ws7-deploy-followups` merges and **before any set-up check that sends
+email**: until then every alert email carries a working unsubscribe link, and check B5 alone sends
+23). The replacement goes through the stack, so the stack still owns its subscription.
+
+1. **A precondition: another address.** CloudFormation replaces the subscription only when the
+   address changes (*AWS::SNS::Subscription*, `Endpoint`: "Update requires: Replacement"). You
+   need an address that reaches your mailbox and is not the current one: a plus-address, if your
+   provider delivers them. **Send one ordinary email to it first, and see it arrive.**
+2. **Both live schedules `DISABLED`, no task running or stopping, and the old subscription's ARN
+   recorded** (its ARN, never its address):
+
+   ```zsh
+   ws7_guard ${ACCOUNT} && () {
+     OUT=$(infra/eval/schedules.sh --account ${ACCOUNT} status) || { echo "STOP: the schedules' state is not settled"; return 1; }
+     print -r -- "${OUT}"
+     case "${OUT}" in
+       *"the stack's ScheduleState is DISABLED"*) ;;
+       *) echo "STOP: the schedules are not DISABLED. Not now."; return 1 ;;
+     esac
+     # NO TASK IS RUNNING, AND NONE IS STILL STOPPING. list-tasks answers for one DESIRED
+     # status at a time, and RUNNING is what it gives unasked: a task that has been told
+     # to stop is not in that answer while it is still running. So both are listed, and
+     # every task found must have reached STOPPED by its own last status.
+     for WANTED in RUNNING STOPPED; do
+       ARNS=$(aws ecs list-tasks --region eu-west-2 --cluster discharge-eval --desired-status ${WANTED} \
+         --query 'taskArns' --output text) || { echo "STOP: the tasks could not be listed"; return 1; }
+       FOUND=(${=ARNS})
+       [ "${ARNS}" = None ] && FOUND=()
+       [ ${#FOUND} -eq 0 ] && continue
+       STATES=$(aws ecs describe-tasks --region eu-west-2 --cluster discharge-eval --tasks ${FOUND} \
+         --query 'tasks[].lastStatus' --output text) || { echo "STOP: the tasks could not be read"; return 1; }
+       SEEN=(${=STATES})
+       [ ${#SEEN} -eq ${#FOUND} ] || { echo "STOP: ${#FOUND} task(s) were listed and the state of ${#SEEN} was read. Not now."; return 1; }
+       for STATE in ${SEEN}; do
+         [ "${STATE}" = STOPPED ] || { echo "STOP: a task is ${STATE}, not STOPPED. Not now: wait for it, and run this again."; return 1; }
+       done
+     done
+     # THE SUBSCRIPTION THAT IS TO GO, BY ITS ARN: exactly one confirmed email subscription.
+     # OLD_SUB stays set in this shell for the check after the confirmation.
+     TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+     OLD_SUB=$(aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
+       --query "Subscriptions[?Protocol=='email'].SubscriptionArn" --output json | python3 -c '
+import json, sys
+found = json.load(sys.stdin)
+one = type(found) is list and len(found) == 1 and type(found[0]) is str
+print(found[0] if one else "")
+') || { echo "STOP: the topic's subscriptions could not be read"; return 1; }
+     case "${OLD_SUB}" in
+       ${TOPIC}:?*) ;;
+       *) OLD_SUB=""; echo "STOP: the topic does not have exactly one confirmed email subscription to replace"; return 1 ;;
+     esac
+     echo "the subscription to be replaced: ${OLD_SUB}"
+     echo "PASS: both live schedules are DISABLED, no task is running or stopping, and the old subscription is recorded"
+   }
+   ```
+
+   A task that stopped in the last hour is still listed, as `STOPPED`: that is a pass.
+
+3. Type `export WS7_ALERT_EMAIL=` followed by the new address, on a line of your own. Then:
+
+   ```zsh
+   infra/eval/deploy.sh --account ${ACCOUNT}
+   ```
+
+   The change set must show `AlertsEmailSubscription` as a `Modify` with replacement `True`, and
+   no schedule. The first time this runs after `task/ws7-deploy-followups` merges it also carries
+   the bucket policy's retention (section 9); what its row looks like is unchecked: record it.
+   CloudFormation makes the new subscription, which is pending, and then deletes the old one in
+   its clean-up. Note the time the script's last line is printed. Then `unset WS7_ALERT_EMAIL`.
+4. Confirm the new subscription with the block above. Note the time of its `PASS` line. The
+   block leaves the new subscription's ARN in `SUB`.
+5. **The old subscription is gone, and the one just confirmed is the only one.** A stack can
+   finish its update although the clean-up that deletes the replaced resource failed (AWS,
+   *Monitor the progress of a stack update*). The old address would then still receive every
+   alert, A3's email could arrive through it, and its unsubscribe link would still work.
+
+   ```zsh
+   ws7_guard ${ACCOUNT} && () {
+     TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+     case "${OLD_SUB:-}" in
+       ${TOPIC}:?*) ;;
+       *) echo "STOP: OLD_SUB is not set. It is recorded by step 2, before the deploy."; return 1 ;;
+     esac
+     case "${SUB:-}" in
+       ${TOPIC}:?*) ;;
+       *) echo "STOP: SUB is not set. Confirm the new subscription first (step 4)."; return 1 ;;
+     esac
+     # The stack's own address, to compare with. It is held and never printed.
+     EMAIL=$(aws cloudformation describe-stacks --region eu-west-2 --stack-name discharge-eval \
+       --query "Stacks[0].Parameters[?ParameterKey=='AlertEmail'].ParameterValue | [0]" --output text) \
+       || { echo "STOP: the stack's AlertEmail could not be read"; return 1; }
+     aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
+       --query "Subscriptions[?Protocol=='email'].[SubscriptionArn,Endpoint]" --output json | python3 -c '
+import json, sys
+old, new, email = sys.argv[1:4]
+rows = json.load(sys.stdin)
+whole = type(rows) is list and all(
+    type(row) is list and len(row) == 2 and all(type(part) is str for part in row) for row in rows)
+if not whole:
+    print("STOP: the subscriptions could not be read")
+    sys.exit(1)
+if old in [row[0] for row in rows]:
+    print("STOP: the old subscription is still there: " + old)
+    print("The clean-up did not remove it, so its address still receives every alert.")
+    print("Remove it, with your own credentials, and run this block again:")
+    print("  ws7_guard ${ACCOUNT} && aws sns unsubscribe --region eu-west-2 --subscription-arn " + old)
+    sys.exit(1)
+if old == new or rows != [[new, email]]:
+    print("STOP: the topic has " + str(len(rows)) + " email subscription(s), and they are not exactly "
+          "the one just confirmed, for the address the stack holds")
+    sys.exit(1)
+print("PASS: the old subscription is gone, and the only email subscription is the one just "
+      "confirmed, for the address the stack holds")
+' "${OLD_SUB}" "${SUB}" "${EMAIL}"
+   }
+   ```
+
+   - **Pass:** the last line is `PASS`. Only then go on to A3.
+   - **If it says the old subscription is still there**, it prints the one command that removes
+     it. Run that, then this block again.
+6. **Record the two times as what they are:** the time between CloudFormation's clean-up and the
+   confirmation. No alert email is delivered in it. It is not a gap a run could fall into: both
+   schedules are `DISABLED`, no task is running or stopping, and `schedules.sh on` refuses until
+   the subscription is confirmed with authentication.
+7. Check A3 again.
 
 ## 2. Build and push the image
 
 The image is built from a merged commit of `feat/agentic-pipeline`, which the script clones from
 GitHub. It never reads this checkout.
 
-```zsh
-C=<the 40-character merge commit, as `git log --first-parent origin/feat/agentic-pipeline` shows it>
+Type `C=` followed by the 40-character merge commit, on a line of your own, as
+`git log --first-parent origin/feat/agentic-pipeline` shows it. The script refuses anything but 40
+lower-case hex characters.
 
+```zsh
 # A rehearsal: builds and runs every check, makes no AWS call, pushes nothing.
 infra/eval/push-image.sh --check-only --commit ${C}
+```
 
+```zsh
 # The push.
 infra/eval/push-image.sh --account ${ACCOUNT} --commit ${C}
 ```
@@ -99,14 +375,19 @@ What the script does, in order, and it stops at the first thing that fails:
    task branch is refused, though it is an ancestor of the branch: it may be a head that review
    found faults in (the author's ruling, 26 Nov 2026).
 3. Exports only the image's paths. `evals/runs` and `evals/calibration` are never exported.
-4. Checks the export against the commit: the same files, and each file's bytes hash to the blob
-   the commit names.
+4. Checks the export against the commit. First the names: the export's own list of file names,
+   as the volume gives them, must be the commit's list byte for byte, so a volume that ignores
+   case cannot answer for a path under another spelling. Then the bytes: each file is a plain
+   file whose bytes hash to the blob the commit names.
 5. Builds for `linux/arm64` and takes the image ID. Every later command uses the ID.
 6. Runs part 6's checks 3, 4, 6, 8, 9 and 10 on that ID.
 7. Runs **check 5** last, and goes by its status.
 8. Tags the image `<commit>-<first 12 of the ID>`, checks the tag still names that ID, and pushes.
+   **What `docker push` prints is kept off the screen**: it holds a digest that nothing has
+   compared yet. If the push fails, its last lines are shown, each marked `docker:` and headed
+   "NOT A RESULT".
 9. Reads the digest back from ECR. Unless it is the image ID, it prints `DO NOT DEPLOY IT` and no
-   digest.
+   digest. **The only digest to deploy is the one on the script's last `digest` line.**
 
 The last lines of a good push give the digest for phase 2:
 
@@ -127,6 +408,11 @@ attestation; that is expected, and the new image is checked again.
 - Tags in the repository are immutable. Running the push twice for one commit builds again, gets
   another image ID and so another tag. Pushing the very same image twice may be refused by ECR
   (unchecked); nothing is lost if it is.
+- **Seen 28 Nov 2026:** the export was the commit's 226 files, byte for byte; check 3 printed
+  "3189 passed"; check 5 passed; the digest ECR gave back was the image ID. The image ID is the
+  digest of the manifest list (an OCI index), which names one `linux/arm64` manifest and one
+  attestation. The rehearsal's image and the pushed image had the same arm64 manifest and
+  different list digests, as the paragraph above expects.
 
 If step 9 says `DO NOT DEPLOY IT`: Docker on this machine is giving image IDs that are not registry
 digests (the classic image store does). The image in ECR is not pinned by anything and can be
@@ -141,9 +427,15 @@ untagged. AWS documents that an image a manifest list refers to cannot expire be
 That page says "manifest list", and this build makes an OCI image index, so this check shows it on
 this repository. It is a preview: it expires nothing.
 
+Type `D=` followed by the pushed digest (`sha256:` and 64 hex characters), on a line of your own.
+The blocks in sections 3 and 5 use it too.
+
 ```zsh
 ws7_guard ${ACCOUNT} && () {
-  D=<the pushed digest>
+  case "${D:-}" in
+    sha256:?*) ;;
+    *) echo "STOP: set D to the pushed digest first"; return 1 ;;
+  esac
   # 1. The children of the pinned list, read from the list itself. Both must be found
   #    before the preview is worth anything: the arm64 image and the attestation.
   aws ecr batch-get-image --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
@@ -162,11 +454,13 @@ ws7_guard ${ACCOUNT} && () {
     --lifecycle-policy-text "${RULE}" --query status --output text \
     || { echo "STOP: the preview could not be started"; return 1; }
   # 3. Wait for COMPLETE: up to five minutes. (get-lifecycle-policy-preview takes no
-  #    policy text: it reports the preview that was started.)
+  #    policy text: it reports the preview that was started.) --no-paginate on this
+  #    query only: with pages, the status would be printed once a page. The results
+  #    below are read with every page.
   STATUS=""
   for TRY in {1..30}; do
     STATUS=$(aws ecr get-lifecycle-policy-preview --region eu-west-2 --registry-id ${ACCOUNT} \
-      --repository-name discharge-eval --query status --output text) \
+      --repository-name discharge-eval --no-paginate --query status --output text) \
       || { echo "STOP: the preview could not be read"; return 1; }
     [ "${STATUS}" = COMPLETE ] && break
     sleep 10
@@ -192,17 +486,24 @@ ws7_guard ${ACCOUNT} && () {
   phase 2. Nothing has expired yet.
 - With a single image in the repository the preview may list nothing at all. That is a pass only
   with the status `COMPLETE` and both children found.
-- A preview that paginates its results could hide a digest on a later page. With one or two images
-  it does not; if the repository ever holds many untagged images, read every page.
+- The results are read without `--no-paginate`, so the CLI fetches every page of them.
+- **Seen 28 Nov 2026:** both children found in the stored index; the preview reached `COMPLETE`;
+  it would expire nothing. `PASS`. (The repository held one image, so this is the "may list
+  nothing at all" case above; it shows the rule does not reach the children of a tagged list, on
+  this repository, for an OCI index.)
 
 ## 3. Deploy phase 2: the task and the schedules, DISABLED
 
+`D` is the pushed digest, as set in section 2.
+
 ```zsh
-infra/eval/deploy.sh --account ${ACCOUNT} --image-digest <the pushed digest>
+infra/eval/deploy.sh --account ${ACCOUNT} --image-digest ${D}
 ```
 
 - No `--target`: the stack keeps the one it has, and the script prints it ("the target stays …").
-- The change set adds the task definition, the scheduler's role and the two schedules. **Both schedules are created
+- The change set adds the task definition, the scheduler's role and the two schedules. **Seen
+  28 Nov 2026:** 4 rows, all `Add`; the target stayed `v1`; both live schedules read `DISABLED`;
+  the task definition is `discharge-eval-ws7:1`; 15 outputs. **Both schedules are created
   `DISABLED`.** This script never changes their state: at creation it passes `DISABLED`, and on
   every later update it passes the stack's previous value and refuses a change set that would
   change a schedule's `State`.
@@ -213,10 +514,17 @@ infra/eval/deploy.sh --account ${ACCOUNT} --image-digest <the pushed digest>
     (CloudTrail, `UpdateStack` and `ExecuteChangeSet` on `discharge-eval`) before anything
     else. Nothing was changed. **Stop and tell Shina: no script puts this right**, and
     `schedules.sh` refuses a stack with no image.
-  - "this change set would create … schedule(s) with State ENABLED." The change set was
-    deleted, not executed.
+  - "this change set would create … schedule(s) with State ENABLED." The change set was not
+    executed.
+- **A change set the script rejects is never executed, and its deletion is tried.** The script's
+  next line says which happened: "It was deleted", or "ITS DELETION WAS TRIED AND COULD NOT BE
+  CONFIRMED". In the second case the change set may still be listed on the stack. It changes
+  nothing unless someone executes it: delete it by hand
+  (`aws cloudformation delete-change-set`, in a guarded block, naming the stack and the change
+  set the line gave).
 - From the second time on (section 9) it also reads both live schedules before any change set,
-  and stops if either is not in the state the stack's `ScheduleState` says: a schedule changed
+  and stops if either is not in the state the stack's `ScheduleState` says, naming each one that
+  is out of step: a schedule changed
   outside the stack is put right first (`infra/eval/schedules.sh force-off`, section 6,
   switches a live schedule off without switching anything on).
 
@@ -226,26 +534,54 @@ The job reads them before any claim and stops if they differ from its own values
 The stack creates both with the value `unset`, which the match check refuses. The author writes
 the real values by hand, from the release record. CI does not write them and the task cannot.
 
-**v1: once, now.** From the commit deployed on `main` at this time.
+**v1: once, now.** From the commit deployed on `main` at this time. Fetch first
+(`git fetch origin main`). The block needs `gh`, signed in to GitHub.
 
 ```zsh
 ws7_guard ${ACCOUNT} && () {
   M=$(git rev-parse --verify --quiet 'origin/main^{commit}') && [ -n "${M}" ] || { echo "STOP: no origin/main"; return 1; }
+  # BEFORE THE WRITE: the newest ci-cd.yml run on main is a push, it succeeded, and it
+  # ran at this commit. So M is the commit the live stack was last deployed from.
+  LAST=$(gh run list --branch main --workflow ci-cd.yml --limit 1 \
+    --json headSha,status,conclusion,event --jq '.[0] | [.headSha, .status, .conclusion, .event] | join(" ")') \
+    || { echo "STOP: the workflow's runs could not be read"; return 1; }
+  [ "${LAST}" = "${M} completed success push" ] \
+    || { echo "STOP: the newest ci-cd.yml run on main is '${LAST}', not a push that succeeded at ${M}. Nothing was written."; return 1; }
+  # What the workflow pins at that commit, for you to read against the value below.
+  git show "${M}:.github/workflows/ci-cd.yml" | LC_ALL=C grep -n -E 'ModelId|PatientV2SecondPass|PromptCaching'
   P1=$(git show "${M}:src/generate/system_prompt.md" | shasum -a 256 | cut -d' ' -f1)
   P2=$(git show "${M}:src/generate/patient_system_prompt.md" | shasum -a 256 | cut -d' ' -f1)
   [ ${#P1} -eq 64 ] && [ ${#P2} -eq 64 ] || { echo "STOP: a prompt hash could not be made"; return 1; }
   V='{"schema": "ws7-expected/1", "target": "v1", "model_id": "anthropic.claude-sonnet-4-6", "prompt_caching": true, "v1_prompt_sha256": {"system_prompt": "'${P1}'", "patient_system_prompt": "'${P2}'"}, "patient_second_pass": true}'
   echo "main is at ${M}"; echo "${V}"
+  printf 'Type WRITE to write that value to /discharge-eval/ws7/expected/v1: '
+  IFS= read -r ANSWER
+  [ "${ANSWER}" = WRITE ] || { echo "STOP: not confirmed. Nothing was written."; return 1; }
   aws ssm put-parameter --region eu-west-2 --name /discharge-eval/ws7/expected/v1 \
-    --type String --overwrite --value "${V}"
+    --type String --overwrite --value "${V}" || { echo "STOP: the parameter was not written"; return 1; }
+  # AFTER THE WRITE: read it back, and compare it with the value printed above.
+  TYPE=$(aws ssm get-parameter --region eu-west-2 --name /discharge-eval/ws7/expected/v1 \
+    --query Parameter.Type --output text) || { echo "STOP: the parameter could not be read back"; return 1; }
+  VERSION=$(aws ssm get-parameter --region eu-west-2 --name /discharge-eval/ws7/expected/v1 \
+    --query Parameter.Version --output text) || { echo "STOP: the parameter could not be read back"; return 1; }
+  BACK=$(aws ssm get-parameter --region eu-west-2 --name /discharge-eval/ws7/expected/v1 \
+    --query Parameter.Value --output text) || { echo "STOP: the parameter could not be read back"; return 1; }
+  echo "read back: type ${TYPE}, version ${VERSION}"
+  [ "${TYPE}" = String ] && [ "${BACK}" = "${V}" ] \
+    || { echo "FAIL: what is stored is not a String holding the value printed above"; return 1; }
+  echo "PASS: /discharge-eval/ws7/expected/v1 is a String, version ${VERSION}, and holds the value printed above"
 }
 ```
 
-- Fetch first (`git fetch origin main`), and check that `$M` is the commit the last deploy of `main`
-  ran from. `ModelId`, `PatientV2SecondPass` and `PromptCaching` are pinned in
-  `.github/workflows/ci-cd.yml` at that commit: the value above states them as they are pinned
-  today (the model, second pass on, caching on). If the workflow pins anything else, stop.
+- `ModelId`, `PatientV2SecondPass` and `PromptCaching` are pinned in `.github/workflows/ci-cd.yml`
+  at that commit, and the block prints those lines. The value states them as they are pinned today
+  (the model, second pass on, caching on). **Read the printed lines against the value before you
+  type `WRITE`.** If the workflow pins anything else, do not write: stop.
 - The type must stay `String`. A `SecureString` is refused by the job.
+- **Seen 28 Nov 2026:** `origin/main` was at `05d13da`; the newest `ci-cd.yml` run on `main` was a
+  push, completed and successful, at that commit; the three pins were the model, second pass on and
+  caching on; the parameter was written and read back as a `String`, version 2, with the same
+  value. (That day the two checks were made by hand around the block as it then stood.)
 
 **Pipeline: at each release to `main`, starting with W11**, as a step of the release: the same
 command with `/discharge-eval/ws7/expected/pipeline` and
@@ -263,7 +599,7 @@ what you wrote. `tests/test_eval_template.py` pins the placeholder.
 
 Every check in ADR-011's list and in both "What the fakes cannot prove" sections of
 `docs/WS7-ENTRYPOINT.md`. Record what each one printed, with the date, in the pull request that
-follows the deploy.
+follows the deploy. **A1 to A5, C10 and L passed on 28 Nov 2026**; each says below what was seen.
 
 ### All of them, and what each needs
 
@@ -272,7 +608,7 @@ follows the deploy.
 | A1 | The stack is as designed | Block below | No | No | No | None | Yes |
 | A2 | The digest chain: check 5's image ID is the image the task ran | Block below, with C10's stopped task | No | No | No | None | Yes |
 | A3 | An alarm email arrives through the encrypted topic | Block below | No | No | No | None | Yes |
-| A4 | `RunOk`'s state before any success | Block below | No | No | About an hour | None | Yes |
+| A4 | `RunOk`'s state before any success | Block below | No | No | Within minutes of the create (07:48:19 UTC on 28 Nov 2026) | None | Yes |
 | A5 | The task role's policy allows each listed call of D6 and denies each listed call outside it | Block below (a simulation of the listed cases; it does not show "nothing else") | No | No | No | None | Yes |
 | C10 | The bare task: ECS starts it, it exits 2, and the early-signal email arrives | Block below | No | No | No | Under 1p | Yes |
 | L | The lifecycle rule and the pinned image's parts | Section 2 | No | No | No | None | Yes |
@@ -281,24 +617,39 @@ follows the deploy.
 | B2 | What the role cannot do, each as a real call that changes nothing if it is wrongly allowed | The same | No | No | No | Under 1p | Yes |
 | B3 | Two tasks racing for one claim: one holder | Two tasks | No | No | No | Under 1p | Yes |
 | B4 | The parameters are plain Strings, readable and not writable | A task | No | No | No | Under 1p | Yes |
-| B5 | CloudWatch accepts every metric name, the dimension and the values; each breach alarm and `NoBaseline` sees its datapoint. **`RunOk` is never published by a check** | A task | No | No | No | Under 1p | Yes |
+| B5 | CloudWatch accepts every metric name, the dimension and the values; each breach alarm, `NoBaseline` and `SpendGuardTrips` sees its datapoint. **`RunOk` is never published by a check.** It sends **23 alarm emails** (the author's ruling, 28 Nov 2026) | A task | No | No | No | About 1p (the task, and an hour of some 40 custom metrics; unchecked) | Yes |
 | B6 | The role's own message is delivered and readable | A task | No | No | No | Under 1p | Yes |
 | C1 | `check` on a day with no claim sends the "no claim" email | A task, the real subcommand | No | No | No | Under 1p | Yes |
-| C2 | The scheduled time's format, and that it is the schedule's time, not the start time | A one-off schedule that runs `check` only and deletes itself | No | No | No | Under 1p | Yes |
+| C2 | The scheduled time's format, and that it is the schedule's time, not the start time | A one-off schedule that runs `check` only and deletes itself. It names a time zone that is not at UTC in winter (Europe/Paris), so the value's form under an offset is seen now (the author's ruling, 28 Nov 2026) | No | No | No | Under 1p | Yes |
 | C3 | A duplicate delivery exits 0 and spends nothing | Seed the claim, list to confirm that exact key, then run `scheduled` with the same time | **No Bedrock call only if the seeded claim is found; worst case £1.96 (v1's reservation)** | No | Not a Wednesday | Under 1p, or the worst case. **Needs the author's yes at the time** | Yes |
 | C4 | The check reports "started and did not finish" | `check` after C3 | No | No | No | Under 1p | Yes |
-| R | A bucket in another region: what real S3 answers, and the job stops | A throwaway empty bucket in another region, made and deleted by the author | No | No | No | None | Yes |
+| R | A bucket in another region: what real S3 answers, and the job stops | A task, against a throwaway empty bucket in another region, made and deleted by the author | No | No | No | Under 1p (the task; the empty bucket costs nothing) | Yes |
 | C5 | **The first success**, and `RunOk` returns to OK at the next London midnight | A real scheduled run | **Yes** | **Yes** (part 5b and slice 4) | The next midnight | £0.76 to £2.28 expected (pipeline), up to £1.32 (v1) | No |
 | C6 | A skipped Wednesday: the alarm and the check both alert; the times against 21 and 30 hours | The schedule off for one week, after a success | No | No, but it follows C5 | 8 days or more | None | No |
 | C7 | **A late-finishing run** still counts for Wednesday; one that would pass midnight is stopped | **Not provoked** (the author's ruling, 26 Nov 2026). Not proved on AWS; covered by the offline deadline tests and the config's figures | **Yes** | **Yes** | No | A run's cost | No |
 | C8 | The clock changes | The weeks of 28 March and 31 October 2027 | No | No | Yes | None | No |
 
 - B0 to B6, C1 to C4 and R are run by scripts the next pull request adds
-  (`task/ws7-setup-checks`). They write only under `ws7/setup/`, except C3's one seeded claim, and
-  never a ledger object.
+  (`task/ws7-setup-checks`). **In the bucket** they write only under `ws7/setup/`, except C3's one
+  seeded claim, and never a ledger object. That rule is about S3 objects. Outside the bucket some
+  checks do write, and each says so: B5 publishes metrics, B6, C1, C2 and C4 send a message, C2
+  makes one schedule that deletes itself, and C3 publishes `Duplicate`.
+- **Before any of them that sends email, replace the alert subscription** (section 1, "The alert
+  subscription"). Until then every one of those emails carries a working unsubscribe link.
 - **What cannot be provoked:** a real duplicate delivery by EventBridge Scheduler, a throttle from
   CloudWatch or SNS, the two scheduler alarms firing, and S3's 409 unless B3 happens to show one.
   Each is covered offline only.
+
+**What is seen on AWS, and what stays covered offline only**, for the rows that are easy to read
+as more than they are:
+
+| Row | Seen on AWS | Offline only |
+|---|---|---|
+| C6, a skipped Wednesday | That the alarm and the check both alert, and the two times, against 21 and 30 hours. It needs a first success and then eight days or more | Nothing |
+| C7, a late-finishing run | **Nothing.** It is not provoked | Both halves: the deadline tests in `tests/test_ws7_entry.py` and `tests/test_ws7_ledger.py`, and the config's figures (a run starts within 3,600 seconds of 04:00 and its limit is 7,200 seconds) |
+| CloudWatch's error shapes | One refusal for want of permission (another namespace: B2 and B5) and one validation error (a datapoint dated more than two weeks back: B5), each as botocore reads it | Every other error, and every throttle: the fake's invented shapes (`docs/WS7-ENTRYPOINT.md`, "What the new fakes cannot prove") |
+| SNS's error shapes | One refusal for want of permission (a topic that is not the eval topic: B2) | Every other error, and every throttle |
+| The size limits of both services | **Nothing.** Neither limit is provoked | The job's own bounds, which are far inside AWS's: a message is at most 60 lines of 400 characters, against SNS's 256 KB; a run publishes about 45 metrics in a call, against CloudWatch's 1,000 a call and 1 MB |
 
 ### A1. The stack is as designed
 
@@ -312,12 +663,51 @@ ws7_guard ${ACCOUNT} && () {
     aws scheduler get-schedule --region eu-west-2 --group-name discharge-eval --name ${S} \
       --query '[Name,State,ScheduleExpression,ScheduleExpressionTimezone,Target.RetryPolicy.MaximumRetryAttempts]' --output text
   done
-  # The heartbeat alarm as D9 has it: 86400, 7, 7, breaching, a wall clock window in Europe/London.
+  # The heartbeat alarm as D9 has it: 86400, 7, 7, breaching.
   aws cloudwatch describe-alarms --region eu-west-2 --alarm-names discharge-eval-RunOk \
-    --query 'MetricAlarms[0].[Period,EvaluationPeriods,DatapointsToAlarm,TreatMissingData,EvaluationWindow]'
-  # 26 alarms, all armed.
-  aws cloudwatch describe-alarms --region eu-west-2 --alarm-name-prefix discharge-eval- \
-    --query '[length(MetricAlarms), length(MetricAlarms[?ActionsEnabled==`true`])]' --output text
+    --query 'MetricAlarms[0].[Period,EvaluationPeriods,DatapointsToAlarm,TreatMissingData]'
+  # Its wall clock window, in Europe/London. A CLI whose model knows the field prints
+  # the zone. An older one prints None (2.34.49 did, on 28 Nov 2026), and then AWS's
+  # raw reply is read instead: --debug goes down a pipe and ONLY THE ONE FRAGMENT IS
+  # KEPT. Never send a --debug log to a file: it holds the request's headers.
+  ZONE=$(aws cloudwatch describe-alarms --region eu-west-2 --alarm-names discharge-eval-RunOk \
+    --query 'MetricAlarms[0].EvaluationWindow.WallClockWindow.Timezone' --output text) \
+    || { echo "STOP: the heartbeat alarm could not be read"; return 1; }
+  if [ "${ZONE}" = None ]; then
+    RAW=$(aws cloudwatch describe-alarms --region eu-west-2 --alarm-names discharge-eval-RunOk --debug 2>&1 >/dev/null \
+      | LC_ALL=C grep -o -F '"WallClockWindow":{"Timezone":"Europe/London"}' | LC_ALL=C sort -u)
+    [ "${RAW}" = '"WallClockWindow":{"Timezone":"Europe/London"}' ] && ZONE="Europe/London (from the raw reply)"
+  fi
+  case "${ZONE}" in
+    Europe/London*) echo "PASS: the heartbeat alarm's wall clock window is ${ZONE}" ;;
+    *) echo "FAIL: no wall clock window in Europe/London was found for discharge-eval-RunOk"; return 1 ;;
+  esac
+  # 26 alarms, BY NAME: the template's own list (WS7_ALARM_NAMES, which a test holds to
+  # the template), each with its actions on and the eval topic as its one action. A
+  # count would also be 26 with one alarm deleted and another made by hand.
+  # COMPLETE NAMES, NEVER WORDS: CloudWatch allows a space in a name, so the reply is
+  # read as a JSON array and a name that holds white space, or is not plain ASCII, is
+  # refused. Split into words, one alarm named with two of these names would be both.
+  TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+  WANT=$(print -l -- ${=WS7_ALARM_NAMES} | LC_ALL=C sort)
+  for Q in '[]' '[?ActionsEnabled==`true`]' "[?length(AlarmActions)==\`1\` && AlarmActions[0]=='${TOPIC}']"; do
+    HAVE=$(aws cloudwatch describe-alarms --region eu-west-2 --alarm-name-prefix discharge-eval- \
+      --alarm-types MetricAlarm --query "MetricAlarms${Q}.AlarmName" --output json | python3 -c '
+import json, sys
+names = json.load(sys.stdin)
+plain = type(names) is list and all(
+    type(n) is str and n and n.isascii() and n.isprintable() and " " not in n for n in names)
+if not plain:
+    sys.exit(1)
+print("\n".join(sorted(names)))
+') || { echo "STOP: the alarms could not be read, or a name holds white space or is not plain ASCII"; return 1; }
+    if [ "${HAVE}" != "${WANT}" ]; then
+      echo "STOP: the alarms that match ${Q} are not the template's 26 by name. The template's (<) and these (>):"
+      diff <(print -r -- "${WANT}") <(print -r -- "${HAVE}")
+      return 1
+    fi
+  done
+  echo "PASS: the 26 alarms are the template's by name, each armed, each with the eval topic as its one action"
   # The task definition: the image by digest, and the names of its variables (no WS7_GIT_COMMIT).
   aws ecs describe-task-definition --region eu-west-2 --task-definition discharge-eval-ws7 \
     --query 'taskDefinition.containerDefinitions[0].[image, environment[].name]'
@@ -332,11 +722,23 @@ ws7_guard ${ACCOUNT} && () {
 }
 ```
 
-Pass: `0` inbound rules and `tcp 443 443`; both schedules `DISABLED`, `Europe/London`, `0`;
-`86400 7 7 breaching` and a wall clock window with `Europe/London`; `26 26`; the image ends
-`@sha256:…` and the names are `PYTHONHASHSEED`, `WS7_BUCKET`, `WS7_BUCKET_OWNER`,
-`WS7_ALERT_TOPIC_ARN`, `WS7_IMAGE_DIGEST`; `Enabled`; `aws:kms` with the stack's key; four `true`;
-one rule, `ws7/runs/scheduled/`, `90`, `30`.
+Pass, all of: the two `PASS` lines (the wall clock window, and the alarms by name); and, read
+against this list, `0` inbound rules and `tcp 443 443`; both schedules `DISABLED`,
+`Europe/London`, `0`; `86400 7 7 breaching`; the image ends `@sha256:…` and the names are
+`PYTHONHASHSEED`, `WS7_BUCKET`, `WS7_BUCKET_OWNER`, `WS7_ALERT_TOPIC_ARN`, `WS7_IMAGE_DIGEST`;
+`Enabled`; `aws:kms` with the stack's key; four `true`; one rule, `ws7/runs/scheduled/`, `90`, `30`.
+
+- **The wall clock window, and the CLI's version.** AWS CLI 2.34.49's model of `describe-alarms`
+  has no `EvaluationWindow`, so a query for it prints `None` although AWS's reply holds it. The
+  block therefore reads it both ways and needs no particular version. A minimum version is not
+  stated because none could be established: the CLI's changelog was searched only in part.
+- **Seen 28 Nov 2026: pass.** No inbound rule and one outbound rule (`tcp 443 443`); both schedules
+  `DISABLED`, `Europe/London`, no retry, `cron(0 4 ? * WED *)` and `cron(0 10 ? * THU *)`; `RunOk`
+  as `86400 7 7 breaching`; the query printed `None` for the window, and the raw reply held
+  `"WallClockWindow":{"Timezone":"Europe/London"}`; 26 alarms, 26 with their actions on (by count
+  that day: the check by name is new); the image pinned by digest, and exactly the five variable
+  names; the bucket `Enabled`, `aws:kms` with the stack's key, four `true`, one rule
+  (`ws7/runs/scheduled/`, 90, 30).
 
 ### C10. The bare task, and the early-signal email
 
@@ -363,13 +765,20 @@ ws7_guard ${ACCOUNT} && () {
 ```
 
 Pass: `STOPPED`, `EssentialContainerExited`, exit code `2`; the log holds the one usage line; and an
-email "WS7 eval task stopped: … stopCode EssentialContainerExited …" arrives. Keep `$TASK` for A2.
+email "WS7 eval task stopped: … stopCode EssentialContainerExited …" arrives. The block prints the
+task's ARN ("task …"): type `TASK=` followed by it, on a line of your own, for A2.
+
+**Seen 28 Nov 2026: pass.** `STOPPED`, `EssentialContainerExited`, exit code 2, Linux, arm64; one
+usage line in the log; the email arrived within a minute of the task stopping. So ECS could assume
+the execution role (its trust policy's source conditions are accepted), pull the image by digest
+through the outbound 443 rule, and write the log; and EventBridge could publish to the encrypted
+topic.
 
 If the task never starts (`TaskFailedToStart`): read `stoppedReason`.
 
 | The reason names | Most likely |
 |---|---|
-| The execution role cannot be assumed | The source conditions on its trust policy (unchecked for the execution role). A template change |
+| The execution role cannot be assumed | The source conditions on its trust policy (accepted on 28 Nov 2026). A template change |
 | The image cannot be pulled | The digest, or the outbound 443 rule |
 | A timeout fetching credentials | The security group; the credentials endpoint should not need a rule (unchecked) |
 
@@ -378,41 +787,78 @@ policy's). The task-stopped rule is an early signal that ADR-011 does not rely o
 
 ### A2. The digest chain
 
+`D` is the pushed digest (the image ID check 5 ran on) and `TASK` is C10's task, each typed on a
+line of your own as sections 2 and C10 say.
+
 ```zsh
 ws7_guard ${ACCOUNT} && () {
-  D=<the pushed digest: the image ID check 5 ran on>
+  case "${D:-}" in
+    sha256:?*) ;;
+    *) echo "STOP: set D to the pushed digest first"; return 1 ;;
+  esac
+  case "${TASK:-}" in
+    arn:aws:ecs:eu-west-2:${ACCOUNT}:task/discharge-eval/?*) ;;
+    *) echo "STOP: set TASK to the ARN of C10's task first"; return 1 ;;
+  esac
   # 1. The task definition pins it, and tells the job the same value.
-  aws ecs describe-task-definition --region eu-west-2 --task-definition discharge-eval-ws7 \
-    --query 'taskDefinition.containerDefinitions[0].[image, environment[?name==`WS7_IMAGE_DIGEST`].value | [0]]' --output text
-  # 2. What ECR holds under that digest hashes to that digest, and names one arm64 image.
-  aws ecr batch-get-image --region eu-west-2 --repository-name discharge-eval --image-ids imageDigest=${D} \
-    --query 'images[0].imageManifest' --output text > /tmp/ws7-manifest.json
-  python3 - "${D}" <<'PY'
+  PIN=$(aws ecs describe-task-definition --region eu-west-2 --task-definition discharge-eval-ws7 \
+    --query 'taskDefinition.containerDefinitions[0].[image, environment[?name==`WS7_IMAGE_DIGEST`].value | [0]]' --output text) \
+    || { echo "STOP: the task definition could not be read"; return 1; }
+  # 2. What ECR holds under that digest, EXACTLY: --output json keeps the manifest's
+  #    string as stored, so its bytes can be hashed. There is no fallback.
+  aws ecr batch-get-image --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
+    --image-ids imageDigest=${D} --output json > /tmp/ws7-image.json \
+    || { echo "STOP: the stored image could not be read"; return 1; }
+  # 3. What ECS reported for C10's task.
+  SEEN=$(aws ecs describe-tasks --region eu-west-2 --cluster discharge-eval --tasks "${TASK}" \
+    --query 'tasks[0].containers[0].imageDigest' --output text) \
+    || { echo "STOP: the task could not be read"; return 1; }
+  python3 - "${D}" "${SEEN}" ${=PIN} <<'PY'
 import hashlib, json, sys
-raw = open("/tmp/ws7-manifest.json", "rb").read().rstrip(b"\n")
-print("sha256 of the stored manifest:", "sha256:" + hashlib.sha256(raw).hexdigest(), "(pinned:", sys.argv[1] + ")")
+d, seen, pinned = sys.argv[1], sys.argv[2], sys.argv[3:]
+raw = json.load(open("/tmp/ws7-image.json"))["images"][0]["imageManifest"].encode("utf-8")
+stored = "sha256:" + hashlib.sha256(raw).hexdigest()
 arm = [m["digest"] for m in json.loads(raw).get("manifests", [])
        if m.get("platform", {}).get("architecture") == "arm64" and m.get("platform", {}).get("os") == "linux"]
+print("the task definition's image and variable:", pinned)
+print("sha256 of the stored manifest:", stored)
 print("arm64 image manifests in it:", arm)
+print("ECS reported:", seen)
+which = {d: "the list (the OCI index)"}
+if len(arm) == 1:
+    which.setdefault(arm[0], "the arm64 manifest")
+ok = (len(pinned) == 2 and pinned[0].endswith("@" + d) and pinned[1] == d and stored == d
+      and len(arm) == 1 and seen in which)
+if ok:
+    print("PASS: the task definition pins the digest and tells the job the same value; the stored "
+          "manifest hashes to it; it names one linux/arm64 manifest; and the digest ECS reported is "
+          + which[seen])
+else:
+    print("FAIL: the chain from check 5's image ID to the task that ran does not hold")
+sys.exit(0 if ok else 1)
 PY
-  # 3. What ECS reported for C10's task.
-  aws ecs describe-tasks --region eu-west-2 --cluster discharge-eval --tasks "${TASK}" \
-    --query 'tasks[0].containers[0].[image, imageDigest]' --output text
 }
 ```
 
-Pass, all of: the image ends `@$D` and the variable is `$D`; the stored manifest's sha256 is `$D`;
-it names exactly one `linux/arm64` manifest; and the digest ECS reported is **either `$D` or that
-arm64 manifest's digest**. Record which. AWS's `DescribeTasks` reference does not say which one ECS
-reports for a manifest list, so either is right and anything else is a failure.
+Pass: the last line is `PASS`. That needs all of: the image ends `@$D` and the variable is `$D`;
+the stored manifest's sha256 is `$D`; it names exactly one `linux/arm64` manifest; and the digest
+ECS reported is **either `$D` or that arm64 manifest's digest**. The `PASS` line names which. AWS's
+`DescribeTasks` reference does not say which one ECS reports for a manifest list, so either is right
+and anything else is a failure.
 
-If the sha256 printed is not `$D`, the manifest was reformatted on its way through the CLI: compare
-with `aws ecr describe-images --image-ids imageDigest=$D` instead, and say so in the record.
+- **There is no fallback** (the author's ruling, 26 Nov 2026). If the stored manifest does not hash
+  to `$D`, the check fails. `aws ecr describe-images` would show that the digest exists, not that
+  the stored bytes hash to it, so it proves less and is not offered. Stop and tell Claude.
+- **Seen 28 Nov 2026: pass.** The task definition pinned the digest and gave the job the same
+  value; the stored manifest hashed to it (read that day as text; no other reading was needed); it
+  named one `linux/arm64` manifest; and **ECS reported the list's digest (the OCI index), not the
+  arm64 manifest's.**
 
 ### A3. An alarm email arrives through the encrypted topic
 
 This is the fix the live stack's alarms need (ADR-011, finding 5), proved here. Confirm the
-subscription first.
+subscription first (section 1, "The alert subscription"). **Run it again whenever the subscription
+is replaced.**
 
 ```zsh
 ws7_guard ${ACCOUNT} && () {
@@ -430,8 +876,14 @@ ws7_guard ${ACCOUNT} && () {
 ```
 
 Pass: the subscription shows an ARN, not `PendingConfirmation`; the history says the action was
-**successfully executed**; and **the email arrives**. A history line that says the action failed
-is the same failure the live topic is thought to have: the key policy's CloudWatch statement.
+**successfully executed**; and **the email arrives**. The last is yours to see: no command can show
+it. A history line that says the action failed is the same failure the live topic is thought to
+have: the key policy's CloudWatch statement.
+
+**Seen 28 Nov 2026: pass.** The forced state took `discharge-eval-BreachRunKind1` to `ALARM`; the
+history said "Successfully executed action" with the eval topic's ARN; the email arrived within a
+minute; and the alarm returned to OK by itself about a minute later, silently. With C10, the
+encrypted topic delivered through both CloudWatch and EventBridge.
 
 ### A4. `RunOk` before any success
 
@@ -445,10 +897,16 @@ ws7_guard ${ACCOUNT} && () {
 ```
 
 **Expected: `ALARM`.** No success exists, and for this alarm missing data is a breach. It moves
-there at its first evaluation, within about an hour of the deploy, and sends one email then (if the
-subscription was already confirmed). It stays in `ALARM`, silently, until the first successful
-scheduled run, and returns to OK at the London midnight after it (check C5). Record the time of
-the first change.
+there at its first evaluation, **within minutes of the create**, and sends its one email then only
+to a subscription that is already confirmed. On a first deploy none is: the confirmation email has
+only just been sent. **So that first `ALARM` reaches no one**, and that is expected. It stays in
+`ALARM`, silently, until the first successful scheduled run, and returns to OK at the London
+midnight after it (check C5). Record the time of the first change.
+
+**Seen 28 Nov 2026: pass.** In `ALARM` since 07:48:19 UTC, about a minute after the stack was
+created ("no datapoints were received for 7 periods and 7 missing datapoints were treated as
+[Breaching]"). The subscription was confirmed between 07:47 and 07:50, most likely after that
+moment, and no email arrived for it. (This runbook said "within about an hour"; corrected.)
 
 **No set-up check publishes `RunOk`.** A synthetic success would be a false heartbeat.
 
@@ -505,17 +963,43 @@ ws7_guard ${ACCOUNT} && () {
 - `kms:Decrypt` on the stack's key says `implicitDeny` here because the simulation gives no
   `kms:ViaService`: the role can use the key only through S3 and SNS.
 - A model ID that does not exist is still a valid string for the simulator.
+- **Seen 28 Nov 2026: pass.** 8 `allowed` and 21 `implicitDeny`, each as listed.
 
 ## 6. Switch the schedules on and off
 
-**Switching on is slice 6.** It needs the CSO's approval of the incident-log wording (slice 5), a
-frozen baseline (slice 4), and the author's yes.
+Each command is a block of its own, so that pasting one runs one.
 
 ```zsh
 infra/eval/schedules.sh --account ${ACCOUNT} status
-infra/eval/schedules.sh --account ${ACCOUNT} on      # type ENABLE to confirm
+```
+
+```zsh
 infra/eval/schedules.sh --account ${ACCOUNT} off     # type DISABLE to confirm
+```
+
+```zsh
 infra/eval/schedules.sh --account ${ACCOUNT} force-off   # type the stack name to confirm
+```
+
+**Switching on is slice 6. Do not run the next command until every one of these is true:**
+
+- the CSO has approved the incident-log wording (slice 5);
+- a baseline is frozen for the stack's target (slice 4);
+- the author says yes, at the time;
+- **and the three conditions for slice 6 are met** (ADR-011, "The order of work"):
+  1. **The CI-role pull request is merged and applied** ("Known limits", below). It does not
+     depend on the schedules' state: a workflow on `main` could act on this stack today.
+  2. **`schedules.sh off` can no longer roll back to `ENABLED`.** As built, if one schedule's
+     update succeeds and the other's fails, CloudFormation's rollback puts the first back to
+     `ENABLED`. This can happen only once the stack's `ScheduleState` is `ENABLED`.
+  3. **A deploy and a recovery are serialised.** As built, a deploy left running by an
+     interrupted waiter can write `ENABLED` after `force-off` has read both `DISABLED` (only once
+     the stack says `ENABLED`); and, at any time, `force-off` can write a schedule back with a
+     target older than the stack's. `force-off` now writes from a read made just before its
+     write, and warns when the definition moved, which narrows the second and does not close it.
+
+```zsh
+infra/eval/schedules.sh --account ${ACCOUNT} on      # type ENABLE to confirm
 ```
 
 **Every one of these reports success only about the live schedules.** `status`, `on` and `off`
@@ -528,7 +1012,14 @@ changed outside the stack): run `force-off`. The STOP names each schedule that i
 - `force-off` reads each live eval schedule that is `ENABLED` and writes it back with `State`
   `DISABLED` and its definition otherwise unchanged (`get-schedule`, then `update-schedule`). It
   changes nothing else, does not touch the stack, reads both again, and exits 0 only if both are
-  `DISABLED`.
+  `DISABLED`. **It exits 0 on that alone**: the stack's `ScheduleState` may still say `ENABLED`,
+  and then its last lines say to run `off`.
+- **It writes from a read made just before the write**, to the name and the group it asked for.
+  If the schedule's definition changed while it ran (a stack update, or another writer), it still
+  switches the schedule off, and then prints `WARNING: a definition changed while this script
+  ran`, naming the schedule. The schedule is `DISABLED`; its target may not be the stack's. Before
+  any switch on, re-apply the stack's definition with `infra/eval/deploy.sh` and read its change
+  set. (That `update-schedule` accepts what `get-schedule` returns is unchecked.)
 - **Nothing on a path to `DISABLED` switches anything on** (the author's ruling, 26 Nov 2026). No
   script tells you to run `on` in order to get to off: that would enable the Wednesday run on the
   way, and a paid run could start if 04:00 came, or you were interrupted, before the `off`.
@@ -536,8 +1027,12 @@ changed outside the stack): run `force-off`. The STOP names each schedule that i
   the stack into line with the schedules. Switch on again, when you mean to, with `on`.
 - It needs `python3`, to copy the schedule's definition.
 
-- `on` refuses unless **all 26 alarms have their actions on**, each alarm's one action is the eval
-  topic, and an email subscription is confirmed. If it names alarms with their actions off:
+- `on` refuses unless **the stack's alarms are the template's 26 by name**, each a complete name
+  (an alarm whose name holds white space is refused, never split into words), each with its actions
+  on and the eval topic as its one action; and unless **the email subscription for the stack's own
+  `AlertEmail` is confirmed, was confirmed with authentication, and has no filter policy**
+  (section 1, "The alert subscription"). The address is never printed. If it names alarms with
+  their actions off:
 
   ```zsh
   ws7_guard ${ACCOUNT} && aws cloudwatch enable-alarm-actions --region eu-west-2 --alarm-names \
@@ -550,10 +1045,11 @@ changed outside the stack): run `force-off`. The STOP names each schedule that i
   would silently undo it.
 - **Switch on between Thursday 10:00 and Wednesday 04:00 London**, so the first event is the
   Wednesday run. Switched on between the two, the first event is a check that finds no claim.
-- **The backstop alarm is not armed on the first day.** `discharge-eval-RunOk` is already in
-  `ALARM` (A4), and an alarm that is already in `ALARM` sends nothing more. Until the first
-  successful run takes it to OK, the Thursday check is the only heartbeat. Check C5 records the
-  first OK.
+- **The backstop alarm is not armed on the first day.** `discharge-eval-RunOk` has been in
+  `ALARM` since minutes after the stack was created (A4: 07:48:19 UTC on 28 Nov 2026), and that
+  change reached no one, because no subscription was confirmed yet. An alarm that is already in
+  `ALARM` sends nothing more. Until the first successful run takes it to OK, the Thursday check
+  is the only heartbeat. Check C5 records the first OK.
 - A scheduled run with no frozen baseline is a failed run, **after it has spent**: the comparison
   comes after the generation. Never switch on without a baseline for the stack's target.
 
@@ -567,12 +1063,15 @@ Management Log's own and start at the alarm.
    names the alarm.
 2. Read the run's records (your own credentials):
 
+   Type `RUN=` followed by the run ID from the message, on a line of your own. The next block
+   uses it too.
+
    ```zsh
    ws7_guard ${ACCOUNT} && () {
-     RUN=<the run ID from the message>
+     case "${RUN:-}" in ''|*/*|*' '*) echo "STOP: set RUN to the run ID first"; return 1 ;; esac
      B=discharge-eval-${ACCOUNT}-eu-west-2
      aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
-       --prefix ws7/runs/scheduled/${RUN}/ --query 'Contents[].Key' --output text | tr '\t' '\n'
+       --prefix ws7/runs/scheduled/${RUN}/ --query 'Contents[].Key' --output text | LC_ALL=C tr '\t' '\n'
      aws s3api get-object --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
        --key ws7/runs/scheduled/${RUN}/comparison.json /tmp/ws7-comparison.json >/dev/null && cat /tmp/ws7-comparison.json
      aws logs tail /discharge-eval/ws7 --region eu-west-2 --since 2d
@@ -589,9 +1088,8 @@ Management Log's own and start at the alarm.
 
    ```zsh
    ws7_guard ${ACCOUNT} && () {
-     RUN=<the run ID>
+     case "${RUN:-}" in ''|*/*|*' '*) echo "STOP: set RUN to the run ID first"; return 1 ;; esac
      B=discharge-eval-${ACCOUNT}-eu-west-2
-     case "${RUN}" in ''|*/*|*' '*) echo "STOP: not a run ID"; return 1 ;; esac
      KEYS=$(aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
        --prefix ws7/runs/scheduled/${RUN}/ --query 'Contents[].Key' --output text) || { echo "STOP: the run could not be listed"; return 1; }
      [ -n "${KEYS}" ] && [ "${KEYS}" != None ] || { echo "STOP: the run has no objects"; return 1; }
@@ -603,12 +1101,16 @@ Management Log's own and start at the alarm.
        N=$((N + 1))
      done
      M=$(aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
-       --prefix retained/${RUN}/ --query 'length(Contents)' --output text)
+       --prefix retained/${RUN}/ --query 'length(Contents)' --output text) \
+       || { echo "STOP: retained/${RUN}/ could not be listed"; return 1; }
      echo "copied ${N}; retained/${RUN}/ now holds ${M}"
+     [ "${N}" -gt 0 ] && [ "${M}" = "${N}" ] \
+       || { echo "FAIL: the two numbers are not equal. The copy is not complete."; return 1; }
+     echo "PASS: retained/${RUN}/ holds the run's ${N} objects"
    }
    ```
 
-   Pass: the two numbers are equal. Copy `ws7/success/$RUN.json` or `ws7/failed/$RUN.json` the same
+   Pass: the last line is `PASS` (the two numbers are equal). Copy `ws7/success/$RUN.json` or `ws7/failed/$RUN.json` the same
    way if the incident needs it; both are kept in any case.
 5. **If the copy was missed.** After the 90 days the run's objects are hidden, not gone: the old
    versions are deleted 30 days later. In those 30 days, `aws s3api list-object-versions` shows
@@ -634,16 +1136,36 @@ command.
 
 ## 9. Release a new image
 
-Whenever a merged change touches what the image holds (`src/`, `prompts/`, `evals/`, `tests/`,
-`requirements-eval.txt`, the `Dockerfile`):
+**A new image is needed whenever a merged change touches what the image runs** (narrowed by the
+author's ruling, 28 Nov 2026: this said "what the image holds", and named all of `tests/`). That
+is, any of:
+
+- `src/`, `prompts/`, `evals/`, `requirements-eval.txt`, the `Dockerfile`, `.dockerignore`;
+- the nine WS7 test files, which are the image's default command: `tests/test_ws7_client.py`,
+  `tests/test_ws7_compare.py`, `tests/test_ws7_entry.py`, `tests/test_ws7_ledger.py`,
+  `tests/test_ws7_manifest.py`, `tests/test_ws7_publish.py`, `tests/test_ws7_reserve.py`,
+  `tests/test_ws7_store.py`, `tests/test_ws7_summary.py`;
+- `tests/conftest.py`, which pytest loads for them;
+- each helper the nine import, by name: `tests/ws7_fakes.py`, `tests/ws7_stub.py`, `tests/ws7_world.py`.
+
+A test holds that list of helpers to what the nine actually import, both ways
+(`tests/test_eval_scripts.py`). **Nothing else under `tests/` needs a new image**: the image holds
+the whole folder, but its command never collects or imports the rest. So a change to
+`tests/test_eval_scripts.py`, `tests/test_eval_template.py` or `tests/test_image_files.py` alone
+leaves the deployed image as it is: it is still a true image of the commit it names. Neither
+`task/ws7-deploy-followups` nor `task/ws7-setup-checks` needs a new image.
+
+When one is needed:
 
 1. Section 2, with the new merge commit.
 2. The lifecycle check in section 2.
 3. The new digest, **and nothing else**:
 
    ```zsh
-   infra/eval/deploy.sh --account ${ACCOUNT} --image-digest <the new digest>
+   infra/eval/deploy.sh --account ${ACCOUNT} --image-digest ${D}
    ```
+
+   (`D` is the new digest, typed on a line of your own as in section 2.)
 
    The schedules keep their state and the stack keeps its target. The script prints both, and
    refuses `--target` on a stack that exists: after W11 that argument would have switched the
@@ -659,7 +1181,29 @@ infra/eval/deploy.sh --account ${ACCOUNT} --change-target pipeline
 ```
 
 It prints "THE TARGET CHANGES from v1 to pipeline" before it asks you to confirm. Both schedules
-and all 26 alarms follow the target.
+and 24 of the 26 alarms follow the target: the two scheduler alarms have no target.
+
+**A template change with no new image.** The template reaches the stack only through `deploy.sh`,
+which sends `infra/eval-template.yaml` with every change set. `schedules.sh` reuses the template
+that is already deployed and never carries a change to it. With nothing else to change:
+
+```zsh
+infra/eval/deploy.sh --account ${ACCOUNT}
+```
+
+- **The bucket policy's retention** (`task/ws7-deploy-followups`: `DeletionPolicy` and
+  `UpdateReplacePolicy: Retain` on `BucketPolicy`, so that a tear-down does not strip the retained
+  bucket of its two denies). It is a change to a resource's attribute and to no property.
+  **Unchecked: what its change set shows.** AWS's API lists `DeletionPolicy` and
+  `UpdateReplacePolicy` among the values a change's `Scope` can take; no page says that a change
+  to those alone is accepted, or what its row holds. Expected: one row, `Modify`, `BucketPolicy`,
+  replacement `False`. Record what is seen.
+- **`deploy.sh`'s "no changes" STOP can fire on it.** If CloudFormation treats the attribute alone
+  as no change, the change set is not created, the script prints AWS's reason and stops with
+  "there is nothing to deploy". Nothing is lost: the attribute then goes with the next deploy that
+  changes something else. The first such deploy is the replacement of the alert subscription
+  (section 1), which changes a resource, so the STOP cannot fire there.
+- **It must be in the stack before any tear-down.** Section 10's first step checks it.
 
 The old image stays in the repository, tagged. Delete it by hand when you no longer need it
 (`aws ecr batch-delete-image`); never the one the task definition pins.
@@ -667,6 +1211,19 @@ The old image stays in the repository, tagged. Delete it by hand when you no lon
 ## 10. Tear down
 
 Only if the stack is to be removed. Every step is a separate yes.
+
+0. **The bucket's policy must be retained with the bucket.** The deployed template must say so,
+   or the delete strips the retained bucket of its two denies:
+
+   ```zsh
+   ws7_guard ${ACCOUNT} && () {
+     KEPT=$(aws cloudformation get-template --region eu-west-2 --stack-name discharge-eval \
+       --template-stage Original --query TemplateBody --output text \
+       | LC_ALL=C grep -A 6 '^  BucketPolicy:$' | LC_ALL=C grep -c '^    DeletionPolicy: Retain$')
+     [ "${KEPT}" = 1 ] || { echo "STOP: the deployed template does not retain the bucket's policy. Deploy the current template first (section 9)."; return 1; }
+     echo "PASS: the deployed template retains the bucket's policy with the bucket"
+   }
+   ```
 
 1. `infra/eval/schedules.sh --account ${ACCOUNT} off`. If it stops because a live schedule is
    `ENABLED` while the stack says `DISABLED`, run `infra/eval/schedules.sh --account ${ACCOUNT}
@@ -679,23 +1236,28 @@ Only if the stack is to be removed. Every step is a separate yes.
      DIGESTS=$(aws ecr list-images --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
        --query 'imageIds[].imageDigest' --output text) || { echo "STOP: the images could not be listed"; return 1; }
      [ -n "${DIGESTS}" ] && [ "${DIGESTS}" != None ] || { echo "no images: nothing to delete"; return 0; }
-     print -l -- ${=DIGESTS} | sort -u
+     print -l -- ${=DIGESTS} | LC_ALL=C sort -u
      printf 'Type DELETE to delete every image above from discharge-eval: '
      read -r ANSWER
      [ "${ANSWER}" = DELETE ] || { echo "STOP: not confirmed. Nothing was deleted."; return 1; }
-     for D in $(print -l -- ${=DIGESTS} | sort -u); do
+     for EACH in $(print -l -- ${=DIGESTS} | LC_ALL=C sort -u); do
        aws ecr batch-delete-image --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
-         --image-ids imageDigest=${D} --query '[imageIds[].imageDigest, failures[].failureCode]' --output text \
-         || { echo "STOP: ${D} was not deleted"; return 1; }
+         --image-ids imageDigest=${EACH} --query '[imageIds[].imageDigest, failures[].failureCode]' --output text \
+         || { echo "STOP: ${EACH} was not deleted"; return 1; }
      done
-     aws ecr list-images --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
-       --query 'length(imageIds)' --output text
+     # THE COUNT IS THE RESULT. A reply can succeed and still report a failure for one
+     # image inside it, so the deletes above are not believed: what is left is counted.
+     LEFT=$(aws ecr list-images --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
+       --query 'length(imageIds)' --output text) || { echo "STOP: the images could not be counted"; return 1; }
+     [ "${LEFT}" = 0 ] || { echo "STOP: ${LEFT} image(s) are still in the repository. Run the block again."; return 1; }
+     echo "PASS: the repository holds no image"
    }
    ```
 
    Every deletion is inside the guarded block, and names the registry by the account you typed.
    A list is deleted before the images it refers to are; if a line reports
-   `ImageReferencedByManifestList`, run the block again. Pass: the last line is `0`.
+   `ImageReferencedByManifestList`, the block ends in `STOP` with the number left: run it again.
+   Pass: the last line is `PASS`.
 
 3. Switch termination protection off and delete the stack:
 
@@ -707,7 +1269,8 @@ Only if the stack is to be removed. Every step is a separate yes.
    }
    ```
 
-4. **Two things are retained on purpose: the bucket and the key.**
+4. **Three things are retained on purpose: the bucket, its policy, and the key.** The policy
+   stays on the bucket, so the two denies (insecure transport, the CI role) still hold.
    - **The retained key costs £0.80 a month until it is scheduled for deletion.**
    - **Scheduling the key for deletion makes every object in the retained bucket unreadable,
      `retained/` incident copies included.** There is no undo once the waiting period ends (7 to 30
@@ -721,7 +1284,7 @@ Only if the stack is to be removed. Every step is a separate yes.
 ## Known limits
 
 - **The CI deploy role can change parts of this stack** (`infra/cicd-oidc-role.yaml`; corrected
-  26 and 27 Nov 2026). The bucket, the key and the topic deny that role by name. Nothing else
+  26, 27 and 28 Nov 2026). The bucket, the key and the topic deny that role by name. Nothing else
   here does. Only a workflow on `main` can assume it, `main` moves only by the author's own
   reviewed pushes, and its one workflow deploys `discharge-audit` only: that is a practice, not
   a permission. What a workflow on `main` could do:
@@ -730,9 +1293,14 @@ Only if the stack is to be removed. Every step is a separate yes.
   - **create or update a schedule in the eval schedule group, `ENABLED` included.** It may pass
     `discharge-audit-canary-scheduler-role`, which EventBridge Scheduler trusts;
   - **make a schedule that starts an eval task.** It can edit the inline policies of every
-    `discharge-audit-*` role, that scheduler role included, and write schedules. Such a run is
-    still the job's own code: it claims, books and settles through the ledger, so its spend is
-    counted and capped, and it alerts as usual;
+    `discharge-audit-*` role, that scheduler role included, and write schedules. **Whether such a
+    run is counted, capped and reported depends on what it was told to run** (corrected
+    28 Nov 2026, after Codex's re-check 4 of PR #11: this said such a run "is still the job's own
+    code" and "alerts as usual"). A schedule supplies the container's command. Only a task started
+    with the approved `scheduled` command claims, books and settles through the ledger, so that
+    its spend is counted and capped; and it reaches anyone only while the alarms and the
+    subscription are intact, which a workflow on `main` could also change. A task started with
+    another command runs whatever that command says, with the task role;
   - write the two expected-version parameters, delete the schedules, and disable or delete the
     alarms;
   - change the email subscription (a filter policy, or an unsubscribe), which the topic's deny
@@ -752,3 +1320,31 @@ Only if the stack is to be removed. Every step is a separate yes.
   one commit can differ in the base layers. Each pushed image is checked as built.
 - **One subnet, one availability zone.** An outage there is a missed run, which the heartbeat
   reports.
+
+## The first deploy, 28 Nov 2026
+
+The record of the deploy from commit `b44d8ac` (the merge of PR #11). Times are UTC, which is
+London time in November. The author ran every step, each on a yes at the time; Claude in Cowork
+read every output file in full. The output files are the author's and are not in the repository.
+
+| Step | What was seen |
+|---|---|
+| Rehearsal 1 (`push-image.sh --check-only`, no `LC_ALL`) | **A false STOP**: "a tracked path is not plain ASCII". No path among the image's was quoted or non-ASCII. In `/bin/bash` 3.2.57 with `LANG=en_GB.UTF-8`, the range from space to tilde took none of `$`, the digits or the letters; with `LC_ALL=C` it took them all |
+| The decision (07:24) | Deploy with `LC_ALL=C` in front of every `infra/eval/*.sh` call; the class fixed in a later pull request (`task/ws7-deploy-followups`) |
+| Rehearsal 2 (`LC_ALL=C`) | The export was the commit's 226 files, byte for byte; check 3 "3189 passed"; check 5 passed; nothing pushed |
+| The checkout | `HEAD` at `b44d8ac`; the template and the five scripts byte-identical to the commit's blobs; nothing untracked or changed under `infra/` |
+| The identity check | Stopped twice ("these credentials are for another account"), because the account typed was wrong: a placeholder in a block. Nothing ran on AWS but `sts:GetCallerIdentity`. Then: the right account, `eu-west-2`, an IAM user |
+| Phase 1 (section 1) | Change set `ws7-20261128T073856Z`, target `v1`: 50 rows, all `Add`, matching the template's phase 1 set by logical ID. Created by 07:47, termination protection on, 14 outputs |
+| The subscription | Confirmed through the email's link, between 07:47 and 07:50. **To be replaced** (section 1, "The alert subscription") |
+| The push (section 2) | Finished 08:01. The image (a manifest list, an OCI index) `sha256:bfa0b69d468539d239ed0d3a8b2654edc241a2cb1050d5113fef462e7f07a3c2`; its arm64 manifest `sha256:336262adb252a4e68daf5b6dcc59bf3e5be0e7fa8ea7d01882dd53a0dd94b24a`, the same as rehearsal 2's; check 3 "3189 passed"; check 5 passed; tag `b44d8ac911b3489621b1494fdc18466003f795ca-bfa0b69d4685`; ECR's digest matched the image ID |
+| Check L | Both children found in the stored index; the preview `COMPLETE`; it would expire nothing. Pass |
+| Phase 2 (section 3) | Change set `ws7-20261128T080413Z`: 4 rows, all `Add` (the task definition, the scheduler's role, the two schedules); the target stayed `v1`; finished 08:09 with both live schedules `DISABLED`; task definition `discharge-eval-ws7:1`; 15 outputs |
+| Section 4 | `origin/main` at `05d13da68fc3ad0a44f222f220d3df63d42de7db`; the newest `ci-cd.yml` run on `main` a push, completed and successful, at that commit; `/discharge-eval/ws7/expected/v1` written and read back: `String`, version 2, the same value |
+| A1 | Pass. The window read from the raw reply (the CLI printed `None`) |
+| C10 | Pass. `STOPPED`, `EssentialContainerExited`, exit code 2; one usage line in the log (08:26:48); the "WS7 eval task stopped" email at 08:27 |
+| A2 | Pass. ECS reported the list's digest (the OCI index) |
+| A3 | Pass. "Successfully executed action" at 08:28:59; the email at 08:29; back to OK by itself at 08:30:04, silently |
+| A5 | Pass. 8 allowed, 21 implicitDeny |
+| A4 | Pass. `RunOk` in `ALARM` since 07:48:19; no email for it |
+| Spend | The stack's fixed cost from its creation (about £2.70 to £2.90 a month) and C10's task (under 1p). No Bedrock call. Nothing named `discharge-audit` or `discharge-web` was touched; A5 names them only as strings for the policy simulator |
+| Afterwards | `docker logout` from the ECR registry |

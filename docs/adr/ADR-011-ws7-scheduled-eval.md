@@ -27,7 +27,13 @@ names the bucket's owner; the first deploy has no image and so no task; the pinn
 the image ID check 5 ran on; all 21 breach alarms; old versions of expired runs are deleted
 30 days later; the CI deploy role is denied the bucket, the key and the topic by name, and
 what it can still do is a known limit; and which set-up checks need a Bedrock call and a
-frozen baseline.
+frozen baseline. Updated 28 Nov 2026 with the first deploy and the rulings that followed it: what
+the deploy showed (the heartbeat alarm accepted and in `ALARM` within minutes, the encrypted topic
+delivering through CloudWatch and through EventBridge, the digest ECS reports); the email
+subscription confirmed with authentication, never through the link; the alarms checked by name;
+the bucket's policy retained with the bucket; and the corrections from Codex's fourth re-check of
+PR #11 (what a CI-scheduled task is and is not, the CI role's direct grants, and the conditions
+for slice 6).
 
 This is a design. Slice 1, the offline comparator, is built (`docs/WS7-COMPARATOR.md`). Of slice 2,
 parts 1 to 4, part 5a and part 6 are built (`docs/WS7-ENTRYPOINT.md`): the client wrapper and the
@@ -39,9 +45,10 @@ image, the header, and the default command). Part 5b (the manual baseline, the m
 and the resolve command) is not built. Of slice 3, the template, the runbook, the push script
 and the operator's set-up checks are written and tested offline (`infra/eval-template.yaml`,
 `docs/WS7-RUNBOOK.md`); the set-up checks that need a task script are the next pull request.
-No image has been pushed to a registry.
-Nothing is deployed or run. Every deploy, and every run that costs
-money, needs the author's explicit yes at the time. No number in a breach rule is set here: the
+**The stack was deployed by hand on 28 Nov 2026**, from commit `b44d8ac`, with one image pushed
+and pinned (`docs/WS7-RUNBOOK.md`, "The first deploy, 28 Nov 2026"). Both schedules are
+`DISABLED`, no scheduled run has been made, and no model has been called. Every deploy, and every
+run that costs money, needs the author's explicit yes at the time. No number in a breach rule is set here: the
 author sets them before the first live run, and they change only by pull request.
 
 ## Context
@@ -100,9 +107,12 @@ tags.
    it was **not checked against the live stack**. It is recorded here as context and is **not
    fixed by this ADR**. The check is read-only:
    `aws cloudwatch describe-alarm-history --alarm-name discharge-audit-canary-success-low --history-item-type Action`.
-6. **The CI deploy role cannot build this.** It has no ECS, ECR or EC2 permissions and may manage
-   only roles named `discharge-audit-*` (`infra/cicd-oidc-role.yaml`). It can still change parts
-   of the stack once it exists (D4, "Known limits of the stack").
+6. **The CI deploy role's direct grants cannot build this.** By its own policy it has no ECS, ECR
+   or EC2 permissions and may manage only roles named `discharge-audit-*`
+   (`infra/cicd-oidc-role.yaml`). That is a statement about its direct grants, not about what a
+   workflow on `main` could reach: it can edit the roles it may manage, and it can change parts of
+   the stack once it exists (D4, "Known limits of the stack"; qualified 28 Nov 2026, after Codex's
+   fourth re-check of PR #11: this said "cannot build this").
 7. **A CloudWatch alarm can look back seven days at most** (period multiplied by evaluation
    periods, for periods of an hour or more). A weekly job sits exactly on that limit. With the
    default sliding window, one datapoint a week leaves no slack at all (D9).
@@ -215,7 +225,10 @@ role.
   hand with the author's own credentials, as `discharge-web` is.
 - It is **not the live stack**. It can be deployed from `feat/agentic-pipeline` before W11 without
   touching `discharge-audit`. Its deploy and each spend still need the author's yes.
-- Its roles are named `discharge-eval-*`, so the CI deploy role cannot change them.
+- Its roles are named `discharge-eval-*`, so the CI deploy role's direct IAM grants, which name
+  `discharge-audit-*` roles only, do not reach them. (Qualified 28 Nov 2026: this said the role
+  "cannot change them". The name keeps them out of its direct grants, and no more than that; see
+  "Known limits of the stack", below.)
 - **If the stack is not up by about 30 Nov 2026, the v1 target is dropped** and WS7 starts with the
   pipeline after W11.
 - **The first deploy has no image** (slice 3; the author's ruling, 26 Nov 2026). The task
@@ -238,7 +251,9 @@ role.
 `eu-west-2`, and the IAM actions that create, edit and pass any `discharge-audit-*` role
 (`iam:PutRolePolicy` and `iam:PassRole` among them).
 
-- **What stands between that role and this stack is who can assume it, and nothing else.** Only
+- **What stands between that role and this stack is who can assume it and, for the bucket, the
+  key and the topic, the deny each of them carries; nothing else.** (Qualified 28 Nov 2026: this
+  said "and nothing else", which left out the three denies listed below.) Only
   a workflow on `main` can assume it (`infra/cicd-oidc-role.yaml:66`), `main` moves only by the
   author's own reviewed pushes, and its one workflow deploys `discharge-audit` only. That is a
   practice. It is not a permission, and this section does not argue that CI cannot do something.
@@ -260,12 +275,27 @@ role.
     (`iam:PutRolePolicy`), so it could give that role `ecs:RunTask` and the pass-role it needs
     and write a schedule that uses it. It can also update the `discharge-eval` stack itself
     (`cloudformation:*` in the region), its `ScheduleState` parameter included.
-  - **Such a run is still the job's own code.** It claims, books and settles through the
-    ledger, so its spend is counted and capped (D8), and it alerts as usual. What is lost is
-    the author's say over when a run starts, not the cap.
-  - What notices: `infra/eval/schedules.sh` (every exit 0, `status` included) and
-    `infra/eval/deploy.sh` (before its change set, and again in its last line) read both live
-    schedules and stop if either is not in the state the stack's parameter says.
+  - **Whether such a run is counted, capped and reported depends on what it was told to run**
+    (corrected 28 Nov 2026, after Codex's fourth re-check of PR #11). This said: "Such a run is
+    still the job's own code. It claims, books and settles through the ledger, so its spend is
+    counted and capped (D8), and it alerts as usual." That holds only for **the approved
+    scheduled command, with alerting intact**:
+    - A schedule supplies the container's command. A task started with the stack's own
+      `scheduled` command claims, books and settles through the ledger, so its spend is counted
+      and capped (D8). A task started with another command runs whatever that command says, with
+      the task role: the role's grants are then the only bound (one model, the eval bucket's
+      `ws7/` prefix, one namespace, the eval topic), and the ledger is not.
+    - It reaches the author only while the alarms and the email subscription are as the stack
+      made them, and a workflow on `main` could change both (below).
+    - For the approved command with alerting intact, what is lost is the author's say over when
+      a run starts, not the cap.
+  - What notices: `infra/eval/schedules.sh status`, `on` and `off` (every exit 0 of those three)
+    and `infra/eval/deploy.sh` (before its change set, and again in its last line) read both live
+    schedules and stop if either is not in the state the stack's parameter says. **`force-off` is
+    not one of them** (corrected 28 Nov 2026, after Codex's second re-check, finding 4: this said
+    "every exit 0" of `schedules.sh`). It exits 0 when both live schedules read `DISABLED`,
+    whatever the stack's parameter says and even if that parameter cannot be read; it then says
+    to run `off`.
   - **A schedule is created `DISABLED` or not at all** (the author's ruling, 27 Nov 2026).
     `deploy.sh` stops, before any change set, on a stack with no image whose `ScheduleState` is
     not `DISABLED`: no script sets it there, so something else did, and phase 2 would create
@@ -896,8 +926,11 @@ two acts are to write a success record to S3 and then to publish `RunOk` = 1.
   read 26 Nov 2026), and `cfn-lint` 1.61.0 accepts it in `infra/eval-template.yaml`. Whether the
   API accepts seven one-day periods with it is still shown only by the deploy.
 - **From the deploy until the first success the alarm is in `ALARM`** (slice 3). No success
-  exists and missing data is a breach, so it moves there at its first evaluation and sends one
-  email. An alarm that is already in `ALARM` sends nothing more, so until the first successful
+  exists and missing data is a breach, so it moves there at its first evaluation. **Seen
+  28 Nov 2026:** that was within minutes of the stack's creation (07:48:19 UTC, about a minute
+  after it finished), not "within about an hour" as the runbook said; and its one email went to
+  no one, because the subscription had not been confirmed yet. On any first deploy that is the
+  expected order. An alarm that is already in `ALARM` sends nothing more, so until the first successful
   run takes it to OK, the Thursday check is the only heartbeat. Its actions are on throughout,
   and the schedules cannot be switched on unless every alarm's are (`infra/eval/schedules.sh`).
   **No set-up check publishes `RunOk`:** a synthetic success would be a false heartbeat.
@@ -922,7 +955,27 @@ grants are separate statements in the key policy: CloudWatch's can carry a sourc
 (`aws:SourceAccount`, `aws:SourceArn`), and EventBridge's cannot, because AWS does not support
 those conditions for EventBridge publishing to an encrypted topic (AWS, *Managing Amazon SNS
 encryption keys and costs*, <https://docs.aws.amazon.com/sns/latest/dg/sns-key-management.html>,
-read 17 Nov 2026).
+read 17 Nov 2026). **Seen 28 Nov 2026:** an alarm's action was "successfully executed" and its
+email arrived (set-up check A3), and the task-stopped rule's email arrived (C10). So the
+encrypted topic delivers through both, which is the fix finding 5 says the live topic needs.
+
+**The email subscription is confirmed with authentication** (the author's ruling, 28 Nov 2026).
+A subscription confirmed by choosing the link in AWS's email can be removed through the
+unsubscribe link at the foot of any message, by anyone who holds one, without signing in: one
+click would silence every alert, on both paths of the heartbeat at once.
+
+- The subscription is confirmed from the command line with `AuthenticateOnUnsubscribe`, after
+  which only the topic's owner or the subscription's owner, signed in, can remove it (AWS, *How
+  do I keep mailing list recipients from unsubscribing everyone on the list from my Amazon SNS
+  topic emails?*, and the SNS API's *ConfirmSubscription* and *Unsubscribe*, read 28 Nov 2026).
+- AWS's guidance for an existing subscription is to delete it and create a new one. The
+  subscription made on 28 Nov 2026 was confirmed through the link, so it is replaced once, through
+  the stack, before any set-up check that sends email (`docs/WS7-RUNBOOK.md`, section 1).
+- `infra/eval/schedules.sh on` refuses unless the subscription for the stack's own `AlertEmail`
+  is confirmed, reads `ConfirmationWasAuthenticated` = true, and has no filter policy. It also
+  compares the stack's alarms with the template's 26 **by name**, not by count.
+- The CI deploy role can still change a subscription (D4, "Known limits of the stack"). This does
+  not close that; it closes the link.
 
 **Worker error codes and `trace_write_error`.** These are a separate slice for W11. They are metric
 filters on the deployed worker's log group in `infra/template.yaml`. The line is this: **WS7 may
@@ -1031,7 +1084,9 @@ image ID check 5 passed on, so the chain from check 5 to the push, the pin and t
 is one string compared for equality, and it names the one arm64 image by digest. AWS's
 `DescribeTasks` reference does not say which digest ECS reports for a manifest list, so the
 set-up check accepts the pinned digest or the list's one arm64 manifest, records which, and
-fails on anything else (`docs/WS7-RUNBOOK.md`, A2).
+fails on anything else (`docs/WS7-RUNBOOK.md`, A2). **Seen 28 Nov 2026:** ECS reported the
+list's digest (the OCI index), which is the pinned one. The check hashes the stored manifest's
+bytes and has no weaker fallback.
 
 *AWS concept:* an ECR image digest is a hash of the image's content. SSM Parameter Store holds
 small named values.
@@ -1211,9 +1266,14 @@ limit, and the figures are provisional until the baseline.
 | 10 | The orchestrator-driven runner | After R1 |
 
 **Conditions for slice 6** (the author's rulings, 26 and 27 Nov 2026, from Codex's re-checks of
-PR #11). Each needs the stack's `ScheduleState` to be `ENABLED`, which nothing sets before
-slice 6, so each is fixed before the first moment it can happen. The schedules are not switched
-on until all three are done.
+PR #11). The schedules are not switched on until all three are done. **Two of the failures below
+need the stack's `ScheduleState` to be `ENABLED`**, which no script here sets before slice 6: the
+roll-back in condition 2, and the re-applied `ENABLED` in condition 3. Each of those is fixed
+before the first moment it can happen. **The other two do not** (narrowed 28 Nov 2026, after
+Codex's fourth re-check: this said each of the three needs `ENABLED`). The CI limit in condition 1
+is open today, whatever the schedules' state; and the older-target write-back in condition 3 can
+happen on any `force-off` that writes. `docs/WS7-RUNBOOK.md`, section 6, lists the three directly
+above the command that switches on.
 
 1. **The CI-role pull request** ("Known limits of the stack: the CI deploy role", D4).
 2. **`schedules.sh off` can roll back to `ENABLED`.** If one schedule's update succeeds and the
@@ -1227,6 +1287,11 @@ on until all three are done.
    can write back an older target definition. Before slice 6, recovery and deploys are
    serialised through the end of the AWS operation, including one left by an interrupted
    waiter, and a prepared deploy is checked again just before it executes.
+   - **Narrowed, not closed, on 28 Nov 2026** (the author's rulings, 27 and 28 Nov 2026):
+     `force-off` now builds its write from a read made just before the write, writes to the name
+     and the group it asked for, reads the schedule again afterwards, and warns when the
+     definition moved at either point. `update-schedule` takes no condition, so the gap between
+     that read and the write remains.
 
 **Acceptance check for slice 2: one request per step, counted at the server.** A local HTTP stub
 stands in for Bedrock and counts the requests it receives. For **both runners**, it shows exactly
@@ -1261,7 +1326,9 @@ calendar event.
 - **The bucket, with the task role** (slice 2 part 2 was tested against local fakes only; the
   full list is in `docs/WS7-ENTRYPOINT.md`, "What the fakes cannot prove"). Real S3 answers a
   conditional write as documented on the KMS-encrypted bucket; the role can list, get and put
-  under `ws7/` and can do nothing else; whether a missing key gives 404 or 403 is recorded; a
+  under `ws7/`, and each listed call outside that is refused (the checks show the listed
+  refusals; they cannot show "nothing else", which rests on the template's test of the role's
+  statements); whether a missing key gives 404 or 403 is recorded; a
   real ETag is accepted by `If-Match`; two tasks racing for one claim leave one holder; the
   expected-version parameters can be read and not written.
 - **The metrics and the topic, with the task role** (slice 2 part 5a was tested against local
@@ -1273,12 +1340,23 @@ calendar event.
   offset. In the weeks of 28 March 2027 and 31 October 2027, the Wednesday run and the Thursday
   check fire at 04:00 and 10:00 local time, and the alarm history shows no false alarm.
 
+**Set-up checks run on 28 Nov 2026** (`docs/WS7-RUNBOOK.md`, "The first deploy, 28 Nov 2026"):
+the lifecycle check, A1 to A5 and C10, all passed. Still to run: B0 to B6, C1 to C4 and R (the
+next pull request's scripts), and C5, C6 and C8, which need a first success or a date.
+
 **Open checks for the author.**
 
-- Whether the live `AlertsTopic` delivers alarm emails (Context, finding 5).
+- Whether the live `AlertsTopic` delivers alarm emails (Context, finding 5). Still open for the
+  live stack. **The fix it would need is shown on the eval stack** (28 Nov 2026): the eval topic,
+  encrypted with a customer-managed key whose policy lets CloudWatch and EventBridge use it,
+  delivered an alarm's email (A3) and the task-stopped rule's email (C10).
 - Whether Bedrock's price for this model in London matches the repository's constants.
-- Whether a wall clock alarm of seven one-day periods behaves as AWS documents it (D9). It is
-  untested.
+- Whether a wall clock alarm of seven one-day periods behaves as AWS documents it (D9).
+  **Accepted and evaluated** (28 Nov 2026): CloudWatch took the alarm as written, AWS's reply
+  holds the wall clock window in `Europe/London` (A1), and the alarm made its first evaluation
+  within minutes and went to `ALARM` on missing data (A4). **How it behaves across days is still
+  untested**: the return to OK at the London midnight after a first success (C5), a skipped
+  Wednesday (C6) and the clock changes (C8).
 
 **Revisit this decision if:**
 

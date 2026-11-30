@@ -418,7 +418,7 @@ repository maintains, not a copy. The narrative below is written against it.
 | F9 Retrieval | Status Lambda | Clinician browser | The three outputs, **to the requesting user only**; a cross-user request returns 404 |
 | F10 Manual transfer | Clinician | The EPR | The reviewed, corrected, signed document. **Human action, outside the product** |
 | F11 Execution logs | All five Lambdas | CloudWatch Logs (30-day retention) | Operational logs, **sanitised of clinical content** |
-| F12 Alerting | CloudWatch alarms | SNS → operator email | Metrics only. No personal data |
+| F12 Alerting | CloudWatch alarms | SNS → operator email *(not currently delivered — known issue recorded 30 Nov 2026, `WS4-HAZARD-LOG.md` HAZ-14; fix planned W11. No change to the data flowing)* | Metrics only. No personal data |
 | F13 Canary | EventBridge Scheduler → canary Lambda | The live API path | Synthetic scenarios. Signs in as a dedicated synthetic Cognito user, so it writes real `USER#<sub>` audit rows |
 | **F14 Step traces** *(ADR-009 — from W11; development stacks only before)* | Generate worker Lambda | DynamoDB `TraceTable` (eu-west-2, CMK) | One item per step: inputs **with the notes by reference only**, outputs verbatim — extracted facts incl. identifiers and quotes (≤ 200 characters each), reconciliation, drafts; model, tokens, latency. 30-day TTL. **No outbound flow**: no stream, no API route; read by the operator only |
 

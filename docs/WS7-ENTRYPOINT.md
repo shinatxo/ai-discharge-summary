@@ -2693,7 +2693,7 @@ here is in the template or the runbook:
 | `ExpectedBucketOwner` on every S3 call | "Slice 3: the bucket's owner", below |
 | The guarded push, from a clean export, with the machine's git configuration isolated | `infra/eval/push-image.sh` |
 | The copy to `retained/<run_id>/` | The runbook, section 7 |
-| The set-up checks in both "cannot prove" sections | The runbook, section 5. Those that need a task script are the next pull request |
+| The set-up checks in both "cannot prove" sections | The runbook, section 5. Those that need a task script are run by `infra/eval/setup-check.sh` and `setup-check-c2.sh` ("Slice 3: the set-up check scripts", below) |
 
 ### Slice 3, PR 2
 
@@ -2804,16 +2804,94 @@ The author's rulings, 28 Nov 2026. Six findings were fixed there, each as its cl
   work".
 - **For the next docs pull request: the KMS rotation wording** in ADR-011's Costs and
   `docs/COST.md` (when a rotated key version starts to be charged, and the cap).
-- **`task/ws7-setup-checks`**: the scripts for B0 to B6, C1 to C4 and R, by the author's rulings
-  of 26 and 28 Nov 2026 (B5 publishes `SpendGuardTrips` too and sends 23 emails; C2's one-off
-  schedule names Europe/Paris and copies the live check schedule's target; C3 is the one check
-  that can spend).
+- **Running the set-up checks.** The scripts are built ("Slice 3: the set-up check scripts",
+  below); B0 to B6, C1 to C4 and R have not been run.
+
+### Slice 3: the set-up check scripts
+
+`task/ws7-setup-checks` (30 Nov 2026). **Written and tested offline; not run on AWS.** The runbook's
+"The check day" says how each is run, what it proves and cannot, what it costs and what email it
+sends. The author's rulings of 26, 28 and 30 Nov 2026 hold.
+
+- **The pieces.** `infra/eval/setup-check.sh` runs B0 to B6, C1, C3, C4 and R. Each is an eval
+  task started on **the task-definition revision the stack pins, by its ARN**, with an inline
+  `python -c` command: the text of `infra/eval/checks/<check>.py`, which uses the image's own
+  code. `infra/eval/setup-check-c2.sh` is C2. `infra/eval/checks/launch.py` is what both hand to
+  `python3`: it makes no AWS call, and reads each reply whole, as JSON.
+- **A verdict from the whole log.** Every line the task printed is held, in order, to its own line
+  in `infra/eval/checks/<check>.expect`. One line wrong, one more or one fewer is a FAIL. A line
+  a check prints is a fixed label or a value from AWS that matched a pattern.
+- **The override limit.** 8,192 characters for a task's overrides, JSON formatting included (ECS,
+  *RunTask*, as botocore 1.43.110's own model words it). Each check is held to 6,000 by a test,
+  because how ECS counts is unchecked. The largest, B2, is about 4,400. A script is sent as it is
+  in its file, never compressed, so it can be read back from ECS.
+- **What a check writes.** In the bucket: only under `ws7/setup/`, except C3's one claim, which is
+  the job's own `claim` at the job's own key. Never a ledger object: `check` calls
+  `ledger.expire()`, which writes one when an open entry is past its expiry, so before C1, C2 and
+  C4 the launcher lists `ws7/ledger/` and starts nothing unless the whole reply says it is empty
+  (`KeyCount` 0, not truncated; S3 leaves `Contents` out of such a reply, so a missing list is
+  never the test).
+- **"Cannot" is a real call that changes nothing** (B2): a conditional delete and put whose
+  `If-Match` cannot match, a parameter write that may not overwrite, a topic that does not exist,
+  a datapoint too old to store. No call names a `discharge-audit` or `discharge-web` resource, and
+  none goes to Bedrock.
+- **B5 never publishes `RunOk`.** It publishes every other name the job can, with 23 at 1 (the 21
+  breach names, `NoBaseline`, `SpendGuardTrips`): 23 alarm emails.
+- **C3 is the one check that can spend** (hold (a)). One scheduled-time string, made once by the
+  launcher 60 seconds before it starts the task, goes unchanged to the seed, to the second claim
+  and to the entrypoint. The entrypoint is called only after the exact key was listed, the object
+  passed the claim's own validator, and the second claim was refused as a duplicate. It is
+  refused on a Wednesday, and needs a typed phrase.
+- **C2 makes the only schedule a script here creates** (hold (g)): one, from the live check
+  schedule's own target, copied whole, that fires once and deletes itself. A test holds the one
+  `create-schedule` in the folder, and that its input runs `check` and never `scheduled`.
+- **Which `python3`.** The launchers call it by name. The helper is written for 3.9 and later,
+  refuses anything older, and is run under every `python3` on the test machine.
+- **Tests:** `tests/test_eval_checks.py`. It is not one of the image's nine, and neither pull
+  request of slice 3's second half needs a new image.
+  - `launch.py` as a module, and as a program under each `python3`.
+  - The launchers in bash against the stand-ins of `tests/test_eval_scripts.py`: no test can reach
+    a real `aws`.
+  - The check scripts in-process, as the task runs them, against fakes. They cannot reach AWS
+    either: invented credentials, sockets only to 127.0.0.1, and a `before-send` hook on every
+    client that fails a request to anywhere else; a positive control shows the hook firing.
+- **What the tests cannot show:** anything AWS does. What ECS reports for a task started by a
+  schedule, how it counts an override, what S3 answers to a conditional delete without the
+  permission, and what each service's refusal looks like are all first seen on the check day.
 
 ### Slice 3: from PR #12's review
 
 Follow-ups from Codex's review of PR #12 at `193d82f` (GPT-6.2 Astra), ruled by the author on
 28 Nov 2026 as not for that pull request. The number is Astra's. Where each goes is decided at
-the plan for `task/ws7-setup-checks`.
+the plan for `task/ws7-setup-checks`. **Decided there (the author's ruling, 30 Nov 2026):** all
+seven go to a pull request of slice 3 follow-ups, before slice 6, with three from Codex's re-check
+of PR #12 at `4d9d5a9`, below. The new scripts of `task/ws7-setup-checks` add no member to these
+classes: they check the `.` of `locale.sh` as well as the call (9), and read every list from AWS
+as JSON (the re-check's changed 2).
+
+From that re-check, fixed in `task/ws7-setup-checks`, each as its class (the replacement's path,
+which is the first AWS step of the check day):
+
+| The re-check's finding | The class | What changed |
+|---|---|---|
+| New 1: GitHub's copy of a block was cut short | The text copied from a rendering is not the raw block | Every zsh block in the runbook starts at the left margin, outside any list |
+| New 2: the clean-up advice could remove the only confirmed recipient | A repair command offered without checking it is safe to run | The unsubscribe command is printed only when the new subscription is there too |
+| New 3: shell tracing printed the address | An address or token held in a variable, which tracing prints | The set-up switches tracing off, and the two blocks that hold one switch it off for themselves |
+| Changed 1: an alias taken before `no_aliases` could stop it | An option that takes effect only for what is read after it | The set-up is two pastes, and each word starts with a backslash |
+| Changed 5: a subscription of another protocol passed | A filter applied before the count | Steps 2 and 5 read every subscription, whatever its protocol |
+| Changed 4: what "no task is running" can claim | A claim wider than the read supports; an absent list read as empty | Each reply is read whole as JSON; PASS says what was listed; ECS's eventual consistency is stated |
+
+Still for the follow-ups pull request, from the same re-check:
+
+- **Changed 2: the remaining members of the split class.** The alarm-repair command in the
+  runbook's section 6 splits one returned name into several arguments; A2 takes a digest padded
+  with white space as an exact match; the copy to `retained/` splits an S3 key that holds a space.
+- **Changed 10: `CLAUDE.md` section (h).** Say that the three steps are run from the repository's
+  root, and limit the earlier blanket exclusion wording to commands that can print file names.
+- **Changed 13: part 5a's sentence** "Nothing has been deployed or run against AWS" is to be dated,
+  as part 6's was.
+
+The first seven:
 
 - **3. The guard's pipeline status.** `env | awk` goes by `awk`'s status, so an `env` that prints
   a line and then fails passes the endpoint check. Check both. And narrow the claim that no value

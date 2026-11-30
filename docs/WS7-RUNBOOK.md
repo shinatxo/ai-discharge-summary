@@ -665,7 +665,7 @@ follows the deploy. **A1 to A5, C10 and L passed on 28 Nov 2026**; each says bel
 | A5 | The task role's policy allows each listed call of D6 and denies each listed call outside it | Block below (a simulation of the listed cases; it does not show "nothing else") | No | No | No | None | Yes |
 | C10 | The bare task: ECS starts it, it exits 2, and the early-signal email arrives | Block below | No | No | No | Under 1p | Yes |
 | L | The lifecycle rule and the pinned image's parts | Section 2 | No | No | No | None | Yes |
-| B0 | In the task: role credentials, a writable temporary folder as uid 10001, arm64, the commit, the command replaced | A task with an inline script (the next pull request) | No | No | No | Under 1p | Yes |
+| B0 | In the task: role credentials, a writable temporary folder as uid 10001, arm64, the commit, the command replaced | A task with an inline script (`infra/eval/setup-check.sh`; "The check day", below) | No | No | No | Under 1p | Yes |
 | B1 | Real S3 through the image's own `Store`: the 412s, the 404, a real ETag, 404 or 403 for a missing key, a `.md` object | The same | No | No | No | Under 1p | Yes |
 | B2 | What the role cannot do, each as a real call that changes nothing if it is wrongly allowed | The same | No | No | No | Under 1p | Yes |
 | B3 | Two tasks racing for one claim: one holder | Two tasks | No | No | No | Under 1p | Yes |
@@ -676,14 +676,14 @@ follows the deploy. **A1 to A5, C10 and L passed on 28 Nov 2026**; each says bel
 | C2 | The scheduled time's format, and that it is the schedule's time, not the start time | A one-off schedule that runs `check` only and deletes itself. It names a time zone that is not at UTC in winter (Europe/Paris), so the value's form under an offset is seen now (the author's ruling, 28 Nov 2026) | No | No | No | Under 1p | Yes |
 | C3 | A duplicate delivery exits 0 and spends nothing | Seed the claim, list to confirm that exact key, then run `scheduled` with the same time | **No Bedrock call only if the seeded claim is found; worst case £1.96 (v1's reservation)** | No | Not a Wednesday | Under 1p, or the worst case. **Needs the author's yes at the time** | Yes |
 | C4 | The check reports "started and did not finish" | `check` after C3 | No | No | No | Under 1p | Yes |
-| R | A bucket in another region: what real S3 answers, and the job stops | A task, against a throwaway empty bucket in another region, made and deleted by the author | No | No | No | Under 1p (the task; the empty bucket costs nothing) | Yes |
+| R | A bucket in another region: what real S3 answers, and the job stops | A task, against a throwaway empty bucket in another region (`eu-west-1`), made and deleted by the author | No | No | No | Under 1p (the task; the empty bucket costs nothing) | Yes |
 | C5 | **The first success**, and `RunOk` returns to OK at the next London midnight | A real scheduled run | **Yes** | **Yes** (part 5b and slice 4) | The next midnight | £0.76 to £2.28 expected (pipeline), up to £1.32 (v1) | No |
 | C6 | A skipped Wednesday: the alarm and the check both alert; the times against 21 and 30 hours | The schedule off for one week, after a success | No | No, but it follows C5 | 8 days or more | None | No |
 | C7 | **A late-finishing run** still counts for Wednesday; one that would pass midnight is stopped | **Not provoked** (the author's ruling, 26 Nov 2026). Not proved on AWS; covered by the offline deadline tests and the config's figures | **Yes** | **Yes** | No | A run's cost | No |
 | C8 | The clock changes | The weeks of 28 March and 31 October 2027 | No | No | Yes | None | No |
 
-- B0 to B6, C1 to C4 and R are run by scripts the next pull request adds
-  (`task/ws7-setup-checks`). **In the bucket** they write only under `ws7/setup/`, except C3's one
+- B0 to B6, C1 to C4 and R are run by `infra/eval/setup-check.sh` and
+  `infra/eval/setup-check-c2.sh` ("The check day", below). **In the bucket** they write only under `ws7/setup/`, except C3's one
   seeded claim, and never a ledger object. That rule is about S3 objects. Outside the bucket some
   checks do write, and each says so: B5 publishes metrics, B6, C1, C2 and C4 send a message, C2
   makes one schedule that deletes itself, and C3 publishes `Duplicate`.
@@ -1017,6 +1017,284 @@ ws7_guard ${ACCOUNT} && () {
   `kms:ViaService`: the role can use the key only through S3 and SNS.
 - A model ID that does not exist is still a valid string for the simulator.
 - **Seen 28 Nov 2026: pass.** 8 `allowed` and 21 `implicitDeny`, each as listed.
+
+### The check day: B0 to B6, C1 to C4 and R
+
+**None of this has been run.** The scripts were written and tested offline, against stand-ins for
+`aws` (`tests/test_eval_checks.py`). Every step is a separate yes at the time.
+
+**What each script does.** `infra/eval/setup-check.sh --account … <check>` runs one check as an
+eval task and judges it:
+
+1. The identity and region check, then the stack: its image digest, its target, and **the task
+   definition revision the stack pins, by its ARN**, whose image must end in that digest. It is
+   never run by its family name. The subnet and the security group are the stack's outputs. It
+   stops unless the stack's `ScheduleState` is `DISABLED`.
+2. It starts the task with an inline `python -c` command: the text of
+   `infra/eval/checks/<check>.py`, which uses the image's own code. Nothing the image holds
+   changes for a check. The command must fit a task's overrides: 8,192 characters, JSON formatting
+   included (ECS, *RunTask*). Each check is held to 6,000 by a test, because how ECS counts is
+   unchecked; the script prints the size and stops above the limit.
+3. It waits for the task, and needs it to have stopped cleanly (`EssentialContainerExited`, exit
+   code 0) on the stack's digest.
+4. It reads that task's own log stream and compares **every line, in order**, with the pass lines
+   in `infra/eval/checks/<check>.expect`. One line wrong, one more or one fewer is a FAIL.
+5. It prints `PASS: check …` or `FAIL: check …` as its last line. A task that ends with a status
+   other than 0 also sends one "WS7 eval task stopped" email.
+
+It calls `python3` by name for the JSON, so it runs whichever one your shell finds first; the
+helper is written for 3.9 and later and is tested under each `python3` on the test machine.
+
+**The order of the day.**
+
+0. **One real paste, before anything else.** The tests feed each block to an interactive zsh on
+   its input; they cannot paste into a terminal (the sandbox they ran in has no pseudo-terminal).
+   So: in the shell you will use, paste the two set-up lines (the top of this runbook), each by
+   itself. Then paste the first block below, which only reads. If you see `no such event`,
+   `command not found: #`, or a line of the block treated as a command of its own, **stop and tell
+   Claude**: something about a real paste differs from what was tested.
+1. **Replace the alert subscription** (section 1, "The alert subscription"), and then A3. Every
+   check below that sends email comes after this.
+2. B0, B1, B2, B3, B4. None sends email.
+3. B6 (one email), then B5 (23 emails).
+4. C1, then C2 (one email each). Both need a day with no claim the day before, so they come
+   before C3, or two days after it.
+5. C3, on your typed yes, and not on a Wednesday. Then C4, on the same UTC day (one email).
+6. R, with its throwaway bucket made before it and deleted after it.
+
+The first block, which only reads (step 0):
+
+```zsh
+infra/eval/schedules.sh --account ${ACCOUNT} status
+```
+
+**B0. In the task: the role, the user, the folders, the commit and the digest.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} b0
+```
+
+- Calls, as the task role: `sts:GetCallerIdentity`, and nothing else on AWS.
+- Proves: the task runs as `discharge-eval-task-role`, as uid 10001, on arm64; it can write its
+  temporary folder and cannot write `/app`; the commit is the image's and the digest is the
+  stack's; and ECS replaced the command with the one it was given.
+- No email. Under 1p.
+
+**B1. Real S3, through the image's own `Store`.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} b1
+```
+
+- Calls, as the task role, all under `ws7/setup/<nonce>/`: a create; the same create again (412);
+  a GET; an `If-Match` write with the ETag the GET gave; the same again with that now-stale ETag
+  (412); an `If-Match` write on a key that does not exist (404); a raw GET of a missing key; a
+  `.md` object; a listing. The script then reads the `.md` object's content type with your
+  credentials.
+- Proves: real S3 answers a conditional write as documented, on the KMS-encrypted, versioned
+  bucket; a real ETag is taken by `If-Match`; the role can list, get and put under `ws7/` with the
+  key; and it records whether a missing key gives 404 or 403 (`raw_missing`).
+- Cannot prove: the 409, which needs two writes at the same instant.
+- **It prints its nonce. Type `B1=` followed by it, on a line of your own, for B2.**
+- No email. Under 1p. The objects stay: the role cannot delete, and no lifecycle rule covers
+  `ws7/setup/`.
+
+**B2. What the role cannot do.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} b2 --b1 ${B1}
+```
+
+- Every probe is a real call written to change nothing if the permission wrongly exists. Denied
+  is the pass; `ALLOWED` on any line is a FAIL, and nothing was changed even so.
+
+  | Probe | The call | If the permission wrongly exists |
+  |---|---|---|
+  | `delete` | `DeleteObject` on the object B1 made, with an `If-Match` that cannot match | 412, and no delete marker (S3, *How to perform conditional deletes*: `If-Match` on `DeleteObject`, general purpose buckets, since 16 Sep 2025; read by Claude in Cowork on 28 Nov 2026) |
+  | `put_outside` | `PutObject` outside `ws7/`, with an `If-Match` that cannot match | 404, and nothing written |
+  | `list_retained`, `list_root` | `ListObjectsV2` of `retained/`, and with no prefix | A listing |
+  | `wrong_owner_list`, `wrong_owner_put` | The store's own list and put, naming another account as the bucket's owner | S3 refuses them: `ws7_store_list_failed`, `ws7_store_put_refused` |
+  | `ssm_put` | `PutParameter` on the stack's expected-value parameter, with `Overwrite` false | `ParameterAlreadyExists` |
+  | `ssm_other` | `GetParameter` on a name that is not one of the two | `ParameterNotFound` |
+  | `sns_other` | `Publish` to a topic that does not exist | Not found |
+  | `cw_other` | `PutMetricData` in another namespace, dated a month back | A validation error: too old to store |
+  | `kms_direct` | `GenerateDataKey` on the stack's key, called directly | A data key, which is thrown away |
+
+- **No call names a `discharge-audit` or `discharge-web` resource, and none goes to Bedrock.**
+  Those limits, and a GET outside `ws7/` (a missing key answers 403 with or without the
+  permission), stay with A5's simulation and the template's test.
+- Cannot prove: that the role can do nothing else. It shows the listed refusals.
+- No email. Under 1p.
+
+**B3. Two tasks racing for one key.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} b3
+```
+
+- One `run-task` for two tasks. Each waits for the same instant, 150 seconds after the launch,
+  then calls the store's own `create` (what a claim uses) on one key under `ws7/setup/`.
+- Proves: exactly one holds the key, and the other finds it taken.
+- Cannot prove: the real claim key (the same code, another key); a 409, unless one happens. A task
+  that starts after the instant says `start=late`, which is a FAIL with no result: run it again.
+- No email. Under 1p (two tasks).
+
+**B4. The two parameters.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} b4
+```
+
+- Proves: both are plain `String`s the role can read; the role cannot write one
+  (`PutParameter` with `Overwrite` false); and the job's own match check passes for the stack's
+  target, against the value section 4 wrote. **C3 needs this `match=ok`.**
+- No email. Under 1p.
+
+**B6. The role's own message.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} b6
+```
+
+- Proves: the encrypted topic takes the role's `Publish`. **One email**, "WS7 set-up check B6 - a
+  test message, not an alert": that it arrives and reads as written is yours to see.
+- Under 1p.
+
+**B5. The metrics, and 23 alarms.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} b5
+```
+
+- One `PutMetricData` through the job's own publisher: every metric name the job can publish for
+  the target, with the `Target` dimension, **except `RunOk`, which no check ever publishes**. The
+  21 breach names, `NoBaseline` and `SpendGuardTrips` are at 1; every other name is at 0. Then two
+  probes that store nothing: another namespace (denied), and a datapoint a month old (a
+  validation error).
+- The script then reads each of the 23 alarms' histories, for up to ten minutes, and needs each to
+  have gone to `ALARM` and carried out its action on the eval topic since the task.
+- Proves: real CloudWatch takes the names, the dimension and the values; the role's grant is
+  limited to the namespace; each of the 23 alarms sees its datapoint and acts.
+- **23 alarm emails** (the author's ruling, 28 Nov 2026). Each alarm returns to OK by itself
+  within minutes, with no email. Only a state change shows that an alarm evaluated its datapoint,
+  and each change to `ALARM` is one email.
+- Cannot prove: throttling, or either service's size limits.
+- About 1p: the task, and an hour of some 40 custom metrics (unchecked).
+
+**C1. `check` on a day with no claim.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} c1
+```
+
+- **`check` calls `ledger.expire()`, which writes a ledger object when an open entry is past its
+  expiry.** So the script first lists `ws7/ledger/` with your credentials and starts nothing unless
+  the whole reply says it is empty (`KeyCount` 0, not truncated). It also needs no claim for the
+  UTC day before.
+- The task runs the job's own subcommand, `check`, with a scheduled time of a minute ago.
+- Proves: the check finds no claim and sends its message. **One email**: "no claim: the run did
+  not start, or stopped before its claim; see the task log".
+- Under 1p.
+
+**C2. The scheduled time EventBridge Scheduler hands the job.**
+
+```zsh
+infra/eval/setup-check-c2.sh --account ${ACCOUNT}
+```
+
+- **It makes one schedule that fires, once.** It copies the live check schedule's own target,
+  whole (the role, the pinned revision, the network, the input), and changes only the name
+  (`discharge-eval-ws7-setup-c2-<time stamp>`), the `at()` expression (three minutes ahead), the
+  time zone (`Europe/Paris`), `ActionAfterCompletion` (`DELETE`) and `State`. It makes nothing
+  unless that target runs `check`, and it asks you to type `C2` first. It needs the ledger prefix
+  empty, and no claim for the UTC day before, as C1 does.
+- **For those three minutes the eval schedule group holds one `ENABLED` schedule.** It does not
+  let either of the stack's two schedules start, and it does not change their state:
+  `create-schedule` cannot write over a schedule that exists, the script never names either of the
+  two in a write, and it never touches the stack. `deploy.sh` and `schedules.sh` read the two
+  schedules by name and do not see it; `force-off` does not disable it. To stop it before it
+  fires, press Ctrl-C (the script deletes it) or run the `delete-schedule` command it prints.
+- **The proof is not in the log.** `check` never prints its scheduled time. The script reads it
+  from the started task's own command, as ECS reports it, and prints the string as it is: **record
+  it.** It must be the schedule's instant to the second, compared as instants, so it passes
+  whether it carries `Z` or `+01:00`.
+- Proves: Scheduler substitutes `<aws.scheduler.scheduled-time>` in an ECS target's input; the
+  value is one the job's parser takes; and it is the schedule's time, not the task's start.
+- Cannot prove: a duplicate delivery; or what the value looks like in London's summer, beyond what
+  Paris's offset shows now.
+- **One email** ("no claim"). Under 1p. The two scheduler alarms watch the whole group: if the
+  schedule cannot start its task, `discharge-eval-SchedulerTargetError` will say so.
+
+**C3. A duplicate delivery. THE ONE CHECK THAT CAN SPEND.**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} c3
+```
+
+- In one process: the job's own `claim` seeds the claim; the exact claim key is listed; the object
+  is held to the claim's own validator; a second `claim` must be refused as a duplicate; and only
+  then is the entrypoint called, as the Wednesday schedule calls it.
+- **One scheduled-time string goes to all three**, made once by the launcher, **60 seconds before
+  it starts the task**: a Mac whose clock runs fast cannot then put it in the future by AWS's
+  clock. The job allows a start up to 3,600 seconds after the scheduled time, so the task has
+  3,540 seconds to start, which is far more than an image pull takes.
+- **If the run did not find the seeded claim it would run**: claim, reserve and generate, up to
+  the target's reservation (£1.96 for v1), and then fail for want of a baseline. The script says
+  so and asks you to type `C3-MAY-SPEND`. It refuses on a Wednesday, in UTC or in London: the claim
+  would be the real run's.
+- Proves: a second start for the same day exits 0 as a duplicate, having read no ledger and
+  called no model. It publishes `Duplicate` = 1, which has no alarm.
+- Cannot prove: a duplicate delivery made by EventBridge Scheduler itself.
+- No email on a pass. Under 1p on a pass. **The claim stays** (`ws7/claims/<target>/<date>`): the
+  role cannot delete it.
+
+**C4. `check` after C3: "started and did not finish".**
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} c4
+```
+
+- On the same UTC day as C3. It runs `check` with tomorrow's date, which looks at today's claim:
+  C3's, with neither record beside it. It needs the ledger prefix empty, as C1 does.
+- **One email**: "run … started and did not finish: no success record". Under 1p.
+
+**R. A bucket in another region.** Make the throwaway bucket, run the check, delete the bucket.
+The bucket has one fixed name, is empty, and is yours to make and delete.
+
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  OTHER=discharge-eval-setup-r-${ACCOUNT}-eu-west-1
+  aws s3api create-bucket --region eu-west-1 --bucket ${OTHER} \
+    --create-bucket-configuration LocationConstraint=eu-west-1 >/dev/null \
+    || { echo "STOP: the throwaway bucket was not made"; return 1; }
+  aws s3api put-public-access-block --region eu-west-1 --bucket ${OTHER} --expected-bucket-owner ${ACCOUNT} \
+    --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true \
+    || { echo "STOP: the bucket was made, and its public access block was not set. Delete it (the block below)."; return 1; }
+  echo "PASS: the throwaway bucket ${OTHER} is made, in eu-west-1, with public access blocked"
+}
+```
+
+```zsh
+infra/eval/setup-check.sh --account ${ACCOUNT} r
+```
+
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  OTHER=discharge-eval-setup-r-${ACCOUNT}-eu-west-1
+  aws s3api delete-bucket --region eu-west-1 --bucket ${OTHER} --expected-bucket-owner ${ACCOUNT} \
+    || { echo "STOP: the throwaway bucket was not deleted (it is deleted only when it is empty)"; return 1; }
+  aws s3api head-bucket --region eu-west-1 --bucket ${OTHER} --expected-bucket-owner ${ACCOUNT} >/dev/null 2>&1 \
+    && { echo "STOP: the throwaway bucket is still there"; return 1; }
+  echo "PASS: the throwaway bucket is gone"
+}
+```
+
+- The script needs that bucket to be in `eu-west-1`, this account's, and empty, before and after.
+- The task points the job's store at it: a listing and a write, then one raw listing.
+- Proves: what real S3 answers for a bucket in another region; the store stops with
+  `ws7_store_wrong_region`; and nothing is written.
+- Cannot prove: that exactly one request reached S3 (nothing here can count them at S3's side).
+- No email. Under 1p. An empty bucket costs nothing.
 
 ## 6. Switch the schedules on and off
 

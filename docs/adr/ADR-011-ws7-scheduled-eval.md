@@ -44,7 +44,8 @@ changes (the commit as a build argument with no default, `evals/calibration` kep
 image, the header, and the default command). Part 5b (the manual baseline, the manual confirm
 and the resolve command) is not built. Of slice 3, the template, the runbook, the push script
 and the operator's set-up checks are written and tested offline (`infra/eval-template.yaml`,
-`docs/WS7-RUNBOOK.md`); the set-up checks that need a task script are the next pull request.
+`docs/WS7-RUNBOOK.md`); the set-up checks that need a task script are written and tested offline
+(`infra/eval/setup-check.sh`, `infra/eval/setup-check-c2.sh`; 30 Nov 2026) and have not been run.
 **The stack was deployed by hand on 28 Nov 2026**, from commit `b44d8ac`, with one image pushed
 and pinned (`docs/WS7-RUNBOOK.md`, "The first deploy, 28 Nov 2026"). Both schedules are
 `DISABLED`, no scheduled run has been made, and no model has been called. Every deploy, and every
@@ -1342,7 +1343,8 @@ calendar event.
 
 **Set-up checks run on 28 Nov 2026** (`docs/WS7-RUNBOOK.md`, "The first deploy, 28 Nov 2026"):
 the lifecycle check, A1 to A5 and C10, all passed. Still to run: B0 to B6, C1 to C4 and R (the
-next pull request's scripts), and C5, C6 and C8, which need a first success or a date.
+scripts of `infra/eval/setup-check.sh` and `setup-check-c2.sh`, written 30 Nov 2026 and not yet run),
+and C5, C6 and C8, which need a first success or a date.
 
 **Open checks for the author.**
 

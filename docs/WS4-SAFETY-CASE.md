@@ -972,6 +972,9 @@ cache read/write. Reading age measured on every patient version: **FK 2.3–6.2*
 A **nightly 3-scenario smoke canary plus a weekly full 18-scenario run** against the deployed stack
 (two EventBridge schedules: smoke 02:00, full Mondays 03:00), at bounded concurrency to stay inside
 the Bedrock on-demand quota. Seven CloudWatch alarms, three watching non-canary traffic.
+**Known issue (recorded 30 Nov 2026):** the alarms evaluate, but their SNS email notifications are not
+delivered (AWS-managed key on the topic; confirmed 17 Nov 2026). Fix planned for the W11 cut-over —
+see `WS4-HAZARD-LOG.md` HAZ-14.
 
 ### 9.5 HAZ-01's measured likelihood — independently reproduced
 

@@ -949,12 +949,39 @@ def c2_rules(**change) -> list:
 C2 = ["--account", ACCOUNT]
 
 
+def run_c2(bench, stdin: str, how=None, **change):
+    """Run the C2 script against a fresh plan. THE STAND-IN'S TASK CARRIES "now, to the
+    minute, plus three", and so does the script, each from its own reading of the clock:
+    if a minute begins between the two readings they differ, and that says nothing
+    about the script. So when the instant the script printed is not the plan's, the
+    run is made again (a new plan, a new reading). `how` makes the task's time wrong on
+    purpose: "start" (the task's own start) or "naive" (no zone)."""
+    for _ in range(4):
+        rules = c2_rules(**change)
+        described = next(r for r in rules if r["name"] == "describe")
+        task = json.loads(described["out"])["tasks"][0]
+        command = task["overrides"]["containerOverrides"][0]["command"]
+        planned = command[-1]
+        if how == "start":
+            command[-1] = task["createdAt"][:19] + "Z"
+        elif how == "naive":
+            command[-1] = command[-1][:-1]
+        if how and "describe" not in change:
+            described["out"] = json.dumps({"tasks": [task]}) + "\n"
+        done = bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
+        printed = [line.split()[-1] for line in done.stdout.splitlines()
+                   if line.startswith("check c2: the schedule's instant is")]
+        if not printed or printed[0] == planned:
+            return done
+    raise AssertionError("four runs in a row straddled a minute")
+
+
 def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_from_the_task(bench):
     """Correction 13, hold (g), and what C2 is for. One create-schedule, whose target is
     the live check schedule's, byte for byte, and whose own fields are the five. The
     time the job was given is read from the started task's command, and printed as it
     is. The schedule is seen to be gone at the end, and nothing is deleted by hand."""
-    done = bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="C2\n")
+    done = run_c2(bench, "C2\n")
     assert done.returncode == 0, done.stdout + done.stderr
     names = bench.names()
     assert names[:7] == ["sts_account", "sts_arn", "stack", "ledger", "live", "claim", "create"]
@@ -1011,17 +1038,8 @@ def test_c2_makes_no_schedule_unless_everything_before_it_holds(bench, change, t
     ({"create": {"status": 255}}, "the one-off schedule could not be made", False)])
 def test_c2_fails_on_a_time_that_is_not_the_schedules_and_never_leaves_its_schedule_behind(bench, change, says,
                                                                                          deleted):
-    rules = c2_rules()
-    described = next(r for r in rules if r["name"] == "describe")
-    task = json.loads(described["out"])["tasks"][0]
-    command = task["overrides"]["containerOverrides"][0]["command"]
-    if change.get("describe") == "start":
-        command[-1] = task["createdAt"][:19] + "Z"
-    elif change.get("describe") == "naive":
-        command[-1] = command[-1][:-1]
-    if "describe" in change:
-        change = {"describe": {"out": json.dumps({"tasks": [task]})}}
-    done = bench.run("setup-check-c2.sh", C2, c2_rules(**change), stdin="C2\n")
+    how = change.pop("describe", None) if isinstance(change.get("describe"), str) else None
+    done = run_c2(bench, "C2\n", how, **change)
     assert done.returncode == 1 and says in done.stdout + done.stderr, done.stdout + done.stderr
     assert "PASS: check c2" not in done.stdout
     assert bool(bench.did("aws", "scheduler", "delete-schedule")) is deleted
@@ -1035,7 +1053,7 @@ def test_c2_deletes_its_schedule_if_the_script_is_stopped_before_it_fires(bench)
     by its own name, and nothing else is."""
     rules = c2_rules(list_running={"do": "sigterm", "out": json.dumps({"taskArns": []})},
                      gone={"status": 0, "out": "x\n", "err": ""})
-    done = bench.run("setup-check-c2.sh", C2, rules, stdin="C2\n")
+    done = bench.run("setup-check-c2.sh", C2, rules, stdin="C2\n")       # (it ends before any time is compared)
     assert done.returncode == 143 and "PASS" not in done.stdout
     made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
     gone = bench.did("aws", "scheduler", "delete-schedule")

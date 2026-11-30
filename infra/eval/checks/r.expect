@@ -1,0 +1,6 @@
+# R's pass lines: the store stops on a bucket in another region, and nothing is written.
+ws7-setup r list=ws7_store_wrong_region
+ws7-setup r put=ws7_store_wrong_region
+ws7-setup r raw_status=(301|400)
+ws7-setup r raw_code=(PermanentRedirect|AuthorizationHeaderMalformed|IllegalLocationConstraintException)
+ws7-setup r result=ok

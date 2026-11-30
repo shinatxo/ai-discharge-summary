@@ -1,0 +1,10 @@
+# B0's pass lines: one regular expression for each line of the task's log, in order.
+ws7-setup b0 role=discharge-eval-task-role
+ws7-setup b0 uid=10001
+ws7-setup b0 tmp=writable
+ws7-setup b0 app=read_only
+ws7-setup b0 arch=aarch64
+ws7-setup b0 commit=[0-9a-f]{40}
+ws7-setup b0 digest={digest}
+ws7-setup b0 hashseed=0
+ws7-setup b0 result=ok

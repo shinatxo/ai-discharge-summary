@@ -1,0 +1,11 @@
+# C3's pass lines: the seed, the two confirmations, then the job's own lines for a
+# duplicate, and its exit code 0. Any other line means the run went on: FAIL.
+ws7-setup c3 seed=(created|found)
+ws7-setup c3 listed=yes
+ws7-setup c3 claim=valid
+ws7-setup c3 second=duplicate
+ws7 entry mode=scheduled target={target} stage=precheck scenarios=18
+ws7 entry mode=scheduled target={target} stage=match
+ws7 stop code=ws7_duplicate ids=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{4}-{target} duplicates=1
+ws7-setup c3 exit=0
+ws7-setup c3 result=ok

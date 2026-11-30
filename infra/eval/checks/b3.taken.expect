@@ -1,0 +1,5 @@
+# B3, the task that found the key taken.
+ws7-setup b3 start=on_time
+ws7-setup b3 outcome=taken
+ws7-setup b3 holder=other
+ws7-setup b3 result=ok

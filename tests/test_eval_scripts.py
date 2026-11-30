@@ -355,7 +355,8 @@ def test_the_scripts_call_docker_and_aws_by_name_only():
         ["/usr/local/bin/docker", "/opt/homebrew/bin/aws", "./aws"]                # the control
     scripts = sorted(SCRIPTS.glob("*.sh"))
     assert [s.name for s in scripts] == ["check5.sh", "deploy.sh", "guard.sh", "locale.sh",
-                                         "push-image.sh", "schedules.sh"]
+                                         "push-image.sh", "schedules.sh", "setup-check-c2.sh",
+                                         "setup-check.sh"]
     for script in scripts:
         text = script.read_text()
         assert paths_to(text) == [], script.name
@@ -1751,7 +1752,15 @@ def test_only_schedules_sh_can_set_the_schedules_state():
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         # The one direct write to a schedule is force-off's, and what it writes is DISABLED.
         assert code.count("update-schedule") == (1 if script.name == "schedules.sh" else 0), script.name
-        assert "create-schedule" not in code and "delete-schedule" not in code, script.name
+        # ONE create-schedule in the whole folder: set-up check C2's one-off schedule (the
+        # author's ruling 6, 28 Nov 2026). tests/test_eval_checks.py holds what it may create.
+        # That script alone may delete, and only the schedule it made.
+        c2 = script.name == "setup-check-c2.sh"
+        assert code.count("create-schedule") == (1 if c2 else 0), script.name
+        # (one call, in its clean-up, and the same command printed twice for the author)
+        assert code.count("aws scheduler delete-schedule") == (3 if c2 else 0), script.name
+        if not c2:
+            assert "delete-schedule" not in code, script.name
         assert "disable-alarm-actions" not in text and "set-alarm-state" not in text, script.name
     force = (SCRIPTS / "schedules.sh").read_text()
     assert 'want["State"] = "DISABLED"' in force and '"ENABLED"' in force.split("python3 -c")[1].split("' \"$TMP")[0]
@@ -1883,7 +1892,9 @@ def test_the_endpoint_check_reads_names_and_still_refuses(bench, change, says):
 # scripts with LC_ALL=C, as CI does, so none of them could see it. The tests below run
 # them in the operator's own kind of locale.
 
-EXECUTABLES = ("deploy.sh", "push-image.sh", "schedules.sh")
+EXECUTABLES = ("deploy.sh", "push-image.sh", "schedules.sh", "setup-check-c2.sh", "setup-check.sh")
+# The set-up check scripts (30 Nov 2026) check the `.` of locale.sh as well as the call.
+CHECKS_THE_SOURCE = ("setup-check-c2.sh", "setup-check.sh")
 SOURCED = ("check5.sh", "guard.sh", "locale.sh")
 LOCALE_LINE = "LC_ALL=C; export LC_ALL"
 SELFTEST_STOP = "STOP: this shell does not match patterns as this script needs"
@@ -1953,7 +1964,11 @@ def test_every_executable_script_sets_the_c_locale_before_anything_else():
         assert len(called) == 1 and code[called[0]].rstrip().endswith("exit 1; }"), name
         assert SELFTEST_STOP in code[called[0]] and ">&2" in code[called[0]]
         between = code[2:called[0]]
-        assert between[-1] == '. "$HERE/locale.sh"', (name, between)
+        if name in CHECKS_THE_SOURCE:
+            assert between[-1].startswith('. "$HERE/locale.sh" || { echo "STOP: infra/eval/locale.sh could not be read.')
+            assert between[-1].rstrip().endswith("exit 1; }")
+        else:
+            assert between[-1] == '. "$HERE/locale.sh"', (name, between)
         for line in between[:-1]:
             assert re.fullmatch(r"[A-Z_]+=\S.*", line) and not A_RANGE.search(line), (name, line)
         assert not any(A_RANGE.search(line) for line in code[:called[0]]), name
@@ -1992,7 +2007,7 @@ def test_a_sourced_file_runs_no_pattern_of_its_own_and_the_guard_has_no_range_at
     assert "LC_ALL=C awk" in guard and not re.search(r"^\s*(export )?(LC_ALL|LANG)=", guard, re.M)
     # Every range in the folder, by file: none where the locale is not the script's own.
     ranged = {s.name for s in SCRIPTS.glob("*.sh") if A_RANGE.search("\n".join(code_lines(s.read_text())))}
-    assert ranged == {"check5.sh", "deploy.sh", "locale.sh", "push-image.sh"}
+    assert ranged == {"check5.sh", "deploy.sh", "locale.sh", "push-image.sh", "setup-check.sh"}
     check5 = (SCRIPTS / "check5.sh").read_text()
     assert check5.index("LC_ALL=C; export LC_ALL") < check5.index("plain() {")
 

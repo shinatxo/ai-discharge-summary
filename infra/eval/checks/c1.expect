@@ -1,0 +1,3 @@
+# C1's pass lines: the job's own lines for a check that found one thing to report.
+ws7 entry mode=check target={target} stage=checked findings=1
+ws7 entry mode=check target={target} stage=alert_sent

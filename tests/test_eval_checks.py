@@ -1144,11 +1144,18 @@ def test_the_offline_hook_refuses_a_request_to_anywhere_but_loopback(task):
         client.list_objects_v2(Bucket=fakes.BUCKET, Prefix="ws7/setup/", ExpectedBucketOwner=fakes.OWNER)
     assert task.net.refused == []                                     # the hook came first
     assert os.environ["AWS_ACCESS_KEY_ID"] == "ws7-test-invented-id"
-    # And without the hook, the socket guard is what stops it.
+    # And without the hook, the second guard is what stops it: `offline_aws` refuses the name
+    # lookup of the real endpoint, so no socket is opened and nothing leaves this machine.
+    # (There is no `aws` or `docker` program in this path at all: it is botocore, in-process.)
     with pytest.raises(Exception):
         task.real_build("s3").list_objects_v2(Bucket=fakes.BUCKET, ExpectedBucketOwner=fakes.OWNER)
-    assert task.net.refused
-    task.net.refused.clear()                  # that one attempt was this test's own, and it was refused
+    wanted = (f"{fakes.BUCKET}.s3.eu-west-2.amazonaws.com", 443)
+    assert task.net.refused == [wanted]                               # exactly one, and it is this one
+    mine = task.net.refused[0]
+    # The fixture fails a test that leaves a refused attempt behind. THIS ONE RECORD is removed,
+    # by identity, having been asserted; any other record would stay and fail the test.
+    task.net.refused[:] = [record for record in task.net.refused if record is not mine]
+    assert task.net.refused == []
 
 
 def test_b0_reports_the_role_the_user_the_folders_the_commit_and_the_digest(task, capsys, monkeypatch):

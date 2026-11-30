@@ -2417,18 +2417,22 @@ def one(pattern: str, text: str) -> str:
 # block, and at a prompt its `[!0123456789…]` stopped with "no such event" before the
 # token was asked for. So every block is fed to an interactive zsh here.
 
-SET_UP = "setopt interactive_comments no_bang_hist\nsetopt no_aliases no_correct no_correct_all\nsource infra/eval/guard.sh\n"
+OPTIONS = "\\setopt interactive_comments no_bang_hist no_aliases no_correct no_correct_all no_xtrace\n"
+SOURCE = "\\source infra/eval/guard.sh\n"
+SET_UP = OPTIONS + SOURCE
 NOT_AT_A_PROMPT = ("no such event", "event not found", "command not found", "parse error", "bad pattern",
                    "bad substitution", "unmatched", "no matches found", "correct '")
 # A `!` that history expansion would take: one not followed by a space, `=`, `(` or the line's end.
 A_BANG = re.compile(r"!(?![ =(\n]|$)", re.M)
+ALIASES = ("alias ws7_guard='print -r -- ALIAS-TOOK'\nalias source='print -r -- ALIAS-TOOK'\n"
+           "alias setopt='print -r -- ALIAS-TOOK'\n")
 
 
 class Prompt:
     """An interactive zsh in a folder of stand-ins. `infra/eval/guard.sh` defines a
     ws7_guard that says it was called and returns 1, so a guarded block is READ whole by
     the interactive shell (which is where history expansion, comments and aliases
-    act) and its body is never run. The three scripts say what they were given."""
+    act) and its body is never run. The scripts say what they were given."""
 
     def __init__(self, tmp_path: Path):
         self.zsh = shutil.which("zsh")
@@ -2449,11 +2453,9 @@ class Prompt:
             stub.write_text(f'#!/bin/sh\necho "TOOL-CALLED {tool}"\n')
             stub.chmod(0o755)
 
-    def paste(self, block: str, set_up: str = SET_UP):
+    def paste(self, block: str, set_up: str = SET_UP, first: str = ALIASES):
         import textwrap
-        said = ("alias ws7_guard='print -r -- ALIAS-TOOK'\nalias source='print -r -- ALIAS-TOOK'\n"
-                if "no_aliases" in set_up else "")
-        said += set_up + "ACCOUNT=000000000000\nC=" + "0" * 40 + "\nD=sha256:" + "0" * 64 + "\nRUN=invented\n"
+        said = first + set_up + "ACCOUNT=000000000000\nC=" + "0" * 40 + "\nD=sha256:" + "0" * 64 + "\nRUN=invented\n"
         said += textwrap.dedent(block) + '\nprint -r -- "END-OF-THE-BLOCK"\n'
         return subprocess.run([self.zsh, "-f", "-i"], input=said, capture_output=True, text=True,
                               timeout=RUN_LIMIT_S, cwd=str(self.cwd),
@@ -2464,15 +2466,28 @@ def went_wrong(done) -> list:
     return [word for word in NOT_AT_A_PROMPT if word in done.stdout + done.stderr]
 
 
-def test_the_set_up_lines_are_the_first_block_and_are_safe_before_any_option_takes():
+def runbook_blocks() -> list:
+    return zsh_blocks(RUNBOOK.read_text(encoding="utf-8"))
+
+
+def test_the_set_up_is_two_pastes_and_each_is_safe_before_any_option_takes():
+    """The runbook's first two blocks: the options alone, then the source alone (Codex's
+    re-check of PR #12: pasted together, an alias named `source` is taken before
+    `no_aliases` can stop it). Each starts with a backslash, which no alias can take,
+    and holds no comment, no `!` and no variable."""
     text = RUNBOOK.read_text(encoding="utf-8")
     blocks = zsh_blocks(text)
-    assert blocks[0] == SET_UP                                       # pasted first, by themselves
-    assert "#" not in blocks[0] and "!" not in blocks[0] and "$" not in blocks[0]
-    assert text.index("```zsh\n" + SET_UP) < text.index("ws7_guard ${ACCOUNT} && () {")
-    # The control for the next test's static half.
+    assert blocks[0] == OPTIONS and blocks[1] == SOURCE              # two pastes, in this order
+    for line in blocks[0] + blocks[1]:
+        assert line not in "#!$"
+    assert all(line.startswith("\\") for line in (blocks[0] + blocks[1]).splitlines())
+    for option in ("interactive_comments", "no_bang_hist", "no_aliases", "no_correct", "no_correct_all",
+                   "no_xtrace"):
+        assert option in blocks[0].split()
+    assert text.index("```zsh\n" + OPTIONS) < text.index("ws7_guard ${ACCOUNT} && () {")
+    # The control for the static half below.
     assert A_BANG.findall("''|*[!0123456789]*) x ;;\necho \"done!\"\nx=!$\n") == ["!", "!", "!"]
-    assert A_BANG.findall('[ "${A}" != b ] || ! true\nif ! x; then (! y)\n') == []
+    assert A_BANG.findall('[ "${A}" != b ] || ! true\nif ! x; then (! y)\nif state != "STOPPED":\n') == []
     for block in blocks:
         assert A_BANG.findall(block) == [], block[:200]              # no `!` history expansion can take
 
@@ -2480,71 +2495,131 @@ def test_the_set_up_lines_are_the_first_block_and_are_safe_before_any_option_tak
 @pytest.mark.parametrize("set_up, name", [
     (SET_UP, "as the runbook sets the shell up"),
     # History expansion left ON: the blocks hold no `!` it can take, so they do not rely on its being off.
-    ("setopt interactive_comments\nsetopt no_aliases no_correct no_correct_all\nsource infra/eval/guard.sh\n",
-     "with history expansion left on")])
+    (OPTIONS.replace(" no_bang_hist", "") + SOURCE, "with history expansion left on")])
 def test_every_runbook_block_can_be_pasted_at_an_interactive_prompt(tmp_path, set_up, name):
-    """Every zsh block of the runbook, fed to an interactive zsh after the set-up lines.
-    It is read to its end with no history expansion, no comment run as a command and
-    no alias taken; a guarded block reaches the guard and nothing after it; and a
-    script is handed its own arguments and not the words of a comment."""
+    """Every zsh block of the runbook, fed to an interactive zsh after the set-up lines,
+    in a shell that already has aliases named ws7_guard, source and setopt. It is read
+    to its end with no history expansion, no comment run as a command and no alias
+    taken; a guarded block reaches the guard and nothing after it; and a script is
+    handed its own arguments and not the words of a comment."""
     prompt = Prompt(tmp_path)
     if prompt.zsh is None:
         pytest.skip("zsh is not installed here; the runbook's blocks are for the author's Mac")
-    blocks = zsh_blocks(RUNBOOK.read_text(encoding="utf-8"))
+    assert "no_bang_hist" not in set_up or name.startswith("as the runbook")
+    blocks = runbook_blocks()
     guarded = scripted = 0
-    for block in blocks[1:]:
+    for block in blocks[2:]:
         done = prompt.paste(block, set_up)
         out = done.stdout + done.stderr
         assert went_wrong(done) == [] and "END-OF-THE-BLOCK" in done.stdout, (block[:200], out[-600:])
         assert "ALIAS-TOOK" not in out and "TOOL-CALLED" not in out, (block[:200], out[-600:])
         calls = [line for line in done.stdout.splitlines() if "SCRIPT-CALLED" in line]
-        if textwrap_first_word(block) == "ws7_guard":
+        if first_word(block) == "ws7_guard":
             assert out.count("GUARD-CALLED 000000000000") == 1 and calls == [], block[:200]
             guarded += 1
         else:
             assert len(calls) == 1 and "#" not in calls[0] and "GUARD-CALLED" not in out, (block[:200], calls)
             assert "--account 000000000000" in calls[0] or "--check-only" in calls[0]
             scripted += 1
-    assert guarded >= 15 and scripted >= 8 and guarded + scripted == len(blocks) - 1
+    assert guarded >= 15 and scripted >= 8 and guarded + scripted == len(blocks) - 2
 
 
-def textwrap_first_word(block: str) -> str:
+def first_word(block: str) -> str:
     lines = [line.strip() for line in block.splitlines() if line.strip() and not line.strip().startswith("#")]
     return lines[0].split()[0]
 
 
 def test_what_an_interactive_zsh_does_with_a_bang_a_comment_and_an_alias(tmp_path):
-    """The controls for the test above, and Codex's own case. With history expansion on,
-    the token pattern as it was written stops with "no such event" and the block never
-    reaches its end; written with `^` it is read. Without `interactive_comments` a
-    comment's words reach the command. Without `no_aliases` an alias is what runs."""
+    """The controls for the test above. With history expansion on, the token pattern as it
+    was first written stops with "no such event" and the block never reaches its end;
+    written with `^` it is read. Without `interactive_comments` a comment's words reach
+    the command. And an alias: with the option and the `source` in ONE submission, an
+    alias named `source` is what runs (Codex's re-check of PR #12); written with a
+    backslash, in one submission or two, it is not."""
     prompt = Prompt(tmp_path)
     if prompt.zsh is None:
         pytest.skip("zsh is not installed here; the runbook's blocks are for the author's Mac")
-    bang_on = "setopt interactive_comments\nsource infra/eval/guard.sh\n"
+    bang_on = "\\setopt interactive_comments\n" + SOURCE
     now = one_block(RUNBOOK.read_text(encoding="utf-8"), "confirm-subscription")
     old = now.replace("*[^0123456789abcdefABCDEF]*", "*[!0123456789abcdefABCDEF]*")
     assert old != now
-    done = prompt.paste(old, bang_on)
-    assert "no such event" in done.stdout + done.stderr                          # Codex's finding
+    done = prompt.paste(old, bang_on, first="")
+    assert "no such event" in done.stdout + done.stderr                          # round 1, finding 1
     assert "GUARD-CALLED" not in done.stdout                                     # the block never ran
-    done = prompt.paste(now, bang_on)
+    done = prompt.paste(now, bang_on, first="")
     assert went_wrong(done) == [] and "GUARD-CALLED 000000000000" in done.stdout
     # A comment, without the option: its words are the command's arguments.
     on = "infra/eval/schedules.sh --account ${ACCOUNT} on      # type ENABLE to confirm\n"
-    done = prompt.paste(on, "source infra/eval/guard.sh\n")
+    done = prompt.paste(on, SOURCE, first="")
     assert "SCRIPT-CALLED schedules.sh 8 [--account 000000000000 on # type ENABLE to confirm]" in done.stdout
     done = prompt.paste(on)
     assert "SCRIPT-CALLED schedules.sh 3 [--account 000000000000 on]" in done.stdout
-    # An alias, without the option: it is what runs.
-    aliased = "alias ws7_guard='print -r -- ALIAS-TOOK'\n"
-    done = prompt.paste("ws7_guard ${ACCOUNT} && print never\n", aliased + "setopt interactive_comments\nsource infra/eval/guard.sh\n")
-    assert "ALIAS-TOOK" in done.stdout and "GUARD-CALLED" not in done.stdout
-    done = prompt.paste("ws7_guard ${ACCOUNT} && print never\n")
+    # An alias named `source`, and the set-up as it was: the options and the source in ONE
+    # submission. A submission is read whole before any of it runs, so the alias is taken.
+    guarded = "ws7_guard ${ACCOUNT} && print never\n"
+    together = "setopt interactive_comments no_aliases; source infra/eval/guard.sh\n"
+    done = prompt.paste(guarded, together)
+    assert "ALIAS-TOOK infra/eval/guard.sh" in done.stdout and "GUARD-CALLED" not in done.stdout
+    # The same one submission, each word written with its backslash: no alias is taken.
+    done = prompt.paste(guarded, OPTIONS.strip() + "; " + SOURCE)
+    assert "GUARD-CALLED 000000000000" in done.stdout and "ALIAS-TOOK" not in done.stdout
+    done = prompt.paste(guarded)                                                 # and as two pastes
     assert "GUARD-CALLED 000000000000" in done.stdout and "ALIAS-TOOK" not in done.stdout
 
 
-def run_block_in_zsh(tmp_path: Path, block: str, aws_stub: str, before: str = "", stdin: str = ""):
+# -------------------------------------------------- what GitHub's rendering copies
+
+def as_rendered(markdown: str) -> list:
+    """A MODEL of what a Markdown rendering gives for each ```zsh block: a fenced block
+    opened inside a list item ends at its closing fence, OR at the first line that is
+    not blank and is indented less than the fence, because that line ends the list
+    item and the block with it. It is a model, not GitHub: Codex checks the real
+    clipboard text."""
+    lines, out, i = markdown.split("\n"), [], 0
+    while i < len(lines):
+        opened = re.fullmatch(r"( *)```zsh", lines[i])
+        i += 1
+        if not opened:
+            continue
+        indent, body = len(opened.group(1)), []
+        while i < len(lines):
+            line = lines[i]
+            if re.fullmatch(r" *```", line):
+                break
+            if line.strip() and len(line) - len(line.lstrip(" ")) < indent:
+                break                                              # the list item ended here
+            body.append(line[indent:] if line.strip() else "")
+            i += 1
+        out.append("\n".join(body) + "\n")
+    return out
+
+
+def test_every_block_is_copied_whole_from_a_rendering_of_the_runbook():
+    """Codex's re-check of PR #12 (the author's ruling, 30 Nov 2026). The class: the text
+    an operator copies from the rendered page is not the raw block. Inside a numbered
+    step, a block whose code had an unindented line (the python handed to `python3 -c`)
+    was cut off at that line by GitHub's rendering, and its copy button gave a block
+    that did not parse. So every block starts at the left margin, outside any list."""
+    import textwrap
+    cut = ("2. A step:\n\n   ```zsh\n   ws7_guard ${ACCOUNT} && () {\n     X=$(aws x | python3 -c '\n"
+           "import json\nprint(1)\n')\n   }\n   ```\n")
+    assert as_rendered(cut) == ["ws7_guard ${ACCOUNT} && () {\n  X=$(aws x | python3 -c '\n"]   # the control
+    assert [textwrap.dedent(b) for b in zsh_blocks(cut)] != as_rendered(cut)
+    text = RUNBOOK.read_text(encoding="utf-8")
+    assert not re.search(r"^ +```", text, re.M)                         # no fence inside a list's indentation
+    raw, rendered = zsh_blocks(text), as_rendered(text)
+    assert rendered == raw and len(raw) >= 30
+    zsh = shutil.which("zsh")
+    if zsh is not None:
+        assert subprocess.run([zsh, "-f", "-n", "-c", as_rendered(cut)[0]], capture_output=True).returncode != 0
+        for block in rendered:
+            assert subprocess.run([zsh, "-f", "-n", "-c", block], capture_output=True).returncode == 0, block[:200]
+
+
+# ----------------------------------------------------- the replacement's blocks, run
+
+def run_block_in_zsh(tmp_path: Path, block: str, aws_stub: str, before: str = "", stdin: str = "",
+                     trace: bool = False):
     """One runbook block, RUN in zsh (not interactive) with a stand-in `aws` and a guard
     that passes. `aws_stub` is the body of a /bin/sh script that answers by its
     arguments. Returns the finished process."""
@@ -2563,112 +2638,180 @@ def run_block_in_zsh(tmp_path: Path, block: str, aws_stub: str, before: str = ""
     (bin_ / "aws").chmod(0o755)
     script = ("ws7_guard() { return 0 }\nACCOUNT=000000000000\n" + before + textwrap.dedent(block)
               + '\nprint -r -- "status $?"\n')
-    return subprocess.run([zsh, "-f", "-c", script], input=stdin, capture_output=True, text=True,
-                          timeout=RUN_LIMIT_S, cwd=str(cwd),
+    return subprocess.run([zsh, "-f", *(["-x"] if trace else []), "-c", script], input=stdin,
+                          capture_output=True, text=True, timeout=RUN_LIMIT_S, cwd=str(cwd),
                           env={"PATH": f"{bin_}:{Path(sys.executable).parent}:/usr/bin:/bin", "HOME": str(cwd)})
 
 
 TASK_A = f"arn:aws:ecs:{REGION}:{ACCOUNT}:task/discharge-eval/aaaa"
 TASK_B = f"arn:aws:ecs:{REGION}:{ACCOUNT}:task/discharge-eval/bbbb"
+OLD = f"{TOPIC}:00000000-aaaa-bbbb-cccc-000000000000"
 
 
-def tasks_stub(running: str, stopping: str, states: str) -> str:
-    """`aws` for the replacement's precheck: what list-tasks gives for each desired
-    status, and what describe-tasks gives for the tasks' last statuses."""
+def heredoc(value) -> str:
+    return "cat <<'JSON'\n" + (value if isinstance(value, str) else json.dumps(value)) + "\nJSON\n"
+
+
+def tasks_stub(running, stopping, states, subscriptions=None) -> str:
+    """`aws` for the replacement's precheck: the whole reply list-tasks gives for each
+    desired status, the whole reply of describe-tasks, and the topic's subscriptions."""
+    def listing(arns):
+        return heredoc(arns if isinstance(arns, (str, dict)) else {"taskArns": arns})
+    described = states if isinstance(states, (str, dict)) else {"tasks": [{"lastStatus": s} for s in states]}
+    subscriptions = [[OLD, "email"]] if subscriptions is None else subscriptions
     return ('case "$*" in\n'
-            f'  *"list-tasks"*"--desired-status RUNNING"*) printf "%s\\n" "{running}" ;;\n'
-            f'  *"list-tasks"*"--desired-status STOPPED"*) printf "%s\\n" "{stopping}" ;;\n'
+            f'  *"list-tasks"*"--desired-status RUNNING"*) {listing(running)}  ;;\n'
+            f'  *"list-tasks"*"--desired-status STOPPED"*) {listing(stopping)}  ;;\n'
             '  *"list-tasks"*) echo "list-tasks was asked with no desired status" >&2; exit 9 ;;\n'
-            f'  *"describe-tasks"*) printf "%s\\n" "{states}" ;;\n'
-            f'  *"list-subscriptions-by-topic"*) printf \'["{SUB}"]\\n\' ;;\n'
+            f'  *"describe-tasks"*) {heredoc(described)}  ;;\n'
+            f'  *"list-subscriptions-by-topic"*) {heredoc(subscriptions)}  ;;\n'
             '  *) echo "unplanned: $*" >&2; exit 9 ;;\nesac\n')
 
 
 @pytest.mark.parametrize("running, stopping, states, says", [
-    ("", "", "", "PASS"),
-    ("None", "None", "", "PASS"),
-    ("", TASK_A, "STOPPED", "PASS"),                              # one that stopped in the last hour
-    ("", f"{TASK_A}\t{TASK_B}", "STOPPED\tSTOPPED", "PASS"),
-    (TASK_A, "", "RUNNING", "STOP: a task is RUNNING, not STOPPED"),
-    (TASK_A, "", "PENDING", "STOP: a task is PENDING, not STOPPED"),
-    # Codex's case: meant to stop, and not stopped yet. Unasked, list-tasks does not show it.
-    ("", TASK_A, "RUNNING", "STOP: a task is RUNNING, not STOPPED"),
-    ("", TASK_A, "DEPROVISIONING", "STOP: a task is DEPROVISIONING, not STOPPED"),
-    ("", f"{TASK_A}\t{TASK_B}", "STOPPED\tSTOPPING", "STOP: a task is STOPPING, not STOPPED"),
-    ("", f"{TASK_A}\t{TASK_B}", "STOPPED", "STOP: 2 task(s) were listed and the state of 1 was read")])
-def test_the_replacements_precheck_passes_only_when_every_task_has_stopped(tmp_path, running, stopping,
-                                                                           states, says):
-    """Codex's review of PR #12, finding 4 (the author's ruling 3, 28 Nov 2026). The class:
-    "nothing is running" judged from the tasks whose DESIRED status is RUNNING. A task
-    told to stop can still be running. The block lists both desired statuses and goes
-    by each task's own last status; it is run here, in zsh, against a stand-in aws."""
+    ([], [], [], "PASS"),
+    ([], [TASK_A], ["STOPPED"], "PASS"),                              # one that stopped in the last hour
+    ([], [TASK_A, TASK_B], ["STOPPED", "STOPPED"], "PASS"),
+    ([TASK_A], [], ["RUNNING"], "STOP: a task is RUNNING, not STOPPED"),
+    ([TASK_A], [], ["PENDING"], "STOP: a task is PENDING, not STOPPED"),
+    # Round 1's case: meant to stop, and not stopped yet. Unasked, list-tasks does not show it.
+    ([], [TASK_A], ["RUNNING"], "STOP: a task is RUNNING, not STOPPED"),
+    ([], [TASK_A], ["DEPROVISIONING"], "STOP: a task is DEPROVISIONING, not STOPPED"),
+    ([], [TASK_A, TASK_B], ["STOPPED", "STOPPING"], "STOP: a task is STOPPING, not STOPPED"),
+    ([], [TASK_A, TASK_B], ["STOPPED"], "STOP: 2 task(s) were listed and the state of 1 was read"),
+    ([], [TASK_A], {"failures": []}, "STOP: 1 task(s) were listed and the state of 0 was read"),
+    ([], [TASK_A], [None], "STOP: a task is unreadable, not STOPPED"),
+    # The re-check's case: a reply with no list in it is not "no tasks". As text it read None.
+    ({"taskArns": None}, [], [], "STOP: the tasks could not be listed"),
+    ({}, [], [], "STOP: the tasks could not be listed"),
+    ([], "None", [], "STOP: the tasks could not be listed"),
+    ([], "", [], "STOP: the tasks could not be listed"),
+    ([], ["not an arn"], [], "STOP: the tasks could not be listed")])
+def test_the_replacements_precheck_passes_only_when_every_task_listed_has_stopped(tmp_path, running, stopping,
+                                                                                 states, says):
+    """Round 1's finding 4 and the re-check's change to it (the author's rulings, 28 and
+    30 Nov 2026). The classes: "nothing is running" judged from the tasks whose DESIRED
+    status is RUNNING; and a reply with no list read as an empty one. The block lists
+    both desired statuses, reads each reply whole as JSON, and goes by each task's own
+    last status. It is run here, in zsh, against a stand-in aws. Its PASS claims what
+    was LISTED, and no more."""
     block = one_block(RUNBOOK.read_text(encoding="utf-8"), "--desired-status ${WANTED}")
     done = run_block_in_zsh(tmp_path, block, tasks_stub(running, stopping, states))
     out = done.stdout + done.stderr
     assert says in out and "unplanned" not in out and "no desired status" not in out, out
     assert ("status 0" in done.stdout) is (says == "PASS") and ("PASS:" in done.stdout) is (says == "PASS")
+    if says == "PASS":
+        assert "no task was listed as running or stopping" in done.stdout
+    text = RUNBOOK.read_text(encoding="utf-8")
+    assert "no task is running" not in block and "eventually consistent" in text
 
 
-OLD = f"{TOPIC}:00000000-aaaa-bbbb-cccc-000000000000"
+@pytest.mark.parametrize("found, says", [
+    ([[OLD, "email"]], "the subscription to be replaced: " + OLD),
+    ([], "STOP: the topic does not have exactly one subscription"),
+    ([[OLD, "email"], [SUB, "email"]], "STOP: the topic does not have exactly one subscription"),
+    # The re-check's class: another protocol is another recipient, and it is counted.
+    ([[OLD, "email"], [f"{TOPIC}:7777", "email-json"]], "STOP: the topic does not have exactly one subscription"),
+    ([[OLD, "email-json"]], "STOP: the topic does not have exactly one subscription"),
+    ([["PendingConfirmation", "email"]], "STOP: the topic does not have exactly one subscription"),
+    ("null", "STOP: the topic does not have exactly one subscription")])
+def test_the_replacement_records_the_old_subscriptions_arn_before_the_deploy(tmp_path, found, says):
+    block = one_block(RUNBOOK.read_text(encoding="utf-8"), "--desired-status ${WANTED}")
+    done = run_block_in_zsh(tmp_path, block + '\nprint -r -- "OLD_SUB=[${OLD_SUB}]"\n',
+                            tasks_stub([], [], [], found))
+    out = done.stdout + done.stderr
+    assert says in out and "unplanned" not in out, out
+    assert f"OLD_SUB=[{OLD if found == [[OLD, 'email']] else ''}]" in done.stdout   # it stays set for step 5
+    text = RUNBOOK.read_text(encoding="utf-8")
+    assert text.index("the subscription to be replaced") < text.index("The change set must show")
 
 
 def subs_stub(rows) -> str:
     return ('case "$*" in\n'
             f'  *"describe-stacks"*"AlertEmail"*) echo "{ADDRESS}" ;;\n'
-            f"  *\"list-subscriptions-by-topic\"*) cat <<'JSON'\n{json.dumps(rows)}\nJSON\n  ;;\n"
+            f'  *"list-subscriptions-by-topic"*) {heredoc(rows)}  ;;\n'
             '  *) echo "unplanned: $*" >&2; exit 9 ;;\nesac\n')
 
 
-@pytest.mark.parametrize("rows, before, says", [
-    ([[SUB, ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "PASS: the old subscription is gone"),
-    # Codex's case: the update finished and the clean-up did not delete the old one.
-    ([[OLD, "old-address@example.invalid"], [SUB, ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n",
-     "STOP: the old subscription is still there: " + OLD),
-    ([[OLD, "old-address@example.invalid"]], f"OLD_SUB={OLD}\nSUB={SUB}\n",
-     "STOP: the old subscription is still there: " + OLD),
+BOTH = f"OLD_SUB={OLD}\nSUB={SUB}\n"
+NEW_ROW, OLD_ROW = [SUB, "email", ADDRESS], [OLD, "email", "old-address@example.invalid"]
+STILL_THERE = "STOP: the old subscription is still there: " + OLD
+UNSUBSCRIBE = "  ws7_guard ${ACCOUNT} && aws sns unsubscribe --region eu-west-2 --subscription-arn " + OLD
+
+
+@pytest.mark.parametrize("rows, before, says, command", [
+    ([NEW_ROW], BOTH, "PASS: the old subscription is gone", False),
+    # Round 1's case: the update finished and the clean-up did not delete the old one. The new
+    # one is there too, for the stack's address: the one command that removes the old one.
+    ([OLD_ROW, NEW_ROW], BOTH, STILL_THERE, True),
+    # THE RE-CHECK'S CASES: the old one is the ONLY confirmed recipient. No command is given.
+    ([OLD_ROW], BOTH, STILL_THERE, False),
+    ([OLD_ROW, [SUB, "email", "someone-else@example.invalid"]], BOTH, STILL_THERE, False),
+    ([OLD_ROW, [SUB, "email-json", ADDRESS]], BOTH, STILL_THERE, False),
+    ([OLD_ROW, ["PendingConfirmation", "email", ADDRESS]], BOTH, STILL_THERE, False),
+    ([[OLD, "email", ADDRESS]], f"OLD_SUB={OLD}\nSUB={OLD}\n", STILL_THERE, False),
     # Gone, and what is left is not exactly the one just confirmed for the stack's address.
-    ([], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 0 email subscription(s)"),
-    ([[SUB, "someone-else@example.invalid"]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 1 email"),
-    ([[f"{TOPIC}:9999", ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 1 email"),
-    ([[SUB, ADDRESS], [f"{TOPIC}:9999", "third@example.invalid"]], f"OLD_SUB={OLD}\nSUB={SUB}\n",
-     "STOP: the topic has 2 email"),
-    ([["PendingConfirmation", ADDRESS]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the topic has 1 email"),
-    ([[SUB, ADDRESS]], f"OLD_SUB={SUB}\nSUB={SUB}\n", "STOP: the old subscription is still there"),
-    ({"not": "a list"}, f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the subscriptions could not be read"),
-    ([[SUB]], f"OLD_SUB={OLD}\nSUB={SUB}\n", "STOP: the subscriptions could not be read"),
-    ([[SUB, ADDRESS]], f"SUB={SUB}\n", "STOP: OLD_SUB is not set"),
-    ([[SUB, ADDRESS]], f"OLD_SUB={OLD}\n", "STOP: SUB is not set"),
-    ([[SUB, ADDRESS]], f"OLD_SUB=arn:aws:sns:{REGION}:{ACCOUNT}:another-topic:1\nSUB={SUB}\n",
-     "STOP: OLD_SUB is not set")])
-def test_the_replacement_shows_the_old_subscription_gone_and_one_left(tmp_path, rows, before, says):
-    """Codex's review of PR #12, finding 5 (the author's ruling 4, 28 Nov 2026). The class:
-    a replacement believed because the new thing exists, without looking for the old
-    one. After the confirmation the old ARN must be gone, and exactly one email
-    subscription must remain: the one just confirmed, for the address the stack
-    holds. The block is run here, in zsh, against a stand-in aws. The address is
-    never printed; the one command it gives names the old ARN."""
+    ([], BOTH, "STOP: the topic has 0 subscription(s)", False),
+    ([[SUB, "email", "someone-else@example.invalid"]], BOTH, "STOP: the topic has 1 subscription(s)", False),
+    ([[f"{TOPIC}:9999", "email", ADDRESS]], BOTH, "STOP: the topic has 1 subscription(s)", False),
+    ([NEW_ROW, [f"{TOPIC}:9999", "email", "third@example.invalid"]], BOTH, "STOP: the topic has 2", False),
+    # The re-check's case: a second subscription of ANOTHER PROTOCOL. It was left out of the count.
+    ([NEW_ROW, [f"{TOPIC}:9999", "email-json", "third@example.invalid"]], BOTH, "STOP: the topic has 2", False),
+    ([NEW_ROW, [f"{TOPIC}:9999", "sqs", f"arn:aws:sqs:{REGION}:{ACCOUNT}:invented"]], BOTH,
+     "STOP: the topic has 2", False),
+    ([[SUB, "email-json", ADDRESS]], BOTH, "STOP: the topic has 1 subscription(s)", False),
+    ({"not": "a list"}, BOTH, "STOP: the subscriptions could not be read", False),
+    ([[SUB, ADDRESS]], BOTH, "STOP: the subscriptions could not be read", False),
+    ([NEW_ROW], f"SUB={SUB}\n", "STOP: OLD_SUB is not set", False),
+    ([NEW_ROW], f"OLD_SUB={OLD}\n", "STOP: SUB is not set", False),
+    ([NEW_ROW], f"OLD_SUB=arn:aws:sns:{REGION}:{ACCOUNT}:another-topic:1\nSUB={SUB}\n",
+     "STOP: OLD_SUB is not set", False)])
+def test_the_replacement_shows_the_old_subscription_gone_and_one_left(tmp_path, rows, before, says, command):
+    """Round 1's finding 5 and the re-check's two changes to it (the author's rulings, 28
+    and 30 Nov 2026). The classes: a replacement believed because the new thing exists;
+    a filter applied before the count (a subscription of another protocol left out);
+    and a repair command offered without checking that it is safe to run. After the
+    confirmation the old ARN must be gone and the topic must hold exactly one
+    subscription of any protocol: the email one just confirmed, for the address the
+    stack holds. THE ONE COMMAND THAT REMOVES THE OLD SUBSCRIPTION IS GIVEN ONLY WHEN THE
+    NEW ONE IS THERE TOO. The address is never printed."""
     block = one_block(RUNBOOK.read_text(encoding="utf-8"), '"${OLD_SUB}" "${SUB}" "${EMAIL}"')
     done = run_block_in_zsh(tmp_path, block, subs_stub(rows), before)
     out = done.stdout + done.stderr
     assert says in out and "unplanned" not in out, out
     assert ("status 0" in done.stdout) is says.startswith("PASS") and out.count("PASS:") == says.startswith("PASS")
     assert ADDRESS not in out and "example.invalid" not in out                   # no address, ever
-    if "still there" in says:
-        assert f"  ws7_guard ${{ACCOUNT}} && aws sns unsubscribe --region eu-west-2 --subscription-arn " in out
+    assert (UNSUBSCRIBE in out) is command and ("unsubscribe" in out) is command
+    if says == STILL_THERE and not command:
+        assert "REMOVE NOTHING: the old subscription is the only confirmed recipient" in out
 
 
-@pytest.mark.parametrize("found, says", [
-    ([OLD], "the subscription to be replaced: " + OLD),
-    ([], "STOP: the topic does not have exactly one confirmed email subscription"),
-    ([OLD, SUB], "STOP: the topic does not have exactly one confirmed email subscription"),
-    (["PendingConfirmation"], "STOP: the topic does not have exactly one confirmed email subscription"),
-    (None, "STOP: the topic does not have exactly one confirmed email subscription")])
-def test_the_replacement_records_the_old_subscriptions_arn_before_the_deploy(tmp_path, found, says):
-    block = one_block(RUNBOOK.read_text(encoding="utf-8"), "--desired-status ${WANTED}")
-    stub = tasks_stub("", "", "").replace(f'printf \'["{SUB}"]\\n\'', f"printf '%s\\n' '{json.dumps(found)}'")
-    done = run_block_in_zsh(tmp_path, block + '\nprint -r -- "OLD_SUB=[${OLD_SUB}]"\n', stub)
-    out = done.stdout + done.stderr
-    assert says in out and "unplanned" not in out, out
-    assert f"OLD_SUB=[{OLD if found == [OLD] else ''}]" in done.stdout          # it stays set for step 5
-    text = RUNBOOK.read_text(encoding="utf-8")
-    assert text.index("the subscription to be replaced") < text.index("infra/eval/deploy.sh --account ${ACCOUNT}\n   ```\n\n   The change set must show")
+@pytest.mark.parametrize("holding", ["confirm-subscription", '"${OLD_SUB}" "${SUB}" "${EMAIL}"'])
+def test_no_block_prints_the_address_or_the_token_when_the_shell_traces(tmp_path, holding):
+    """Codex's re-check of PR #12 (the author's ruling, 30 Nov 2026). The class: an address
+    or a token held in a shell variable, which shell tracing prints. The two blocks
+    that hold one switch tracing off for themselves, whatever the shell was doing.
+    Each is run here under `zsh -x`, to its PASS, with a sentinel address and token.
+    The control is the same block without its own line."""
+    token = "ab12" * 40
+    link = f"https://sns.eu-west-2.amazonaws.com/?Action=ConfirmSubscription&TopicArn={TOPIC}&Token={token}&Endpoint={ADDRESS}"
+    stub = ('case "$*" in\n'
+            f'  *"confirm-subscription"*) echo "{SUB}" ;;\n'
+            '  *"Attributes.PendingConfirmation"*) echo false ;;\n'
+            '  *"Attributes.ConfirmationWasAuthenticated"*) echo true ;;\n'
+            '  *"Attributes.FilterPolicy"*) echo None ;;\n'
+            f'  *"describe-stacks"*"AlertEmail"*) echo "{ADDRESS}" ;;\n'
+            f'  *"list-subscriptions-by-topic"*) {heredoc([NEW_ROW])}  ;;\n'
+            '  *) echo "unplanned: $*" >&2; exit 9 ;;\nesac\n')
+    block = one_block(RUNBOOK.read_text(encoding="utf-8"), holding)
+    assert block.splitlines()[2].strip() == "setopt local_options no_xtrace"
+
+    def run(text: str):
+        return run_block_in_zsh(tmp_path, text, stub, BOTH, stdin=link + "\n", trace=True)
+    done = run(block)
+    assert "status 0" in done.stdout and "PASS:" in done.stdout, done.stderr[-800:]
+    assert "+" in done.stderr and "ws7_guard" in done.stderr                    # the shell did trace
+    for secret in (ADDRESS, token, "example.invalid"):
+        assert secret not in done.stdout + done.stderr
+    traced = run(block.replace("  setopt local_options no_xtrace\n", ""))        # the control
+    assert "PASS:" in traced.stdout and (ADDRESS in traced.stderr or token in traced.stderr)

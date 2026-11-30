@@ -72,19 +72,32 @@ it took, and stops if it did not. **No prefix is needed.**
     real command in this shell.
   - **Spelling correction** (`correct`, `correct_all`) asks a question at a prompt, and a pasted
     block would answer it with its next line. The set-up lines switch it off.
-  - An option takes effect for what is read after it. **So the set-up lines are pasted first, on
-    their own**, and they hold no comment, no `!` and nothing an alias is likely to name.
-  - A test feeds every block to an interactive zsh (`zsh -f -i`, the block on its input). It
-    cannot press the keys: a paste into a real terminal is not what it runs.
+  - **Shell tracing** (`xtrace`) prints every assignment with its value, and two blocks hold the
+    alert address or the confirmation token. The set-up line switches tracing off, and each of
+    those two blocks switches it off for itself as well.
+  - **An option takes effect for what is read after it, and a paste is read whole before any of
+    it runs.** So the set-up is two pastes: the options alone, then the `source` alone. Pasted
+    together, an alias named `source` would be taken before `no_aliases` could stop it (Codex's
+    re-check of PR #12). Both lines also start with a backslash, which no alias can take, and
+    hold no comment and no `!`.
+  - **Every block starts at the left margin, outside any list** (the same re-check). Inside a
+    numbered step, GitHub's rendering ended a block at its first line that was not indented, so
+    its copy button gave a block cut short. A test models that and holds every block to it.
+  - A test feeds every block to an interactive zsh (`zsh -f -i`, the block on its input), and
+    another pastes the set-up through a pseudo-terminal. Neither is your terminal.
 
 Set this once in the shell you use, and use that shell for nothing else. Type `ACCOUNT=` followed
 by the 12-digit account, on a line of your own. The account is the one in
-`.github/workflows/ci-cd.yml`. Then paste these three lines, by themselves:
+`.github/workflows/ci-cd.yml`. Then paste this line, by itself, and press Return:
 
 ```zsh
-setopt interactive_comments no_bang_hist
-setopt no_aliases no_correct no_correct_all
-source infra/eval/guard.sh
+\setopt interactive_comments no_bang_hist no_aliases no_correct no_correct_all no_xtrace
+```
+
+And then this one, by itself:
+
+```zsh
+\source infra/eval/guard.sh
 ```
 
 `ws7_guard` refuses anything but twelve ASCII digits, so a mistyped or missing account stops every
@@ -175,6 +188,8 @@ checks the token's shape before it uses it.
 
 ```zsh
 ws7_guard ${ACCOUNT} && () {
+  # No tracing in here, whatever the shell was doing: this holds the link and its token.
+  setopt local_options no_xtrace
   TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
   printf 'Paste the address of the "Confirm subscription" link, then press Return: '
   IFS= read -r LINK || { echo "STOP: nothing was read. Nothing was confirmed."; return 1; }
@@ -231,58 +246,81 @@ email**: until then every alert email carries a working unsubscribe link, and ch
 2. **Both live schedules `DISABLED`, no task running or stopping, and the old subscription's ARN
    recorded** (its ARN, never its address):
 
-   ```zsh
-   ws7_guard ${ACCOUNT} && () {
-     OUT=$(infra/eval/schedules.sh --account ${ACCOUNT} status) || { echo "STOP: the schedules' state is not settled"; return 1; }
-     print -r -- "${OUT}"
-     case "${OUT}" in
-       *"the stack's ScheduleState is DISABLED"*) ;;
-       *) echo "STOP: the schedules are not DISABLED. Not now."; return 1 ;;
-     esac
-     # NO TASK IS RUNNING, AND NONE IS STILL STOPPING. list-tasks answers for one DESIRED
-     # status at a time, and RUNNING is what it gives unasked: a task that has been told
-     # to stop is not in that answer while it is still running. So both are listed, and
-     # every task found must have reached STOPPED by its own last status.
-     for WANTED in RUNNING STOPPED; do
-       ARNS=$(aws ecs list-tasks --region eu-west-2 --cluster discharge-eval --desired-status ${WANTED} \
-         --query 'taskArns' --output text) || { echo "STOP: the tasks could not be listed"; return 1; }
-       FOUND=(${=ARNS})
-       [ "${ARNS}" = None ] && FOUND=()
-       [ ${#FOUND} -eq 0 ] && continue
-       STATES=$(aws ecs describe-tasks --region eu-west-2 --cluster discharge-eval --tasks ${FOUND} \
-         --query 'tasks[].lastStatus' --output text) || { echo "STOP: the tasks could not be read"; return 1; }
-       SEEN=(${=STATES})
-       [ ${#SEEN} -eq ${#FOUND} ] || { echo "STOP: ${#FOUND} task(s) were listed and the state of ${#SEEN} was read. Not now."; return 1; }
-       for STATE in ${SEEN}; do
-         [ "${STATE}" = STOPPED ] || { echo "STOP: a task is ${STATE}, not STOPPED. Not now: wait for it, and run this again."; return 1; }
-       done
-     done
-     # THE SUBSCRIPTION THAT IS TO GO, BY ITS ARN: exactly one confirmed email subscription.
-     # OLD_SUB stays set in this shell for the check after the confirmation.
-     TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
-     OLD_SUB=$(aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
-       --query "Subscriptions[?Protocol=='email'].SubscriptionArn" --output json | python3 -c '
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  OUT=$(infra/eval/schedules.sh --account ${ACCOUNT} status) || { echo "STOP: the schedules' state is not settled"; return 1; }
+  print -r -- "${OUT}"
+  case "${OUT}" in
+    *"the stack's ScheduleState is DISABLED"*) ;;
+    *) echo "STOP: the schedules are not DISABLED. Not now."; return 1 ;;
+  esac
+  # NO TASK IS LISTED AS RUNNING OR STOPPING. list-tasks answers for one DESIRED status
+  # at a time, and RUNNING is what it gives unasked: a task that has been told to stop
+  # is not in that answer while it is still running. So both are listed, and every
+  # task found must have reached STOPPED by its own last status. Each reply is read
+  # whole, as JSON: a reply with no list in it is a STOP, never "no tasks".
+  for WANTED in RUNNING STOPPED; do
+    FOUND=$(aws ecs list-tasks --region eu-west-2 --cluster discharge-eval --desired-status ${WANTED} \
+      --output json | python3 -c '
+import json, sys
+arns = json.load(sys.stdin).get("taskArns")
+whole = type(arns) is list and all(
+    type(a) is str and a.startswith("arn:aws:ecs:") and a.isascii() and a.isprintable() and " " not in a
+    for a in arns)
+if not whole:
+    sys.exit(1)
+print(" ".join(arns))
+') || { echo "STOP: the tasks could not be listed"; return 1; }
+    TASKS=(${=FOUND})
+    [ ${#TASKS} -eq 0 ] && continue
+    aws ecs describe-tasks --region eu-west-2 --cluster discharge-eval --tasks ${TASKS} --output json | python3 -c '
+import json, sys
+listed = int(sys.argv[1])
+tasks = json.load(sys.stdin).get("tasks")
+if type(tasks) is not list or len(tasks) != listed:
+    read = len(tasks) if type(tasks) is list else 0
+    print("STOP: " + str(listed) + " task(s) were listed and the state of " + str(read) + " was read. Not now.")
+    sys.exit(1)
+for task in tasks:
+    state = task.get("lastStatus") if type(task) is dict else None
+    if state != "STOPPED":
+        shown = state if type(state) is str and state.isalpha() else "unreadable"
+        print("STOP: a task is " + shown + ", not STOPPED. Not now: wait for it, and run this again.")
+        sys.exit(1)
+' ${#TASKS} || return 1
+  done
+  # THE SUBSCRIPTION THAT IS TO GO, BY ITS ARN. Every subscription of the topic is read,
+  # whatever its protocol: there must be exactly one, and it must be an email one.
+  # OLD_SUB stays set in this shell for the check after the confirmation.
+  TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+  OLD_SUB=$(aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
+    --query "Subscriptions[].[SubscriptionArn,Protocol]" --output json | python3 -c '
 import json, sys
 found = json.load(sys.stdin)
-one = type(found) is list and len(found) == 1 and type(found[0]) is str
-print(found[0] if one else "")
+one = (type(found) is list and len(found) == 1 and type(found[0]) is list and len(found[0]) == 2
+       and type(found[0][0]) is str and found[0][1] == "email")
+print(found[0][0] if one else "")
 ') || { echo "STOP: the topic's subscriptions could not be read"; return 1; }
-     case "${OLD_SUB}" in
-       ${TOPIC}:?*) ;;
-       *) OLD_SUB=""; echo "STOP: the topic does not have exactly one confirmed email subscription to replace"; return 1 ;;
-     esac
-     echo "the subscription to be replaced: ${OLD_SUB}"
-     echo "PASS: both live schedules are DISABLED, no task is running or stopping, and the old subscription is recorded"
-   }
-   ```
+  case "${OLD_SUB}" in
+    ${TOPIC}:?*) ;;
+    *) OLD_SUB=""; echo "STOP: the topic does not have exactly one subscription, a confirmed email one, to replace"; return 1 ;;
+  esac
+  echo "the subscription to be replaced: ${OLD_SUB}"
+  echo "PASS: both live schedules are DISABLED, no task was listed as running or stopping, and the old subscription is recorded"
+}
+```
 
-   A task that stopped in the last hour is still listed, as `STOPPED`: that is a pass.
+**What "no task was listed" can claim.** It is what ECS listed at that moment. ECS's lists are
+eventually consistent: a task started a few seconds earlier may not be in them yet (AWS, *RunTask*).
+Nothing starts an eval task but you, while both schedules are `DISABLED`: do not start one in the
+minute before this block, or between it and the confirmation.
+A task that stopped in the last hour is still listed, as `STOPPED`: that is a pass.
 
 3. Type `export WS7_ALERT_EMAIL=` followed by the new address, on a line of your own. Then:
 
-   ```zsh
-   infra/eval/deploy.sh --account ${ACCOUNT}
-   ```
+```zsh
+infra/eval/deploy.sh --account ${ACCOUNT}
+```
 
    The change set must show `AlertsEmailSubscription` as a `Modify` with replacement `True`, and
    no schedule. The first time this runs after `task/ws7-deploy-followups` merges it also carries
@@ -296,50 +334,65 @@ print(found[0] if one else "")
    *Monitor the progress of a stack update*). The old address would then still receive every
    alert, A3's email could arrive through it, and its unsubscribe link would still work.
 
-   ```zsh
-   ws7_guard ${ACCOUNT} && () {
-     TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
-     case "${OLD_SUB:-}" in
-       ${TOPIC}:?*) ;;
-       *) echo "STOP: OLD_SUB is not set. It is recorded by step 2, before the deploy."; return 1 ;;
-     esac
-     case "${SUB:-}" in
-       ${TOPIC}:?*) ;;
-       *) echo "STOP: SUB is not set. Confirm the new subscription first (step 4)."; return 1 ;;
-     esac
-     # The stack's own address, to compare with. It is held and never printed.
-     EMAIL=$(aws cloudformation describe-stacks --region eu-west-2 --stack-name discharge-eval \
-       --query "Stacks[0].Parameters[?ParameterKey=='AlertEmail'].ParameterValue | [0]" --output text) \
-       || { echo "STOP: the stack's AlertEmail could not be read"; return 1; }
-     aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
-       --query "Subscriptions[?Protocol=='email'].[SubscriptionArn,Endpoint]" --output json | python3 -c '
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  # No tracing in here, whatever the shell was doing: this holds the stack's address.
+  setopt local_options no_xtrace
+  TOPIC=arn:aws:sns:eu-west-2:${ACCOUNT}:discharge-eval-alerts
+  case "${OLD_SUB:-}" in
+    ${TOPIC}:?*) ;;
+    *) echo "STOP: OLD_SUB is not set. It is recorded by step 2, before the deploy."; return 1 ;;
+  esac
+  case "${SUB:-}" in
+    ${TOPIC}:?*) ;;
+    *) echo "STOP: SUB is not set. Confirm the new subscription first (step 4)."; return 1 ;;
+  esac
+  # The stack's own address, to compare with. It is held and never printed.
+  EMAIL=$(aws cloudformation describe-stacks --region eu-west-2 --stack-name discharge-eval \
+    --query "Stacks[0].Parameters[?ParameterKey=='AlertEmail'].ParameterValue | [0]" --output text) \
+    || { echo "STOP: the stack's AlertEmail could not be read"; return 1; }
+  # EVERY subscription of the topic, whatever its protocol: a second one of another
+  # protocol is a second recipient, and it is not let past by leaving it out of the count.
+  aws sns list-subscriptions-by-topic --region eu-west-2 --topic-arn ${TOPIC} \
+    --query "Subscriptions[].[SubscriptionArn,Protocol,Endpoint]" --output json | python3 -c '
 import json, sys
 old, new, email = sys.argv[1:4]
 rows = json.load(sys.stdin)
 whole = type(rows) is list and all(
-    type(row) is list and len(row) == 2 and all(type(part) is str for part in row) for row in rows)
+    type(row) is list and len(row) == 3 and all(type(part) is str for part in row) for row in rows)
 if not whole:
     print("STOP: the subscriptions could not be read")
     sys.exit(1)
+wanted = [new, "email", email]
 if old in [row[0] for row in rows]:
     print("STOP: the old subscription is still there: " + old)
+    if old == new or wanted not in rows:
+        # The old one is then the only confirmed recipient there is. NO COMMAND IS GIVEN.
+        print("And the subscription just confirmed, for the address the stack holds, is NOT there.")
+        print("REMOVE NOTHING: the old subscription is the only confirmed recipient. Go back to step 4.")
+        sys.exit(1)
     print("The clean-up did not remove it, so its address still receives every alert.")
-    print("Remove it, with your own credentials, and run this block again:")
+    print("The new one is there and confirmed. Remove the old one, with your own credentials,")
+    print("and run this block again:")
     print("  ws7_guard ${ACCOUNT} && aws sns unsubscribe --region eu-west-2 --subscription-arn " + old)
     sys.exit(1)
-if old == new or rows != [[new, email]]:
-    print("STOP: the topic has " + str(len(rows)) + " email subscription(s), and they are not exactly "
-          "the one just confirmed, for the address the stack holds")
+if rows != [wanted]:
+    print("STOP: the topic has " + str(len(rows)) + " subscription(s), of any protocol, and they are not "
+          "exactly the one just confirmed, for the address the stack holds")
     sys.exit(1)
-print("PASS: the old subscription is gone, and the only email subscription is the one just "
+print("PASS: the old subscription is gone, and the only subscription of the topic is the email one just "
       "confirmed, for the address the stack holds")
 ' "${OLD_SUB}" "${SUB}" "${EMAIL}"
-   }
-   ```
+}
+```
 
    - **Pass:** the last line is `PASS`. Only then go on to A3.
-   - **If it says the old subscription is still there**, it prints the one command that removes
-     it. Run that, then this block again.
+   - **If it says the old subscription is still there**, read the next line. It prints the one
+     command that removes it **only when the new subscription is there too**, confirmed, for the
+     stack's address. If the new one is not there, it prints no command and says to remove
+     nothing: the old subscription is then the only confirmed recipient.
+   - A subscription of any other protocol on the topic is a STOP as well: it is a second
+     recipient.
 6. **Record the two times as what they are:** the time between CloudFormation's clean-up and the
    confirmation. No alert email is delivered in it. It is not a gap a run could fall into: both
    schedules are `DISABLED`, no task is running or stopping, and `schedules.sh on` refuses until
@@ -1034,11 +1087,11 @@ changed outside the stack): run `force-off`. The STOP names each schedule that i
   (section 1, "The alert subscription"). The address is never printed. If it names alarms with
   their actions off:
 
-  ```zsh
-  ws7_guard ${ACCOUNT} && aws cloudwatch enable-alarm-actions --region eu-west-2 --alarm-names \
-    $(aws cloudwatch describe-alarms --region eu-west-2 --alarm-name-prefix discharge-eval- \
-        --query 'MetricAlarms[?ActionsEnabled==`false`].AlarmName' --output text)
-  ```
+```zsh
+ws7_guard ${ACCOUNT} && aws cloudwatch enable-alarm-actions --region eu-west-2 --alarm-names \
+  $(aws cloudwatch describe-alarms --region eu-west-2 --alarm-name-prefix discharge-eval- \
+      --query 'MetricAlarms[?ActionsEnabled==`false`].AlarmName' --output text)
+```
 
 - `on` and `off` change the stack's `ScheduleState` parameter through a change set that holds the two
   schedules and nothing else. Do not use `aws scheduler update-schedule`: the next stack update
@@ -1066,17 +1119,17 @@ Management Log's own and start at the alarm.
    Type `RUN=` followed by the run ID from the message, on a line of your own. The next block
    uses it too.
 
-   ```zsh
-   ws7_guard ${ACCOUNT} && () {
-     case "${RUN:-}" in ''|*/*|*' '*) echo "STOP: set RUN to the run ID first"; return 1 ;; esac
-     B=discharge-eval-${ACCOUNT}-eu-west-2
-     aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
-       --prefix ws7/runs/scheduled/${RUN}/ --query 'Contents[].Key' --output text | LC_ALL=C tr '\t' '\n'
-     aws s3api get-object --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
-       --key ws7/runs/scheduled/${RUN}/comparison.json /tmp/ws7-comparison.json >/dev/null && cat /tmp/ws7-comparison.json
-     aws logs tail /discharge-eval/ws7 --region eu-west-2 --since 2d
-   }
-   ```
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  case "${RUN:-}" in ''|*/*|*' '*) echo "STOP: set RUN to the run ID first"; return 1 ;; esac
+  B=discharge-eval-${ACCOUNT}-eu-west-2
+  aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
+    --prefix ws7/runs/scheduled/${RUN}/ --query 'Contents[].Key' --output text | LC_ALL=C tr '\t' '\n'
+  aws s3api get-object --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
+    --key ws7/runs/scheduled/${RUN}/comparison.json /tmp/ws7-comparison.json >/dev/null && cat /tmp/ws7-comparison.json
+  aws logs tail /discharge-eval/ws7 --region eu-west-2 --since 2d
+}
+```
 
    A failed run has `ws7/failed/<run_id>.json`, with its code.
 3. Decide the outcome: a false alarm, a quality finding, or an incident (D10).
@@ -1086,29 +1139,29 @@ Management Log's own and start at the alarm.
 4. **An incident: copy the run to `retained/<run_id>/` before its 90 days are up.** The task role
    cannot reach `retained/`, and the lifecycle rule does not touch it.
 
-   ```zsh
-   ws7_guard ${ACCOUNT} && () {
-     case "${RUN:-}" in ''|*/*|*' '*) echo "STOP: set RUN to the run ID first"; return 1 ;; esac
-     B=discharge-eval-${ACCOUNT}-eu-west-2
-     KEYS=$(aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
-       --prefix ws7/runs/scheduled/${RUN}/ --query 'Contents[].Key' --output text) || { echo "STOP: the run could not be listed"; return 1; }
-     [ -n "${KEYS}" ] && [ "${KEYS}" != None ] || { echo "STOP: the run has no objects"; return 1; }
-     N=0
-     for K in ${=KEYS}; do
-       aws s3api copy-object --bucket ${B} --expected-bucket-owner ${ACCOUNT} --expected-source-bucket-owner ${ACCOUNT} \
-         --copy-source "${B}/${K}" --key "retained/${RUN}/${K#ws7/runs/scheduled/${RUN}/}" \
-         --query 'CopyObjectResult.ETag' --output text || { echo "STOP: ${K} was not copied"; return 1; }
-       N=$((N + 1))
-     done
-     M=$(aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
-       --prefix retained/${RUN}/ --query 'length(Contents)' --output text) \
-       || { echo "STOP: retained/${RUN}/ could not be listed"; return 1; }
-     echo "copied ${N}; retained/${RUN}/ now holds ${M}"
-     [ "${N}" -gt 0 ] && [ "${M}" = "${N}" ] \
-       || { echo "FAIL: the two numbers are not equal. The copy is not complete."; return 1; }
-     echo "PASS: retained/${RUN}/ holds the run's ${N} objects"
-   }
-   ```
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  case "${RUN:-}" in ''|*/*|*' '*) echo "STOP: set RUN to the run ID first"; return 1 ;; esac
+  B=discharge-eval-${ACCOUNT}-eu-west-2
+  KEYS=$(aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
+    --prefix ws7/runs/scheduled/${RUN}/ --query 'Contents[].Key' --output text) || { echo "STOP: the run could not be listed"; return 1; }
+  [ -n "${KEYS}" ] && [ "${KEYS}" != None ] || { echo "STOP: the run has no objects"; return 1; }
+  N=0
+  for K in ${=KEYS}; do
+    aws s3api copy-object --bucket ${B} --expected-bucket-owner ${ACCOUNT} --expected-source-bucket-owner ${ACCOUNT} \
+      --copy-source "${B}/${K}" --key "retained/${RUN}/${K#ws7/runs/scheduled/${RUN}/}" \
+      --query 'CopyObjectResult.ETag' --output text || { echo "STOP: ${K} was not copied"; return 1; }
+    N=$((N + 1))
+  done
+  M=$(aws s3api list-objects-v2 --bucket ${B} --expected-bucket-owner ${ACCOUNT} \
+    --prefix retained/${RUN}/ --query 'length(Contents)' --output text) \
+    || { echo "STOP: retained/${RUN}/ could not be listed"; return 1; }
+  echo "copied ${N}; retained/${RUN}/ now holds ${M}"
+  [ "${N}" -gt 0 ] && [ "${M}" = "${N}" ] \
+    || { echo "FAIL: the two numbers are not equal. The copy is not complete."; return 1; }
+  echo "PASS: retained/${RUN}/ holds the run's ${N} objects"
+}
+```
 
    Pass: the last line is `PASS` (the two numbers are equal). Copy `ws7/success/$RUN.json` or `ws7/failed/$RUN.json` the same
    way if the incident needs it; both are kept in any case.
@@ -1161,9 +1214,9 @@ When one is needed:
 2. The lifecycle check in section 2.
 3. The new digest, **and nothing else**:
 
-   ```zsh
-   infra/eval/deploy.sh --account ${ACCOUNT} --image-digest ${D}
-   ```
+```zsh
+infra/eval/deploy.sh --account ${ACCOUNT} --image-digest ${D}
+```
 
    (`D` is the new digest, typed on a line of your own as in section 2.)
 
@@ -1215,15 +1268,15 @@ Only if the stack is to be removed. Every step is a separate yes.
 0. **The bucket's policy must be retained with the bucket.** The deployed template must say so,
    or the delete strips the retained bucket of its two denies:
 
-   ```zsh
-   ws7_guard ${ACCOUNT} && () {
-     KEPT=$(aws cloudformation get-template --region eu-west-2 --stack-name discharge-eval \
-       --template-stage Original --query TemplateBody --output text \
-       | LC_ALL=C grep -A 6 '^  BucketPolicy:$' | LC_ALL=C grep -c '^    DeletionPolicy: Retain$')
-     [ "${KEPT}" = 1 ] || { echo "STOP: the deployed template does not retain the bucket's policy. Deploy the current template first (section 9)."; return 1; }
-     echo "PASS: the deployed template retains the bucket's policy with the bucket"
-   }
-   ```
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  KEPT=$(aws cloudformation get-template --region eu-west-2 --stack-name discharge-eval \
+    --template-stage Original --query TemplateBody --output text \
+    | LC_ALL=C grep -A 6 '^  BucketPolicy:$' | LC_ALL=C grep -c '^    DeletionPolicy: Retain$')
+  [ "${KEPT}" = 1 ] || { echo "STOP: the deployed template does not retain the bucket's policy. Deploy the current template first (section 9)."; return 1; }
+  echo "PASS: the deployed template retains the bucket's policy with the bucket"
+}
+```
 
 1. `infra/eval/schedules.sh --account ${ACCOUNT} off`. If it stops because a live schedule is
    `ENABLED` while the stack says `DISABLED`, run `infra/eval/schedules.sh --account ${ACCOUNT}
@@ -1231,28 +1284,28 @@ Only if the stack is to be removed. Every step is a separate yes.
    `status` shows both `DISABLED`.
 2. Delete every image, or the stack delete fails on the repository:
 
-   ```zsh
-   ws7_guard ${ACCOUNT} && () {
-     DIGESTS=$(aws ecr list-images --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
-       --query 'imageIds[].imageDigest' --output text) || { echo "STOP: the images could not be listed"; return 1; }
-     [ -n "${DIGESTS}" ] && [ "${DIGESTS}" != None ] || { echo "no images: nothing to delete"; return 0; }
-     print -l -- ${=DIGESTS} | LC_ALL=C sort -u
-     printf 'Type DELETE to delete every image above from discharge-eval: '
-     read -r ANSWER
-     [ "${ANSWER}" = DELETE ] || { echo "STOP: not confirmed. Nothing was deleted."; return 1; }
-     for EACH in $(print -l -- ${=DIGESTS} | LC_ALL=C sort -u); do
-       aws ecr batch-delete-image --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
-         --image-ids imageDigest=${EACH} --query '[imageIds[].imageDigest, failures[].failureCode]' --output text \
-         || { echo "STOP: ${EACH} was not deleted"; return 1; }
-     done
-     # THE COUNT IS THE RESULT. A reply can succeed and still report a failure for one
-     # image inside it, so the deletes above are not believed: what is left is counted.
-     LEFT=$(aws ecr list-images --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
-       --query 'length(imageIds)' --output text) || { echo "STOP: the images could not be counted"; return 1; }
-     [ "${LEFT}" = 0 ] || { echo "STOP: ${LEFT} image(s) are still in the repository. Run the block again."; return 1; }
-     echo "PASS: the repository holds no image"
-   }
-   ```
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  DIGESTS=$(aws ecr list-images --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
+    --query 'imageIds[].imageDigest' --output text) || { echo "STOP: the images could not be listed"; return 1; }
+  [ -n "${DIGESTS}" ] && [ "${DIGESTS}" != None ] || { echo "no images: nothing to delete"; return 0; }
+  print -l -- ${=DIGESTS} | LC_ALL=C sort -u
+  printf 'Type DELETE to delete every image above from discharge-eval: '
+  read -r ANSWER
+  [ "${ANSWER}" = DELETE ] || { echo "STOP: not confirmed. Nothing was deleted."; return 1; }
+  for EACH in $(print -l -- ${=DIGESTS} | LC_ALL=C sort -u); do
+    aws ecr batch-delete-image --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
+      --image-ids imageDigest=${EACH} --query '[imageIds[].imageDigest, failures[].failureCode]' --output text \
+      || { echo "STOP: ${EACH} was not deleted"; return 1; }
+  done
+  # THE COUNT IS THE RESULT. A reply can succeed and still report a failure for one
+  # image inside it, so the deletes above are not believed: what is left is counted.
+  LEFT=$(aws ecr list-images --region eu-west-2 --registry-id ${ACCOUNT} --repository-name discharge-eval \
+    --query 'length(imageIds)' --output text) || { echo "STOP: the images could not be counted"; return 1; }
+  [ "${LEFT}" = 0 ] || { echo "STOP: ${LEFT} image(s) are still in the repository. Run the block again."; return 1; }
+  echo "PASS: the repository holds no image"
+}
+```
 
    Every deletion is inside the guarded block, and names the registry by the account you typed.
    A list is deleted before the images it refers to are; if a line reports
@@ -1261,13 +1314,13 @@ Only if the stack is to be removed. Every step is a separate yes.
 
 3. Switch termination protection off and delete the stack:
 
-   ```zsh
-   ws7_guard ${ACCOUNT} && () {
-     aws cloudformation update-termination-protection --region eu-west-2 --stack-name discharge-eval --no-enable-termination-protection
-     aws cloudformation delete-stack --region eu-west-2 --stack-name discharge-eval
-     aws cloudformation wait stack-delete-complete --region eu-west-2 --stack-name discharge-eval
-   }
-   ```
+```zsh
+ws7_guard ${ACCOUNT} && () {
+  aws cloudformation update-termination-protection --region eu-west-2 --stack-name discharge-eval --no-enable-termination-protection
+  aws cloudformation delete-stack --region eu-west-2 --stack-name discharge-eval
+  aws cloudformation wait stack-delete-complete --region eu-west-2 --stack-name discharge-eval
+}
+```
 
 4. **Three things are retained on purpose: the bucket, its policy, and the key.** The policy
    stays on the bucket, so the two denies (insecure transport, the CI role) still hold.

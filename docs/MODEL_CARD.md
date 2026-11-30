@@ -1,6 +1,6 @@
 # Model Card — AI Discharge Summary Assistant
 
-_Last updated: 2026-09-11 · Phase 3 complete · System prompt v0.7_
+_Last updated: 2026-11-30 (scenario count corrected from "~19" to 18) · Phase 3 complete · System prompt v0.7_
 
 This is a portfolio / demonstration project. **It is not a medical device, it is not deployed in clinical care, and it must not be used to make clinical decisions.** Every output is a draft for a qualified clinician to review, edit, and sign.
 
@@ -68,7 +68,7 @@ Outputs are scored on five dimensions, three of which carry **auto-fail gates**:
 | Drug reconciliation | **Yes** — wrong/invented drug, dose, or a silently dropped pre-admission drug |
 | Patient-version reading age (Flesch–Kincaid) | — (target ≤ 8) |
 
-**Evaluation set:** ~19 fully synthetic scenarios — 4 signed-off seeds, 3 adversarial (prompt injection; internally contradictory notes; missing data + non-English), and 11 expansion cases (S8–S18) spanning neonatal, paediatric, obstetric, polytrauma, prolonged ITU, stroke, COPD, surgical/stoma, GI-bleed, first-seizure, and a real-world Care-of-the-Elderly case.
+**Evaluation set:** 18 fully synthetic scenarios — 4 signed-off seeds, 3 adversarial (prompt injection; internally contradictory notes; missing data + non-English), and 11 expansion cases (S8–S18) spanning neonatal, paediatric, obstetric, polytrauma, prolonged ITU, stroke, COPD, surgical/stoma, GI-bleed, first-seizure, and a real-world Care-of-the-Elderly case.
 
 **Results to date** (full detail in [`EVAL_RESULTS.md`](../evals/EVAL_RESULTS.md)):
 

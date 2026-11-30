@@ -348,7 +348,7 @@ notes can therefore appear in a trace; nothing is sought or indexed by category.
 | `idempotency_key`, `parse_ok`, `patient_version`, `patient_model_version`, `patient_parse_ok` | `AuditTable` | Yes — operational and provenance |
 | `pipeline_version`, `model_calls`, `failed_step`, `safety_net_gate` (`pass`/`fail`) *(ADR-009, from W11)* | `AuditTable` | Yes — operational and provenance. **The safety-net route (documented / fall-back) is deliberately not on this row**: keyed by `user_sub`, it would measure whether a named clinician documented safety-netting. It lives in the trace, which carries no `user_sub` |
 | `error_code`, `error_message`, `failed_at` | `AuditTable` | Yes — `error_message` carries the AWS error code only; verified that no input text reaches it (`_mark_failed`) |
-| Ledger copy of every audit change event | S3 WORM (Object Lock) | **Yes — `LedgerRetentionDays`, default 1 in demo** |
+| Ledger copy of every audit change event | S3 WORM (Object Lock) | **Yes — `LedgerRetentionDays`: template default 1; live stack 183 days (Governance) since 27 Sep 2026** |
 
 > **Schema drift, declared:** ADR-002 specifies a single `timestamp` attribute and a sort key of
 > `GEN#<ISO8601>#<ulid>`. The deployed schema (`schema_version` 2) writes `started_at`/

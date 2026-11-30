@@ -6,7 +6,7 @@ Turn a doctor's messy ward-round notes into a structured discharge summary, a GP
 
 **Live:** [discharge.shinaoguntoye.dev](https://discharge.shinaoguntoye.dev) · **Status:** deployed on AWS, fully serverless · **All data synthetic** · **Not a medical device** (see [Disclaimer](#disclaimer)).
 
-> The hard problem in clinical AI is not fluency — it's **restraint**. This tool is engineered to report only what the notes support, to surface gaps and contradictions rather than paper over them, and to refuse to invent the fields that cause harm. The architecture below exists to make that restraint *provable*: a hash-only audit log, a tamper-evident WORM ledger, and a synthetic-traffic canary that watches the live system every night.
+> The hard problem in clinical AI is not fluency — it's **restraint**. This tool is engineered to report only what the notes support, to surface gaps and contradictions rather than paper over them, and to refuse to invent the fields that cause harm. The architecture below exists to make that restraint *provable*: a hash-only audit log, a tamper-evident WORM ledger, and a synthetic-traffic canary that exercises the live system every night (its alarm emails are not currently delivered — known issue HAZ-14, below).
 
 > ⚠️ The live link is Cognito-protected with no public self-signup (it's a clinical tool with an audit trail), so it shows a sign-in wall — demo access on request. The full system is in this repo and the [architecture](#architecture) below.
 
@@ -23,7 +23,7 @@ Turn a doctor's messy ward-round notes into a structured discharge summary, a GP
 - **Cold-eval:** 11/11 (expansion set) + 5/5 (v0.6 safety regression) — **no auto-fails**.
 - **Patient-version reading age:** Flesch–Kincaid 2.3–6.2 (target ≤ 8).
 - **~73 s** average end-to-end generation (asynchronous — not bound by API Gateway's 30 s cap).
-- **Synthetic canary:** a 3-scenario smoke run nightly, all 18 as a weekly regression. ~85% success on the full run; the remainder was Bedrock on-demand quota throttling (recorded at 5 req/min in June; the quota reads **25 req/min** as of 24 Sep 2026 — baseline to be re-measured), *not* generation errors — by design, and watched by CloudWatch alarms.
+- **Synthetic canary:** a 3-scenario smoke run nightly, all 18 as a weekly regression. ~85% success on the full run; the remainder was Bedrock on-demand quota throttling (recorded at 5 req/min in June; the quota reads **25 req/min** as of 24 Sep 2026 — baseline to be re-measured), *not* generation errors — by design, and watched by CloudWatch alarms (the alarms evaluate, but their emails are not currently delivered — known issue HAZ-14, see [Observability](#observability--a-canary-that-caught-a-real-bug)).
 - **Cost:** ~£43/month at demo volume (AWS Cost Explorer actual) — **~99% Bedrock inference**; the rest of the stack runs within free tier. Full breakdown + optimisation: [`docs/COST.md`](docs/COST.md).
 
 ---
@@ -87,7 +87,7 @@ That's the point of observability: it doesn't just make traffic, it catches prob
 
 ## How it's evaluated
 
-Outputs are scored on five dimensions, three with **auto-fail gates**: omission, hallucination (auto-fail: invented resus / drug / diagnosis), resuscitation-status accuracy (auto-fail), drug reconciliation (auto-fail), and patient-version reading age (Flesch–Kincaid ≤ 8). The set is ~18 fully synthetic scenarios spanning neonatal to elderly, medical and surgical, plus adversarial cases (prompt injection, internally contradictory notes, missing data + a non-English-speaking patient).
+Outputs are scored on five dimensions, three with **auto-fail gates**: omission, hallucination (auto-fail: invented resus / drug / diagnosis), resuscitation-status accuracy (auto-fail), drug reconciliation (auto-fail), and patient-version reading age (Flesch–Kincaid ≤ 8). The set is 18 fully synthetic scenarios spanning neonatal to elderly, medical and surgical, plus adversarial cases (prompt injection, internally contradictory notes, missing data + a non-English-speaking patient).
 
 This repo deliberately documents what **didn't** work — a portfolio that only shows green ticks isn't credible:
 
@@ -133,8 +133,8 @@ CI runs the 68 tests + `cfn-lint` on every push/PR; a push to `main` deploys via
 - **Deferred hardening:** a CloudFront WAF and access logging are scoped but not yet deployed.
 - **Patient v2b** — regenerating the leaflet from the clinician-*edited* summary via a review-gated endpoint — is the documented follow-on to v2a.
 - **The clinician review-gate UI** — an explicit sign-off that flips `draft → reviewed` (and a visible reading-level indicator) — is designed but not yet wired into the deployed SPA, which currently renders the three drafts for review without capturing the sign-off.
-- **Clinical safety position** *(added 18 Sep 2026)*: the DCB0129 safety case ([`docs/WS4-SAFETY-CASE.md`](docs/WS4-SAFETY-CASE.md)) finds the system **safe as a synthetic-data demonstration and NOT released for clinical use** — two residuals at Unacceptable, 19 of 24 hazards Open, four non-conformances against the standard. The review gate above is the main reason; it is scheduled after the agentic rebuild (Dec 2026).
-- **Write-once is not yet enforced at the IAM layer** — the Lambda roles can still `UpdateItem` the audit table, and the WORM ledger's demo retention is 1 day, so the immutability described above holds for 24 hours. An IAM attribute whitelist is scheduled for Oct 2026; the demo retention period is still to be chosen ([`docs/WS3-DPIA.md`](docs/WS3-DPIA.md) Annex C.3).
+- **Clinical safety position** *(added 18 Sep 2026; counts updated to safety case v1.4, 30 Nov 2026)*: the DCB0129 safety case ([`docs/WS4-SAFETY-CASE.md`](docs/WS4-SAFETY-CASE.md)) finds the system **safe as a synthetic-data demonstration and NOT released for clinical use** — two residuals at Unacceptable, 19 of 24 hazards Open, three non-conformances against the standard (four at v1.0; one closed 27 Sep 2026). The review gate above is the main reason; it is scheduled after the agentic rebuild (Dec 2026).
+- **Write-once is only partly enforced at the IAM layer** *(updated 30 Nov 2026; this line still described the pre-27 Sep state)*. Since the W1 change set (27 Sep 2026), `dynamodb:Attributes` whitelists limit which audit fields an `UpdateItem` can touch, so a hash or user ID cannot be rewritten. Value transitions are enforced in code, not IAM, and the worker keeps `PutItem` for the legacy smoke-test path (removed at the W11 cut-over), which can overwrite a whole row. Overwrites are therefore **detected, not prevented**: the stream copies old and new images to the WORM ledger, retained for **183 days in Governance mode** (pinned in CI; the template default is 1). Compliance mode is required for any real deployment ([`docs/WS3-DPIA.md`](docs/WS3-DPIA.md) Annex C.3 and R-04).
 - **Cognito MFA is optional, not enforced**; enforcing it needs a canary sign-in redesign (Jan 2027).
 
 ## Privacy notice for clinicians

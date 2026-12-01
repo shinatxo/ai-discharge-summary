@@ -17,8 +17,9 @@
 #   the stack's Target, the schedule's own time); the task-definition revision the stack
 #   pins, by its ARN; a task count of 1; a window that is OFF; no start or end date.
 #   Otherwise nothing is created. `check` makes no claim and no model call.
-# - Its name starts discharge-eval-ws7-setup-c2- and ends in a time stamp. create-schedule
-#   cannot write over a schedule that exists, and this script never names either of the
+# - Its name starts discharge-eval-ws7-setup-c2- and ends in a time stamp and 16 random hex
+#   characters, so it is unique to each invocation. create-schedule cannot write over a
+#   schedule that exists, and this script never names either of the
 #   stack's two schedules in a write. It never touches the stack or its ScheduleState.
 # - ITS INSTANT IS MADE AFTER THE TYPED C2, never before: the first whole minute more
 #   than three minutes ahead (so three to four), in Europe/Paris (not at UTC in winter,
@@ -34,8 +35,13 @@
 #   an error may still have made it. The clean-up looks for it by its own name and
 #   deletes it unless GetSchedule itself answers ResourceNotFoundException, and says which.
 #   - ITS OWN SCHEDULE ONLY: the name is unique to each invocation (a time stamp and 16
-#     random hex characters), and a ConflictException from this script's own
-#     CreateSchedule means the schedule is not this attempt's: it is left alone.
+#     random hex characters), so no other run can hold it.
+#   - EVERY OUTCOME OF ITS OWN CREATE IS "MAY EXIST" (the author's ruling, 1 Dec 2026,
+#     correcting an earlier one). With a name no other run can hold, a ConflictException
+#     from this script's own CreateSchedule can only be this invocation's own create
+#     reaching Scheduler twice: the schedule is this attempt's. So no error code of the
+#     create, that one included, is read as an answer: the clean-up looks for the schedule
+#     by its name, as for any other error.
 #   - NO AMBIGUOUS VERDICT: "not there" is said only when the Scheduler operation that was
 #     called answered ResourceNotFoundException. The same code from anything else (a
 #     credential provider, say) is "may still exist", with the command.
@@ -87,8 +93,7 @@ MINUTES=3
 
 WORK="" ERR="" NAME="" MAYBE=0 ENDING=0 SIGNALLED=0
 # MAYBE: 0 nothing of this attempt's can exist; 1 this attempt's schedule may exist (from
-# just before create-schedule until it is SEEN to be gone); 2 a schedule of this name was
-# already there when this script tried to create it, so it is NOT this attempt's.
+# just before create-schedule, WHATEVER IT RETURNS, until the schedule is SEEN to be gone).
 gone() {              # is the one-off schedule gone? 0 ONLY when GetSchedule itself answers ResourceNotFoundException
   aws scheduler get-schedule --region "$WS7_REGION" --group-name "$WS7_SCHEDULE_GROUP" --name "$NAME" \
     --query Name --output text >/dev/null 2>"$WORK/gone.txt" && return 1
@@ -114,9 +119,7 @@ cleanup() {
   # here: THIS ATTEMPT'S OWN, by its own name, and no other. One line says what was found.
   # "Not there" is said only on ResourceNotFoundException from the Scheduler operation
   # that was called. Anything else is "may still exist", with the command.
-  if [ "$MAYBE" -eq 2 ]; then
-    echo "the clean-up: a schedule named $NAME was there before this script tried to make it (CreateSchedule answered ConflictException). It is not this attempt's: it was left alone, and nothing was deleted." >&3
-  elif [ "$MAYBE" -eq 1 ] && [ -n "$WORK" ] && [ -d "$WORK" ]; then
+  if [ "$MAYBE" -eq 1 ] && [ -n "$WORK" ] && [ -d "$WORK" ]; then
     if gone; then
       echo "the clean-up: the one-off schedule $NAME is not there (GetSchedule answered ResourceNotFoundException)" >&3
     elif aws scheduler delete-schedule --region "$WS7_REGION" --group-name "$WS7_SCHEDULE_GROUP" \
@@ -251,18 +254,12 @@ echo "check c2: IF THIS SCRIPT STOPS BEFORE A LINE STARTING 'the clean-up:' APPE
 by_hand
 
 # FROM HERE THE SCHEDULE MAY EXIST, WHATEVER create-schedule RETURNS. MAYBE is set before
-# the call and is never set back by a failure: the clean-up looks for the schedule by its
-# name on any end. ONE EXCEPTION: ConflictException from this script's own CreateSchedule
-# says a schedule of this name was already there, so it is not this attempt's. The
-# clean-up then leaves it alone, and says so.
+# the call and is never set back by a failure, whatever its error code: the clean-up looks
+# for the schedule by its name on any end. (ConflictException too: the name is this
+# invocation's alone, so a conflict is this invocation's own create, arrived twice.)
 MAYBE=1
-if ! aws scheduler create-schedule --region "$WS7_REGION" --cli-input-json "file://$WORK/once.json" >/dev/null 2>"$ERR"; then
-  if py answered "$ERR" ConflictException CreateSchedule; then
-    MAYBE=2
-    stop "a schedule of this attempt's name already exists, and this script did not make it. Nothing was made, and nothing is deleted. Run C2 again."
-  fi
-  stop "the one-off schedule could not be made, as far as this script was told. IT MAY EXIST ALL THE SAME: the clean-up below looks for it by its name and says what it found. [error code: $(why)]"
-fi
+aws scheduler create-schedule --region "$WS7_REGION" --cli-input-json "file://$WORK/once.json" >/dev/null 2>"$ERR" \
+  || stop "the one-off schedule could not be made, as far as this script was told. IT MAY EXIST ALL THE SAME: the clean-up below looks for it by its name and says what it found. [error code: $(why)]"
 echo "check c2: made. To stop it before it fires: Ctrl-C here (this script then deletes it), or the command above."
 
 # Wait for the task it starts: up to ten minutes from now.

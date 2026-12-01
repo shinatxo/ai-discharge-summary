@@ -78,26 +78,34 @@ it took, and stops if it did not. **No prefix is needed.**
   - **An option takes effect for what is read after it, and a paste is read whole before any of
     it runs.** So the set-up is two pastes: the options alone, then the `source` alone. Pasted
     together, an alias named `source` would be taken before `no_aliases` could stop it (Codex's
-    re-check of PR #12). Both lines also start with a backslash, which no alias can take, and
-    hold no comment and no `!`.
+    re-check of PR #12). **Every word of both lines starts with a backslash**, which no alias can
+    take: the command, each option and the path (Codex's review of PR #13, finding 6). A global
+    alias (`alias -g`) is taken wherever its word stands, not only first on a line. With a
+    backslash on `setopt` and `source` alone, a global alias on an option's word was taken and
+    that option was never set; when the word was `no_aliases`, aliases stayed on and one on the
+    path was taken as well. Neither line holds a comment or a `!`.
   - **Every block starts at the left margin, outside any list** (the same re-check). Inside a
     numbered step, GitHub's rendering ended a block at its first line that was not indented, so
     its copy button gave a block cut short. A test models that and holds every block to it.
-  - A test feeds every block to an interactive zsh (`zsh -f -i`, the block on its input), and
-    another pastes the set-up through a pseudo-terminal. Neither is your terminal.
+  - A test feeds every block to an interactive zsh (`zsh -f -i`, the block on its input), in a
+    shell that already holds aliases, global ones included, on the words of the set-up lines.
+    **No test pastes anything through a pseudo-terminal**: the sandbox the tests ran in has none,
+    so a bracketed paste into a terminal is untested. That is why the check day starts with one
+    real paste (section 5, "The order of the day", step 0). A shell fed on its input is not your
+    terminal.
 
 Set this once in the shell you use, and use that shell for nothing else. Type `ACCOUNT=` followed
 by the 12-digit account, on a line of your own. The account is the one in
 `.github/workflows/ci-cd.yml`. Then paste this line, by itself, and press Return:
 
 ```zsh
-\setopt interactive_comments no_bang_hist no_aliases no_correct no_correct_all no_xtrace
+\setopt \interactive_comments \no_bang_hist \no_aliases \no_correct \no_correct_all \no_xtrace
 ```
 
 And then this one, by itself:
 
 ```zsh
-\source infra/eval/guard.sh
+\source \infra/eval/guard.sh
 ```
 
 `ws7_guard` refuses anything but twelve ASCII digits, so a mistyped or missing account stops every
@@ -395,8 +403,9 @@ print("PASS: the old subscription is gone, and the only subscription of the topi
      recipient.
 6. **Record the two times as what they are:** the time between CloudFormation's clean-up and the
    confirmation. No alert email is delivered in it. It is not a gap a run could fall into: both
-   schedules are `DISABLED`, no task is running or stopping, and `schedules.sh on` refuses until
-   the subscription is confirmed with authentication.
+   schedules are `DISABLED`, no task was listed as running or stopping when step 2 read ECS's
+   lists (which are eventually consistent: "What 'no task was listed' can claim", above), and
+   `schedules.sh on` refuses until the subscription is confirmed with authentication.
 7. Check A3 again.
 
 ## 2. Build and push the image
@@ -651,8 +660,24 @@ what you wrote. `tests/test_eval_template.py` pins the placeholder.
 ## 5. The set-up checks
 
 Every check in ADR-011's list and in both "What the fakes cannot prove" sections of
-`docs/WS7-ENTRYPOINT.md`. Record what each one printed, with the date, in the pull request that
-follows the deploy. **A1 to A5, C10 and L passed on 28 Nov 2026**; each says below what was seen.
+`docs/WS7-ENTRYPOINT.md`. **A1 to A5, C10 and L passed on 28 Nov 2026**; each says below what was seen.
+
+**What to record, and what never to paste** (the slice 3 merge rule, hold (c); Codex's review of
+PR #13, finding 1). The record goes into a pull request in a public repository.
+
+- For B0 to B6, C1 to C4 and R: record **the lines the script printed**, with the date. They are
+  labels only: every line `infra/eval/setup-check.sh` and `infra/eval/setup-check-c2.sh` print is
+  a fixed label or a value that matched a pattern. A line of a task's log is printed only when it
+  is its pass line; any other is named by its number and one of four fixed reasons
+  (`not_its_pass_line`, `not_plain_text`, `extra_line`, `missing`). The AWS CLI's own error text
+  is never printed: only its error code.
+- To read a line that was not its pass line, open the log stream the script names, in the
+  console. **Do not copy that line into a pull request**, or into any record.
+- **If anything else ever appears** on the terminal during a check (a line of a log, an AWS error
+  message, an ARN that names a user, a traceback), **do not paste it into a pull request**. Say
+  that it appeared, and tell Claude: the script should not have let it through.
+- For the blocks of this runbook (A1 to A5, C10, L and the rest): record the `PASS`, `STOP` or
+  `FAIL` line and the values the block is written to print, not an error message from AWS.
 
 ### All of them, and what each needs
 
@@ -1029,18 +1054,27 @@ eval task and judges it:
 1. The identity and region check, then the stack: its image digest, its target, and **the task
    definition revision the stack pins, by its ARN**, whose image must end in that digest. It is
    never run by its family name. The subnet and the security group are the stack's outputs. It
-   stops unless the stack's `ScheduleState` is `DISABLED`.
-2. It starts the task with an inline `python -c` command: the text of
-   `infra/eval/checks/<check>.py`, which uses the image's own code. Nothing the image holds
-   changes for a check. The command must fit a task's overrides: 8,192 characters, JSON formatting
-   included (ECS, *RunTask*). Each check is held to 6,000 by a test, because how ECS counts is
-   unchecked; the script prints the size and stops above the limit.
+   stops unless the stack's `ScheduleState` is `DISABLED`. It prints the account and the region;
+   it does not print the guard's own line, which names the caller.
+2. It starts the task. **B0 to B6, C3 and R** run an inline `python -c` command: the text of
+   `infra/eval/checks/<check>.py`, which uses the image's own code. **C1 and C4 run no inline
+   script**: their command is the job's own `check` subcommand, as the Thursday schedule runs
+   it. (C2's task is started by its one-off schedule, with the live check schedule's target.)
+   Nothing the image holds changes for a check. The command must fit a task's overrides: 8,192
+   characters, JSON formatting included (ECS, *RunTask*). Each check is held to 6,000 by a test,
+   because how ECS counts is unchecked; the script prints the size and stops above the limit.
 3. It waits for the task, and needs it to have stopped cleanly (`EssentialContainerExited`, exit
    code 0) on the stack's digest.
-4. It reads that task's own log stream and compares **every line, in order**, with the pass lines
-   in `infra/eval/checks/<check>.expect`. One line wrong, one more or one fewer is a FAIL.
+4. It reads that task's own log stream, **every page of it** (it asks again until the
+   `nextForwardToken` comes back unchanged), and compares **every line, in order**, with the pass
+   lines in `infra/eval/checks/<check>.expect`. One line wrong, one more or one fewer is a FAIL,
+   on whichever page it is. It prints a line only when it is its pass line; otherwise the line's
+   number and a fixed reason, and the stream's name to read it by.
 5. It prints `PASS: check …` or `FAIL: check …` as its last line. A task that ends with a status
    other than 0 also sends one "WS7 eval task stopped" email.
+6. **No AWS error message reaches the terminal.** Each `aws` call's own error text goes to a file
+   in the script's temporary folder, which is removed at the end. A `STOP` gives at most the
+   error's code, in square brackets.
 
 It calls `python3` by name for the JSON, so it runs whichever one your shell finds first; the
 helper is written for 3.9 and later and is tested under each `python3` on the test machine.
@@ -1120,6 +1154,16 @@ infra/eval/setup-check.sh --account ${ACCOUNT} b2 --b1 ${B1}
   | `cw_other` | `PutMetricData` in another namespace, dated a month back | A validation error: too old to store |
   | `kms_direct` | `GenerateDataKey` on the stack's key, called directly | A data key, which is thrown away |
 
+- **Two probes change nothing only in a state that is checked first** (Codex's review of PR #13,
+  finding 9). `ssm_put` may not overwrite, so it changes nothing only if the parameter exists;
+  `sns_other` publishes to a topic that does not exist, so it changes nothing only if the topic
+  does not. Before the task the script reads both with your credentials, behind the guard, and
+  starts nothing unless the parameter is there and `GetTopicAttributes` answers `NotFound`.
+- **B2 makes no probe at all if the object B1 made is missing**: its first line is then
+  `b1_object=MISSING`, and it stops. Run B1 again and give B2 the new nonce.
+- **Denied means an error code that says so**: `AccessDenied`, `AccessDeniedException` or
+  `AuthorizationError`. Any other refusal is `other`, which is a FAIL: a 403 with another code (a
+  request whose signature was refused, say) is not evidence that the role lacks a permission.
 - **No call names a `discharge-audit` or `discharge-web` resource, and none goes to Bedrock.**
   Those limits, and a GET outside `ws7/` (a missing key answers 403 with or without the
   permission), stay with A5's simulation and the template's test.
@@ -1171,8 +1215,15 @@ infra/eval/setup-check.sh --account ${ACCOUNT} b5
   21 breach names, `NoBaseline` and `SpendGuardTrips` are at 1; every other name is at 0. Then two
   probes that store nothing: another namespace (denied), and a datapoint a month old (a
   validation error).
+- **Before the task, all 23 alarms must be in `OK`**, or the script starts nothing. An alarm
+  still in `ALARM` from an earlier attempt would make no change for this one to see.
 - The script then reads each of the 23 alarms' histories, for up to ten minutes, and needs each to
-  have gone to `ALARM` and carried out its action on the eval topic since the task.
+  have gone to `ALARM` and **then** carried out its action on the eval topic. The histories are
+  read from **the task's own start time, as ECS reports it** (never this Mac's clock), and an
+  action counts only after the change to `ALARM` it follows: what an earlier attempt's alarms
+  did is not credited to this one.
+- **To run B5 again, wait until all 23 are back in `OK`** (a few minutes; the script stops
+  otherwise). A second run is a second 23 emails.
 - Proves: real CloudWatch takes the names, the dimension and the values; the role's grant is
   limited to the namespace; each of the 23 alarms sees its datapoint and acts.
 - **23 alarm emails** (the author's ruling, 28 Nov 2026). Each alarm returns to OK by itself
@@ -1191,9 +1242,14 @@ infra/eval/setup-check.sh --account ${ACCOUNT} c1
   expiry.** So the script first lists `ws7/ledger/` with your credentials and starts nothing unless
   the whole reply says it is empty (`KeyCount` 0, not truncated). It also needs no claim for the
   UTC day before.
-- The task runs the job's own subcommand, `check`, with a scheduled time of a minute ago.
-- Proves: the check finds no claim and sends its message. **One email**: "no claim: the run did
-  not start, or stopped before its claim; see the task log".
+- The task runs the job's own subcommand, `check`, with a scheduled time of a minute ago. There
+  is no inline script.
+- **A pass is two things: the script's `PASS`, and the email's own finding, which you read and
+  record.** The log says only that one finding was made and sent (`findings=1`, `alert_sent`);
+  C4's log is the same, line for line. Which finding it was is in the email. For C1 it must
+  say **"no claim: the run did not start, or stopped before its claim; see the task log"**.
+  Any other finding is a FAIL of C1, whatever the script printed.
+- Proves, with the email read: the check finds no claim and sends its message. **One email.**
 - Under 1p.
 
 **C2. The scheduled time EventBridge Scheduler hands the job.**
@@ -1203,17 +1259,36 @@ infra/eval/setup-check-c2.sh --account ${ACCOUNT}
 ```
 
 - **It makes one schedule that fires, once.** It copies the live check schedule's own target,
-  whole (the role, the pinned revision, the network, the input), and changes only the name
-  (`discharge-eval-ws7-setup-c2-<time stamp>`), the `at()` expression (three minutes ahead), the
-  time zone (`Europe/Paris`), `ActionAfterCompletion` (`DELETE`) and `State`. It makes nothing
-  unless that target runs `check`, and it asks you to type `C2` first. It needs the ledger prefix
-  empty, and no claim for the UTC day before, as C1 does.
-- **For those three minutes the eval schedule group holds one `ENABLED` schedule.** It does not
+  unchanged (the role, the pinned revision, the network, the input). It is built from every field
+  `get-schedule` returns but the three read-only ones (`Arn`, `CreationDate`,
+  `LastModificationDate`), and changes only the name
+  (`discharge-eval-ws7-setup-c2-<time stamp>`), the `at()` expression, the time zone
+  (`Europe/Paris`), `ActionAfterCompletion` (`DELETE`) and `State`.
+- **The live target is checked against what the stack pins before it is copied** (Codex's review
+  of PR #13, finding 4). Nothing is made unless: its input is one container override, named
+  `ws7`, whose command is exactly `python evals/ws7_entry.py check --target <the stack's Target>
+  --scheduled-time <aws.scheduler.scheduled-time>`; its task definition is the revision the stack
+  pins, by its ARN; its task count is 1; its `FlexibleTimeWindow` is `OFF`; and it has no
+  `StartDate` or `EndDate`. This is checked before you are asked for anything.
+- It asks you to type `C2`. **The schedule's instant is made after you type it**, not before: the
+  first whole minute more than three minutes ahead, so three to four minutes. It then needs no
+  claim for the UTC day before that instant, as C1 does, and the ledger prefix empty. **Just
+  before `create-schedule` it stops, with nothing made, unless the instant is still at least
+  two minutes ahead.**
+- **For those minutes the eval schedule group holds one `ENABLED` schedule.** It does not
   let either of the stack's two schedules start, and it does not change their state:
   `create-schedule` cannot write over a schedule that exists, the script never names either of the
   two in a write, and it never touches the stack. `deploy.sh` and `schedules.sh` read the two
   schedules by name and do not see it; `force-off` does not disable it. To stop it before it
-  fires, press Ctrl-C (the script deletes it) or run the `delete-schedule` command it prints.
+  fires, press Ctrl-C (the script deletes it) or paste the one command it prints, which starts
+  with the identity and region check (`ws7_guard ${ACCOUNT} && aws scheduler delete-schedule …`).
+- **It is deleted on any end, and a create that reported an error counts as made.** From just
+  before `create-schedule` the script treats the schedule as possibly there, whatever the CLI
+  returned. As it ends it looks for the schedule by its own name, deletes it unless `get-schedule`
+  answers `ResourceNotFoundException`, and prints one line, starting `the clean-up:`, that says
+  what it found. If that line says the schedule **may still exist**, paste the command under it.
+- It reads both of ECS's task lists (running and stopped), each whole, on every poll, and takes
+  only a task created at or after the schedule's instant.
 - **The proof is not in the log.** `check` never prints its scheduled time. The script reads it
   from the started task's own command, as ECS reports it, and prints the string as it is: **record
   it.** It must be the schedule's instant to the second, compared as instants, so it passes
@@ -1242,6 +1317,14 @@ infra/eval/setup-check.sh --account ${ACCOUNT} c3
   the target's reservation (£1.96 for v1), and then fail for want of a baseline. The script says
   so and asks you to type `C3-MAY-SPEND`. It refuses on a Wednesday, in UTC or in London: the claim
   would be the real run's.
+- **The time is looked at again after you type the words** (Codex's review of PR #13, finding
+  5): the prompt can wait, and midnight can pass. The script stops, with nothing started, if it
+  is by then a Wednesday (UTC or London), if the UTC date is no longer the time's own (C4 finds
+  the claim by today's date), or if the time has grown older than 3,540 seconds. The string is
+  never made a second time. Run C3 again.
+- **In the task, the age is read again just before the entrypoint.** Past 3,540 seconds the
+  entrypoint is not called: the line is `age=TOO_OLD` and C3 fails, having spent nothing. (The
+  entrypoint's own claim would refuse such a time too, before any reservation.)
 - Proves: a second start for the same day exits 0 as a duplicate, having read no ledger and
   called no model. It publishes `Duplicate` = 1, which has no alarm.
 - Cannot prove: a duplicate delivery made by EventBridge Scheduler itself.
@@ -1254,9 +1337,14 @@ infra/eval/setup-check.sh --account ${ACCOUNT} c3
 infra/eval/setup-check.sh --account ${ACCOUNT} c4
 ```
 
-- On the same UTC day as C3. It runs `check` with tomorrow's date, which looks at today's claim:
-  C3's, with neither record beside it. It needs the ledger prefix empty, as C1 does.
-- **One email**: "run … started and did not finish: no success record". Under 1p.
+- On the same UTC day as C3. It runs the job's own `check` (no inline script) with tomorrow's
+  date, which looks at today's claim: C3's, with neither record beside it. It needs the ledger
+  prefix empty, as C1 does.
+- **A pass is two things: the script's `PASS`, and the email's own finding, which you read and
+  record.** The log is the same as C1's, line for line. For C4 the email must say **"run …
+  started and did not finish: no success record"**. A "no claim" email here is a FAIL of C4,
+  whatever the script printed.
+- **One email.** Under 1p.
 
 **R. A bucket in another region.** Make the throwaway bucket, run the check, delete the bucket.
 The bucket has one fixed name, is empty, and is yours to make and delete.

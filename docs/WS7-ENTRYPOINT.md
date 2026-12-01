@@ -2814,13 +2814,15 @@ The author's rulings, 28 Nov 2026. Six findings were fixed there, each as its cl
 sends. The author's rulings of 26, 28 and 30 Nov 2026 hold.
 
 - **The pieces.** `infra/eval/setup-check.sh` runs B0 to B6, C1, C3, C4 and R. Each is an eval
-  task started on **the task-definition revision the stack pins, by its ARN**, with an inline
-  `python -c` command: the text of `infra/eval/checks/<check>.py`, which uses the image's own
-  code. `infra/eval/setup-check-c2.sh` is C2. `infra/eval/checks/launch.py` is what both hand to
-  `python3`: it makes no AWS call, and reads each reply whole, as JSON.
-- **A verdict from the whole log.** Every line the task printed is held, in order, to its own line
-  in `infra/eval/checks/<check>.expect`. One line wrong, one more or one fewer is a FAIL. A line
-  a check prints is a fixed label or a value from AWS that matched a pattern.
+  task started on **the task-definition revision the stack pins, by its ARN**. B0 to B6, C3 and R
+  run an inline `python -c` command: the text of `infra/eval/checks/<check>.py`, which uses the
+  image's own code. C1 and C4 run no inline script: their command is the job's own `check`
+  subcommand. `infra/eval/setup-check-c2.sh` is C2. `infra/eval/checks/launch.py` is what both
+  hand to `python3`: it makes no AWS call, and reads each reply whole, as JSON.
+- **A verdict from the whole log.** Every line the task printed, on every page of its log stream,
+  is held, in order, to its own line in `infra/eval/checks/<check>.expect`. One line wrong, one
+  more or one fewer is a FAIL. A line a check prints is a fixed label or a value from AWS that
+  matched a pattern.
 - **The override limit.** 8,192 characters for a task's overrides, JSON formatting included (ECS,
   *RunTask*, as botocore 1.43.110's own model words it). Each check is held to 6,000 by a test,
   because how ECS counts is unchecked. The largest, B2, is about 4,400. A script is sent as it is
@@ -2838,7 +2840,7 @@ sends. The author's rulings of 26, 28 and 30 Nov 2026 hold.
 - **B5 never publishes `RunOk`.** It publishes every other name the job can, with 23 at 1 (the 21
   breach names, `NoBaseline`, `SpendGuardTrips`): 23 alarm emails.
 - **C3 is the one check that can spend** (hold (a)). One scheduled-time string, made once by the
-  launcher 60 seconds before it starts the task, goes unchanged to the seed, to the second claim
+  launcher 60 seconds before the moment it is made, goes unchanged to the seed, to the second claim
   and to the entrypoint. The entrypoint is called only after the exact key was listed, the object
   passed the claim's own validator, and the second claim was refused as a duplicate. It is
   refused on a Wednesday, and needs a typed phrase.
@@ -2859,6 +2861,37 @@ sends. The author's rulings of 26, 28 and 30 Nov 2026 hold.
   schedule, how it counts an override, what S3 answers to a conditional delete without the
   permission, and what each service's refusal looks like are all first seen on the check day.
 
+#### From Codex's review of PR #13 (round 1, at `09b3fd3`)
+
+GPT-6.2 Astra: "Needs the listed fixes" (3 P1, 3 P2, 5 P3). The rulings are the author's, 30 Nov
+2026; two additions are Claude in Cowork's. All eleven are fixed in the same pull request, each as
+its class. The number is Codex's.
+
+| # | The class | What changed |
+|---|---|---|
+| 1, hold (c) | Anything the launchers print that is not a fixed label or a value that matched a pattern | `judge` prints a line of the log only when it is its pass line; any other is its number and one of four fixed reasons, and the stream's name is printed to read it by. Cowork: every `aws` call sends its stderr to a file in the work folder, and a STOP gives at most the error's code. Also in the class: the guard's own line, which ends in the caller's ARN, is not printed by the launchers; and the helper never prints a traceback. The runbook says what to record and what never to paste |
+| 2, hold (h) | An AWS command printed, or given in the runbook, for the author to run by hand without the guard first | C2's `delete-schedule` command is printed from one place as `ws7_guard ${ACCOUNT} && aws scheduler delete-schedule …`. The sweep found no other in either launcher or in the runbook; a test holds the whole runbook to it |
+| 3, holds (a) and (g) | A create whose outcome is unknown, treated as not made; and a time checked once and used after a wait | From just before `create-schedule` the schedule is possibly made whatever the CLI returns; the clean-up looks for it by name and deletes it unless `get-schedule` answers `ResourceNotFoundException`, and says what it found. The instant is made after the typed `C2` (three to four minutes ahead), and nothing is made unless it is still two minutes ahead just before the create |
+| 4 | A copied target enabled without being checked against what the stack pins | Before anything is built: one container override, named `ws7`, whose command is exactly the stack's check command; the task definition the stack pins, by its ARN; a task count of 1; the window `OFF`; no start or end date; no unknown field. The one-off is built from every field `get-schedule` returns but the three read-only ones |
+| 5 | A time checked once and used after a wait | After `C3-MAY-SPEND` the launcher asks again: not a Wednesday now, the same UTC day, not too old. `c3.py` reads the age again just before the entrypoint and does not call it past the start delay less 60 seconds |
+| 6 | A word of the set-up lines that an alias can take | Every word of both lines is written with a backslash; the interactive-zsh test holds a global alias on each option word and on the path |
+| 7 | A reply judged on its first page | Both launchers follow `nextForwardToken` until it repeats and judge every page together; one trailing newline of a message is its own, and any more are lines |
+| 8 | A choice made from part of a list | Both `list-tasks` replies must be whole lists or the poll counts for nothing; every task asked about must be described; a task made before the instant is not a candidate; a time that equals the instant is a pass |
+| 9 | A probe whose no-change rests on state nobody checked; a denial read from a status instead of a code | B2 stops if B1's object is missing. The launcher shows first that the parameter exists and the topic does not. A denial is one of three error codes; any other 403 is `other`, a FAIL (the store's two wrong-owner probes included) |
+| 10 | Evidence credited to this attempt that could be an earlier one's | B5's window starts at the task's own `startedAt`; an action counts only after the change to `ALARM` it follows. Cowork: all 23 alarms must be in `OK` before the task, and a retry waits for that |
+| 11 | A sentence of the runbook that claims more than was run or than a read can show | No pseudo-terminal paste test ran; "no task was listed"; C1 and C4 run the job's own `check`; for C1 and C4 a pass is the script's PASS and the email's own finding |
+
+- **What `judge` prints now:** `  ok        <the pass line>`, or `  line N: <reason>`, where the
+  reason is `not_its_pass_line`, `not_plain_text`, `extra_line` or `missing`.
+- **Not changed, and in the same class as finding 1:** `infra/eval/guard.sh` is outside this pull
+  request. Its own line still prints the caller's ARN when `deploy.sh`, `push-image.sh`,
+  `schedules.sh` or a runbook block calls it, and its two STS calls let the CLI's error text
+  through there. The set-up check launchers keep both from the terminal for themselves. It is
+  for the slice 3 follow-ups pull request to decide for the other callers.
+- **Still not shown offline:** what Scheduler does with a `create-schedule` that fails after the
+  schedule is made, how soon `get-schedule` sees a schedule just made, and what `get-log-events`
+  returns as its last page are AWS's behaviour, first seen on the check day.
+
 ### Slice 3: from PR #12's review
 
 Follow-ups from Codex's review of PR #12 at `193d82f` (GPT-6.2 Astra), ruled by the author on
@@ -2877,7 +2910,7 @@ which is the first AWS step of the check day):
 | New 1: GitHub's copy of a block was cut short | The text copied from a rendering is not the raw block | Every zsh block in the runbook starts at the left margin, outside any list |
 | New 2: the clean-up advice could remove the only confirmed recipient | A repair command offered without checking it is safe to run | The unsubscribe command is printed only when the new subscription is there too |
 | New 3: shell tracing printed the address | An address or token held in a variable, which tracing prints | The set-up switches tracing off, and the two blocks that hold one switch it off for themselves |
-| Changed 1: an alias taken before `no_aliases` could stop it | An option that takes effect only for what is read after it | The set-up is two pastes, and each word starts with a backslash |
+| Changed 1: an alias taken before `no_aliases` could stop it | An option that takes effect only for what is read after it | The set-up is two pastes, and each line starts with a backslash (every word of both, since Codex's review of PR #13, finding 6) |
 | Changed 5: a subscription of another protocol passed | A filter applied before the count | Steps 2 and 5 read every subscription, whatever its protocol |
 | Changed 4: what "no task is running" can claim | A claim wider than the read supports; an absent list read as empty | Each reply is read whole as JSON; PASS says what was listed; ECS's eventual consistency is stated |
 

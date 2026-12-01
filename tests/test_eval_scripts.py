@@ -1757,8 +1757,10 @@ def test_only_schedules_sh_can_set_the_schedules_state():
         # That script alone may delete, and only the schedule it made.
         c2 = script.name == "setup-check-c2.sh"
         assert code.count("create-schedule") == (1 if c2 else 0), script.name
-        # (one call, in its clean-up, and the same command printed twice for the author)
-        assert code.count("aws scheduler delete-schedule") == (3 if c2 else 0), script.name
+        # (one call, in its clean-up, and the same command printed for the author from ONE place,
+        # behind the guard: Codex's review of PR #13, finding 2)
+        assert code.count("aws scheduler delete-schedule") == (2 if c2 else 0), script.name
+        assert code.count("ws7_guard \\${ACCOUNT} && aws scheduler delete-schedule") == (1 if c2 else 0)
         if not c2:
             assert "delete-schedule" not in code, script.name
         assert "disable-alarm-actions" not in text and "set-alarm-state" not in text, script.name
@@ -2007,7 +2009,8 @@ def test_a_sourced_file_runs_no_pattern_of_its_own_and_the_guard_has_no_range_at
     assert "LC_ALL=C awk" in guard and not re.search(r"^\s*(export )?(LC_ALL|LANG)=", guard, re.M)
     # Every range in the folder, by file: none where the locale is not the script's own.
     ranged = {s.name for s in SCRIPTS.glob("*.sh") if A_RANGE.search("\n".join(code_lines(s.read_text())))}
-    assert ranged == {"check5.sh", "deploy.sh", "locale.sh", "push-image.sh", "setup-check.sh"}
+    assert ranged == {"check5.sh", "deploy.sh", "locale.sh", "push-image.sh", "setup-check.sh",
+                      "setup-check-c2.sh"}
     check5 = (SCRIPTS / "check5.sh").read_text()
     assert check5.index("LC_ALL=C; export LC_ALL") < check5.index("plain() {")
 
@@ -2432,15 +2435,23 @@ def one(pattern: str, text: str) -> str:
 # block, and at a prompt its `[!0123456789…]` stopped with "no such event" before the
 # token was asked for. So every block is fed to an interactive zsh here.
 
-OPTIONS = "\\setopt interactive_comments no_bang_hist no_aliases no_correct no_correct_all no_xtrace\n"
-SOURCE = "\\source infra/eval/guard.sh\n"
+# EVERY WORD of both lines is written with a backslash (Codex's review of PR #13, finding 6):
+# the command, each option, and the path.
+OPTION_NAMES = ("interactive_comments", "no_bang_hist", "no_aliases", "no_correct", "no_correct_all", "no_xtrace")
+OPTIONS = "\\setopt " + " ".join("\\" + name for name in OPTION_NAMES) + "\n"
+SOURCE = "\\source \\infra/eval/guard.sh\n"
 SET_UP = OPTIONS + SOURCE
+# The set-up as it was at 09b3fd3: only the first word of each line escaped.
+SET_UP_AS_IT_WAS = "\\setopt " + " ".join(OPTION_NAMES) + "\n" + "\\source infra/eval/guard.sh\n"
 NOT_AT_A_PROMPT = ("no such event", "event not found", "command not found", "parse error", "bad pattern",
                    "bad substitution", "unmatched", "no matches found", "correct '")
 # A `!` that history expansion would take: one not followed by a space, `=`, `(` or the line's end.
 A_BANG = re.compile(r"!(?![ =(\n]|$)", re.M)
 ALIASES = ("alias ws7_guard='print -r -- ALIAS-TOOK'\nalias source='print -r -- ALIAS-TOOK'\n"
            "alias setopt='print -r -- ALIAS-TOOK'\n")
+# A GLOBAL alias is taken wherever its word stands on a line, not only first: one on every
+# option word of the first set-up line, and one on the path of the second.
+GLOBAL_ALIASES = "".join(f"alias -g {word}='ALIAS-TOOK-GLOBAL'\n" for word in (*OPTION_NAMES, "infra/eval/guard.sh"))
 
 
 class Prompt:
@@ -2488,17 +2499,21 @@ def runbook_blocks() -> list:
 def test_the_set_up_is_two_pastes_and_each_is_safe_before_any_option_takes():
     """The runbook's first two blocks: the options alone, then the source alone (Codex's
     re-check of PR #12: pasted together, an alias named `source` is taken before
-    `no_aliases` can stop it). Each starts with a backslash, which no alias can take,
-    and holds no comment, no `!` and no variable."""
+    `no_aliases` can stop it). EVERY WORD of both starts with a backslash, which no
+    alias can take, a global one included (Codex's review of PR #13, finding 6: the
+    class is a word of the set-up lines that an alias can take, and only `setopt` and
+    `source` were escaped). Neither holds a comment, a `!` or a variable."""
     text = RUNBOOK.read_text(encoding="utf-8")
     blocks = zsh_blocks(text)
     assert blocks[0] == OPTIONS and blocks[1] == SOURCE              # two pastes, in this order
     for line in blocks[0] + blocks[1]:
         assert line not in "#!$"
-    assert all(line.startswith("\\") for line in (blocks[0] + blocks[1]).splitlines())
-    for option in ("interactive_comments", "no_bang_hist", "no_aliases", "no_correct", "no_correct_all",
-                   "no_xtrace"):
-        assert option in blocks[0].split()
+    words = (blocks[0] + blocks[1]).split()
+    assert len(words) == 9 and all(word.startswith("\\") and not word.startswith("\\\\") for word in words)
+    assert [word for word in SET_UP_AS_IT_WAS.split() if not word.startswith("\\")] == [
+        *OPTION_NAMES, "infra/eval/guard.sh"]                         # the control: seven words were open
+    for option in OPTION_NAMES:
+        assert "\\" + option in blocks[0].split()
     assert text.index("```zsh\n" + OPTIONS) < text.index("ws7_guard ${ACCOUNT} && () {")
     # The control for the static half below.
     assert A_BANG.findall("''|*[!0123456789]*) x ;;\necho \"done!\"\nx=!$\n") == ["!", "!", "!"]
@@ -2510,21 +2525,23 @@ def test_the_set_up_is_two_pastes_and_each_is_safe_before_any_option_takes():
 @pytest.mark.parametrize("set_up, name", [
     (SET_UP, "as the runbook sets the shell up"),
     # History expansion left ON: the blocks hold no `!` it can take, so they do not rely on its being off.
-    (OPTIONS.replace(" no_bang_hist", "") + SOURCE, "with history expansion left on")])
+    (OPTIONS.replace(" \\no_bang_hist", "") + SOURCE, "with history expansion left on")])
 def test_every_runbook_block_can_be_pasted_at_an_interactive_prompt(tmp_path, set_up, name):
     """Every zsh block of the runbook, fed to an interactive zsh after the set-up lines,
-    in a shell that already has aliases named ws7_guard, source and setopt. It is read
-    to its end with no history expansion, no comment run as a command and no alias
-    taken; a guarded block reaches the guard and nothing after it; and a script is
-    handed its own arguments and not the words of a comment."""
+    in a shell that already has aliases named ws7_guard, source and setopt, and a
+    GLOBAL alias on every option word and on the guard's path. It is read to its end
+    with no history expansion, no comment run as a command and no alias taken; a
+    guarded block reaches the guard and nothing after it; and a script is handed its
+    own arguments and not the words of a comment."""
     prompt = Prompt(tmp_path)
     if prompt.zsh is None:
         pytest.skip("zsh is not installed here; the runbook's blocks are for the author's Mac")
     assert "no_bang_hist" not in set_up or name.startswith("as the runbook")
+    assert ("no_bang_hist" in set_up) is name.startswith("as the runbook")
     blocks = runbook_blocks()
     guarded = scripted = 0
     for block in blocks[2:]:
-        done = prompt.paste(block, set_up)
+        done = prompt.paste(block, set_up, first=ALIASES + GLOBAL_ALIASES)
         out = done.stdout + done.stderr
         assert went_wrong(done) == [] and "END-OF-THE-BLOCK" in done.stdout, (block[:200], out[-600:])
         assert "ALIAS-TOOK" not in out and "TOOL-CALLED" not in out, (block[:200], out[-600:])
@@ -2580,6 +2597,39 @@ def test_what_an_interactive_zsh_does_with_a_bang_a_comment_and_an_alias(tmp_pat
     assert "GUARD-CALLED 000000000000" in done.stdout and "ALIAS-TOOK" not in done.stdout
     done = prompt.paste(guarded)                                                 # and as two pastes
     assert "GUARD-CALLED 000000000000" in done.stdout and "ALIAS-TOOK" not in done.stdout
+    # A GLOBAL ALIAS (Codex's review of PR #13, finding 6). `alias -g` is taken wherever its word
+    # stands. With the set-up as it was, only `setopt` and `source` escaped:
+    # - one on an option's word is taken, and that option is never set;
+    # - when that option is `no_aliases`, aliases stay on, and one on the PATH is then taken too:
+    #   the guard is never sourced;
+    # - one on the path ALONE is not taken, because the first line did set `no_aliases`. (So the
+    #   path was open only through the option word. Both are written with a backslash now.)
+    on_option = "alias -g no_aliases='ALIAS-TOOK-GLOBAL'\n"
+    on_path = "alias -g infra/eval/guard.sh='ALIAS-TOOK-GLOBAL'\n"
+    done = prompt.paste(guarded, SET_UP_AS_IT_WAS, first=on_option)
+    assert "no such option: ALIAS-TOOK-GLOBAL" in done.stdout + done.stderr
+    done = prompt.paste("[[ -o aliases ]] && print ALIASES-STILL-ON\n", SET_UP_AS_IT_WAS, first=on_option)
+    assert "ALIASES-STILL-ON" in done.stdout
+    done = prompt.paste(guarded, SET_UP_AS_IT_WAS, first=on_option + on_path)
+    assert "no such file or directory: ALIAS-TOOK-GLOBAL" in done.stdout + done.stderr
+    assert "GUARD-CALLED" not in done.stdout
+    done = prompt.paste(guarded, SET_UP_AS_IT_WAS, first=ALIASES + GLOBAL_ALIASES)
+    assert "ALIAS-TOOK-GLOBAL" in done.stdout + done.stderr and "GUARD-CALLED" not in done.stdout
+    done = prompt.paste(guarded, SET_UP_AS_IT_WAS, first=on_path)
+    assert "GUARD-CALLED 000000000000" in done.stdout and "ALIAS-TOOK" not in done.stdout + done.stderr
+    # Every word written with its backslash: none is taken, whichever aliases the shell holds.
+    for first in (on_option, on_path, GLOBAL_ALIASES, ALIASES + GLOBAL_ALIASES):
+        done = prompt.paste(guarded, SET_UP, first=first)
+        assert "GUARD-CALLED 000000000000" in done.stdout, first
+        assert "ALIAS-TOOK" not in done.stdout + done.stderr and went_wrong(done) == [], first
+    # And the options did take: aliases are off, comments are comments, tracing is off.
+    asked = ("[[ -o aliases ]] && print ALIASES-ON\n[[ -o interactivecomments ]] || print COMMENTS-OFF\n"
+             "[[ -o banghist ]] && print BANG-ON\n[[ -o xtrace ]] && print TRACE-ON\n"
+             "[[ -o correct ]] && print CORRECT-ON\n[[ -o correctall ]] && print CORRECT-ALL-ON\nprint ASKED\n")
+    done = prompt.paste(asked, SET_UP, first=ALIASES + GLOBAL_ALIASES)
+    out = [line.split()[-1] for line in done.stdout.splitlines() if line.strip()]
+    assert "ASKED" in out and not {"ALIASES-ON", "COMMENTS-OFF", "BANG-ON", "TRACE-ON", "CORRECT-ON",
+                                   "CORRECT-ALL-ON"} & set(out), done.stdout
 
 
 # -------------------------------------------------- what GitHub's rendering copies
@@ -2629,6 +2679,103 @@ def test_every_block_is_copied_whole_from_a_rendering_of_the_runbook():
         assert subprocess.run([zsh, "-f", "-n", "-c", as_rendered(cut)[0]], capture_output=True).returncode != 0
         for block in rendered:
             assert subprocess.run([zsh, "-f", "-n", "-c", block], capture_output=True).returncode == 0, block[:200]
+
+
+# ------------------------------------------ Codex's review of PR #13: what the runbook says
+
+def check_day(text: str) -> str:
+    return text[text.index("### The check day: B0 to B6, C1 to C4 and R"):text.index("## 6. Switch the schedules on and off")]
+
+
+def outside_blocks(text: str) -> str:
+    return re.sub(r"```zsh\n.*?```", "", text, flags=re.S)
+
+
+def unguarded_commands(text: str) -> list:
+    """Every AWS command a text gives the reader to run that does not start with the guard:
+    an inline code span that IS a command (`aws <service> <operation> --option …`), and a
+    zsh block that calls `aws` and does not begin with `ws7_guard`. A span that only names an
+    operation (`aws ecr describe-images`) is not a command to paste: it has no option."""
+    spans = re.findall(r"`([^`\n]*\baws [a-z0-9-]+ [a-z0-9-]+ --[^`\n]*)`", outside_blocks(text))
+    found = [span for span in spans if not span.startswith("ws7_guard ${ACCOUNT} && aws ")]
+    return found + [block for block in zsh_blocks(text)
+                    if re.search(r"(?:^|[\s(|])aws [a-z]", block) and first_word(block) != "ws7_guard"]
+
+
+def test_the_runbook_gives_no_aws_command_to_run_by_hand_without_the_guard_first():
+    """Codex's review of PR #13, finding 2 (hold (h)). The class: any AWS command the
+    scripts print or the runbook gives without the guard first. The sweep, over the
+    whole runbook: every zsh block that calls `aws` begins with `ws7_guard`, and every
+    command written in a sentence starts `ws7_guard ${ACCOUNT} && aws`. The controls
+    are the two forms as they would be without it."""
+    assert unguarded_commands("Run `aws scheduler delete-schedule --region eu-west-2 --name x` now.") == [
+        "aws scheduler delete-schedule --region eu-west-2 --name x"]
+    assert len(unguarded_commands("```zsh\naws s3api delete-bucket --bucket x\n```\n")) == 1
+    assert unguarded_commands("`ws7_guard ${ACCOUNT} && aws scheduler delete-schedule --region eu-west-2 …`") == []
+    assert unguarded_commands("```zsh\nws7_guard ${ACCOUNT} && () {\n  aws s3api x\n}\n```\n") == []
+    assert unguarded_commands("`aws ecr describe-images` would show that the digest exists") == []
+    text = RUNBOOK.read_text(encoding="utf-8")
+    assert unguarded_commands(text) == []
+    day = check_day(text)
+    assert "`ws7_guard ${ACCOUNT} && aws scheduler delete-schedule …`" in day
+    assert "starts\n  with the identity and region check" in day
+    # What the unsubscribe block prints is the form the C2 script prints (tests/test_eval_checks.py).
+    assert 'print("  ws7_guard ${ACCOUNT} && aws sns unsubscribe --region eu-west-2 --subscription-arn " + old)' in text
+
+
+CLAIMS_AS_THEY_WERE = {
+    # (Codex's review of PR #13, finding 11.) Each of these said more than was true, or than was seen.
+    "a pseudo-terminal paste test": "another pastes the set-up through a pseudo-terminal",
+    "no task is running": "schedules are `DISABLED`, no task is running or stopping, and",
+    "every check is an inline script": "2. It starts the task with an inline `python -c` command: the text of",
+    "record whatever was printed": "Record what each one printed, with the date, in the pull request",
+    "three minutes ahead": "the `at()` expression (three minutes ahead)",
+    "only the first word escaped": "Both lines also start with a backslash",
+}
+
+
+def test_the_runbook_claims_only_what_was_run_and_what_a_read_can_show():
+    """Codex's review of PR #13, finding 11. The class: a sentence of the runbook that
+    claims more than was run or than a read can show. No pseudo-terminal paste test
+    ran; ECS's lists are eventually consistent, so "no task is running" is "no task
+    was listed"; C1 and C4 run the job's own `check` and no inline script; and for C1
+    and C4 the script's PASS is half of the pass, because their logs are the same and
+    the finding is in the email. Each old sentence is gone (the controls: each is one
+    the checker finds in a text that holds it), and what replaced it is there."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    flat = " ".join(text.split())
+    for name, was in CLAIMS_AS_THEY_WERE.items():
+        assert " ".join(was.split()) not in flat, name
+        assert " ".join(was.split()) in " ".join((text + "\n" + was).split())      # the control
+    for now in ("**No test pastes anything through a pseudo-terminal**",
+                "no task was listed as running or stopping when step 2 read ECS's lists (which are eventually "
+                "consistent",
+                "**C1 and C4 run no inline script**: their command is the job's own `check` subcommand",
+                "record **the lines the script printed**",
+                "**If anything else ever appears** on the terminal during a check",
+                "**do not paste it into a pull request**",
+                "**Every word of both lines starts with a backslash**",
+                "**To run B5 again, wait until all 23 are back in `OK`**",
+                "**It is deleted on any end, and a create that reported an error counts as made.**"):
+        assert now in flat, now
+    day = " ".join(check_day(text).split())
+    # C1 and C4: the script's PASS and the email's own finding, each by its own words.
+    both = "**A pass is two things: the script's `PASS`, and the email's own finding, which you read and record.**"
+    assert day.count(both) == 2
+    c1 = day[day.index("**C1. `check` on a day with no claim.**"):day.index("**C2. The scheduled time")]
+    c4 = day[day.index("**C4. `check` after C3"):day.index("**R. A bucket in another region.**")]
+    assert both in c1 and '"no claim: the run did not start, or stopped before its claim; see the task log"' in c1
+    assert both in c4 and '"run … started and did not finish: no success record"' in c4
+    assert "Any other finding is a FAIL of C1" in c1 and 'A "no claim" email here is a FAIL of C4' in c4
+    # The two logs ARE the same, which is why the email is half of the pass.
+    checks = SCRIPTS / "checks"
+    assert (checks / "c1.expect").read_text().split("\n", 1)[1] == (checks / "c4.expect").read_text().split("\n", 1)[1]
+    script = (SCRIPTS / "setup-check.sh").read_text()
+    for check in ("c1", "c4"):
+        assert f'echo "check {check}: THIS SCRIPT\'S PASS IS HALF OF THE PASS.' in script
+    assert "C1 AND C4 RUN NO INLINE SCRIPT" in script
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "C1 and C4 run no inline script" in guide
 
 
 # ----------------------------------------------------- the replacement's blocks, run

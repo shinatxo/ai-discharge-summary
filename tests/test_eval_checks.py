@@ -93,7 +93,7 @@ PASSING = {
     "c1": [f"ws7 entry mode=check target={TARGET} stage=checked findings=1",
            f"ws7 entry mode=check target={TARGET} stage=alert_sent"],
     "c3": ["ws7-setup c3 seed=created", "ws7-setup c3 listed=yes", "ws7-setup c3 claim=valid",
-           "ws7-setup c3 second=duplicate",
+           "ws7-setup c3 second=duplicate", "ws7-setup c3 age=in_time",
            f"ws7 entry mode=scheduled target={TARGET} stage=precheck scenarios=18",
            f"ws7 entry mode=scheduled target={TARGET} stage=match",
            f"ws7 stop code=ws7_duplicate ids={RUN_ID} duplicates=1", "ws7-setup c3 exit=0",
@@ -105,8 +105,15 @@ PASSING["c2"] = PASSING["c4"] = PASSING["c1"]
 VALUES = {"target": TARGET, "digest": IMAGE}
 
 
-def events(lines) -> str:
-    return json.dumps({"events": [{"message": line} for line in lines]})
+END = "f/00000000000000000000000000000000000000000000000000000001/s"      # an invented token
+
+
+def events(lines, token: str | None = END) -> str:
+    """One page of get-log-events. Its nextForwardToken is `token`; None leaves it out."""
+    page = {"events": [{"message": line} for line in lines]}
+    if token is not None:
+        page["nextForwardToken"] = token
+    return json.dumps(page)
 
 
 def write(tmp_path: Path, name: str, value) -> str:
@@ -157,7 +164,82 @@ def test_a_log_passes_only_if_every_line_is_its_pass_line_in_order_and_there_is_
         assert _judge(name, [good[1], good[0]] + good[2:])[0] == 1
     # A line that is not plain text is never printed back.
     status, shown = _judge(name, [good[0] + " \x1b[31m é"])
-    assert status == 1 and "\x1b" not in "".join(shown) and "(a line that is not plain text)" in shown[0]
+    assert status == 1 and "\x1b" not in "".join(shown) and shown[0] == "  line 1: not_plain_text"
+
+
+MARKER = "MARKER-" + "5" * 20                 # invented, printable, and in no pass line
+
+
+@pytest.mark.parametrize("name", sorted(PASSING))
+def test_a_line_that_is_not_its_pass_line_is_never_printed_only_its_number_and_a_fixed_reason(name):
+    """Codex's round 1, finding 1 (hold (c)). The class: anything the launchers print that
+    is not a fixed label or a value that matched a pattern. What judge() prints is
+    recorded in a pull request, so a line of the log is printed ONLY when it is its
+    pass line, word for word. Any other line, plain text or not, in any position, is
+    named by its number and one of four fixed reasons. The control: a pass line IS
+    printed, so the search for the marker would find it."""
+    good = PASSING[name]
+    assert _judge(name, good)[1] == ["  ok        " + line for line in good]      # the control: printed
+    reasons = {}
+    for at in range(len(good)):
+        for label, log in (("not_its_pass_line", good[:at] + [good[at] + " " + MARKER] + good[at + 1:]),
+                           ("not_its_pass_line", good[:at] + [MARKER] + good[at + 1:]),
+                           ("not_plain_text", good[:at] + [MARKER + " \x07"] + good[at + 1:])):
+            status, shown = _judge(name, log)
+            assert status == 1 and MARKER not in "\n".join(shown), (name, at, shown)
+            assert shown[at] == f"  line {at + 1}: {label}", (name, at, shown)
+            assert [line for i, line in enumerate(shown) if i != at] == \
+                ["  ok        " + line for i, line in enumerate(good) if i != at]
+            reasons[label] = True
+    status, shown = _judge(name, good + [MARKER, "another " + MARKER])
+    assert status == 1 and shown[len(good):] == [f"  line {len(good) + 1}: extra_line",
+                                                 f"  line {len(good) + 2}: extra_line"]
+    status, shown = _judge(name, good[:-1])
+    assert status == 2 and shown[-1] == f"  line {len(good)}: missing"
+    # Every line judge() can print is one of exactly these shapes.
+    shape = re.compile(r"  ok        .*|  line [0-9]+: (not_its_pass_line|not_plain_text|extra_line|missing)")
+    for log in (good, [MARKER] * 3, good + [MARKER], good[:1], []):
+        assert all(shape.fullmatch(line) and MARKER not in line for line in _judge(name, log)[1])
+    assert reasons == {"not_its_pass_line": True, "not_plain_text": True}
+
+
+def test_the_aws_clis_error_text_gives_a_code_and_never_its_message(tmp_path):
+    """Finding 1, Cowork's addition. The CLI's own error line can hold an ARN and the
+    caller's name. Only the code inside its brackets is ever returned, and only when
+    it has a code's shape; anything else is `none`."""
+    said = (f"\nAn error occurred (AccessDenied) when calling the DescribeStacks operation: User: "
+            f"arn:aws:iam::{ACCOUNT}:user/{MARKER} is not authorized to perform: cloudformation:DescribeStacks\n")
+    assert launch.code(write(tmp_path, "e.txt", said)) == "AccessDenied"
+    for text, code in ((f"An error occurred (ResourceNotFoundException) when calling the GetSchedule operation: "
+                        f"Schedule {MARKER} does not exist.", "ResourceNotFoundException"),
+                       ("An error occurred (404) when calling the HeadObject operation: Not Found", "404"),
+                       (f"An error occurred (Throttling) when calling the ListTasks operation (reached max "
+                        f"retries: 2): {MARKER}", "Throttling"),
+                       (f"An error occurred ({MARKER} x) when calling the X operation: y", "none"),
+                       (f"An error occurred ({'A' * 65}) when calling the X operation: y", "none"),
+                       (f"Unable to locate credentials for {MARKER}", "none"),
+                       (f"Waiter TasksStopped failed: {MARKER}", "none"), ("", "none")):
+        got = launch.code(write(tmp_path, "e.txt", text))
+        assert got == code and MARKER not in got
+    assert launch.code(str(tmp_path / "no-such-file")) == "none"
+    assert launch.main(["code", write(tmp_path, "e.txt", said)]) == 0
+
+
+def test_the_helper_never_prints_a_traceback(tmp_path, capsys):
+    """The same class, in the helper itself: an error it did not foresee is one fixed
+    label, never a traceback, whose last line can quote a reply."""
+    capsys.readouterr()
+    # A reply of a shape no branch names: `Stacks` holds a row that is not a mapping of text.
+    odd = {"Stacks": [{"Parameters": [{"ParameterKey": "Target", "ParameterValue": [MARKER]}], "Outputs": []}]}
+    assert launch.main(["stack", write(tmp_path, "s.json", odd), "Target"]) == 3
+    assert launch.main(["quiet", write(tmp_path, "a.json", {"MetricAlarms": [{"AlarmName": [MARKER]}]}), "x"]) == 3
+    assert launch.main(["started", write(tmp_path, "t.json", {"tasks": [{"startedAt": {MARKER: 1}}]})]) == 3
+    out = capsys.readouterr()
+    assert MARKER not in out.out + out.err and "Traceback" not in out.err
+    assert set(out.err.splitlines()) <= {"refused: stack_Target_malformed", "refused: alarms_unreadable",
+                                         "refused: time_unreadable", "refused: unexpected"}
+    source = (CHECKS / "launch.py").read_text()
+    assert "    except Exception:" in source and 'print("refused: unexpected", file=sys.stderr)' in source
 
 
 def test_the_pass_lines_take_only_the_values_the_launcher_has():
@@ -233,6 +315,110 @@ def test_c3s_time_is_made_a_fixed_margin_before_now_and_never_on_a_wednesday():
             launch.when(margin, limit, True, now=monday)
     assert launch.later("2026-11-30T13:59:30Z", "1", "10:00") == "2026-12-01T10:00:00Z"
     assert launch.later("2026-12-01T00:00:10Z", "-1", "00:00") == "2026-11-30T00:00:00Z"
+
+
+@pytest.mark.parametrize("made, now, refused", [
+    # The same UTC day, not a Wednesday, a minute old: C3 may start.
+    ("2026-11-30T13:59:30Z", "2026-11-30T14:00:30", None),
+    ("2026-11-30T13:59:30Z", "2026-11-30T14:58:30", None),            # 3,540 seconds old: the last second
+    ("2026-11-30T13:59:30Z", "2026-11-30T14:58:31", "too_old"),
+    ("2026-11-30T13:59:30Z", "2026-11-30T23:59:59", "too_old"),
+    # A WAIT AT THE PROMPT THAT CROSSES MIDNIGHT. Made on Monday; typed on Tuesday: C4 would look
+    # for the claim under today's date and not find it.
+    ("2026-11-30T23:58:30Z", "2026-12-01T00:00:10", "the_utc_day_changed"),
+    # Made late on Tuesday (not a Wednesday, as `when` checked); typed on Wednesday.
+    ("2026-12-01T23:58:30Z", "2026-12-02T00:00:10", "wednesday"),
+    # Wednesday in London and still Tuesday in UTC (summer): made at 22:59 UTC, typed at 23:00.
+    ("2027-06-01T22:59:30Z", "2027-06-01T23:00:10", "wednesday"),
+    ("2027-06-01T22:58:00Z", "2027-06-01T22:59:59", None)])
+def test_c3s_time_is_looked_at_again_after_the_wait_at_the_prompt(made, now, refused):
+    """Codex's round 1, finding 5. The class: a time checked once and used after a wait.
+    `when` checks the BACK-DATED time, before the prompt; the author may then take any
+    time to type. So after the typed words the launcher asks again, about NOW: not a
+    Wednesday in UTC or in London, the same UTC date as the time (C4's same-day rule),
+    and not older than the start delay less the margin. The string is never remade."""
+    at = datetime.strptime(now, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    if refused is None:
+        assert launch.still(made, "3600", "60", now=at) is None
+    else:
+        with pytest.raises(launch.Refused, match=refused):
+            launch.still(made, "3600", "60", now=at)
+    # `when` itself took each of these times: the fault is only visible after the wait.
+    back = datetime.strptime(made, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) + timedelta(seconds=60)
+    assert launch.when("60", "3600", False, now=back) == made
+    for bad in ("2026-11-30T13:59:30", "now", ""):
+        with pytest.raises(launch.Refused):
+            launch.still(bad, "3600", "60", now=at)
+    with pytest.raises(launch.Refused):
+        launch.still(made, "3600", "3600", now=at)
+    script = (ROOT / "infra" / "eval" / "setup-check.sh").read_text()
+    typed, again, run = (script.index('[ "$answer" = C3-MAY-SPEND ]'), script.index('py still "$WHEN" 3600 "$MARGIN_S"'),
+                         script.index("aws ecs run-task"))
+    assert typed < again < run and script.count('py still "$WHEN" 3600 "$MARGIN_S"') == 1
+
+
+def pages_of(tmp_path, *pages) -> str:
+    folder = tmp_path / "log"
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir()
+    for number, page in enumerate(pages, 1):
+        (folder / f"page-{number}.json").write_text(page)
+    return str(folder)
+
+
+@pytest.mark.parametrize("name", sorted(PASSING))
+def test_a_log_is_judged_on_every_page_of_it_and_never_on_its_first(tmp_path, name):
+    """Codex's round 1, finding 7. The class: a reply judged on its first page. Every page
+    the launcher was given is read, in order, and ALL the lines are judged together.
+    The pass lines on page 1 and one more line on page 2 is a FAIL."""
+    good, expect = PASSING[name], str(CHECKS / f"{name}.expect")
+
+    def judged(*pages):
+        return launch.judge(expect, pages_of(tmp_path, *pages), VALUES)
+    assert judged(events(good))[0] == 0
+    assert judged(events(good, "f/1"), events([]))[0] == 0                 # an empty last page
+    assert judged(events(good[:1], "f/1"), events(good[1:], "f/2"), events([]))[0] == 0
+    status, shown = judged(events(good, "f/1"), events(["Traceback (most recent call last):"]))
+    assert status == 1 and shown[-1] == f"  line {len(good) + 1}: extra_line"
+    assert launch.judge(expect, write(tmp_path, "first.json", events(good, "f/1")), VALUES)[0] == 0   # the control:
+    # the first page alone IS a pass, which is what the launchers used to judge.
+    assert judged(events(good[:1], "f/1"), events([MARKER], "f/2"), events(good[2:]))[0] == 1
+    assert judged(events(good[:-1], "f/1"), events([]))[0] == 2            # a correct beginning, over two pages
+    # Pages are read in their numbers' order, and a gap or another name is refused.
+    folder = Path(pages_of(tmp_path, *[events([line], "f/x") for line in (good * 11)[:11]]))
+    assert launch.messages(str(folder)) == (good * 11)[:11]                # page-10 after page-9, not after page-1
+    (folder / "page-5.json").unlink()
+    with pytest.raises(launch.Refused):
+        launch.messages(str(folder))
+    with pytest.raises(launch.Refused):
+        launch.messages(pages_of(tmp_path))
+
+
+def test_a_trailing_blank_line_of_the_log_is_a_line_and_is_judged(tmp_path):
+    """Finding 7's second half. Exactly ONE newline at a message's end is its own. Any
+    more are lines the task printed, and each is held to a pass line like any other."""
+    good = PASSING["b6"]
+    for message, lines in (("a", ["a"]), ("a\n", ["a"]), ("a\n\n", ["a", ""]), ("a\n\n\n", ["a", "", ""]),
+                           ("\n", [""]), ("", [""]), ("a\nb\n", ["a", "b"]), ("a \n", ["a "])):
+        path = write(tmp_path, "one.json", json.dumps({"events": [{"message": message}]}))
+        assert launch.messages(path) == lines, message
+    assert _judge("b6", good)[0] == 0
+    assert _judge("b6", [good[0], good[1] + "\n"])[0] == 0
+    status, shown = _judge("b6", [good[0], good[1] + "\n\n"])
+    assert status == 1 and shown[-1] == "  line 3: extra_line"
+    assert _judge("b6", [good[0] + "\n\n", good[1]])[0] == 1
+
+
+def test_a_page_with_no_token_cannot_be_shown_to_be_the_last(tmp_path):
+    """The launcher asks again until nextForwardToken repeats. A page without one, or
+    with one that is not a token's shape, is refused: the log is then not judged."""
+    assert launch.token(write(tmp_path, "p.json", events(["a"]))) == END
+    for page in (events(["a"], None), events(["a"], "a token with spaces"), events(["a"], ""), "{}", "null",
+                 json.dumps({"nextForwardToken": END}), json.dumps({"events": None, "nextForwardToken": END})):
+        with pytest.raises(launch.Refused):
+            launch.token(write(tmp_path, "p.json", page))
+        assert launch.main(["token", write(tmp_path, "p.json", page)]) == 3
 
 
 LONGEST = {"b0": [], "b1": ["20261130T140000Z-b1"], "b2": ["20261130T140000Z-b1", "pipeline", KEY],
@@ -363,19 +549,81 @@ ACTED = ("2026-11-30T14:02:10.456000+00:00", "Action", "Successfully executed ac
 @pytest.mark.parametrize("items, missing", [
     ([WENT, ACTED], []),
     ([WENT], ["no_action_carried_out"]),
-    ([ACTED], ["no_change_to_ALARM"]),
+    ([ACTED], ["no_change_to_ALARM", "no_action_carried_out"]),      # an action that follows no change
     ([], ["no_change_to_ALARM", "no_action_carried_out"]),
     # Before the task: A3's forced state on 28 Nov does not count for B5.
     ([("2026-11-28T08:28:59+00:00",) + WENT[1:], ("2026-11-28T08:28:59+00:00",) + ACTED[1:]],
      ["no_change_to_ALARM", "no_action_carried_out"]),
     ([WENT, (ACTED[0], "Action", "Failed to execute action " + TOPIC)], ["no_action_carried_out"]),
     ([WENT, (ACTED[0], "Action", "Successfully executed action " + TOPIC + "-other")], ["no_action_carried_out"]),
-    ([(WENT[0], "StateUpdate", "Alarm updated from ALARM to OK"), ACTED], ["no_change_to_ALARM"])])
+    ([(WENT[0], "StateUpdate", "Alarm updated from ALARM to OK"), ACTED],
+     ["no_change_to_ALARM", "no_action_carried_out"]),
+    # Round 1, finding 10. AN ACTION COUNTS ONLY AFTER THE CHANGE TO ALARM IT FOLLOWS. An earlier
+    # attempt's action, inside the window but before this attempt's change, is not this one's.
+    ([("2026-11-30T14:00:30+00:00",) + ACTED[1:], WENT], ["no_action_carried_out"]),
+    ([("2026-11-30T14:02:10.122000+00:00",) + ACTED[1:], WENT], ["no_action_carried_out"]),
+    ([WENT, (WENT[0],) + ACTED[1:]], []),                             # the same instant follows it
+    # As AWS lists them, newest first, with an earlier attempt's pair before the window.
+    ([ACTED, WENT, ("2026-11-30T13:40:00+00:00",) + ACTED[1:], ("2026-11-30T13:39:59+00:00",) + WENT[1:]], []),
+    # The earlier attempt's change is before the window and its action inside it: neither counts.
+    ([("2026-11-30T14:00:01+00:00",) + ACTED[1:], ("2026-11-30T13:59:59+00:00",) + WENT[1:]],
+     ["no_change_to_ALARM", "no_action_carried_out"])])
 def test_an_alarm_saw_its_datapoint_only_if_it_went_to_alarm_and_acted_since_the_task(tmp_path, items, missing):
     assert launch.alarm(write(tmp_path, "h.json", history(*items)), TOPIC, SINCE) == missing
-    for reply in ({}, {"AlarmHistoryItems": None}, {"AlarmHistoryItems": [{}]}):
+    for reply in ({}, {"AlarmHistoryItems": None}, {"AlarmHistoryItems": [{}]},
+                  {"AlarmHistoryItems": [{"Timestamp": "yesterday"}]}):
         with pytest.raises(launch.Refused):
             launch.alarm(write(tmp_path, "h.json", reply), TOPIC, SINCE)
+
+
+B5_ALARMS = sorted(n for n in scripts.ALARM_NAMES if "Breach" in n or n.endswith(("-NoBaseline", "-SpendGuardTrips")))
+
+
+def alarms_reply(state: str = "OK", **change) -> dict:
+    return {"MetricAlarms": [{"AlarmName": name, "StateValue": change.get(name, state)} for name in B5_ALARMS],
+            "CompositeAlarms": []}
+
+
+def test_b5_is_started_only_when_each_of_its_23_alarms_is_listed_and_in_ok(tmp_path):
+    """Finding 10, Cowork's addition. An alarm still in ALARM from an earlier attempt makes
+    no change for this attempt to see. So before the task: exactly the 23 names, each
+    in OK. One in ALARM or with no data is "not quiet"; a list that is not those 23,
+    or that says there is more, cannot be judged and is refused."""
+    assert len(B5_ALARMS) == 23
+    assert launch.quiet(write(tmp_path, "a.json", alarms_reply()), B5_ALARMS) is True
+    for state in ("ALARM", "INSUFFICIENT_DATA", None, "ok"):
+        reply = alarms_reply(**{B5_ALARMS[7]: state})
+        assert launch.quiet(write(tmp_path, "a.json", reply), B5_ALARMS) is False
+        assert launch.main(["quiet", write(tmp_path, "a.json", reply), *B5_ALARMS]) == 1
+    assert launch.main(["quiet", write(tmp_path, "a.json", alarms_reply()), *B5_ALARMS]) == 0
+    short = alarms_reply()
+    short["MetricAlarms"].pop()
+    more = dict(alarms_reply(), NextToken="x")
+    twice = alarms_reply()
+    twice["MetricAlarms"].append(twice["MetricAlarms"][0])
+    for reply in (short, more, twice, {}, {"MetricAlarms": None}, None,
+                  dict(alarms_reply(), CompositeAlarms=[{"AlarmName": "x"}])):
+        with pytest.raises(launch.Refused):
+            launch.quiet(write(tmp_path, "a.json", reply), B5_ALARMS)
+    with pytest.raises(launch.Refused):
+        launch.quiet(write(tmp_path, "a.json", alarms_reply()), B5_ALARMS[:-1])
+    with pytest.raises(launch.Refused):
+        launch.quiet(write(tmp_path, "a.json", {"MetricAlarms": []}), [])
+
+
+def test_b5s_window_starts_at_the_tasks_own_start_as_ecs_reports_it(tmp_path):
+    """Finding 10. The lower bound of B5's evidence is the task's `startedAt`, by ECS's
+    clock, with its fraction dropped (earlier, never later, than the start). It is
+    read whichever way the CLI writes a time; a task with no start time is refused."""
+    for given, text in (("2026-11-30T14:03:02.250000+00:00", "2026-11-30T14:03:02Z"),
+                        ("2026-11-30T15:03:02.999999+01:00", "2026-11-30T14:03:02Z"),
+                        ("2026-11-30T14:03:02Z", "2026-11-30T14:03:02Z"), (1796047382.75, "2026-11-30T14:03:02Z")):
+        reply = {"tasks": [{"taskArn": TASK, "startedAt": given}]}
+        assert launch.started(write(tmp_path, "t.json", reply)) == text
+    for reply in ({"tasks": [{"taskArn": TASK}]}, {"tasks": [{"startedAt": "soon"}]}, {"tasks": []},
+                  {"tasks": [{"startedAt": SINCE}, {"startedAt": SINCE}]}, {"tasks": [{"startedAt": None}]}, {}):
+        with pytest.raises(launch.Refused):
+            launch.started(write(tmp_path, "t.json", reply))
 
 
 # ------------------------------------------------------------------------ C2
@@ -406,50 +654,167 @@ def live_check(command=None, **change) -> dict:
 C2_NAME = "discharge-eval-ws7-setup-c2-20261130T140000Z"
 
 
+def c2_made(tmp_path, live, name=C2_NAME, minutes="3", target=TARGET, definition=TD, now=None):
+    return launch.c2_schedule(write(tmp_path, "live.json", live), name, minutes, target, definition, now=now)
+
+
 def test_c2s_one_off_schedule_is_the_live_check_schedules_own_target_and_five_fields_of_its_own(tmp_path):
-    """Correction 13 and the pins of hold (g). The one-off schedule's Target is the live
-    check schedule's, byte for byte: the role, the pinned revision, the network, the
-    input. Only the name, the at() expression, the time zone, ActionAfterCompletion
-    and State are its own. It fires in minutes, in a zone that is not at UTC in winter,
-    and deletes itself."""
+    """Correction 13 and the pins of hold (g), as Codex's round 1 (finding 4) left them. The
+    one-off schedule is built from EVERY FIELD get-schedule returned: its Target is
+    the live check schedule's, byte for byte (the role, the pinned revision, the
+    network, the input), and so are its group, its description and its window. Only
+    the name, the at() expression, the time zone, ActionAfterCompletion and State are
+    its own, and the three read-only fields are left out. It fires at the first whole
+    minute MORE than three minutes ahead, in a zone that is not at UTC in winter, and
+    deletes itself."""
     live = live_check()
     now = datetime(2026, 11, 30, 14, 0, 40, tzinfo=timezone.utc)
-    made, instant = launch.c2_schedule(write(tmp_path, "live.json", live), C2_NAME, "3", now=now)
+    made, instant = c2_made(tmp_path, live, now=now)
     assert made["Target"] == live["Target"] and json.dumps(made["Target"]) == json.dumps(live["Target"])
     assert {k: v for k, v in made.items() if k != "Target"} == {
-        "Name": C2_NAME, "GroupName": "discharge-eval", "ScheduleExpression": "at(2026-11-30T15:03:00)",
+        "Name": C2_NAME, "GroupName": "discharge-eval", "ScheduleExpression": "at(2026-11-30T15:04:00)",
+        "Description": live["Description"],
         "ScheduleExpressionTimezone": "Europe/Paris", "FlexibleTimeWindow": {"Mode": "OFF"},
         "ActionAfterCompletion": "DELETE", "State": "ENABLED"}
-    assert instant == "2026-11-30T14:03:00Z"                          # 15:03 in Paris is 14:03 UTC
+    assert instant == "2026-11-30T14:04:00Z"                          # 15:04 in Paris is 14:04 UTC
     assert made["Name"] not in ("discharge-eval-ws7-run", "discharge-eval-ws7-check")
-    assert set(made) - set(live) == set() and "Arn" not in made and "CreationDate" not in made
+    # Every field of the reply, less the three read-only ones; and nothing the reply did not hold.
+    assert set(made) == set(live) - {"Arn", "CreationDate", "LastModificationDate"}
+    assert launch.C2_READ_ONLY == ("Arn", "CreationDate", "LastModificationDate")
+    own = {k for k in made if made[k] != live[k]}
+    assert own == set(launch.C2_OWN) == {"Name", "ScheduleExpression", "ScheduleExpressionTimezone",
+                                         "ActionAfterCompletion", "State"}
+    # A field the stack's schedule could carry is copied, not dropped: a key, or no description.
+    keyed = live_check(KmsKeyArn=KEY)
+    assert c2_made(tmp_path, keyed, now=now)[0]["KmsKeyArn"] == KEY
+    bare = live_check()
+    del bare["Description"]
+    assert "Description" not in c2_made(tmp_path, bare, now=now)[0]
 
 
-@pytest.mark.parametrize("live", [
+@pytest.mark.parametrize("now, instant", [
+    ("14:00:00", "14:04:00"), ("14:00:01", "14:04:00"), ("14:00:40", "14:04:00"), ("14:00:59", "14:04:00"),
+    ("23:58:30", "00:02:00")])
+def test_c2s_instant_is_never_less_than_its_minutes_ahead_of_the_moment_it_is_made(tmp_path, now, instant):
+    """Finding 3 (Cowork's note at the push). Rounded DOWN to the minute and then three
+    minutes on, the instant could be two minutes and a second ahead, and less after any
+    wait. It is the first whole minute MORE than three minutes ahead: three to four."""
+    at = datetime.strptime("2026-11-30T" + now, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    got = launch.parsed(c2_made(tmp_path, live_check(), now=at)[1])
+    assert got.strftime("%H:%M:%S") == instant and got.second == 0
+    assert timedelta(minutes=3) < got - at <= timedelta(minutes=4)
+    text = got.strftime("%Y-%m-%dT%H:%M:%SZ")
+    # "At least two minutes ahead", just before the create: true now, and not after a wait.
+    assert launch.ahead(text, "120", now=at) is True
+    assert launch.ahead(text, "120", now=got - timedelta(seconds=120)) is True
+    assert launch.ahead(text, "120", now=got - timedelta(seconds=119, microseconds=999999)) is False
+    assert launch.ahead(text, "120", now=got + timedelta(seconds=1)) is False       # already past
+    for bad in ("2026-11-30T14:04:00", "soon", ""):
+        with pytest.raises(launch.Refused):
+            launch.ahead(bad, "120", now=at)
+
+
+def ecs(**change) -> dict:
+    live = live_check()
+    live["Target"]["EcsParameters"].update(change)
+    for name, value in change.items():
+        if value is None:
+            del live["Target"]["EcsParameters"][name]
+    return live
+
+
+def with_input(given) -> dict:
+    live = live_check()
+    live["Target"]["Input"] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"))
+    return live
+
+
+TD_2 = TD.rsplit(":", 1)[0] + ":2"
+OVERRIDE = {"name": "ws7", "command": CHECK_COMMAND}
+NOT_THE_STACKS = {
     # THE INPUT MUST RUN `check`, AND NEVER `scheduled`: a schedule that fires must not start a run.
-    live_check(["python", "evals/ws7_entry.py", "scheduled", "--target", TARGET, "--scheduled-time",
-                "<aws.scheduler.scheduled-time>"]),
-    live_check(CHECK_COMMAND[:3] + ["scheduled"] + CHECK_COMMAND[3:]),
-    live_check(["python", "-c", "import os"]),
-    live_check(CHECK_COMMAND[:-1] + ["2026-12-03T10:00:00Z"]),          # a fixed time, not the schedule's own
-    live_check(Name="discharge-eval-ws7-run"), live_check(GroupName="default"),
-    live_check(Target={"Arn": "x"}), live_check(Target=None), {}, None])
-def test_c2_makes_nothing_unless_the_live_target_runs_check_and_never_scheduled(tmp_path, live):
+    "runs scheduled": live_check(["python", "evals/ws7_entry.py", "scheduled", "--target", TARGET,
+                                  "--scheduled-time", "<aws.scheduler.scheduled-time>"]),
+    "scheduled inside": live_check(CHECK_COMMAND[:3] + ["scheduled"] + CHECK_COMMAND[3:]),
+    "an inline script": live_check(["python", "-c", "import os"]),
+    "a fixed time": live_check(CHECK_COMMAND[:-1] + ["2026-12-03T10:00:00Z"]),
+    # Round 1, finding 4: THE WHOLE COMMAND, not its two ends. Each of these has the right ends.
+    "another target": live_check(CHECK_COMMAND[:4] + ["pipeline"] + CHECK_COMMAND[5:]),
+    "an argument more": live_check(CHECK_COMMAND[:5] + ["--force"] + CHECK_COMMAND[5:]),
+    "a word between": live_check(CHECK_COMMAND[:3] + ["--target", TARGET, "--scheduled-time", "x"]
+                                 + CHECK_COMMAND[3:]),
+    "a command that is not a list": with_input({"containerOverrides": [{"name": "ws7", "command": "check"}]}),
+    # One container override, named ws7, and nothing else in it or beside it.
+    "two overrides": with_input({"containerOverrides": [OVERRIDE, OVERRIDE]}),
+    "no override": with_input({"containerOverrides": []}),
+    "another container": with_input({"containerOverrides": [dict(OVERRIDE, name="other")]}),
+    "an environment too": with_input({"containerOverrides": [dict(OVERRIDE, environment=[
+        {"name": "WS7_BUCKET", "value": "x"}])]}),
+    "a task role too": with_input({"containerOverrides": [OVERRIDE], "taskRoleArn": "x"}),
+    "an input that is not json": with_input("check"),
+    # The task definition the stack pins, by its ARN; one task.
+    "another revision": ecs(TaskDefinitionArn=TD_2),
+    "the family name": ecs(TaskDefinitionArn="discharge-eval-ws7"),
+    "no task definition": ecs(TaskDefinitionArn=None),
+    "two tasks": ecs(TaskCount=2), "no tasks": ecs(TaskCount=0), "a count that is text": ecs(TaskCount="1"),
+    "a count that is true": ecs(TaskCount=True),
+    # Its window OFF, and no start or end date: both are copied, so both are held.
+    "a flexible window": live_check(FlexibleTimeWindow={"Mode": "FLEXIBLE", "MaximumWindowInMinutes": 15}),
+    "no window": live_check(FlexibleTimeWindow=None),
+    "a start date": live_check(StartDate="2026-12-01T00:00:00+00:00"),
+    "an end date": live_check(EndDate="2026-12-01T00:00:00+00:00"),
+    "an end date of nothing": live_check(EndDate=None),
+    "a field this does not know": live_check(SomethingNew="x"),
+    # And it is the live check schedule, whole.
+    "the run schedule": live_check(Name="discharge-eval-ws7-run"), "another group": live_check(GroupName="default"),
+    "a target with no input": live_check(Target={"Arn": "x"}), "no target": live_check(Target=None),
+    "empty": {}, "nothing": None}
+
+
+@pytest.mark.parametrize("case", list(NOT_THE_STACKS))
+def test_c2_makes_nothing_unless_the_live_target_is_the_stacks_own_check_target(tmp_path, case):
+    """Correction 13, as Codex's round 1 (finding 4) found it. The class: a copied target
+    enabled without being checked against what the stack pins. Before anything is
+    built the live schedule must be the stack's own: ONE container override, named
+    ws7, whose command is EXACTLY the check's for the stack's Target with the
+    schedule's own time; the task-definition revision the stack pins, by its ARN; a
+    task count of 1; a window that is OFF; no start or end date; no unknown field.
+    Each broken in turn: refused, by both subcommands, and no file is written."""
+    live = NOT_THE_STACKS[case]
     with pytest.raises(launch.Refused):
-        launch.c2_schedule(write(tmp_path, "live.json", live), C2_NAME, "3")
+        launch.c2_live(write(tmp_path, "live.json", live), TARGET, TD)
+    with pytest.raises(launch.Refused):
+        c2_made(tmp_path, live)
     out = tmp_path / "once.json"
-    assert launch.main(["c2-schedule", write(tmp_path, "live.json", live), str(out), C2_NAME, "3"]) == 3
+    path = write(tmp_path, "live.json", live)
+    assert launch.main(["c2-live", path, TARGET, TD]) == 3
+    assert launch.main(["c2-schedule", path, str(out), C2_NAME, "3", TARGET, TD]) == 3
     assert not out.exists()                                           # nothing to hand to create-schedule
 
 
-def test_c2s_name_and_delay_are_its_own_and_nothing_else(tmp_path):
+def test_c2_takes_the_live_target_only_for_the_stacks_own_target_and_revision(tmp_path):
+    """The partners. The same live schedule passes for the stack's Target and pinned
+    revision, and is refused for the other target or another revision; a task count
+    that is not given is 1."""
     path = write(tmp_path, "live.json", live_check())
+    assert launch.c2_live(path, TARGET, TD)["Name"] == "discharge-eval-ws7-check"
+    assert launch.main(["c2-live", path, TARGET, TD]) == 0
+    for target, definition in (("pipeline", TD), (TARGET, TD_2), ("main", TD), (TARGET, "discharge-eval-ws7")):
+        with pytest.raises(launch.Refused):
+            launch.c2_live(path, target, definition)
+    pipeline = live_check(CHECK_COMMAND[:4] + ["pipeline"] + CHECK_COMMAND[5:])
+    assert launch.c2_live(write(tmp_path, "p.json", pipeline), "pipeline", TD)
+    assert launch.c2_live(write(tmp_path, "n.json", ecs(TaskCount=None)), TARGET, TD)
+    assert launch.c2_live(write(tmp_path, "r.json", ecs(TaskDefinitionArn=TD_2)), TARGET, TD_2)
+
+
+def test_c2s_name_and_delay_are_its_own_and_nothing_else(tmp_path):
     for name, minutes in (("discharge-eval-ws7-run", "3"), ("discharge-eval-ws7-check", "3"),
                           ("discharge-eval-ws7-setup-c2-", "3"), (C2_NAME + "x", "3"), (C2_NAME, "0"),
                           (C2_NAME, "60"), ("other-" + C2_NAME, "3")):
         with pytest.raises(launch.Refused):
-            launch.c2_schedule(path, name, minutes)
-    assert launch.c2_schedule(path, C2_NAME, "3")[0]["State"] == "ENABLED"
+            c2_made(tmp_path, live_check(), name, minutes)
+    assert c2_made(tmp_path, live_check())[0]["State"] == "ENABLED"
 
 
 INSTANT = "2026-11-30T14:03:00Z"
@@ -459,6 +824,11 @@ def started(literal: str, created: str = "2026-11-30T14:03:02.250000+00:00", arn
     command = CHECK_COMMAND[:-1] + [literal]
     return dict({"taskArn": arn, "createdAt": created,
                  "overrides": {"containerOverrides": [{"name": "ws7", "command": command}]}}, **change)
+
+
+def c2_found(tmp_path, tasks, instant=INSTANT, **more):
+    reply = dict({"tasks": tasks}, **more)
+    return launch.c2_task(write(tmp_path, "t.json", reply), instant, str(len(tasks) if tasks is not None else 0))
 
 
 @pytest.mark.parametrize("literal, wrong", [
@@ -471,13 +841,14 @@ def started(literal: str, created: str = "2026-11-30T14:03:02.250000+00:00", arn
     ("2026-11-30T15:03:00Z", ["scheduled_time_is_not_the_schedules_instant"]),     # local time called UTC
     ("2026-11-30T15:03:00", ["scheduled_time_has_no_zone_or_is_not_a_time"]),      # the job would refuse this
     ("<aws.scheduler.scheduled-time>", ["scheduled_time_has_no_zone_or_is_not_a_time"]),   # not substituted
-    ("2026-11-30T14:03:00.000Z", ["scheduled_time_has_no_zone_or_is_not_a_time"])])
+    ("2026-11-30T14:03:00.000Z", ["scheduled_time_has_no_zone_or_is_not_a_time"]),
+    ("2026-13-45T14:03:00Z", ["scheduled_time_has_no_zone_or_is_not_a_time"])])
 def test_c2_compares_the_time_the_job_was_given_with_the_schedules_instant_as_instants(tmp_path, literal, wrong):
     """The proof C2 exists for. `check` never prints its scheduled time, so it is read
     from the started task's own command. It must be the schedule's instant to the
     second, and it passes whether it carries Z or +01:00. The literal is returned to be
     recorded. The job's own parser agrees about what is a time."""
-    arn, got, found = launch.c2_task(write(tmp_path, "t.json", {"tasks": [started(literal)]}), INSTANT)
+    arn, got, found = c2_found(tmp_path, [started(literal)])
     assert arn == TASK and found == wrong
     if not wrong:
         assert got == literal and wl.parse_scheduled_time(literal) == wl.parse_scheduled_time(INSTANT)
@@ -486,16 +857,71 @@ def test_c2_compares_the_time_the_job_was_given_with_the_schedules_instant_as_in
             wl.parse_scheduled_time(literal)
 
 
+@pytest.mark.parametrize("created", ["2026-11-30T14:03:00+00:00", "2026-11-30T14:03:00.425000+00:00",
+                                     "2026-11-30T14:03:00.999999+00:00", "2026-11-30T14:03:59+00:00"])
+def test_c2_passes_a_task_given_the_instant_however_soon_after_it_the_task_was_made(tmp_path, created):
+    """Round 1, finding 8. A task created 425 ms after the instant, carrying exactly the
+    schedule's time, failed: its creation time, with the fraction dropped, is the
+    instant too, and that was read as "the task's start". WHEN THE TIME GIVEN IS THE
+    INSTANT IT IS A PASS; "the task's start" is said only of a time that is not."""
+    assert c2_found(tmp_path, [started(INSTANT, created)]) == (TASK, INSTANT, [])
+    # The partner: the same task given its own creation second instead is still caught.
+    late = "2026-11-30T14:03:07.425000+00:00"
+    assert c2_found(tmp_path, [started("2026-11-30T14:03:07Z", late)])[2] == [
+        "scheduled_time_is_not_the_schedules_instant", "scheduled_time_is_the_tasks_start"]
+
+
 def test_c2_takes_exactly_one_task_made_by_the_schedule_and_no_other(tmp_path):
     ours = started("2026-11-30T14:03:00Z")
     earlier = started("2026-11-30T13:00:00Z", "2026-11-30T13:00:03+00:00", TASK_2)      # an older check task
     other = dict(started("x", arn=TASK_2), overrides={"containerOverrides": [{"command": ["python", "-c", "x"]}]})
     bare = {"taskArn": TASK_2, "createdAt": "2026-11-30T14:03:05+00:00", "overrides": {"containerOverrides": [{}]}}
     for found in ([ours], [ours, earlier], [earlier, other, ours, bare]):
-        assert launch.c2_task(write(tmp_path, "t.json", {"tasks": found}), INSTANT)[0] == TASK
+        assert c2_found(tmp_path, found)[0] == TASK
     for found in ([], [earlier], [other], [ours, started("2026-11-30T14:03:00Z", arn=TASK_2)], None):
         with pytest.raises(launch.Refused):
-            launch.c2_task(write(tmp_path, "t.json", {"tasks": found}), INSTANT)
+            c2_found(tmp_path, found)
+
+
+def test_c2_takes_no_task_made_before_the_instant_and_none_from_a_reply_that_is_not_whole(tmp_path):
+    """Round 1, finding 8. A candidate made BEFORE the instant is not the schedule's: there
+    is no allowance (it was five seconds). And every task asked about must be in the
+    reply, with no failure: a choice is never made from part of a list."""
+    for created in ("2026-11-30T14:02:59.999999+00:00", "2026-11-30T14:02:55+00:00", "2026-11-30T14:02:59Z"):
+        with pytest.raises(launch.Refused, match="not_exactly_one_task_from_the_schedule"):
+            c2_found(tmp_path, [started(INSTANT, created)])
+    # ...so a check task started by hand a second before the instant does not make it "two".
+    by_hand = started(INSTANT, "2026-11-30T14:02:59+00:00", TASK_2)
+    assert c2_found(tmp_path, [by_hand, started(INSTANT)])[0] == TASK
+    whole = write(tmp_path, "t.json", {"tasks": [started(INSTANT)], "failures": []})
+    assert launch.c2_task(whole, INSTANT, "1")[0] == TASK
+    with pytest.raises(launch.Refused, match="tasks_unreadable"):                  # two asked about, one described
+        launch.c2_task(whole, INSTANT, "2")
+    missing = {"tasks": [started(INSTANT)], "failures": [{"arn": TASK_2, "reason": "MISSING"}]}
+    with pytest.raises(launch.Refused, match="tasks_unreadable"):
+        launch.c2_task(write(tmp_path, "t.json", missing), INSTANT, "1")
+    assert launch.main(["c2-task", write(tmp_path, "t.json", missing), INSTANT, "1"]) == 3
+
+
+def lists(*arns, **more) -> dict:
+    return dict({"taskArns": list(arns)}, **more)
+
+
+def test_c2_reads_both_task_lists_whole_or_the_poll_counts_for_nothing(tmp_path):
+    """Round 1, finding 8 (the re-check's changed 4, as its class). A list-tasks reply that
+    is null, has no list, holds something that is not a task ARN, or says there is
+    more, is refused: C2 never chooses from half the list. Both lists together, each
+    ARN once."""
+    def read(running, stopped):
+        return launch.listed(write(tmp_path, "r.json", running), write(tmp_path, "s.json", stopped))
+    assert read(lists(TASK), lists()) == [TASK] and read(lists(), lists()) == []
+    assert read(lists(TASK), lists(TASK_2, TASK)) == [TASK, TASK_2]
+    for bad in (None, {}, {"taskArns": None}, "null", [], lists("not an arn"), lists(TASK, None),
+                lists(TASK, nextToken="more"), lists(TASK + " " + TASK_2)):
+        for running, stopped in ((bad, lists(TASK)), (lists(TASK), bad)):
+            with pytest.raises(launch.Refused):
+                read(running, stopped)
+            assert launch.main(["listed", write(tmp_path, "r.json", running), write(tmp_path, "s.json", stopped)]) == 3
 
 
 # ---------------------------------------------------------- whichever python3
@@ -526,6 +952,14 @@ def test_the_helper_runs_under_every_python3_this_machine_has(tmp_path):
     hist = write(tmp_path, "hist.json", history(WENT, ACTED))
     live = write(tmp_path, "live.json", live_check())
     c2 = write(tmp_path, "c2.json", {"tasks": [started("2026-11-30T15:03:00+01:00")]})
+    c2s = write(tmp_path, "c2s.json", {"tasks": [{"startedAt": "2026-11-30T14:03:02.250000+00:00"}]})
+    folder = tmp_path / "pages"
+    folder.mkdir()
+    (folder / "page-1.json").write_text(events(PASSING["b0"][:4], "f/1"))
+    (folder / "page-2.json").write_text(events(PASSING["b0"][4:]))
+    refused = write(tmp_path, "err.txt", "An error occurred (AccessDenied) when calling the X operation: no")
+    quiet = write(tmp_path, "quiet.json", alarms_reply())
+    both = write(tmp_path, "both.json", lists(TASK))
     for path, version in found:
         def run(*args):
             return subprocess.run([path, str(CHECKS / "launch.py"), *args], capture_output=True, text=True)
@@ -540,12 +974,26 @@ def test_the_helper_runs_under_every_python3_this_machine_has(tmp_path):
         assert run("stopped", tasks, IMAGE, "1").returncode == 0
         assert run("judge", str(CHECKS / "b0.expect"), log, f"target={TARGET}", f"digest={IMAGE}").returncode == 0
         assert run("alarm", hist, TOPIC, SINCE).returncode == 0
-        done = run("c2-schedule", live, str(tmp_path / "once.json"), C2_NAME, "3")
+        assert run("c2-live", live, TARGET, TD).returncode == 0
+        done = run("c2-schedule", live, str(tmp_path / "once.json"), C2_NAME, "3", TARGET, TD)
         assert done.returncode == 0 and WHEN_RE.fullmatch(done.stdout.strip()), (version, done.stderr)
         assert json.loads((tmp_path / "once.json").read_text())["Target"] == live_check()["Target"]
-        done = run("c2-task", c2, INSTANT)
+        done = run("c2-task", c2, INSTANT, "1")
         assert done.returncode == 0 and done.stdout.splitlines() == [
             TASK, "2026-11-30T15:03:00+01:00", "the_schedules_own_instant"], (version, done.stderr)
+        # The subcommands round 1's fixes added, each as a program.
+        made = run("when", "60", "3600", "any-day").stdout.strip()
+        assert run("still", made, "3600", "60").returncode in (0, 3)             # 3 on a Wednesday
+        assert run("still", "2020-01-06T10:00:00Z", "3600", "60").returncode == 3
+        assert run("ahead", "2999-01-01T00:00:00Z", "120").returncode == 0
+        assert run("ahead", "2020-01-01T00:00:00Z", "120").returncode == 1
+        assert run("started", c2s).stdout.strip() == "2026-11-30T14:03:02Z"
+        assert run("token", log).stdout.strip() == END and run("token", empty).returncode == 3
+        assert run("judge", str(CHECKS / "b0.expect"), str(folder), f"target={TARGET}", f"digest={IMAGE}"
+                   ).returncode == 0
+        assert run("code", refused).stdout.strip() == "AccessDenied"
+        assert run("quiet", quiet, *B5_ALARMS).returncode == 0 and run("quiet", quiet, "x").returncode == 3
+        assert run("listed", both, both).stdout.strip() == TASK
         assert run("nonsense").returncode == 3 and run().returncode == 3
     source = (CHECKS / "launch.py").read_text()
     assert "if sys.version_info < (3, 9):" in source and "match " not in source
@@ -573,6 +1021,17 @@ def bench(tmp_path):
     return made
 
 
+def refusing(bench, subcommand: str, status: int = 3) -> None:
+    """Put a `python3` first on the bench's PATH that is the real one for everything but
+    ONE subcommand of launch.py, which it refuses. The helper's own answer about the
+    clock (`still`, `ahead`) is tested as a function, with a clock given to it; this
+    shows what the LAUNCHER does when the helper says no. Nothing else is changed."""
+    real = shutil.which("python3", path="/usr/bin:/bin") or sys.executable
+    shim = bench.bin / "python3"
+    shim.write_text(f'#!/bin/sh\nif [ "$2" = {subcommand} ]; then exit {status}; fi\nexec {real} "$@"\n')
+    shim.chmod(0o755)
+
+
 NETWORK = f"awsvpcConfiguration={{subnets=[{SUBNET}],securityGroups=[{GROUP}],assignPublicIp=ENABLED}}"
 LEDGER_EMPTY = {"KeyCount": 0, "IsTruncated": False, "Name": BUCKET, "Prefix": "ws7/ledger/"}
 
@@ -582,9 +1041,18 @@ def listing(prefix) -> list:
             ACCOUNT, "--prefix", prefix, "--max-keys", "2", "--no-paginate", "--output", "json"]
 
 
-def stream(task: str) -> list:
+def stream(task: str, token: str | None = None) -> list:
+    """get-log-events on that task's own stream: its first page, or the page after `token`."""
     return ["logs", "get-log-events", "--region", REGION, "--log-group-name", "/discharge-eval/ws7",
-            "--log-stream-name", "ws7/ws7/" + task.rsplit("/", 1)[1], "--start-from-head", "--output", "json"]
+            "--log-stream-name", "ws7/ws7/" + task.rsplit("/", 1)[1], "--start-from-head",
+            *(["--next-token", token] if token else []), "--output", "json"]
+
+
+STARTED_AT = "2026-11-30T14:03:02.250000+00:00"       # the stand-in task's own start, by ECS's clock
+STARTED = "2026-11-30T14:03:02Z"
+PARAMETER = "/discharge-eval/ws7/expected/" + TARGET
+NO_TOPIC = ("\nAn error occurred (NotFound) when calling the GetTopicAttributes operation: "
+            "Topic does not exist\n")
 
 
 def check_rules(check: str, /, **change) -> list:
@@ -618,20 +1086,35 @@ def check_rules(check: str, /, **change) -> list:
                              "--tasks", *tasks]),
         rule("describe", "aws", ["ecs", "describe-tasks", "--region", REGION, "--cluster", "discharge-eval",
                                  "--tasks", *tasks, "--output", "json"],
-             json.dumps(stopped_reply(*[{"taskArn": t} for t in tasks]))),
+             json.dumps(stopped_reply(*[{"taskArn": t, "startedAt": STARTED_AT} for t in tasks]))),
         rule("log", "aws", stream(TASK), events(PASSING[name])),
+        rule("log_end", "aws", stream(TASK, END), events([])),        # the token comes back: the last page
         rule("log_2", "aws", stream(TASK_2), events(PASSING["b3.taken"])),
+        rule("log_2_end", "aws", stream(TASK_2, END), events([])),
+        rule("parameter", "aws", ["ssm", "get-parameter", "--region", REGION, "--name", PARAMETER, "--query",
+                                  "Parameter.Name", "--output", "text"], PARAMETER),
+        rule("no_topic", "aws", ["sns", "get-topic-attributes", "--region", REGION, "--topic-arn",
+                                 TOPIC + "-setup-no-such", "--output", "json"], "", 254, err=NO_TOPIC),
+        rule("alarms", "aws", ["cloudwatch", "describe-alarms", "--region", REGION, "--alarm-names", *B5_ALARMS_AS_LISTED,
+                               "--output", "json"], json.dumps(alarms_reply())),
         rule("head", "aws", ["s3api", "head-object", "--region", REGION, "--bucket", BUCKET,
                              "--expected-bucket-owner", ACCOUNT, "--key", ANY, "--query", "ContentType",
                              "--output", "text"], "text/markdown; charset=utf-8"),
+        # THE WINDOW IS THE TASK'S OWN START: any other --start-date is a call no test planned.
         rule("history", "aws", ["cloudwatch", "describe-alarm-history", "--region", REGION, "--alarm-name", ANY,
-                                "--start-date", ANY, "--output", "json"], json.dumps(history(
-                                    (now_text(120), WENT[1], WENT[2]), (now_text(121), ACTED[1], ACTED[2])))),
+                                "--start-date", STARTED, "--output", "json"], json.dumps(history(
+                                    ("2026-11-30T14:05:10.100000+00:00", WENT[1], WENT[2]),
+                                    ("2026-11-30T14:05:10.400000+00:00", ACTED[1], ACTED[2])))),
     ]
     assert set(change) <= {r["name"] for r in rules}, change
     for r in rules:
         r.update(change.get(r["name"], {}))
     return rules
+
+
+# The 23, in the guard's own order: the order the launcher names them in.
+B5_ALARMS_AS_LISTED = [n for n in (ROOT / "infra" / "eval" / "guard.sh").read_text().split(
+    'WS7_ALARM_NAMES="')[1].split('"')[0].split() if "Breach" in n or n.endswith(("-NoBaseline", "-SpendGuardTrips"))]
 
 
 def today() -> str:
@@ -647,13 +1130,17 @@ def args_for(check: str) -> list:
 
 
 BEFORE_THE_TASK = ["sts_account", "sts_arn", "stack", "task_definition"]
-EXTRA_READS = {"c1": ["ledger", "claim"], "c4": ["ledger", "claim"], "r": ["other_where", "other_empty"]}
-AFTER = {"b1": ["head"], "b5": ["history"] * 23, "r": ["other_empty"], "b3": ["log", "log", "log_2", "log_2"]}
+EXTRA_READS = {"c1": ["ledger", "claim"], "c4": ["ledger", "claim"], "r": ["other_where", "other_empty"],
+               "b2": ["parameter", "no_topic"], "b5": ["alarms"]}
+LOG = ["log", "log_end"]                              # every page: the first, and the one whose token repeats
+AFTER = {"b1": ["head"], "b5": ["history"] * 23, "r": ["other_empty"]}
 
 
 def is_wednesday() -> bool:
+    """Would C3 refuse to start just now? On a Wednesday (its own rule), and in the minute
+    after midnight UTC, when its back-dated time is yesterday's (its own rule too)."""
     try:
-        launch.when("60", "3600", False)
+        launch.still(launch.when("60", "3600", False), "3600", "60")
     except launch.Refused:
         return True
     return False
@@ -673,9 +1160,9 @@ def test_each_check_runs_behind_the_guard_on_the_pinned_revision_and_passes_on_i
                      stdin="C3-MAY-SPEND\n" if check == "c3" else "")
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.splitlines()[-1] == f"PASS: check {check}. Cost: one task, under one penny."
-    logs = AFTER.get(check, []) if check == "b3" else ["log"] + AFTER.get(check, [])
-    if check == "b3":
-        logs = ["log", "log_2", "log_2"]                              # the first task held it; the second did not
+    logs = LOG + AFTER.get(check, [])
+    if check == "b3":                                                 # the first task held it; the second did not
+        logs = LOG + ["log_2", "log_2_end"] * 2
     assert bench.names() == BEFORE_THE_TASK + EXTRA_READS.get(check, []) + ["run", "wait", "describe"] + logs
     sent = bench.did("aws", "ecs", "run-task")[0]["input"]
     ran = sent["containerOverrides"][0]["command"]
@@ -688,7 +1175,8 @@ def test_each_check_runs_behind_the_guard_on_the_pinned_revision_and_passes_on_i
         assert verb in ("sts get-caller-identity", "cloudformation describe-stacks", "ecs describe-task-definition",
                         "s3api list-objects-v2", "s3api get-bucket-location", "s3api head-object", "ecs run-task",
                         "ecs wait", "ecs describe-tasks", "logs get-log-events",
-                        "cloudwatch describe-alarm-history"), verb
+                        "cloudwatch describe-alarm-history", "cloudwatch describe-alarms", "ssm get-parameter",
+                        "sns get-topic-attributes"), verb
         assert call["ignores_endpoints"] == "true"                    # every call, behind the guard's setting
     assert scripts.ADDRESS not in done.stdout + done.stderr
 
@@ -817,7 +1305,7 @@ def test_c3_hands_the_task_one_time_made_once_a_margin_before_now(bench):
     ("b0", {"log": {"status": 255, "out": ""}}, "the task's log is not the pass lines"),
     ("b2", {"log": {"out": events([l.replace("kms_direct=denied", "kms_direct=ALLOWED") for l in PASSING["b2"]])}},
      "the task's log is not the pass lines"),
-    ("c3", {"log": {"out": events(PASSING["c3"][:6] + [
+    ("c3", {"log": {"out": events(PASSING["c3"][:7] + [
         f"ws7 entry mode=scheduled target={TARGET} stage=claim run={RUN_ID}"])}}, "the task's log is not the pass"),
     ("b1", {"head": {"out": "application/json\n"}}, "the .md object is not stored as Markdown"),
     ("b1", {"head": {"status": 255, "out": ""}}, "the .md object could not be read back"),
@@ -827,8 +1315,22 @@ def test_c3_hands_the_task_one_time_made_once_a_margin_before_now(bench):
      "the throwaway bucket is not empty afterwards"),
     ("b3", {"log_2": {"out": events(PASSING["b3.created"])}}, "not exactly one holder"),
     ("b3", {"log": {"out": events(PASSING["b3.taken"])}}, "not exactly one holder"),
-    ("b5", {"history": {"out": json.dumps(history((now_text(120), WENT[1], WENT[2])))}},
-     "these alarms did not go to ALARM and act on the eval topic: discharge-eval-NoBaseline")])
+    ("b5", {"history": {"out": json.dumps(history(("2026-11-30T14:05:10+00:00", WENT[1], WENT[2])))}},
+     "these alarms did not go to ALARM and act on the eval topic: discharge-eval-NoBaseline"),
+    # Round 1, finding 10: an action BEFORE the change to ALARM is an earlier attempt's.
+    ("b5", {"history": {"out": json.dumps(history(("2026-11-30T14:05:10+00:00", WENT[1], WENT[2]),
+                                                  ("2026-11-30T14:04:00+00:00", ACTED[1], ACTED[2])))}},
+     "these alarms did not go to ALARM and act on the eval topic: discharge-eval-NoBaseline"),
+    # ...and a pair from before the task's own start, though inside any window this Mac's clock gave.
+    ("b5", {"history": {"out": json.dumps(history(("2026-11-30T14:03:01+00:00", WENT[1], WENT[2]),
+                                                  ("2026-11-30T14:03:01.900000+00:00", ACTED[1], ACTED[2])))}},
+     "these alarms did not go to ALARM and act on the eval topic: discharge-eval-NoBaseline"),
+    ("b5", {"describe": {"out": json.dumps(stopped_reply({"taskArn": TASK}))}},
+     "the task's own start time could not be read"),
+    # Round 1, finding 7: the pass lines on page 1, and one more line on page 2.
+    ("b0", {"log_end": {"out": events(["Traceback (most recent call last):"])}}, "the task's log is not the pass lines"),
+    ("b0", {"log": {"out": events(PASSING["b0"], None)}}, "the task's log is not the pass lines"),   # no token
+    ("b0", {"log_end": {"status": 255, "out": ""}}, "the task's log is not the pass lines")])
 def test_a_check_fails_on_anything_but_a_clean_stop_and_its_pass_lines(bench, check, change, says):
     """PASS needs all of it. A task that did not exit 0, or ran another image; a log with
     one line wrong, one missing or one more; a probe that came back ALLOWED; a run that
@@ -844,11 +1346,21 @@ def test_a_check_fails_on_anything_but_a_clean_stop_and_its_pass_lines(bench, ch
 def test_b5_looks_at_each_of_the_23_alarms_by_name_and_never_at_run_ok(bench):
     done = bench.run("setup-check.sh", args_for("b5"), check_rules("b5"))
     assert done.returncode == 0, done.stderr
-    looked = [c["args"][c["args"].index("--alarm-name") + 1] for c in bench.did("aws", "cloudwatch")]
+    looked = [c["args"][c["args"].index("--alarm-name") + 1]
+              for c in bench.did("aws", "cloudwatch", "describe-alarm-history")]
     assert len(looked) == 23 == len(set(looked)) and "discharge-eval-RunOk" not in looked
     assert sorted(looked) == sorted(n for n in scripts.ALARM_NAMES if "Breach" in n or n.endswith(
         ("-NoBaseline", "-SpendGuardTrips")))
     assert "23 alarm emails are expected" in done.stdout
+    # Round 1, finding 10: every history is read FROM THE TASK'S OWN START, as ECS reported it,
+    # and all 23 were seen in OK, by name, before the task.
+    since = {c["args"][c["args"].index("--start-date") + 1] for c in bench.did("aws", "cloudwatch", "describe-alarm-history")}
+    assert since == {STARTED} and f"read from the task's own start, {STARTED}" in done.stdout
+    first = bench.did("aws", "cloudwatch", "describe-alarms")
+    assert len(first) == 1 and sorted(first[0]["args"][5:28]) == sorted(looked)
+    names = bench.names()
+    assert names.index("alarms") < names.index("run") < names.index("history")
+    assert "wait until all 23 are back in OK" in done.stdout
 
 
 def test_r_runs_only_against_the_authors_empty_throwaway_bucket_in_another_region(bench):
@@ -904,6 +1416,317 @@ def test_the_launchers_make_no_write_but_the_task_and_c2s_one_schedule():
     c2 = (ROOT / "infra" / "eval" / "setup-check-c2.sh").read_text()
     assert 'NAME="discharge-eval-ws7-setup-c2-$STAMP"' in c2 and "LIVE=discharge-eval-ws7-check\n" in c2
     assert c2.count("--name \"$NAME\"") == 2 and "run-task" not in c2      # it reads and deletes only its own
+    assert c2.count('--name "$LIVE"') == 1 and c2.count("--name ") == 4      # (and prints its own, once)
+
+
+# ------------------------------------------------ Codex's round 1, in the launchers
+
+CLI_SAID = (f"\nAn error occurred (AccessDenied) when calling the Invented operation: User: "
+            f"arn:aws:iam::{ACCOUNT}:user/{MARKER} is not authorized to perform: it on resource: "
+            f"arn:aws:invented:{REGION}:{ACCOUNT}:thing/{MARKER}\n")
+# Every stand-in call of setup-check.sh, and a check that makes it.
+MADE_BY = {"sts_account": "b0", "sts_arn": "b0", "stack": "b0", "task_definition": "b0", "ledger": "c1",
+           "claim": "c1", "other_where": "r", "other_empty": "r", "run": "b0", "wait": "b0", "describe": "b0",
+           "log": "b0", "log_end": "b0", "log_2": "b3", "log_2_end": "b3", "head": "b1", "history": "b5",
+           "parameter": "b2", "no_topic": "b2", "alarms": "b5"}
+SAYS_ITS_CODE = {"stack", "task_definition", "ledger", "claim", "other_where", "other_empty", "run", "describe",
+                 "head", "parameter", "no_topic", "alarms"}
+
+
+def commands(text: str) -> list:
+    """A script's commands, each on one line: no comment lines, no trailing comment, and
+    a line that ends in a backslash joined to the next."""
+    code = [re.sub(r"\s{2,}# .*$", "", line) for line in text.splitlines() if not line.lstrip().startswith("#")]
+    return [line.strip() for line in re.sub(r"\\\n\s*", " ", "\n".join(code)).splitlines() if line.strip()]
+
+
+CALLS_AWS = re.compile(r"(?:^|[\s(!])aws [a-z]")
+
+
+def test_every_aws_call_of_the_launchers_sends_its_stderr_to_a_file_in_the_work_folder():
+    """Codex's round 1, finding 1, Cowork's addition (hold (c)). The class: anything the
+    launchers print that is not a fixed label or a value that matched a pattern. The
+    AWS CLI's own error text can hold an ARN and the caller's name, and what the
+    scripts print is recorded in a pull request. Static: EVERY `aws` call in both
+    launchers sends its stderr to a file in $WORK. The guard's own calls are in
+    guard.sh, so the guard is called with both its streams kept from the terminal."""
+    assert CALLS_AWS.search("if ! aws sts get-caller-identity; then") and CALLS_AWS.search("X=$(aws s3api x)")
+    assert not CALLS_AWS.search('why() { py code "$ERR"; }')             # the controls for the detector
+    assert not CALLS_AWS.search('stop "the laws of the stack could not be read"')
+    for name, calls in (("setup-check.sh", 16), ("setup-check-c2.sh", 13)):
+        text = (ROOT / "infra" / "eval" / name).read_text()
+        found = [line for line in commands(text) if CALLS_AWS.search(line)]
+        printed = [line for line in found if line.startswith("echo ")]
+        made = [line for line in found if line not in printed]
+        assert len(made) == calls, (name, len(made))
+        for line in made:
+            assert re.search(r'2>"\$(ERR|WORK/[a-z]+\.txt)"', line), (name, line)
+            assert "2>&1" not in line and "2>/dev/null" not in line, (name, line)
+        assert text.count('ERR="$WORK/aws-stderr.txt"\n') == 1
+        assert 'if ! ws7_guard "$ACCOUNT" >/dev/null 2>"$WORK/guard.txt"; then' in text
+        assert text.count("ws7_guard \"$ACCOUNT\"") == 1
+        # Those files are never shown: the helper reads a code out of one, and the guard's is
+        # searched for the guard's own fixed sentences, by a pattern.
+        shows = re.compile(r"(?:^|[\s|;(])(?:cat|tail|head|sed|awk|more|less) ")
+        assert shows.search('cat "$WORK/judged.txt"') and not shows.search("--start-from-head --output json")
+        for line in commands(text):
+            if "$ERR" in line or "gone.txt" in line or "delete.txt" in line or "guard.txt" in line:
+                assert not shows.search(line), (name, line)
+        assert text.count('grep -E "^STOP: [A-Za-z0-9 .,_\'-]{1,200}\\$" "$WORK/guard.txt" >&2') == 1
+        assert 'why() {' in text and 'py code "$ERR"' in text
+
+
+@pytest.mark.parametrize("name", sorted(MADE_BY))
+def test_no_text_of_the_aws_clis_reaches_the_terminal_from_any_call_of_a_check(bench, name):
+    """Finding 1, run. Each call of setup-check.sh in turn fails, saying an ARN and a
+    name (an invented marker) on its stderr; and then succeeds while saying the same
+    (a warning). The marker is in nothing the script prints. Where the script names
+    the reason for a STOP it gives the error's CODE, which has a code's shape."""
+    check = MADE_BY[name]
+    if check == "c3" and is_wednesday():
+        pytest.skip("C3 refuses to start on a Wednesday (its own rule)")
+    assert set(MADE_BY) == {r["name"] for r in check_rules("b0")}
+    done = bench.run("setup-check.sh", args_for(check),
+                     check_rules(check, **{name: {"status": 254, "out": "", "err": CLI_SAID}}))
+    said = done.stdout + done.stderr
+    assert done.returncode == 1 and MARKER not in said and "An error occurred" not in said, said
+    assert "PASS: check" not in said and "is not authorized" not in said
+    assert ("[error code: AccessDenied]" in said) is (name in SAYS_ITS_CODE), (name, said)
+    done = bench.run("setup-check.sh", args_for(check), check_rules(check, **{name: {"err": CLI_SAID}}))
+    said = done.stdout + done.stderr
+    assert MARKER not in said and "An error occurred" not in said, said
+    assert done.returncode == (1 if name == "no_topic" else 0), said      # (that one is judged by its code)
+
+
+def test_the_guards_line_which_names_the_caller_is_not_printed_by_a_check(bench):
+    """The same class: the guard's own line ends in the caller's ARN, which holds the IAM
+    user's name. THE CONTROL: the guard, run by itself against the same stand-ins,
+    prints the marker. The launchers print the account and the region themselves."""
+    named = {"sts_arn": {"out": f"arn:aws:iam::{ACCOUNT}:user/{MARKER}\n"}}
+    show = bench.repo / "infra" / "eval" / "show-guard.sh"
+    show.write_text('. "$(dirname "$0")/guard.sh"\nws7_guard "$1"\n')
+    done = bench.run("show-guard.sh", [ACCOUNT], check_rules("b0", **named))
+    assert done.returncode == 0 and f"user/{MARKER}" in done.stdout              # the control
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0", **named))
+    assert done.returncode == 0 and MARKER not in done.stdout + done.stderr
+    assert done.stdout.splitlines()[0] == f"guard: account {ACCOUNT}, region {REGION}"
+    done = run_c2(bench, "C2\n", **named)
+    assert done.returncode == 0 and MARKER not in done.stdout + done.stderr
+    assert done.stdout.splitlines()[0] == f"guard: account {ACCOUNT}, region {REGION}"
+    # The guard's own STOP is still shown, when it is one of its fixed sentences.
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0", sts_account={"out": "999999999999\n"}))
+    assert "STOP: these credentials are for another account, not the one you named. Nothing was done." in done.stderr
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0"), env={"AWS_REGION": "us-east-1"})
+    assert "STOP: this shell is set for region us-east-1. The eval stack is in eu-west-2 only." in done.stderr
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0"), env={"AWS_REGION": MARKER + " $(x)"})
+    assert done.returncode == 1 and MARKER not in done.stderr and not bench.calls
+
+
+def test_a_line_of_the_log_that_is_not_its_pass_line_is_not_printed_by_a_check(bench):
+    """Finding 1, through the launcher: the marker a task printed is in nothing the script
+    prints; the line is named by its number and a fixed reason; and the stream's name
+    is printed once, to read it by in the console."""
+    log = PASSING["b0"][:2] + [f"ws7-setup b0 tmp={MARKER}"] + PASSING["b0"][3:] + [f"Traceback {MARKER}"]
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0", log={"out": events(log)}))
+    said = done.stdout + done.stderr
+    assert done.returncode == 1 and MARKER not in said
+    assert "  line 3: not_its_pass_line\n" in done.stdout and "  line 10: extra_line\n" in done.stdout
+    assert done.stdout.count("  ok        ") == len(PASSING["b0"]) - 1
+    assert done.stdout.count(f"stream ws7/ws7/{'a' * 32} of log group /discharge-eval/ws7") == 1
+    done = run_c2(bench, "C2\n", log={"out": events([PASSING["c2"][0], MARKER])})
+    said = done.stdout + done.stderr
+    assert done.returncode == 1 and MARKER not in said and "  line 2: not_its_pass_line\n" in done.stdout
+    assert done.stdout.count(f"stream ws7/ws7/{'a' * 32} of log group /discharge-eval/ws7") == 1
+
+
+C2_MADE_BY = ["stack", "ledger", "live", "claim", "create", "list_running", "list_stopped", "wait", "describe",
+              "log", "log_end", "gone", "delete"]
+THERE = {"status": 0, "out": "discharge-eval-ws7-setup-c2-x\n", "err": ""}
+
+
+@pytest.mark.parametrize("name", C2_MADE_BY)
+def test_no_text_of_the_aws_clis_reaches_the_terminal_from_any_call_of_c2(bench, name):
+    assert set(C2_MADE_BY) | {"sts_account", "sts_arn"} == {r["name"] for r in c2_rules()}
+    change = {name: {"status": 254, "out": "", "err": CLI_SAID}}
+    if name == "delete":                                              # it is called only when the schedule is there
+        change["gone"] = THERE
+    done = run_c2(bench, "C2\n", **change)
+    said = done.stdout + done.stderr
+    assert done.returncode == 1 and MARKER not in said and "An error occurred" not in said, said
+    assert "is not authorized" not in said and "PASS: check c2" not in said
+    assert ("[error code: AccessDenied]" in said) is (name in ("stack", "ledger", "live", "claim", "create")), said
+    if name != "gone":
+        done = run_c2(bench, "C2\n", **{name: {"err": CLI_SAID}}, **({"gone": THERE} if name == "delete" else {}))
+        assert MARKER not in done.stdout + done.stderr
+
+
+def printed_commands(text: str) -> list:
+    return [line for line in text.splitlines() if re.search(r"\baws [a-z]", line)]
+
+
+BY_HAND = re.compile(r"  ws7_guard \$\{ACCOUNT\} && aws scheduler delete-schedule --region eu-west-2 "
+                     r"--group-name discharge-eval --name discharge-eval-ws7-setup-c2-[0-9]{8}T[0-9]{6}Z")
+
+
+def test_every_aws_command_a_launcher_prints_for_the_author_starts_with_the_guard(bench, tmp_path):
+    """Codex's round 1, finding 2 (hold (h)). The class: any AWS command the scripts print,
+    or the runbook gives, for the author to run by hand without the guard first. C2
+    prints its delete-schedule command in two places; both are the one guarded line,
+    with `${ACCOUNT}` left as it stands, braced, as the runbook prints the unsubscribe.
+    Static, over both launchers; then the lines as they are printed; then one of them
+    at an interactive prompt, where it reaches the guard and not `aws`."""
+    for name in ("setup-check.sh", "setup-check-c2.sh"):
+        text = (ROOT / "infra" / "eval" / name).read_text()
+        shown = [line for line in commands(text) if line.startswith(("echo ", "printf ")) and CALLS_AWS.search(line)]
+        assert len(shown) == (1 if name == "setup-check-c2.sh" else 0), (name, shown)
+        for line in shown:
+            assert line.startswith('echo "  ws7_guard \\${ACCOUNT} && aws scheduler delete-schedule '), line
+    done = run_c2(bench, "C2\n")
+    assert done.returncode == 0
+    lines = printed_commands(done.stdout + done.stderr)
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    assert len(lines) == 1 and BY_HAND.fullmatch(lines[0]) and lines[0].endswith("--name " + made), lines
+    # The clean-up's own line, when its delete fails: the same guarded command, on stderr.
+    done = run_c2(bench, "C2\n", gone=THERE, delete={"status": 254, "out": "", "err": CLI_SAID})
+    assert done.returncode == 1
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    again = printed_commands(done.stderr)
+    assert len(again) == 1 and BY_HAND.fullmatch(again[0]) and again[0].endswith("--name " + made), done.stderr
+    assert f"the clean-up: THE ONE-OFF SCHEDULE {made} MAY STILL EXIST. Delete it:" in done.stderr
+    prompt = scripts.Prompt(tmp_path)
+    if prompt.zsh is None:
+        pytest.skip("zsh is not installed here; the printed command is for the author's Mac")
+    pasted = prompt.paste(lines[0] + "\n")
+    assert "GUARD-CALLED 000000000000" in pasted.stdout and "TOOL-CALLED" not in pasted.stdout
+    bare = prompt.paste(lines[0].replace("ws7_guard ${ACCOUNT} && ", "") + "\n")     # the control: as it was
+    assert "TOOL-CALLED aws" in bare.stdout and "GUARD-CALLED" not in bare.stdout
+
+
+@pytest.mark.parametrize("found, deleted, says", [
+    # get-schedule says it is there: AWS made it, although the create reported an error.
+    ({"gone": THERE}, True, "was deleted by this script"),
+    # get-schedule could not say (any answer but ResourceNotFoundException): deleted all the same.
+    ({"gone": {"status": 254, "out": "", "err": CLI_SAID}}, True, "was deleted by this script"),
+    ({"gone": {"status": 255, "out": "", "err": ""}}, True, "was deleted by this script"),
+    ({"gone": THERE, "delete": {"status": 254, "out": "", "err": (
+        "\nAn error occurred (ResourceNotFoundException) when calling the DeleteSchedule operation: no\n")}},
+     True, "is not there (delete-schedule answered ResourceNotFoundException)"),
+    ({"gone": THERE, "delete": {"status": 254, "out": "", "err": CLI_SAID}}, True, "MAY STILL EXIST. Delete it:"),
+    # The partner: get-schedule answers ResourceNotFoundException. Nothing to delete, and it says so.
+    ({}, False, "is not there (get-schedule answered ResourceNotFoundException)")])
+def test_c2_looks_for_its_schedule_by_name_when_the_create_reported_an_error(bench, found, deleted, says):
+    """Codex's round 1, finding 3 (holds (a) and (g): "deleted on any end"). The class: a
+    create whose outcome is unknown, treated as not made. create-schedule can report
+    an error after AWS made the schedule; it would then fire, run `check` and send an
+    email. From just before the create the schedule is POSSIBLY MADE whatever the CLI
+    returns: the clean-up looks for it by its own name, deletes it unless get-schedule
+    answers ResourceNotFoundException, and says what it found."""
+    done = run_c2(bench, "C2\n", create={"status": 254, "err": CLI_SAID}, **found)
+    assert done.returncode == 1 and "PASS" not in done.stdout
+    assert "STOP: the one-off schedule could not be made, as far as this script was told. IT MAY EXIST ALL THE SAME" \
+        in done.stderr
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    looked = bench.did("aws", "scheduler", "get-schedule")[-1]["args"]
+    assert looked[looked.index("--name") + 1] == made                  # by its own name
+    gone = bench.did("aws", "scheduler", "delete-schedule")
+    assert len(gone) == (1 if deleted else 0)
+    if deleted:
+        assert gone[0]["args"][gone[0]["args"].index("--name") + 1] == made
+    assert f"the clean-up: the one-off schedule {made} {says}" in done.stderr \
+        or f"the clean-up: THE ONE-OFF SCHEDULE {made} {says}" in done.stderr, done.stderr
+    assert not bench.did("aws", "ecs") and MARKER not in done.stdout + done.stderr
+    script = (ROOT / "infra" / "eval" / "setup-check-c2.sh").read_text()
+    # MAYBE is set before the create, and set back in ONE place: after the schedule is seen gone.
+    assert script.count("MAYBE=1\n") == 1 and script.count("MAYBE=0") == 2 and "MADE=" not in script
+    assert script.index("MAYBE=1\n") < script.index("aws scheduler create-schedule") < script.index("  MAYBE=0\n")
+    assert script.index("if gone; then\n  MAYBE=0\n") > script.index("aws scheduler create-schedule")
+
+
+def test_c2_makes_its_instant_after_the_typed_word_and_nothing_unless_it_is_two_minutes_ahead(bench):
+    """Finding 3, the second half (Cowork's note at the push, and Codex's gap). The class:
+    a time checked once and used after a wait. The instant was made BEFORE the prompt,
+    so a slow answer could leave it in the past when the schedule was made. Now it is
+    made after the typed C2 (the claim-day listing, which needs it, comes after too);
+    and just before create-schedule the script stops, with nothing made, unless the
+    instant is still at least two minutes ahead."""
+    script = (ROOT / "infra" / "eval" / "setup-check-c2.sh").read_text()
+    order = [script.index(mark) for mark in ("IFS= read -r answer", 'INSTANT=$(py c2-schedule', 'DAY=$(py later "$INSTANT"',
+                                             'py ahead "$INSTANT" 120', "MAYBE=1\n",
+                                             "aws scheduler create-schedule")]
+    assert order == sorted(order) and script.count("py c2-schedule") == 1 and script.count("date -u") == 1
+    # Not typed: no instant was made, so nothing that needs one was asked.
+    done = bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="no\n")
+    assert done.returncode == 1 and bench.names() == ["sts_account", "sts_arn", "stack", "ledger", "live"]
+    assert "once, at " not in done.stdout and "between 3 and 4 minutes after you type C2" in done.stdout
+    # Typed: the instant is three to four minutes after that moment.
+    before = datetime.now(timezone.utc)
+    done = run_c2(bench, "C2\n")
+    assert done.returncode == 0, done.stderr
+    instant = launch.parsed(scripts.one_line(done.stdout, "check c2: the schedule's instant is").split()[-1])
+    assert timedelta(minutes=3) < instant - before <= timedelta(minutes=4, seconds=RUN_SECONDS)
+    # THE CONTROL IS THE HELPER'S OWN ANSWER (tested with a clock, above); here it says no.
+    refusing(bench, "ahead", 1)
+    done = bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="C2\n")
+    assert done.returncode == 1
+    assert "STOP: the schedule's instant is no longer at least two minutes ahead. Nothing was made." in done.stderr
+    assert bench.names() == ["sts_account", "sts_arn", "stack", "ledger", "live", "claim"]      # no create, no clean-up
+    assert "the clean-up" not in done.stderr
+
+
+def test_c3_stops_after_the_typed_words_if_its_time_no_longer_holds(bench):
+    """Codex's round 1, finding 5, through the launcher. After C3-MAY-SPEND is typed the
+    helper is asked again about the one time (a function, tested with a clock, above).
+    When it refuses, nothing is started. The partner is every passing C3 run."""
+    if is_wednesday():
+        pytest.skip("C3 refuses to start on a Wednesday (its own rule)")
+    refusing(bench, "still")
+    done = bench.run("setup-check.sh", args_for("c3"), check_rules("c3"), stdin="C3-MAY-SPEND\n")
+    assert done.returncode == 1 and not bench.did("aws", "ecs", "run-task")
+    assert "has become a Wednesday (in UTC or in London), or another UTC day, or the time has grown too old" \
+        in done.stderr and "Nothing was started. Run C3 again." in done.stderr
+    assert "Type C3-MAY-SPEND to start it: " in done.stdout               # it was asked, and answered, first
+
+
+@pytest.mark.parametrize("change, says", [
+    ({"parameter": {"status": 254, "out": "", "err": (
+        "\nAn error occurred (ParameterNotFound) when calling the GetParameter operation: \n")}},
+     "could not be shown to exist. The probe changes nothing only if it does. Nothing was started. "
+     "[error code: ParameterNotFound]"),
+    ({"parameter": {"out": "/discharge-eval/ws7/expected/pipeline\n"}}, "could not be shown to exist"),
+    ({"parameter": {"out": "None\n"}}, "could not be shown to exist"),
+    ({"parameter": {"out": ""}}, "could not be shown to exist"),
+    # THE TOPIC MUST BE SHOWN NOT TO EXIST: by the one answer that says so.
+    ({"no_topic": {"status": 0, "out": "{}\n", "err": ""}}, "the topic B2's publish probe is aimed at exists"),
+    ({"no_topic": {"status": 254, "out": "", "err": (
+        "\nAn error occurred (AuthorizationError) when calling the GetTopicAttributes operation: no\n")}},
+     "could not be shown not to exist. Nothing was started. [error code: AuthorizationError]"),
+    ({"no_topic": {"status": 255, "out": "", "err": "Could not connect to the endpoint URL\n"}},
+     "could not be shown not to exist. Nothing was started. [error code: none]")])
+def test_b2_is_not_started_unless_the_state_its_probes_rest_on_was_seen(bench, change, says):
+    """Codex's round 1, finding 9 (the 26 Nov ruling: every "cannot" changes nothing if the
+    permission wrongly exists). The class: a probe whose no-change rests on state
+    nobody checked. The parameter write may not overwrite, so it changes nothing only
+    if the parameter EXISTS; the publish goes to a topic that does not exist, so it
+    changes nothing only if the topic DOES NOT. The launcher sees both, behind the
+    guard, before the task, or starts nothing. The partner is the passing B2 run."""
+    done = bench.run("setup-check.sh", args_for("b2"), check_rules("b2", **change))
+    assert done.returncode == 1 and says in done.stderr, done.stderr
+    assert not bench.did("aws", "ecs", "run-task")
+    assert bench.names()[:2] == ["sts_account", "sts_arn"]                # behind the guard
+
+
+@pytest.mark.parametrize("alarms, says", [
+    (alarms_reply(**{"discharge-eval-NoBaseline": "ALARM"}), "not every one of the 23 alarms B5 looks at is in OK"),
+    (alarms_reply(**{"discharge-eval-BreachRunKind1": "INSUFFICIENT_DATA"}), "not every one of the 23 alarms"),
+    ({"MetricAlarms": alarms_reply()["MetricAlarms"][:22]}, "or they could not be judged"),
+    ({"status": 255}, "the 23 alarms could not be read. Nothing was started.")])
+def test_b5_is_not_started_while_one_of_its_alarms_is_not_in_ok(bench, alarms, says):
+    """Finding 10, Cowork's addition, through the launcher: before the task, all 23 in OK,
+    or nothing is started. A retry of B5 waits for that."""
+    change = alarms if "status" in alarms else {"out": json.dumps(alarms)}
+    done = bench.run("setup-check.sh", args_for("b5"), check_rules("b5", alarms=dict({"out": ""}, **change)))
+    assert done.returncode == 1 and says in done.stderr and "Nothing was started." in done.stderr
+    assert not bench.did("aws", "ecs", "run-task") and not bench.did("aws", "cloudwatch", "describe-alarm-history")
 
 
 # --------------------------------------------------------------------- C2, run
@@ -911,7 +1734,8 @@ def test_the_launchers_make_no_write_but_the_task_and_c2s_one_schedule():
 def c2_rules(**change) -> list:
     once = ["scheduler", "get-schedule", "--region", REGION, "--group-name", "discharge-eval", "--name", ANY,
             "--query", "Name", "--output", "text"]
-    made_at = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=3)
+    # As the script makes it: the first whole minute MORE than three minutes ahead.
+    made_at = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=4)
     instant = made_at.strftime("%Y-%m-%dT%H:%M:%SZ")
     task = started(instant, (made_at + timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))
     rules = [dict(r) for r in scripts.GUARD_RULES] + [
@@ -935,6 +1759,7 @@ def c2_rules(**change) -> list:
                                  "--tasks", TASK, "--output", "json"],
              json.dumps({"tasks": [dict(stopped_reply({"taskArn": TASK})["tasks"][0], **task)]})),
         rule("log", "aws", stream(TASK), events(PASSING["c2"])),
+        rule("log_end", "aws", stream(TASK, END), events([])),
         rule("gone", "aws", once, "", 254, err="An error occurred (ResourceNotFoundException) when calling "
                                               "the GetSchedule operation: Schedule does not exist.\n"),
         rule("delete", "aws", ["scheduler", "delete-schedule", "--region", REGION, "--group-name",
@@ -947,6 +1772,7 @@ def c2_rules(**change) -> list:
 
 
 C2 = ["--account", ACCOUNT]
+RUN_SECONDS = 60                                     # far more than a run against the stand-ins takes
 
 
 def run_c2(bench, stdin: str, how=None, **change):
@@ -959,6 +1785,8 @@ def run_c2(bench, stdin: str, how=None, **change):
     for _ in range(4):
         rules = c2_rules(**change)
         described = next(r for r in rules if r["name"] == "describe")
+        if not described["out"].strip():                              # a test made that read fail: no time to compare
+            return bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
         task = json.loads(described["out"])["tasks"][0]
         command = task["overrides"]["containerOverrides"][0]["command"]
         planned = command[-1]
@@ -971,9 +1799,14 @@ def run_c2(bench, stdin: str, how=None, **change):
         done = bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
         printed = [line.split()[-1] for line in done.stdout.splitlines()
                    if line.startswith("check c2: the schedule's instant is")]
+        # A machine that slept between the typed word and the create (seen on the author's Mac,
+        # on battery, 30 Nov 2026) is stopped by the script's own two-minute rule. That is the
+        # script being right, and it says nothing about what this run was testing: run it again.
+        if "no longer at least two minutes ahead" in done.stderr:
+            continue
         if not printed or printed[0] == planned:
             return done
-    raise AssertionError("four runs in a row straddled a minute")
+    raise AssertionError("four runs in a row straddled a minute, or were paused past the two-minute rule")
 
 
 def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_from_the_task(bench):
@@ -984,12 +1817,15 @@ def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_fro
     done = run_c2(bench, "C2\n")
     assert done.returncode == 0, done.stdout + done.stderr
     names = bench.names()
-    assert names[:7] == ["sts_account", "sts_arn", "stack", "ledger", "live", "claim", "create"]
+    assert names == ["sts_account", "sts_arn", "stack", "ledger", "live", "claim", "create", "list_running",
+                     "list_stopped", "describe", "wait", "describe", "log", "log_end", "gone", "gone"]
     assert names.count("create") == 1 and "delete" not in names and names[-1] == "gone"
     made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]
     assert made["Target"] == live_check()["Target"]
     assert sorted(made) == sorted(["Name", "GroupName", "ScheduleExpression", "ScheduleExpressionTimezone",
-                                   "FlexibleTimeWindow", "ActionAfterCompletion", "State", "Target"])
+                                   "FlexibleTimeWindow", "ActionAfterCompletion", "State", "Target", "Description"])
+    assert {k: v for k, v in made.items() if k not in launch.C2_OWN} == {
+        k: v for k, v in live_check().items() if k not in launch.C2_OWN + launch.C2_READ_ONLY}
     assert made["Name"].startswith("discharge-eval-ws7-setup-c2-") and made["State"] == "ENABLED"
     assert made["ActionAfterCompletion"] == "DELETE" and made["ScheduleExpressionTimezone"] == "Europe/Paris"
     assert re.fullmatch(r"at\([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00\)", made["ScheduleExpression"])
@@ -1018,6 +1854,18 @@ def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_fro
     ({"live": {"out": json.dumps(live_check(["python", "evals/ws7_entry.py", "scheduled", "--target", TARGET,
                                              "--scheduled-time", "<aws.scheduler.scheduled-time>"]))}}, "C2\n",
      "the live check schedule's target is not the stack's check command"),
+    # Round 1, finding 4: each has the check command's two ends, and is not the stack's target.
+    ({"live": {"out": json.dumps(NOT_THE_STACKS["another target"])}}, "C2\n",
+     "the live check schedule's target is not the stack's check command"),
+    ({"live": {"out": json.dumps(NOT_THE_STACKS["another revision"])}}, "C2\n",
+     "the live check schedule's target is not the stack's check command"),
+    ({"live": {"out": json.dumps(NOT_THE_STACKS["an environment too"])}}, "C2\n",
+     "the live check schedule's target is not the stack's check command"),
+    ({"live": {"out": json.dumps(NOT_THE_STACKS["a start date"])}}, "C2\n", "the schedule is not as the stack makes it"),
+    ({"live": {"out": json.dumps(NOT_THE_STACKS["a flexible window"])}}, "C2\n",
+     "the schedule is not as the stack makes it"),
+    ({"stack": {"out": json.dumps(stack_reply(TaskDefinitionArn=TD_2))}}, "C2\n",
+     "on the revision the stack pins"),
     ({"sts_account": {"out": "999999999999\n"}}, "C2\n", "the identity and region check failed")])
 def test_c2_makes_no_schedule_unless_everything_before_it_holds(bench, change, typed, says):
     done = bench.run("setup-check-c2.sh", C2, c2_rules(**change), stdin=typed)
@@ -1035,7 +1883,16 @@ def test_c2_makes_no_schedule_unless_everything_before_it_holds(bench, change, t
     # It did not delete itself: said, and deleted as the script ends.
     ({"gone": {"status": 0, "out": "discharge-eval-ws7-setup-c2-x\n", "err": ""}},
      "the one-off schedule is still there", True),
-    ({"create": {"status": 255}}, "the one-off schedule could not be made", False)])
+    # create-schedule reported an error, and the schedule is not there: looked for, and said.
+    ({"create": {"status": 255}}, "is not there (get-schedule answered ResourceNotFoundException)", False),
+    # Round 1, finding 8: one of the two lists could not be read, or was not a whole list, on
+    # every poll. The other list holds the task; it is never chosen from half of what there is.
+    ({"list_stopped": {"status": 255, "out": ""}}, "no task from the one-off schedule was seen", False),
+    ({"list_stopped": {"out": "null\n"}}, "no task from the one-off schedule was seen", False),
+    ({"list_running": {"out": json.dumps({"taskArns": [TASK], "nextToken": "more"})}},
+     "no task from the one-off schedule was seen", False),
+    ({"log_end": {"out": events(["one line more, on the second page"])}},
+     "the task's log is not the pass lines of checks/c2.expect", False)])
 def test_c2_fails_on_a_time_that_is_not_the_schedules_and_never_leaves_its_schedule_behind(bench, change, says,
                                                                                          deleted):
     how = change.pop("describe", None) if isinstance(change.get("describe"), str) else None
@@ -1046,6 +1903,9 @@ def test_c2_fails_on_a_time_that_is_not_the_schedules_and_never_leaves_its_sched
     if deleted:
         gone = bench.did("aws", "scheduler", "delete-schedule")[0]["args"]
         assert gone[gone.index("--name") + 1].startswith("discharge-eval-ws7-setup-c2-")
+    if "no task from" in says:                                         # a half-read list is never chosen from
+        assert not bench.did("aws", "ecs", "describe-tasks") and not bench.did("aws", "ecs", "wait")
+        assert len(bench.did("aws", "ecs", "list-tasks")) >= 40
 
 
 def test_c2_deletes_its_schedule_if_the_script_is_stopped_before_it_fires(bench):
@@ -1217,14 +2077,17 @@ def test_b1_makes_each_conditional_write_through_the_images_own_store_under_setu
     assert lines[0] == "ws7-setup b1 create=exists" and _judge("b1", lines)[0] == 1
 
 
-def b2_world(task, allowed: str | None = None, messages: bool = True):
+def b2_world(task, allowed: str | None = None, messages: bool = True, answers: dict | None = None):
     """Stand-ins for B2: every probe DENIED as AWS would, or one of them wrongly allowed,
-    answered as the no-change form of the call answers when the permission exists."""
+    answered as the no-change form of the call answers when the permission exists.
+    `answers` gives a probe another answer by its name."""
     import boto3
     made = "ws7/setup/20261130T140000Z-b1/a.json"
     denied, auth = refuse("AccessDenied", 403), refuse("AuthorizationError", 403)
 
     def answer(name, wrongly):
+        if name in (answers or {}):
+            return answers[name]
         return wrongly if allowed == name else (auth if name == "sns_other" else (
             refuse("AccessDeniedException", 400) if name in ("ssm_put", "ssm_other", "kms_direct") else denied))
 
@@ -1297,14 +2160,58 @@ def test_b2_fails_by_name_when_one_permission_wrongly_exists(task, capsys, monke
     assert _judge("b2", lines)[0] == 1 and SENTINEL not in "".join(lines)
 
 
-def test_b2_needs_the_object_b1_made_and_says_other_for_an_answer_it_does_not_know(task, capsys, monkeypatch):
+def test_b2_makes_no_probe_at_all_when_the_object_b1_made_is_missing(task, capsys, monkeypatch):
+    """Codex's round 1, finding 9. B2 used to say MISSING and carry on: its delete was then
+    aimed at nothing, and the rest of the probes ran on a check that could not pass.
+    Now it stops there: ONE listing, and no other call to any service."""
     s3, kms, boto3 = b2_world(task)
     monkeypatch.setattr(boto3, "client", lambda service, **kw: kms)
     status, lines = run_check("b2", ["another-nonce", TARGET, KEY], capsys, monkeypatch)
-    assert lines[0] == "ws7-setup b2 b1_object=MISSING" and _judge("b2", lines)[0] == 1
-    task.clients["sns"] = Stand(publish=refuse("Throttling " + SENTINEL, 400))
+    assert status == 1 and lines == ["ws7-setup b2 b1_object=MISSING", "ws7-setup b2 result=failed_at_b1"]
+    assert _judge("b2", lines)[0] == 1
+    assert [name for name, _kw in s3.calls] == ["list_objects_v2"] and kms.calls == []
+    assert all(client.calls == [] for name, client in task.clients.items() if name != "s3")
+    # The partner: with the object there, every probe is made (the passing run, above).
     status, lines = run_check("b2", B2_ARGS, capsys, monkeypatch)
-    assert "ws7-setup b2 sns_other=other" in lines and SENTINEL not in "".join(lines)
+    assert status == 0 and len(s3.calls) > 5 and len(kms.calls) == 1
+
+
+NOT_A_DENIAL = [("SignatureDoesNotMatch", 403), ("InvalidClientTokenId", 403), ("ExpiredToken", 403),
+                ("RequestTimeTooSkewed", 403), ("InvalidAccessKeyId", 403), ("Forbidden", 403), (None, 403),
+                ("Throttling", 400), ("ServiceUnavailable", 503)]
+
+
+@pytest.mark.parametrize("probe", B2_PROBES)
+def test_b2_reads_a_denial_from_an_explicit_code_and_never_from_a_403(task, capsys, monkeypatch, probe):
+    """Codex's round 1, finding 9. The class: a denial read from a status instead of a
+    code. Any 403 counted as denied, a signing failure included: a role whose
+    requests were all refused for a bad signature would have PASSED B2. A denial is
+    one of three codes (AccessDenied, AccessDeniedException, AuthorizationError);
+    every other refusal, a 403 with another code included, is `other`, a FAIL. Each
+    probe in turn, each answer in turn; the store's two wrong-owner probes too."""
+    for code, status_code in NOT_A_DENIAL:
+        _s3, kms, boto3 = b2_world(task, answers={probe: refuse(code, status_code)})
+        monkeypatch.setattr(boto3, "client", lambda service, **kw: kms)
+        status, lines = run_check("b2", B2_ARGS, capsys, monkeypatch)
+        at = 1 + B2_PROBES.index(probe)
+        said = lines[at].split("=")[1]
+        assert lines[at].startswith(f"ws7-setup b2 {probe}=") and said != PASSING["b2"][at].split("=")[1]
+        if status_code == 403:
+            assert said == "other", (probe, code, lines[at])           # EVERY 403 that is not one of the three
+        else:                 # (a status a probe names as its no-change answer reads ALLOWED: a FAIL as well)
+            assert said in ("other", "ALLOWED", "AMBIGUOUS"), (probe, code, lines[at])
+        assert [l for i, l in enumerate(lines) if i != at] == [l for i, l in enumerate(PASSING["b2"]) if i != at]
+        assert _judge("b2", lines)[0] == 1 and SENTINEL not in "".join(lines)
+    # The partners: each of the three codes is a denial, whatever its status.
+    for code, status_code in (("AccessDenied", 403), ("AccessDeniedException", 400), ("AuthorizationError", 403),
+                              ("AccessDenied", 400)):
+        _s3, kms, boto3 = b2_world(task, answers={probe: refuse(code, status_code)})
+        monkeypatch.setattr(boto3, "client", lambda service, **kw: kms)
+        status, lines = run_check("b2", B2_ARGS, capsys, monkeypatch)
+        assert (status, lines) == (0, PASSING["b2"]), (probe, code)
+    text = code_of(CHECKS / "b2.py")
+    assert "status == 403" not in text and "if code in DENIED:" in text
+    assert 'DENIED = ("AccessDenied", "AccessDeniedException", "AuthorizationError")' in text
 
 
 def test_b3_two_holders_of_one_key_one_creates_and_one_finds_it_taken(task, s3, capsys, monkeypatch):
@@ -1444,7 +2351,7 @@ def test_c3_gives_one_time_unchanged_to_the_seed_the_second_claim_and_the_entryp
     seen = watch(monkeypatch)
     status, lines = run_check("c3", [TARGET, when], capsys, monkeypatch)
     assert status == 0, lines
-    assert lines == PASSING["c3"][:4] + PASSING["c3"][-2:]             # the job's own lines are the stand-in's
+    assert lines == PASSING["c3"][:5] + PASSING["c3"][-2:]             # the job's own lines are the stand-in's
     assert [kw["scheduled_time"] for kw in seen["claims"]] == [when, when]
     assert seen["entry"] == [["scheduled", "--target", TARGET, "--scheduled-time", when]]
     assert all(kw["scheduled_time"] is seen["entry"][0][4] for kw in seen["claims"])   # the same object, even
@@ -1518,6 +2425,34 @@ def test_c3_never_calls_the_entrypoint_unless_the_claim_is_listed_and_the_second
     assert status == 1 and lines[-1] == last, lines
     assert seen["entry"] == [] and not any(line.startswith("ws7-setup c3 exit=") for line in lines)
     assert _judge("c3", lines)[0] in (1, 2) and _judge("c3", lines)[0] != 0
+
+
+@pytest.mark.parametrize("later, called", [(0, True), (3400, True), (3470, True), (3481, False), (3600, False),
+                                           (86400, False)])
+def test_c3_does_not_call_the_entrypoint_once_its_time_is_too_old_to_start_in(task, s3, capsys, monkeypatch,
+                                                                             later, called):
+    """Codex's round 1, finding 5. The class: a time checked once and used after a wait.
+    The age was checked at the seed's claim only. Between that and the entrypoint the
+    time can pass the job's start delay: the entrypoint's own claim would then refuse
+    it before any reservation (no spend), and C3 would fail for a reason that is not
+    its own. So the age is read again, by the job's clock, just before the
+    entrypoint: past the start delay less 60 seconds, the entrypoint is NOT called.
+    Here the clock moves on after the seed: the seed and the second claim are as
+    they should be, and only the age differs."""
+    cfg = reserve.load_config()
+    assert cfg.max_start_delay_s - 60 == 3540
+    when, seen, real = c3_time(), watch(monkeypatch), store.utc_now
+    monkeypatch.setattr(store, "utc_now", lambda: real() + timedelta(seconds=later))
+    status, lines = run_check("c3", [TARGET, when], capsys, monkeypatch)
+    assert lines[:4] == PASSING["c3"][:4], lines                       # seeded, listed, valid, refused twice
+    assert len(seen["claims"]) == 2
+    if called:
+        assert status == 0 and lines[4] == "ws7-setup c3 age=in_time" and len(seen["entry"]) == 1
+        return
+    assert status == 1 and lines[4:] == ["ws7-setup c3 age=TOO_OLD", "ws7-setup c3 result=failed_at_age"]
+    assert seen["entry"] == [] and _judge("c3", lines)[0] == 1
+    text = code_of(CHECKS / "c3.py")
+    assert text.index('step = "age"') < text.index("ws7_entry.main(") and "cfg.max_start_delay_s - 60" in text
 
 
 def test_c3_fails_when_the_entrypoint_does_not_exit_0(task, s3, capsys, monkeypatch):

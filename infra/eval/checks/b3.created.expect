@@ -1,0 +1,5 @@
+# B3, the task that holds the key.
+ws7-setup b3 start=on_time
+ws7-setup b3 outcome=created
+ws7-setup b3 holder=mine
+ws7-setup b3 result=ok

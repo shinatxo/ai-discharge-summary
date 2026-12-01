@@ -1,0 +1,3 @@
+# C2: the same two lines as C1, from the task the one-off schedule started.
+ws7 entry mode=check target={target} stage=checked findings=1
+ws7 entry mode=check target={target} stage=alert_sent

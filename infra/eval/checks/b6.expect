@@ -1,0 +1,3 @@
+# B6's pass lines. The email's arrival is the author's to see.
+ws7-setup b6 alert=sent
+ws7-setup b6 result=ok

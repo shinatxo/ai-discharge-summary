@@ -1,0 +1,3 @@
+# C4: the same two lines as C1; the email says "started and did not finish".
+ws7 entry mode=check target={target} stage=checked findings=1
+ws7 entry mode=check target={target} stage=alert_sent

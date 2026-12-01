@@ -1,0 +1,7 @@
+# B5's pass lines. 23 names at 1: the 21 breach names, NoBaseline and SpendGuardTrips.
+ws7-setup b5 published=[0-9]{2}
+ws7-setup b5 at_one=23
+ws7-setup b5 run_ok=not_published
+ws7-setup b5 other_namespace=AccessDenied
+ws7-setup b5 old_datapoint=(InvalidParameterValue|InvalidParameterCombination)
+ws7-setup b5 result=ok

@@ -1,0 +1,6 @@
+# B4's pass lines. match=ok needs section 4's value for the stack's target.
+ws7-setup b4 type_pipeline=String
+ws7-setup b4 type_v1=String
+ws7-setup b4 match=ok
+ws7-setup b4 put=denied
+ws7-setup b4 result=ok

@@ -1,0 +1,12 @@
+# B1's pass lines. raw_missing records which of 404 and 403 S3 gives for a missing key
+# under a list grant limited by prefix: the job does not depend on which.
+ws7-setup b1 create=written
+ws7-setup b1 again=exists
+ws7-setup b1 body=first
+ws7-setup b1 if_match=written
+ws7-setup b1 stale=changed
+ws7-setup b1 missing=ws7_store_object_missing
+ws7-setup b1 raw_missing=(404|403)
+ws7-setup b1 md=written
+ws7-setup b1 listed=2
+ws7-setup b1 result=ok

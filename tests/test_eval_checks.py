@@ -781,8 +781,21 @@ def test_c2_makes_nothing_unless_the_live_target_is_the_stacks_own_check_target(
     task count of 1; a window that is OFF; no start or end date; no unknown field.
     Each broken in turn: refused, by both subcommands, and no file is written."""
     live = NOT_THE_STACKS[case]
-    with pytest.raises(launch.Refused):
+    with pytest.raises(launch.Refused) as refused:
         launch.c2_live(write(tmp_path, "live.json", live), TARGET, TD)
+    # Each rule refuses by its OWN label: a date is not let past by the unknown-field rule, nor
+    # the other way about (a mutation that switched the date rule off was first caught only so).
+    label = {"a start date": "live_check_schedule_has_a_start_or_an_end_date",
+             "an end date": "live_check_schedule_has_a_start_or_an_end_date",
+             "an end date of nothing": "live_check_schedule_has_a_start_or_an_end_date",
+             "a field this does not know": "live_check_schedule_has_a_field_this_does_not_know",
+             "a flexible window": "live_check_schedule_window_is_not_OFF",
+             "no window": "live_check_schedule_window_is_not_OFF",
+             "another revision": "live_check_schedule_is_not_on_the_pinned_revision",
+             "two tasks": "live_check_schedule_task_count_is_not_1",
+             "another target": "live_check_schedule_does_not_run_check",
+             "an environment too": "live_check_schedule_does_not_run_check"}.get(case)
+    assert label is None or str(refused.value) == label, (case, str(refused.value))
     with pytest.raises(launch.Refused):
         c2_made(tmp_path, live)
     out = tmp_path / "once.json"

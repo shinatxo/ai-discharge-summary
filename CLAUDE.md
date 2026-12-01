@@ -84,8 +84,8 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 ## e) Branch and PR rules
 
 - The base branch is `feat/agentic-pipeline`.
-- Never commit to, push to, or open a PR against `main`. Every push to `main` deploys the live
-  stack.
+- Never commit to, push to, or open a PR against `main`. Every push to `main` that changes more
+  than docs redeploys the live stack (section (h2)).
 - One task = one branch named `task/<short-name>` = one PR into `feat/agentic-pipeline`.
 - Plan first and wait for Shina's "approved" before you write code.
 - Small commits. Never force-push. Never merge; Shina does every merge.
@@ -115,20 +115,21 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 
 - Do not read `evals/runs/`, `evals/calibration/` or `docs/_local/`. A plain `git status` or
   `git ls-files` can print file names from them; exclude the three folders in git commands.
-- Do not change these without Shina's explicit approval in that session. They are the
-  instrument of a running experiment (R1):
+- Do not change the scorer without Shina's explicit approval in that session. WS7 runs it
+  unchanged on its batches (decided 17 Nov 2026), so a change would break the baseline comparison.
   - the scorer, frozen at commit `76276c9`. Six files: `evals/score_patient.py`,
     `src/generate/pipeline/meaning.py`, `src/generate/pipeline/compose_patient.py`,
     `tests/test_score_patient.py`, `tests/test_pipeline_meaning.py`,
     `tests/test_pipeline_compose_patient.py`
-  - the render tables, approved at commit `3cf3847` (`src/generate/pipeline/render_tables/`)
-  - the patient renderer (`src/generate/pipeline/render_patient.py`) and its offline harness
-    (`evals/render_offline.py`)
-  - the R1 tooling: `evals/r1_*.py`, `evals/r1/`, `tests/test_r1_*.py`, `tests/r1_fixture.py`
-  - everything else in `src/generate/pipeline/`: `pipeline_version` is a hash of every `.py`
-    file in that package, and the R1 freeze records it. Until Shina says the R1 run is
-    finished, ask before changing any file there.
-- Do no R1 work until Shina gives the R1 handoff.
+- R1 was declined on 1 Dec 2026 and never run. Its tooling stays in the repository, unrun and
+  unwired: `src/generate/pipeline/render_patient.py`, `src/generate/pipeline/render_tables/`,
+  `evals/render_offline.py`, `evals/r1_*.py`, `evals/r1/`, `tests/test_r1_*.py`,
+  `tests/r1_fixture.py`. Change it only in a task that names it.
+- R1 is declined: do no R1 work.
+- The freeze on the rest of `src/generate/pipeline/` ended with R1. `pipeline_version` is still a
+  hash of every `.py` file in that package. Every output records it, and the WS7 baseline is keyed
+  by it: once a baseline is frozen, a run at another `pipeline_version` has no baseline. A change
+  to any of those files is a change to the pipeline, and the PR body says so (section (h2)).
 - Never run the renderer or the scorer on saved batch records.
 
 ### The git rule

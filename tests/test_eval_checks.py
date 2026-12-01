@@ -1973,30 +1973,100 @@ def test_two_c2_runs_in_one_second_never_share_a_schedules_name(bench):
     assert all(len(name) == 61 and re.fullmatch(launch.C2_NAME, name) for name in names)
 
 
-@pytest.mark.parametrize("answer, alone", [
-    (refusal("ConflictException", "CreateSchedule"), True),
-    # The partners: the same code from anything else, or another code, is "may exist": looked for.
-    (refusal("ConflictException", "GetRoleCredentials"), False),
-    (refusal("ServiceQuotaExceededException", "CreateSchedule"), False),
-    ({"status": 255, "out": "", "err": "Read timeout on endpoint URL\n"}, False)])
-def test_c2_leaves_alone_a_schedule_its_own_create_found_already_there(bench, answer, alone):
-    """Re-check 1: the clean-up acts only on THIS ATTEMPT'S OWN schedule. A
-    ConflictException from this script's own CreateSchedule says a schedule of that
-    name was there already, so this attempt did not make it: nothing is looked up,
-    nothing is deleted, and the clean-up says so. Any other failure of the create is
-    still "may exist", looked for by name."""
+# Every way this script's own create can end in an error, as far as the CLI tells it.
+CREATE_OUTCOMES = {
+    # THE CORRECTED CASE (the author's ruling, 1 Dec 2026): with a name unique to each invocation, a
+    # conflict can only be this invocation's own create reaching Scheduler twice.
+    "a conflict from CreateSchedule": (refusal("ConflictException", "CreateSchedule"), "ConflictException"),
+    "a conflict from a credential provider": (refusal("ConflictException", "GetRoleCredentials"), "ConflictException"),
+    "a quota": (refusal("ServiceQuotaExceededException", "CreateSchedule"), "ServiceQuotaExceededException"),
+    "a validation error": (refusal("ValidationException", "CreateSchedule"), "ValidationException"),
+    "a refusal": (refusal("AccessDeniedException", "CreateSchedule"), "AccessDeniedException"),
+    "a throttle": (refusal("ThrottlingException", "CreateSchedule"), "ThrottlingException"),
+    "the service's own error": (refusal("InternalServerException", "CreateSchedule"), "InternalServerException"),
+    "a reply that was lost": ({"status": 255, "out": "", "err": "Read timeout on endpoint URL\n"}, "none"),
+    "no word at all": ({"status": 254, "out": "", "err": ""}, "none")}
+# The create's error handling as it was at a3fba6b, for the control below.
+CONFLICT_BRANCH_AS_IT_WAS = (
+    'if ! aws scheduler create-schedule --region "$WS7_REGION" --cli-input-json "file://$WORK/once.json" '
+    '>/dev/null 2>"$ERR"; then\n'
+    '  if py answered "$ERR" ConflictException CreateSchedule; then\n'
+    '    MAYBE=2\n'
+    '    stop "a schedule of this attempt\'s name already exists, and this script did not make it. Nothing was '
+    'made, and nothing is deleted. Run C2 again."\n'
+    '  fi\n'
+    '  stop "the one-off schedule could not be made. [error code: $(why)]"\n'
+    'fi\n')
+CREATE_AS_IT_IS = ('aws scheduler create-schedule --region "$WS7_REGION" --cli-input-json "file://$WORK/once.json" '
+                   '>/dev/null 2>"$ERR" \\\n')
+
+
+@pytest.mark.parametrize("outcome", list(CREATE_OUTCOMES))
+def test_every_outcome_of_c2s_own_create_is_may_exist_and_the_clean_up_looks(bench, outcome):
+    """The author's ruling of 1 Dec 2026, correcting the earlier one on Codex's new finding 2
+    (re-check 1). The class: the clean-up treats every outcome of its own create as "may
+    exist". A ConflictException from this script's own CreateSchedule was read as "a
+    schedule of that name was there already, not this attempt's", and the schedule was
+    left alone to fire. Once the name became unique to each invocation, no other run can
+    hold it: a conflict can only be this invocation's own create reaching Scheduler
+    twice. So NO error code of the create is an answer. Each, with the schedule there:
+    the clean-up finds it by name, deletes it and says so. With GetSchedule answering
+    ResourceNotFoundException: it says it is not there, and deletes nothing.
+
+    THE CONTROL: the script with the conflict branch it had at a3fba6b, against the same
+    stand-ins, leaves the schedule there (and says nothing of a delete)."""
+    answer, code = CREATE_OUTCOMES[outcome]
     done = run_c2(bench, "C2\n", create=answer, gone=THERE)
-    assert done.returncode == 1 and MARKER not in done.stdout + done.stderr
     made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
-    if alone:
-        assert not bench.did("aws", "scheduler", "delete-schedule") and bench.names()[-1] == "create"
-        assert "STOP: a schedule of this attempt's name already exists, and this script did not make it." in done.stderr
-        assert (f"the clean-up: a schedule named {made} was there before this script tried to make it "
-                "(CreateSchedule answered ConflictException). It is not this attempt's: it was left alone, and "
-                "nothing was deleted.") in done.stderr
-    else:
-        assert len(bench.did("aws", "scheduler", "delete-schedule")) == 1
-        assert "IT MAY EXIST ALL THE SAME" in done.stderr and "was deleted by this script" in done.stderr
+    assert done.returncode == 1 and MARKER not in done.stdout + done.stderr
+    assert ("STOP: the one-off schedule could not be made, as far as this script was told. IT MAY EXIST ALL THE "
+            f"SAME: the clean-up below looks for it by its name and says what it found. [error code: {code}]"
+            ) in done.stderr, done.stderr
+    gone = bench.did("aws", "scheduler", "delete-schedule")
+    assert len(gone) == 1 and gone[0]["args"][gone[0]["args"].index("--name") + 1] == made
+    looked = bench.did("aws", "scheduler", "get-schedule")[-1]["args"]
+    assert looked[looked.index("--name") + 1] == made
+    assert f"the clean-up: the one-off schedule {made} was deleted by this script\n" in done.stderr
+    assert not bench.did("aws", "ecs")
+    # The partner: GetSchedule itself answers that it is not there. Nothing is deleted, and that is said.
+    done = run_c2(bench, "C2\n", create=answer)
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    assert not bench.did("aws", "scheduler", "delete-schedule")
+    assert (f"the clean-up: the one-off schedule {made} is not there (GetSchedule answered "
+            "ResourceNotFoundException)") in done.stderr
+    if outcome != "a conflict from CreateSchedule":
+        return
+    # THE CONTROL: the conflict branch put back as it was. The same stand-ins; the schedule is left.
+    script = bench.repo / "infra" / "eval" / "setup-check-c2.sh"
+    now = script.read_text()
+    assert now.count(CREATE_AS_IT_IS) == 1
+    script.write_text(now.replace(CREATE_AS_IT_IS, CONFLICT_BRANCH_AS_IT_WAS + "false \\\n").replace(
+        'if [ "$MAYBE" -eq 1 ] && [ -n "$WORK" ] && [ -d "$WORK" ]; then',
+        'if [ "$MAYBE" -eq 2 ]; then\n    echo "the clean-up: left alone" >&3\n'
+        '  elif [ "$MAYBE" -eq 1 ] && [ -n "$WORK" ] && [ -d "$WORK" ]; then', 1))
+    try:
+        done = run_c2(bench, "C2\n", create=answer, gone=THERE)
+    finally:
+        script.write_text(now)
+    assert done.returncode == 1 and "the clean-up: left alone" in done.stderr
+    assert not bench.did("aws", "scheduler", "delete-schedule") and "gone" not in bench.names()   # never looked
+
+
+def test_c2_reads_no_answer_from_its_own_creates_error():
+    """The same class, held statically. After create-schedule the script reads nothing out
+    of the create's error but the code it prints in its STOP: no branch on it. MAYBE is
+    only ever 0 or 1, and the clean-up acts on 1."""
+    text = (ROOT / "infra" / "eval" / "setup-check-c2.sh").read_text()
+    lines = commands(text)
+    create = [i for i, line in enumerate(lines) if "aws scheduler create-schedule" in line]
+    assert len(create) == 1
+    line = lines[create[0]]
+    assert line.startswith("aws scheduler create-schedule ") and " || stop \"the one-off schedule could not be made, " \
+        "as far as this script was told. IT MAY EXIST ALL THE SAME" in line
+    assert "if !" not in line and "ConflictException" not in "\n".join(lines)
+    assert sorted(set(re.findall(r"\bMAYBE=([0-9]+)", "\n".join(lines)))) == ["0", "1"]
+    assert re.findall(r'"\$MAYBE" -eq ([0-9]+)', "\n".join(lines)) == ["1", "1"]
+    assert lines.index("MAYBE=1") == create[0] - 1                     # set just before the create, nothing between
 
 
 def test_c2_makes_its_instant_after_the_typed_word_and_nothing_unless_it_is_two_minutes_ahead(bench):

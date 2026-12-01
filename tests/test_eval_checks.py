@@ -259,7 +259,11 @@ def test_no_way_out_of_the_helper_prints_a_traceback_an_interrupt_included(tmp_p
         raise raised(MARKER)
     monkeypatch.setattr(launch, "load", boom)
     capsys.readouterr()
-    assert launch.run(["empty", write(tmp_path, "l.json", {"KeyCount": 0, "IsTruncated": False})]) == 3
+    try:
+        status = launch.run(["empty", write(tmp_path, "l.json", {"KeyCount": 0, "IsTruncated": False})])
+    except BaseException as escaped:           # caught HERE, so that an escape fails this test and
+        pytest.fail(f"{type(escaped).__name__} escaped the helper's top level")   # does not stop pytest
+    assert status == 3
     out = capsys.readouterr()
     wanted = "refused: unexpected\n" if issubclass(raised, Exception) else "refused: interrupted\n"
     assert out.out == "" and out.err == wanted and MARKER not in out.err

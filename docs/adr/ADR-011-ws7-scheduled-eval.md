@@ -33,7 +33,8 @@ delivering through CloudWatch and through EventBridge, the digest ECS reports); 
 subscription confirmed with authentication, never through the link; the alarms checked by name;
 the bucket's policy retained with the bucket; and the corrections from Codex's fourth re-check of
 PR #11 (what a CI-scheduled task is and is not, the CI role's direct grants, and the conditions
-for slice 6).
+for slice 6). Updated 1 Dec 2026: the R1 experiment was declined and never run, so slice 10 no
+longer waits for it.
 
 This is a design. Slice 1, the offline comparator, is built (`docs/WS7-COMPARATOR.md`). Of slice 2,
 parts 1 to 4, part 5a and part 6 are built (`docs/WS7-ENTRYPOINT.md`): the client wrapper and the
@@ -125,8 +126,9 @@ tags.
 ### Constraints carried in
 
 - Nothing reaches the live stack before the W11 cut-over. A push to `main` redeploys it.
-- The R1 experiment is parked and unrun. Its instrument is frozen (CLAUDE.md section (h)). This
-  ADR designs no renderer signal and relies on no R1 material.
+- The R1 experiment was parked and unrun when this ADR was written. It was declined on 1 Dec 2026
+  and never run (CLAUDE.md section (h)). The scorer stays frozen at `76276c9` because this job runs
+  it unchanged. This ADR designs no renderer signal and relies on no R1 material.
 - A verified citation does not mean a faithful value. A dose duration written "x2/7" has been seen
   to come out as "2 weeks" with its citation intact.
 - One person operates this system and is also its Clinical Safety Officer.
@@ -206,7 +208,8 @@ those batches. This was established by reading the code, not by running it. Thre
 The replay does not apply to the v1 target, which has no steps.
 
 **Later, not now:** a second runner that drives `orchestrate.run` with an in-memory trace writer,
-so the artifact follows the worker's control flow. It waits until R1 is finished.
+so the artifact follows the worker's control flow. It waited for R1, which was declined on 1 Dec
+2026; it now waits for the author's say.
 
 *AWS concept:* an ECS container override lets one task definition run a different command for
 each schedule.
@@ -1264,7 +1267,7 @@ limit, and the figures are provisional until the baseline.
 | 7 | Subgroup tags | Nothing |
 | 8 | Metric filters on worker logs | W11 |
 | 9 | PART C metrics | Blocked until the author says |
-| 10 | The orchestrator-driven runner | After R1 |
+| 10 | The orchestrator-driven runner | The author's say (it waited for R1, declined 1 Dec 2026) |
 
 **Conditions for slice 6** (the author's rulings, 26 and 27 Nov 2026, from Codex's re-checks of
 PR #11). The schedules are not switched on until all three are done. **Two of the failures below

@@ -84,8 +84,9 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 ## e) Branch and PR rules
 
 - The base branch is `feat/agentic-pipeline`.
-- Never commit to, push to, or open a PR against `main`. Every push to `main` that changes more
-  than docs redeploys the live stack (section (h2)).
+- Never commit to, push to, or open a PR against `main`. A push to `main` that changes more than
+  docs runs the tests and, if they pass, redeploys the live stack, unless its newest commit
+  carries the skip-ci marker (section (h2)).
 - One task = one branch named `task/<short-name>` = one PR into `feat/agentic-pipeline`.
 - Plan first and wait for Shina's "approved" before you write code.
 - Small commits. Never force-push. Never merge; Shina does every merge.
@@ -126,10 +127,12 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
   `evals/render_offline.py`, `evals/r1_*.py`, `evals/r1/`, `tests/test_r1_*.py`,
   `tests/r1_fixture.py`. Change it only in a task that names it.
 - R1 is declined: do no R1 work.
-- The freeze on the rest of `src/generate/pipeline/` ended with R1. `pipeline_version` is still a
-  hash of every `.py` file in that package. Every output records it, and the WS7 baseline is keyed
-  by it: once a baseline is frozen, a run at another `pipeline_version` has no baseline. A change
-  to any of those files is a change to the pipeline, and the PR body says so (section (h2)).
+- The freeze on the rest of `src/generate/pipeline/` ended with R1. `pipeline_version` is a hash
+  of the `.py` files directly in that package, its four step prompts and its facts schema
+  (`pipeline_version()` in `src/generate/pipeline/orchestrate.py`). The WS7 baseline is keyed by
+  it: once a baseline is frozen, a run at another `pipeline_version` has no baseline. A PR that
+  changes any file under `src/generate/pipeline/` is a change to the pipeline. Its body says so,
+  and says whether `pipeline_version` changes (section (h2)).
 - Never run the renderer or the scorer on saved batch records.
 
 ### The git rule
@@ -161,13 +164,17 @@ Decided by Shina (author/CSO) on 30 Nov 2026. The live stack is `discharge-audit
 from `main` through `.github/workflows/ci-cd.yml`. `docs/WS4-RELEASE-LOG.md` on `main` is its
 release and patch log (DCB0129 7.3.4), one row per deploy.
 
-- Docs never deploy. Docs reach `main` only with the skip-ci marker in the newest commit's
-  message; for a squash merge, that means in its title. A merge commit does not inherit the marker
-  from the PR's commits. A paths filter in `ci-cd.yml` on `main` (merged 1 Dec 2026: PR #15,
-  `e0b4dd9`) also stops docs-only pushes. Markdown under `src/` is not docs. The filter keeps
-  every change under `src/`, because the two v1 prompts are Markdown files there, so changing
-  either of them deploys. `feat/agentic-pipeline` has its own `ci-cd.yml`; at the W11 merge into
-  `main`, the merged file must keep the filter.
+- Docs never deploy. A push to `main` that changes only docs carries the skip-ci marker in its
+  newest commit's message; for a squash merge, that means in its title. A merge commit does not
+  inherit the marker from the PR's commits. The marker stops the tests as well as the deploy. So
+  a push that changes anything other than docs does not carry it, unless Shina (author/CSO)
+  decides otherwise for that push. He did for the paths filter's own merge, `e0b4dd9`, which
+  changed `ci-cd.yml` and carried the marker. A paths filter in `ci-cd.yml` on `main` (merged
+  1 Dec 2026: PR #15, `e0b4dd9`) also stops docs-only pushes. Markdown under `src/` is not docs.
+  The filter keeps every change under `src/`, because the two v1 prompts are Markdown files
+  there, so a push that changes either of them runs the tests and, if they pass, deploys.
+  `feat/agentic-pipeline` has its own `ci-cd.yml`; at the W11 merge into `main`, the merged file
+  must keep the filter.
 - A change to clinical behaviour needs a hazard-log re-assessment entry before it goes live, and
   a safety case addendum (DCB0129 7.3.3) if it changes clinical risk. Shina (author/CSO) decides
   both. Clinical behaviour means the two prompts (`src/generate/system_prompt.md` and
@@ -175,8 +182,8 @@ release and patch log (DCB0129 7.3.4), one row per deploy.
   safety-net gate. Nothing on `feat/agentic-pipeline` is live until the W11 cut-over.
 - The approved v1.4 text of `docs/WS4-HAZARD-LOG.md` and `docs/WS4-SAFETY-CASE.md` is not
   edited. Known issues are recorded against it without re-scoring (as on 30 Nov 2026, when the
-  alarm-email defect was recorded on `main` as a known issue against HAZ-14's control 3, without
-  re-scoring) and carried to v2.0 at the W11 cut-over.
+  alarm-email defect was recorded on `main` as a known issue against HAZ-14's control 3) and
+  carried to v2.0 at the W11 cut-over.
 
 What this means for Claude Code:
 

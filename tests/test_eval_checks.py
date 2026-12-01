@@ -26,6 +26,7 @@ import os
 import re
 import runpy
 import shutil
+import signal
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -240,6 +241,80 @@ def test_the_helper_never_prints_a_traceback(tmp_path, capsys):
                                          "refused: time_unreadable", "refused: unexpected"}
     source = (CHECKS / "launch.py").read_text()
     assert "    except Exception:" in source and 'print("refused: unexpected", file=sys.stderr)' in source
+
+
+class Odd(BaseException):
+    """Not an Exception: what `except Exception` does not catch."""
+
+
+@pytest.mark.parametrize("raised", [KeyboardInterrupt, Odd, GeneratorExit, MemoryError, RecursionError])
+def test_no_way_out_of_the_helper_prints_a_traceback_an_interrupt_included(tmp_path, capsys, monkeypatch, raised):
+    """Codex's re-check 1 of PR #13 (round-1 finding 1, still hold (c)). The class: anything
+    launch.py prints that is not a fixed label or a value that matched a pattern, ON
+    ANY PATH, interrupts included. `except Exception` let KeyboardInterrupt through,
+    and Python then printed a traceback. Every BaseException but SystemExit, raised
+    anywhere under the top level, is one fixed line and status 3. (The control is the
+    next test: the same interrupt, delivered as a signal to the program as it runs.)"""
+    def boom(*_args, **_kwargs):
+        raise raised(MARKER)
+    monkeypatch.setattr(launch, "load", boom)
+    capsys.readouterr()
+    assert launch.run(["empty", write(tmp_path, "l.json", {"KeyCount": 0, "IsTruncated": False})]) == 3
+    out = capsys.readouterr()
+    wanted = "refused: unexpected\n" if issubclass(raised, Exception) else "refused: interrupted\n"
+    assert out.out == "" and out.err == wanted and MARKER not in out.err
+    # SystemExit alone is let through: it is the program's own exit.
+    monkeypatch.setattr(launch, "load", lambda *_a: sys.exit(7))
+    with pytest.raises(SystemExit):
+        launch.run(["empty", "x"])
+
+
+def test_a_sigint_delivered_to_the_helper_while_it_runs_prints_no_traceback(tmp_path):
+    """The same, as it happens: Ctrl-C at the launcher reaches python3 too. The helper is
+    started, as a program, under each python3 here, reading a reply from a named pipe
+    whose name holds the marker. THE TEST WAITS UNTIL THE HELPER HAS OPENED THE PIPE
+    (so it is inside its own code, blocked on the read), then sends SIGINT. One fixed
+    line, status 3, and no traceback, path or marker. The control: the same signal to
+    a python3 that is reading the same way with no handler prints a traceback that
+    names the path."""
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes here")
+
+    def interrupted(argv: list, pipe: Path):
+        if pipe.exists():
+            pipe.unlink()
+        os.mkfifo(pipe)
+        child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        writer = None
+        try:
+            for _ in range(400):                                      # until the child has the pipe open to read
+                try:
+                    writer = os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+                    break
+                except OSError:
+                    assert child.poll() is None, child.stderr.read()
+                    subprocess.run(["/bin/sleep", "0.05"])
+            assert writer is not None, "the helper never opened the pipe"
+            subprocess.run(["/bin/sleep", "0.2"])                     # it is blocked in the read now
+            child.send_signal(signal.SIGINT)
+            out, err = child.communicate(timeout=30)
+        finally:
+            if writer is not None:
+                os.close(writer)
+            if child.poll() is None:
+                child.kill()
+        return child.returncode, out, err
+    pipe = tmp_path / f"reply-{MARKER}.json"
+    for path, version in pythons():
+        status, out, err = interrupted([path, str(CHECKS / "launch.py"), "empty", str(pipe)], pipe)
+        assert (status, out, err) == (3, "", "refused: interrupted\n"), (version, status, err)
+        status, out, err = interrupted([path, str(CHECKS / "launch.py"), "judge", str(CHECKS / "b0.expect"),
+                                        str(pipe), f"target={TARGET}", f"digest={IMAGE}"], pipe)
+        assert (status, out, err) == (3, "", "refused: interrupted\n"), (version, status, err)
+        # The control: no handler, the same read, the same signal.
+        bare = "import sys\nfrom pathlib import Path\nPath(sys.argv[1]).read_text()\n"
+        status, out, err = interrupted([path, "-c", bare, str(pipe)], pipe)
+        assert status != 0 and "Traceback" in err and "KeyboardInterrupt" in err, (version, err)
 
 
 def test_the_pass_lines_take_only_the_values_the_launcher_has():
@@ -651,7 +726,7 @@ def live_check(command=None, **change) -> dict:
                  "Target": target}, **change)
 
 
-C2_NAME = "discharge-eval-ws7-setup-c2-20261130T140000Z"
+C2_NAME = "discharge-eval-ws7-setup-c2-20261130T140000Z-0123456789abcdef"
 
 
 def c2_made(tmp_path, live, name=C2_NAME, minutes="3", target=TARGET, definition=TD, now=None):
@@ -824,10 +899,16 @@ def test_c2_takes_the_live_target_only_for_the_stacks_own_target_and_revision(tm
 def test_c2s_name_and_delay_are_its_own_and_nothing_else(tmp_path):
     for name, minutes in (("discharge-eval-ws7-run", "3"), ("discharge-eval-ws7-check", "3"),
                           ("discharge-eval-ws7-setup-c2-", "3"), (C2_NAME + "x", "3"), (C2_NAME, "0"),
-                          (C2_NAME, "60"), ("other-" + C2_NAME, "3")):
+                          (C2_NAME, "60"), ("other-" + C2_NAME, "3"),
+                          # A name with the second only, as it was at e3dba62: not unique to an invocation.
+                          (C2_NAME[:-17], "3"), (C2_NAME[:-1], "3"), (C2_NAME[:-1] + "G", "3"),
+                          (C2_NAME + "0000", "3")):
         with pytest.raises(launch.Refused):
             c2_made(tmp_path, live_check(), name, minutes)
     assert c2_made(tmp_path, live_check())[0]["State"] == "ENABLED"
+    assert len(C2_NAME) == 61 <= 64                                    # Scheduler's limit for a name
+    made = {launch.nonce() for _ in range(200)}
+    assert len(made) == 200 and all(re.fullmatch(r"[0-9a-f]{16}", one) for one in made)
 
 
 INSTANT = "2026-11-30T14:03:00Z"
@@ -1395,7 +1476,8 @@ def test_the_new_scripts_stop_at_once_when_locale_sh_or_guard_sh_cannot_be_read(
     environment, a missing locale.sh is still a STOP."""
     for name in ("setup-check.sh", "setup-check-c2.sh"):
         text = (ROOT / "infra" / "eval" / name).read_text()
-        assert text.count('. "$HERE/locale.sh" || {') == 1 and text.count('. "$HERE/guard.sh" || {') == 1
+        assert text.count('. "$HERE/locale.sh" 2>/dev/null || {') == 1
+        assert text.count('. "$HERE/guard.sh" 2>/dev/null || {') == 1
     exported = {"BASH_FUNC_ws7_locale_selftest%%": "() { return 0\n}",
                 "BASH_FUNC_ws7_locale_selftest()": "() { return 0\n}"}
     for missing in ("locale.sh", "guard.sh"):
@@ -1427,7 +1509,7 @@ def test_the_launchers_make_no_write_but_the_task_and_c2s_one_schedule():
     assert found["setup-check.sh"] == [("ecs", "run-task")]
     assert found["setup-check-c2.sh"] == [("scheduler", "create-schedule"), ("scheduler", "delete-schedule")]
     c2 = (ROOT / "infra" / "eval" / "setup-check-c2.sh").read_text()
-    assert 'NAME="discharge-eval-ws7-setup-c2-$STAMP"' in c2 and "LIVE=discharge-eval-ws7-check\n" in c2
+    assert 'NAME="discharge-eval-ws7-setup-c2-$STAMP-$UNIQUE"' in c2 and "LIVE=discharge-eval-ws7-check\n" in c2
     assert c2.count("--name \"$NAME\"") == 2 and "run-task" not in c2      # it reads and deletes only its own
     assert c2.count('--name "$LIVE"') == 1 and c2.count("--name ") == 4      # (and prints its own, once)
 
@@ -1476,16 +1558,16 @@ def test_every_aws_call_of_the_launchers_sends_its_stderr_to_a_file_in_the_work_
             assert re.search(r'2>"\$(ERR|WORK/[a-z]+\.txt)"', line), (name, line)
             assert "2>&1" not in line and "2>/dev/null" not in line, (name, line)
         assert text.count('ERR="$WORK/aws-stderr.txt"\n') == 1
-        assert 'if ! ws7_guard "$ACCOUNT" >/dev/null 2>"$WORK/guard.txt"; then' in text
+        assert 'if ! ws7_guard "$ACCOUNT" >/dev/null; then' in text      # (its stderr: descriptor 2, nowhere)
         assert text.count("ws7_guard \"$ACCOUNT\"") == 1
-        # Those files are never shown: the helper reads a code out of one, and the guard's is
-        # searched for the guard's own fixed sentences, by a pattern.
+        # Those files are never shown: the helper reads a code out of one. No line of the
+        # guard's output is shown at all (Codex's re-check 1).
         shows = re.compile(r"(?:^|[\s|;(])(?:cat|tail|head|sed|awk|more|less) ")
         assert shows.search('cat "$WORK/judged.txt"') and not shows.search("--start-from-head --output json")
         for line in commands(text):
-            if "$ERR" in line or "gone.txt" in line or "delete.txt" in line or "guard.txt" in line:
+            if "$ERR" in line or "gone.txt" in line or "delete.txt" in line:
                 assert not shows.search(line), (name, line)
-        assert text.count('grep -E "^STOP: [A-Za-z0-9 .,_\'-]{1,200}\\$" "$WORK/guard.txt" >&2') == 1
+        assert "guard.txt" not in text and "grep" not in "\n".join(commands(text))
         assert 'why() {' in text and 'py code "$ERR"' in text
 
 
@@ -1511,28 +1593,127 @@ def test_no_text_of_the_aws_clis_reaches_the_terminal_from_any_call_of_a_check(b
     assert done.returncode == (1 if name == "no_topic" else 0), said      # (that one is judged by its code)
 
 
-def test_the_guards_line_which_names_the_caller_is_not_printed_by_a_check(bench):
-    """The same class: the guard's own line ends in the caller's ARN, which holds the IAM
-    user's name. THE CONTROL: the guard, run by itself against the same stand-ins,
-    prints the marker. The launchers print the account and the region themselves."""
+GUARD_FAILED = ("STOP: the identity and region check failed. Nothing was done. This script does not print the "
+                "guard's reason: the check day's first block (infra/eval/schedules.sh --account ... status) runs "
+                "the same check and says it.\n")
+
+
+def test_no_line_of_the_guards_output_is_printed_by_a_check(bench):
+    """Round-1 finding 1, as Codex's re-check 1 left it (hold (c)). The guard's last line
+    ends in the caller's ARN, which holds the IAM user's name; and ITS STOP SENTENCES
+    CAN CARRY A VALUE: the region it found in the shell. At e3dba62 the launchers
+    showed a STOP line of the guard's when it matched a pattern, and a marker that is
+    letters, digits and hyphens matched. Now no line of the guard's output is shown,
+    on its success or on its failure: a failure is the launcher's one fixed sentence.
+    THE CONTROLS: the guard, run by itself against the same stand-ins, prints the
+    marker both ways."""
     named = {"sts_arn": {"out": f"arn:aws:iam::{ACCOUNT}:user/{MARKER}\n"}}
+    region = {"AWS_REGION": MARKER}
     show = bench.repo / "infra" / "eval" / "show-guard.sh"
     show.write_text('. "$(dirname "$0")/guard.sh"\nws7_guard "$1"\n')
     done = bench.run("show-guard.sh", [ACCOUNT], check_rules("b0", **named))
-    assert done.returncode == 0 and f"user/{MARKER}" in done.stdout              # the control
+    assert done.returncode == 0 and f"user/{MARKER}" in done.stdout              # the control: its success
+    done = bench.run("show-guard.sh", [ACCOUNT], check_rules("b0"), env=region)
+    assert f"STOP: this shell is set for region {MARKER}." in done.stderr        # the control: its STOP
+    for script, argv, rules in (("setup-check.sh", args_for("b0"), check_rules("b0", **named)),
+                                ("setup-check-c2.sh", C2, c2_rules(**named))):
+        done = bench.run(script, argv, rules, stdin="no\n")
+        assert MARKER not in done.stdout + done.stderr
+        assert done.stdout.splitlines()[0] == f"guard: account {ACCOUNT}, region {REGION}"
     done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0", **named))
     assert done.returncode == 0 and MARKER not in done.stdout + done.stderr
-    assert done.stdout.splitlines()[0] == f"guard: account {ACCOUNT}, region {REGION}"
-    done = run_c2(bench, "C2\n", **named)
-    assert done.returncode == 0 and MARKER not in done.stdout + done.stderr
-    assert done.stdout.splitlines()[0] == f"guard: account {ACCOUNT}, region {REGION}"
-    # The guard's own STOP is still shown, when it is one of its fixed sentences.
-    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0", sts_account={"out": "999999999999\n"}))
-    assert "STOP: these credentials are for another account, not the one you named. Nothing was done." in done.stderr
-    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0"), env={"AWS_REGION": "us-east-1"})
-    assert "STOP: this shell is set for region us-east-1. The eval stack is in eu-west-2 only." in done.stderr
-    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0"), env={"AWS_REGION": MARKER + " $(x)"})
-    assert done.returncode == 1 and MARKER not in done.stderr and not bench.calls
+    # EVERY WAY THE GUARD FAILS: the one fixed sentence, and nothing else on either stream.
+    failures = [({"env": region}, {}), ({"env": {"AWS_DEFAULT_REGION": MARKER + " $(x)"}}, {}),
+                ({"env": {"AWS_ENDPOINT_URL_STS": "http://" + MARKER}}, {}),
+                ({}, {"sts_account": {"out": "999999999999\n"}}),
+                ({}, {"sts_account": {"status": 254, "out": "", "err": CLI_SAID}}),
+                ({}, {"sts_arn": {"status": 254, "out": MARKER + "\n", "err": CLI_SAID}})]
+    for more, change in failures:
+        for script, argv, rules in (("setup-check.sh", args_for("b0"), check_rules("b0", **change)),
+                                    ("setup-check-c2.sh", C2, c2_rules(**change))):
+            done = bench.run(script, argv, rules, stdin="C2\n", **more)
+            assert done.returncode == 1 and (done.stdout, done.stderr) == ("", GUARD_FAILED), (more, change, done.stderr)
+            assert not bench.did("aws", "cloudformation") and not bench.did("aws", "ecs")
+    done = bench.run("setup-check.sh", ["--account", "12345", "b0"], check_rules("b0"))
+    assert (done.stdout, done.stderr) == ("", GUARD_FAILED) and bench.calls == []
+
+
+def a_tool(bench, name: str, body: str) -> None:
+    """Put a stand-in for one utility first on the bench's PATH."""
+    tool = bench.bin / name
+    tool.write_text("#!/bin/sh\n" + body)
+    tool.chmod(0o755)
+
+
+def real(name: str) -> str:
+    return shutil.which(name, path="/usr/bin:/bin")
+
+
+@pytest.mark.parametrize("script, argv, typed", [("setup-check.sh", ["--account", ACCOUNT, "b0"], ""),
+                                                 ("setup-check-c2.sh", ["--account", ACCOUNT], "C2\n")])
+def test_no_utilitys_own_error_message_reaches_the_terminal_from_a_launcher(bench, script, argv, typed):
+    """Re-check 1, the third member of the class: every utility a launcher runs whose own
+    error message can carry a path or a value. mktemp first: it names the path it
+    could not make. Then, by a sweep of both launchers: rm, mkdir, cat, date, sleep,
+    python3 (its interpreter's own messages, and a traceback), and bash itself. The fix
+    is one for the class: after its first lines a launcher sends descriptor 2 nowhere,
+    for itself and for every program it runs, and writes its own lines through
+    descriptor 3. THE CONTROL: the real mktemp, asked the same thing, prints the path."""
+    rules = check_rules("b0") if script == "setup-check.sh" else c2_rules()
+    nowhere = str(bench.tmp / f"no-such-{MARKER}")
+    told = subprocess.run([real("mktemp"), "-d", nowhere + "/ws7-check.XXXXXXXX"], capture_output=True, text=True)
+    assert told.returncode != 0 and MARKER in told.stderr                        # the control
+    done = bench.run(script, argv, rules, stdin=typed, env={"TMPDIR": nowhere})
+    assert done.returncode == 1 and (done.stdout, done.stderr) == ("", "STOP: no temporary folder could be made\n")
+    assert bench.calls == []                                           # and nothing was asked of AWS
+    # EVERY utility says the marker on its stderr, and then does its work: nothing of it is shown.
+    for name in ("mktemp", "rm", "mkdir", "cat", "date", "dirname"):
+        a_tool(bench, name, f'echo "{name}: {MARKER}: /a/path/{MARKER}" >&2\nexec {real(name)} "$@"\n')
+    a_tool(bench, "sleep", f'echo "sleep: {MARKER}" >&2\nexit 0\n')
+    a_tool(bench, "python3", f'echo "python3: error: couldn\'t create cache file \'/a/path/{MARKER}\'" >&2\n'
+                             f'exec {real("python3") or sys.executable} "$@"\n')
+    for stand_in in rules:                                             # and every aws call warns as well
+        stand_in["err"] = stand_in.get("err", "") + "warning: " + MARKER + "\n"
+    done = bench.run(script, argv, rules, stdin=typed) if script == "setup-check.sh" else run_c2(
+        bench, typed, **{r["name"]: {"err": r["err"]} for r in rules})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert MARKER not in done.stdout + done.stderr and done.stderr == ""
+    # A python3 that dies with a traceback (an interrupt before the helper's own code runs, say).
+    a_tool(bench, "python3", f'echo "Traceback (most recent call last):" >&2\necho "  File {MARKER}" >&2\n'
+                             f'echo "KeyboardInterrupt" >&2\nexit 130\n')
+    done = bench.run(script, argv, rules, stdin=typed)
+    assert done.returncode == 1 and MARKER not in done.stdout + done.stderr and "Traceback" not in done.stderr
+    assert done.stderr.startswith("STOP: ") and done.stderr.count("\n") == 1
+    # Static: one `exec` that sends descriptor 2 nowhere, and after it no line writes to descriptor 2.
+    text = (ROOT / "infra" / "eval" / script).read_text()
+    lines = commands(text)
+    at = lines.index("exec 3>&2 2>/dev/null")
+    assert lines.count("exec 3>&2 2>/dev/null") == 1 and not any(">&2" in line for line in lines[at + 1:])
+    for line in lines[:at]:                                            # before it: its own STOPs, or silenced
+        ran = re.match(r"(HERE=\$\(|\. |ws7_locale_selftest )", line)
+        assert not ran or "2>/dev/null" in line or line.startswith("ws7_locale_selftest || {"), line
+    assert lines.index("trap cleanup EXIT") > at and text.count(">&3") >= 2
+
+
+def test_a_launcher_that_ends_without_saying_why_says_that_it_did(bench):
+    """With descriptor 2 going nowhere, an end the script did not name would be silent. So
+    its exit handler prints one fixed line for a non-zero end that no STOP or FAIL
+    explained. A STOP or a FAIL of its own is not followed by it."""
+    a_tool(bench, "date", "exit 1\n")
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0"))
+    assert done.returncode == 1 and done.stderr == "STOP: the time could not be read\n"
+    rules = check_rules("b0", run={"do": "sigterm", "out": json.dumps({"tasks": [{"taskArn": TASK}], "failures": []})})
+    (bench.bin / "date").unlink()
+    done = bench.run("setup-check.sh", args_for("b0"), rules)
+    assert done.returncode == 143 and done.stderr == (
+        "STOP: this script ended early, with status 143, without a STOP or a FAIL of its own (130 and 143 are an "
+        "interrupt). Nothing above is a PASS.\n")
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules("b0", stack={"out": json.dumps(
+        stack_reply(ImageDigest=""))}))
+    assert done.stderr.count("STOP: ") == 1 and "ended early" not in done.stderr     # a STOP inside $(...)
+    done = bench.run("setup-check.sh", args_for("b0"), check_rules(
+        "b0", log={"out": events(PASSING["b0"][:3])}))
+    assert done.returncode == 1 and done.stderr == "" and done.stdout.splitlines()[-1].startswith("FAIL: check b0.")
 
 
 def test_a_line_of_the_log_that_is_not_its_pass_line_is_not_printed_by_a_check(bench):
@@ -1578,7 +1759,7 @@ def printed_commands(text: str) -> list:
 
 
 BY_HAND = re.compile(r"  ws7_guard \$\{ACCOUNT\} && aws scheduler delete-schedule --region eu-west-2 "
-                     r"--group-name discharge-eval --name discharge-eval-ws7-setup-c2-[0-9]{8}T[0-9]{6}Z")
+                     r"--group-name discharge-eval --name discharge-eval-ws7-setup-c2-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}")
 
 
 def test_every_aws_command_a_launcher_prints_for_the_author_starts_with_the_guard(bench, tmp_path):
@@ -1623,10 +1804,10 @@ def test_every_aws_command_a_launcher_prints_for_the_author_starts_with_the_guar
     ({"gone": {"status": 255, "out": "", "err": ""}}, True, "was deleted by this script"),
     ({"gone": THERE, "delete": {"status": 254, "out": "", "err": (
         "\nAn error occurred (ResourceNotFoundException) when calling the DeleteSchedule operation: no\n")}},
-     True, "is not there (delete-schedule answered ResourceNotFoundException)"),
+     True, "is not there (DeleteSchedule answered ResourceNotFoundException)"),
     ({"gone": THERE, "delete": {"status": 254, "out": "", "err": CLI_SAID}}, True, "MAY STILL EXIST. Delete it:"),
     # The partner: get-schedule answers ResourceNotFoundException. Nothing to delete, and it says so.
-    ({}, False, "is not there (get-schedule answered ResourceNotFoundException)")])
+    ({}, False, "is not there (GetSchedule answered ResourceNotFoundException)")])
 def test_c2_looks_for_its_schedule_by_name_when_the_create_reported_an_error(bench, found, deleted, says):
     """Codex's round 1, finding 3 (holds (a) and (g): "deleted on any end"). The class: a
     create whose outcome is unknown, treated as not made. create-schedule can report
@@ -1653,6 +1834,165 @@ def test_c2_looks_for_its_schedule_by_name_when_the_create_reported_an_error(ben
     assert script.count("MAYBE=1\n") == 1 and script.count("MAYBE=0") == 2 and "MADE=" not in script
     assert script.index("MAYBE=1\n") < script.index("aws scheduler create-schedule") < script.index("  MAYBE=0\n")
     assert script.index("if gone; then\n  MAYBE=0\n") > script.index("aws scheduler create-schedule")
+
+
+def refusal(code: str, operation: str) -> dict:
+    """An aws call refused with that code WHILE CALLING THAT OPERATION, as the CLI words it."""
+    return {"status": 254, "out": "", "err": f"\nAn error occurred ({code}) when calling the {operation} "
+                                             f"operation: {MARKER}\n"}
+
+
+def test_an_answer_counts_only_from_the_operation_that_was_called(tmp_path):
+    """Codex's re-check 1 of PR #13, new finding 2. The CLI's line names the operation it
+    was calling. ResourceNotFoundException from GetSchedule says the schedule is not
+    there; the same code from a credential provider says the command never reached
+    Scheduler. Both the code and the operation are read, and the file must hold that
+    one refusal and no other."""
+    def said(text):
+        return write(tmp_path, "e.txt", text)
+    rnf = "ResourceNotFoundException"
+    assert launch.answered(said(refusal(rnf, "GetSchedule")["err"]), rnf, "GetSchedule") is True
+    assert launch.answered(said(refusal(rnf, "DeleteSchedule")["err"]), rnf, "DeleteSchedule") is True
+    for text in (refusal(rnf, "GetRoleCredentials")["err"], refusal(rnf, "AssumeRole")["err"],
+                 refusal(rnf, "AssumeRoleWithWebIdentity")["err"], refusal(rnf, "DeleteSchedule")["err"],
+                 refusal("AccessDeniedException", "GetSchedule")["err"],
+                 refusal(rnf, "GetSchedule")["err"] + refusal(rnf, "GetRoleCredentials")["err"],
+                 refusal(rnf, "GetSchedule")["err"] * 2, f"{rnf} GetSchedule", "", "Unable to locate credentials"):
+        assert launch.answered(said(text), rnf, "GetSchedule") is False, text
+        assert launch.main(["answered", said(text), rnf, "GetSchedule"]) == 1
+    assert launch.answered(str(tmp_path / "no-such-file"), rnf, "GetSchedule") is False
+    assert launch.main(["answered", said(refusal(rnf, "GetSchedule")["err"]), rnf, "GetSchedule"]) == 0
+    # `code` alone cannot tell them apart, which is what the clean-up used at e3dba62 (the control).
+    assert launch.code(said(refusal(rnf, "GetRoleCredentials")["err"])) == rnf
+
+
+@pytest.mark.parametrize("found, deleted, says", [
+    # ResourceNotFoundException FROM A CREDENTIAL PROVIDER, during the lookup: not Scheduler's answer.
+    # The schedule is not called gone; the delete is tried.
+    ({"gone": refusal("ResourceNotFoundException", "GetRoleCredentials")}, True, "was deleted by this script"),
+    ({"gone": refusal("ResourceNotFoundException", "AssumeRole")}, True, "was deleted by this script"),
+    # ...and during the delete: not "not there". It may still exist, and the command is printed.
+    ({"gone": THERE, "delete": refusal("ResourceNotFoundException", "GetRoleCredentials")}, True,
+     "MAY STILL EXIST. Delete it:"),
+    ({"gone": refusal("ResourceNotFoundException", "GetRoleCredentials"),
+      "delete": refusal("ResourceNotFoundException", "GetRoleCredentials")}, True, "MAY STILL EXIST. Delete it:"),
+    ({"gone": THERE, "delete": refusal("ResourceNotFoundException", "GetSchedule")}, True,
+     "MAY STILL EXIST. Delete it:"),
+    # The partners: the operation that was called, answering for itself.
+    ({"gone": refusal("ResourceNotFoundException", "GetSchedule")}, False,
+     "is not there (GetSchedule answered ResourceNotFoundException)"),
+    ({"gone": THERE, "delete": refusal("ResourceNotFoundException", "DeleteSchedule")}, True,
+     "is not there (DeleteSchedule answered ResourceNotFoundException)")])
+def test_c2s_clean_up_says_not_there_only_on_the_called_operations_own_answer(bench, found, deleted, says):
+    """Re-check 1, new finding 2, through the script, after a create whose reply was lost.
+    "Not there" is said only when the Scheduler operation that was called answered
+    ResourceNotFoundException. The same code from anything else means "may still
+    exist": the delete is tried, and if that cannot be confirmed either the guarded
+    command is printed again."""
+    done = run_c2(bench, "C2\n", create={"status": 254, "err": CLI_SAID}, **found)
+    assert done.returncode == 1 and MARKER not in done.stdout + done.stderr
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    gone = bench.did("aws", "scheduler", "delete-schedule")
+    assert len(gone) == (1 if deleted else 0)
+    line = [text for text in done.stderr.splitlines() if text.startswith("the clean-up: ")]
+    assert len(line) == 1 and line[0].endswith(says) and made in line[0], done.stderr
+    again = printed_commands(done.stderr)
+    assert len(again) == (1 if says.startswith("MAY STILL") else 0)
+    if again:
+        assert BY_HAND.fullmatch(again[0]) and again[0].endswith("--name " + made)
+
+
+@pytest.mark.parametrize("sent, status", [("sigterm", 143), ("sigint", 130)])
+def test_c2s_clean_up_finishes_when_a_signal_arrives_while_it_runs(bench, sent, status):
+    """Re-check 1, new finding 1 ("deleted on any end", holds (a) and (g)). The create's
+    reply is lost, so the script stops and its clean-up looks for the schedule. A TERM
+    (or an INT) arrives DURING THAT LOOKUP. At e3dba62 the signal's `exit` ended the
+    clean-up there, with the schedule found and not deleted: it would have fired. Now
+    the signal is deferred while the clean-up runs: the delete is made, the line says
+    so, and only then does the script end, with the status the signal asked for."""
+    done = run_c2(bench, "C2\n", create={"status": 254, "err": CLI_SAID}, gone=dict(THERE, do=sent))
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    gone = bench.did("aws", "scheduler", "delete-schedule")
+    assert len(gone) == 1 and gone[0]["args"][gone[0]["args"].index("--name") + 1] == made, done.stderr
+    assert f"the clean-up: the one-off schedule {made} was deleted by this script" in done.stderr
+    assert done.returncode == status
+    assert bench.names()[-3:] == ["create", "gone", "delete"]
+    assert list(bench.work.glob("ws7-check-c2.*")) == []               # and its work folder went too
+    # The same signal during the DELETE itself: the delete's answer is still read and said.
+    done = run_c2(bench, "C2\n", create={"status": 254, "err": CLI_SAID}, gone=THERE, delete={"do": sent})
+    assert done.returncode == status and "was deleted by this script" in done.stderr
+    # And before the clean-up, a signal still ends the script at once, through the clean-up.
+    done = bench.run("setup-check-c2.sh", C2, c2_rules(list_running={"do": sent, "out": json.dumps({"taskArns": []})},
+                                                       gone=THERE), stdin="C2\n")
+    assert done.returncode == status and len(bench.did("aws", "scheduler", "delete-schedule")) == 1
+    assert not bench.did("aws", "ecs", "describe-tasks")
+    script = (ROOT / "infra" / "eval" / "setup-check-c2.sh").read_text()
+    assert "trap 'on_signal 130' INT\ntrap 'on_signal 143' TERM\n" in script and "trap 'exit 1" not in script
+
+
+def test_c2_prints_its_guarded_delete_command_before_the_create(bench):
+    """Re-check 1: a kill the script cannot catch (SIGKILL, a closed terminal, power) leaves
+    no clean-up. So the one command that deletes this attempt's schedule is on the
+    screen BEFORE create-schedule is called, with what it is for; and again whenever
+    the clean-up cannot confirm the schedule is gone."""
+    done = run_c2(bench, "C2\n", create={"do": "input+sigkill"})
+    assert done.returncode == -signal.SIGKILL                          # no clean-up ran: nothing could
+    assert "the clean-up" not in done.stderr and not bench.did("aws", "scheduler", "delete-schedule")
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    shown = printed_commands(done.stdout)
+    assert len(shown) == 1 and BY_HAND.fullmatch(shown[0]) and shown[0].endswith("--name " + made)
+    assert ("check c2: IF THIS SCRIPT STOPS BEFORE A LINE STARTING 'the clean-up:' APPEARS, the schedule may "
+            "exist. This deletes it:\n" + shown[0] + "\n") in done.stdout
+    script = (ROOT / "infra" / "eval" / "setup-check-c2.sh").read_text()
+    order = [script.index(mark) for mark in ('py ahead "$INSTANT" 120', "IF THIS SCRIPT STOPS BEFORE A LINE STARTING",
+                                             "\nby_hand\n", "\nMAYBE=1\n", "aws scheduler create-schedule")]
+    assert order == sorted(order) and script.count("\nby_hand\n") == 1
+    # Not printed when nothing will be made.
+    done = bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="no\n")
+    assert printed_commands(done.stdout + done.stderr) == []
+
+
+def test_two_c2_runs_in_one_second_never_share_a_schedules_name(bench):
+    """Re-check 1 (round-1 finding 3, changed). The name ended in a time stamp to the
+    second, so two invocations in one second had ONE name: the second's create would
+    conflict, and its clean-up would then have deleted the first's schedule. The name
+    is now unique to each invocation, within Scheduler's 64 characters. Here `date`
+    gives the same second every time (the control: the stamps ARE the same)."""
+    a_tool(bench, "date", 'echo 20261201T120000Z\n')
+    names = []
+    for _ in range(3):
+        done = run_c2(bench, "C2\n")
+        assert done.returncode == 0, done.stderr
+        names.append(bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"])
+    assert len(set(names)) == 3 and len({name[:44] for name in names}) == 1          # one second, three names
+    assert all(name.startswith("discharge-eval-ws7-setup-c2-20261201T120000Z-") for name in names)
+    assert all(len(name) == 61 and re.fullmatch(launch.C2_NAME, name) for name in names)
+
+
+@pytest.mark.parametrize("answer, alone", [
+    (refusal("ConflictException", "CreateSchedule"), True),
+    # The partners: the same code from anything else, or another code, is "may exist": looked for.
+    (refusal("ConflictException", "GetRoleCredentials"), False),
+    (refusal("ServiceQuotaExceededException", "CreateSchedule"), False),
+    ({"status": 255, "out": "", "err": "Read timeout on endpoint URL\n"}, False)])
+def test_c2_leaves_alone_a_schedule_its_own_create_found_already_there(bench, answer, alone):
+    """Re-check 1: the clean-up acts only on THIS ATTEMPT'S OWN schedule. A
+    ConflictException from this script's own CreateSchedule says a schedule of that
+    name was there already, so this attempt did not make it: nothing is looked up,
+    nothing is deleted, and the clean-up says so. Any other failure of the create is
+    still "may exist", looked for by name."""
+    done = run_c2(bench, "C2\n", create=answer, gone=THERE)
+    assert done.returncode == 1 and MARKER not in done.stdout + done.stderr
+    made = bench.did("aws", "scheduler", "create-schedule")[0]["input"]["Name"]
+    if alone:
+        assert not bench.did("aws", "scheduler", "delete-schedule") and bench.names()[-1] == "create"
+        assert "STOP: a schedule of this attempt's name already exists, and this script did not make it." in done.stderr
+        assert (f"the clean-up: a schedule named {made} was there before this script tried to make it "
+                "(CreateSchedule answered ConflictException). It is not this attempt's: it was left alone, and "
+                "nothing was deleted.") in done.stderr
+    else:
+        assert len(bench.did("aws", "scheduler", "delete-schedule")) == 1
+        assert "IT MAY EXIST ALL THE SAME" in done.stderr and "was deleted by this script" in done.stderr
 
 
 def test_c2_makes_its_instant_after_the_typed_word_and_nothing_unless_it_is_two_minutes_ahead(bench):
@@ -1897,7 +2237,7 @@ def test_c2_makes_no_schedule_unless_everything_before_it_holds(bench, change, t
     ({"gone": {"status": 0, "out": "discharge-eval-ws7-setup-c2-x\n", "err": ""}},
      "the one-off schedule is still there", True),
     # create-schedule reported an error, and the schedule is not there: looked for, and said.
-    ({"create": {"status": 255}}, "is not there (get-schedule answered ResourceNotFoundException)", False),
+    ({"create": {"status": 255}}, "is not there (GetSchedule answered ResourceNotFoundException)", False),
     # Round 1, finding 8: one of the two lists could not be read, or was not a whole list, on
     # every poll. The other list holds the task; it is never chosen from half of what there is.
     ({"list_stopped": {"status": 255, "out": ""}}, "no task from the one-off schedule was seen", False),

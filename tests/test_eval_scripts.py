@@ -104,19 +104,21 @@ if "seq" in rule:
         with open({log!r}) as earlier:
             before = sum(json.loads(line).get("rule") == rule["name"] for line in earlier)
     rule = dict(rule, **rule["seq"][min(before, len(rule["seq"]) - 1)])
-if rule.get("do") == "input":
+does = str(rule.get("do", "")).split("+")       # one thing, or several: "input+sigkill"
+if "input" in does:
     given = [a for a in args if a.startswith("file://")]
     with open(given[0][len("file://"):]) as body:
         entry["input"] = json.load(body)
-if rule.get("do") == "context":
+if "context" in does:
     root = args[-1]
     entry["context"] = sorted(os.path.relpath(os.path.join(d, f), root)
                               for d, _dirs, files in os.walk(root) for f in files)
-if rule.get("do") == "stdin":
+if "stdin" in does:
     entry["stdin"] = sys.stdin.read()
 note()
-if rule.get("do") == "sigterm":
-    os.kill(os.getppid(), signal.SIGTERM)
+for name, number in (("sigterm", signal.SIGTERM), ("sigint", signal.SIGINT), ("sigkill", signal.SIGKILL)):
+    if name in does:
+        os.kill(os.getppid(), number)
 sys.stdout.write(rule.get("out", ""))
 sys.stderr.write(rule.get("err", ""))
 sys.exit(rule.get("status", 0))
@@ -1967,7 +1969,7 @@ def test_every_executable_script_sets_the_c_locale_before_anything_else():
         assert SELFTEST_STOP in code[called[0]] and ">&2" in code[called[0]]
         between = code[2:called[0]]
         if name in CHECKS_THE_SOURCE:
-            assert between[-1].startswith('. "$HERE/locale.sh" || { echo "STOP: infra/eval/locale.sh could not be read.')
+            assert between[-1].startswith('. "$HERE/locale.sh" 2>/dev/null || { echo "STOP: infra/eval/locale.sh could not be read.')
             assert between[-1].rstrip().endswith("exit 1; }")
         else:
             assert between[-1] == '. "$HERE/locale.sh"', (name, between)
@@ -2009,8 +2011,7 @@ def test_a_sourced_file_runs_no_pattern_of_its_own_and_the_guard_has_no_range_at
     assert "LC_ALL=C awk" in guard and not re.search(r"^\s*(export )?(LC_ALL|LANG)=", guard, re.M)
     # Every range in the folder, by file: none where the locale is not the script's own.
     ranged = {s.name for s in SCRIPTS.glob("*.sh") if A_RANGE.search("\n".join(code_lines(s.read_text())))}
-    assert ranged == {"check5.sh", "deploy.sh", "locale.sh", "push-image.sh", "setup-check.sh",
-                      "setup-check-c2.sh"}
+    assert ranged == {"check5.sh", "deploy.sh", "locale.sh", "push-image.sh", "setup-check.sh"}
     check5 = (SCRIPTS / "check5.sh").read_text()
     assert check5.index("LC_ALL=C; export LC_ALL") < check5.index("plain() {")
 

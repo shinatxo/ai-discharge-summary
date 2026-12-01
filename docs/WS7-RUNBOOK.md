@@ -1055,7 +1055,11 @@ eval task and judges it:
    definition revision the stack pins, by its ARN**, whose image must end in that digest. It is
    never run by its family name. The subnet and the security group are the stack's outputs. It
    stops unless the stack's `ScheduleState` is `DISABLED`. It prints the account and the region;
-   it does not print the guard's own line, which names the caller.
+   it prints **no line of the guard's own output**: the guard's last line names the caller, and
+   its `STOP` sentences can carry a value (the region it found in your shell). If the guard
+   fails, the script prints one fixed sentence and not the reason. To see the reason, run the
+   first block below (`infra/eval/schedules.sh --account ${ACCOUNT} status`): it runs the same
+   check and says it.
 2. It starts the task. **B0 to B6, C3 and R** run an inline `python -c` command: the text of
    `infra/eval/checks/<check>.py`, which uses the image's own code. **C1 and C4 run no inline
    script**: their command is the job's own `check` subcommand, as the Thursday schedule runs
@@ -1075,6 +1079,12 @@ eval task and judges it:
 6. **No AWS error message reaches the terminal.** Each `aws` call's own error text goes to a file
    in the script's temporary folder, which is removed at the end. A `STOP` gives at most the
    error's code, in square brackets.
+7. **Nor does any other program's own message, on any path, an interrupt included** (Codex's
+   re-check 1 of PR #13). After its first lines the script sends its standard error, and that of
+   every program it runs (`mktemp`, `python3`, `rm`, `date` and the rest), nowhere, and writes
+   its own `STOP` lines itself. So a utility's message that names a path, or a Python traceback
+   after Ctrl-C, is never shown. If the script ends on something it did not name, it prints one
+   line that says so, with the exit status (130 and 143 are an interrupt).
 
 It calls `python3` by name for the JSON, so it runs whichever one your shell finds first; the
 helper is written for 3.9 and later and is tested under each `python3` on the test machine.
@@ -1262,7 +1272,7 @@ infra/eval/setup-check-c2.sh --account ${ACCOUNT}
   unchanged (the role, the pinned revision, the network, the input). It is built from every field
   `get-schedule` returns but the three read-only ones (`Arn`, `CreationDate`,
   `LastModificationDate`), and changes only the name
-  (`discharge-eval-ws7-setup-c2-<time stamp>`), the `at()` expression, the time zone
+  (`discharge-eval-ws7-setup-c2-<time stamp>-<16 hex characters>`), the `at()` expression, the time zone
   (`Europe/Paris`), `ActionAfterCompletion` (`DELETE`) and `State`.
 - **The live target is checked against what the stack pins before it is copied** (Codex's review
   of PR #13, finding 4). Nothing is made unless: its input is one container override, named
@@ -1284,9 +1294,26 @@ infra/eval/setup-check-c2.sh --account ${ACCOUNT}
   with the identity and region check (`ws7_guard ${ACCOUNT} && aws scheduler delete-schedule …`).
 - **It is deleted on any end, and a create that reported an error counts as made.** From just
   before `create-schedule` the script treats the schedule as possibly there, whatever the CLI
-  returned. As it ends it looks for the schedule by its own name, deletes it unless `get-schedule`
-  answers `ResourceNotFoundException`, and prints one line, starting `the clean-up:`, that says
-  what it found. If that line says the schedule **may still exist**, paste the command under it.
+  returned. As it ends it looks for the schedule by its own name, deletes it unless `GetSchedule`
+  itself answers `ResourceNotFoundException`, and prints one line, starting `the clean-up:`, that
+  says what it found. If that line says the schedule **may still exist**, paste the command
+  under it.
+- **The clean-up, as Codex's re-check 1 of PR #13 left it** (the author's ruling, 1 Dec 2026):
+  - **The delete command is printed once before the schedule is made**, under a line that says
+    what it is for. If the script stops and no line starting `the clean-up:` appears (the
+    terminal was closed, the process was killed outright, the Mac lost power), **paste that
+    command**: nothing else will delete the schedule before it fires.
+  - **Ctrl-C during the clean-up does not cut it short.** An interrupt or a termination that
+    arrives while it runs is held until it has finished; the script then ends with the status
+    the signal asked for (130 or 143).
+  - **"Not there" is said only on Scheduler's own answer**: `ResourceNotFoundException` from the
+    operation that was called (`GetSchedule` for the lookup, `DeleteSchedule` for the delete).
+    The same code from anything else, a credential provider included, is "may still exist", with
+    the command.
+  - **It acts only on this attempt's own schedule.** The name ends in a time stamp and 16 random
+    hex characters, so two runs in one second never share one (61 characters; Scheduler allows
+    64). If `CreateSchedule` answers `ConflictException`, a schedule of that name was there
+    already and is not this attempt's: the script deletes nothing and says so.
 - It reads both of ECS's task lists (running and stopped), each whole, on every poll, and takes
   only a task created at or after the schedule's instant.
 - **The proof is not in the log.** `check` never prints its scheduled time. The script reads it

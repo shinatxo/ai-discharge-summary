@@ -2892,6 +2892,28 @@ its class. The number is Codex's.
   schedule is made, how soon `get-schedule` sees a schedule just made, and what `get-log-events`
   returns as its last page are AWS's behaviour, first seen on the check day.
 
+**Codex's re-check 1, at `e3dba62`** (GPT-6.2 Astra): "Needs the listed fixes". The rulings are the
+author's, 1 Dec 2026. Two classes are fixed in the same pull request; the rest are follow-ups.
+
+| Codex's number | The class | What changed |
+|---|---|---|
+| Round-1 1, still hold (c) | Anything the launchers or `launch.py` print that is not a fixed label or a value that matched a pattern, on any path, interrupts included | No line of the guard's output is shown: a guard failure is the launcher's one fixed sentence (the guard's own sentences can carry a value). `launch.py` catches every `BaseException` but `SystemExit` at its top level: `refused: interrupted`, never a traceback. After its first lines each launcher sends descriptor 2 nowhere, for itself and for every program it runs (`mktemp` first), and writes its own lines through descriptor 3; an end it did not name is one fixed line |
+| Round-1 3 (changed), new 1, new 2; holds (a) and (g) | C2's clean-up acts only on this attempt's own schedule, reads its verdict without ambiguity, and finishes on any end the script can catch | INT and TERM are deferred while the clean-up runs, and the script then ends with the signal's status. The guarded delete command is printed once before `create-schedule`, and again whenever the clean-up cannot confirm the schedule is gone. "Not there" only on `ResourceNotFoundException` from the operation called (`GetSchedule`, `DeleteSchedule`), by the operation the CLI's line names. The name is unique to each invocation (a time stamp and 16 random hex characters, 61 of Scheduler's 64). A `ConflictException` from the script's own `CreateSchedule` means the schedule is not this attempt's, and it is left alone |
+
+**Follow-ups from re-check 1, for the slice 3 follow-ups pull request** (the author's ruling, 1 Dec
+2026: none is a hold, and their code is not changed here). What is left is as the author's
+handoff of 1 Dec 2026 gives it from Codex's re-check:
+
+- **Round-1 5 (C3's day and age):** Codex found no spend path in what is left.
+- **Round-1 8 (C2's task list):** what is left needs a task description without `createdAt`.
+- **Round-1 9 (B2):** what is left needs a writer acting between B2's preflight (the parameter
+  exists, the topic does not) and its task.
+- **Round-1 10 (B5):** what is left needs a B5 retry while an earlier attempt's datapoints still
+  await evaluation.
+- **Round-1 11 (the runbook's claims):** left as re-check 1 left it. The handoff does not say
+  what Codex found left in it; copy that from the re-check when the follow-ups pull request is
+  planned.
+
 ### Slice 3: from PR #12's review
 
 Follow-ups from Codex's review of PR #12 at `193d82f` (GPT-6.2 Astra), ruled by the author on

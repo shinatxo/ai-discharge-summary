@@ -1,6 +1,7 @@
 # CI/CD pipeline
 
-`.github/workflows/ci-cd.yml` runs on every push and pull request:
+`.github/workflows/ci-cd.yml` runs on every pull request to `main`, and on every push to `main`
+except one that changes documentation only (see the last note below):
 
 - **`test` job** (always) — installs `pytest` + `boto3` + `cfn-lint`, runs the 68 unit
   tests (they mock AWS, so no credentials needed), checks the canary scenario bundle is
@@ -70,3 +71,9 @@ Add to the top of `README.md` (already included):
   See [`infra/WAVE4_DEPLOY.md`](../infra/WAVE4_DEPLOY.md).
 - **Pull requests run the gate but never deploy** — the `deploy` job is `if`-guarded to direct
   pushes to `main`, so a fork PR can't trigger a deploy.
+- **A push that changes only documentation runs nothing.** The push trigger's `paths` filter
+  (Shina (author/CSO), 1 Dec 2026; `docs/WS4-RELEASE-LOG.md`, rule 2) skips a push when every
+  file it changes is under `docs/` or is a Markdown file outside `src/`. Anything under `src/`
+  always runs the workflow, Markdown included, because the two live prompts are Markdown files
+  there. A push that mixes documentation with anything else runs in full, and docs commits
+  still carry `[skip ci]`. Pull requests are not filtered.

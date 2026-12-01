@@ -23,12 +23,13 @@ Shina (author/CSO), 30 Nov 2026.
    `ExecuteChangeSet` callers, and the live configuration (parameters, Lambda environment, the two
    prompts inside the deployed package by sha256). A deploy that changed nothing clinical still gets
    a row.
-2. **Docs never deploy.** A push to `main` runs the deploy unless its newest commit's message carries
-   `[skip ci]`. Until a path filter in `ci-cd.yml` stops docs-only pushes from deploying (proposed
-   30 Nov 2026; not merged without the CSO's OK), docs reach `main` only with `[skip ci]` in that
-   message: by squash-merge with `[skip ci]` in the title, or by a direct docs commit that carries it.
-   A merge commit has its own message: `[skip ci]` in a pull request's commits does not reach it
-   (row 12).
+2. **Docs never deploy.** A path filter in `ci-cd.yml` (approved by Shina (author/CSO), 1 Dec 2026)
+   stops a push to `main` from running the workflow when every file it changes is under `docs/` or is
+   a Markdown file outside `src/`. `src/` always runs it: the two live prompts are Markdown files
+   there. A push that mixes docs with anything else runs in full and deploys. As a second guard, docs
+   still reach `main` only with `[skip ci]` in the newest commit's message: by squash-merge with
+   `[skip ci]` in the title, or by a direct docs commit that carries it. A merge commit has its own
+   message: `[skip ci]` in a pull request's commits does not reach it (row 12).
 3. **A change to clinical behaviour** (the prompts, the model, the pipeline, the review gate, the
    safety-net gate) **has a hazard-log re-assessment entry before it goes live**, and, if it changes
    clinical risk, a safety case addendum (§7.3.3). Its row names both.
@@ -81,7 +82,8 @@ Shina (author/CSO), 30 Nov 2026.
 | 12 | 2026-11-30 16:06 | `28bf741` | CI run 46457671499, push: **the merge commit of PR #14** (docs only: `README.md`, `docs/MODEL_CARD.md`, `docs/WS2b-DTAC-EVIDENCE-MAP.md`, `docs/WS3-DPIA.md`). **Unplanned**: the PR's commit `45fcf32` carried `[skip ci]`; the merge commit did not | R5 (16:05:53–16:06:27). Prompts as approved, **verified by sha256 inside the live package**. Pins as approved; live model and flags as approved | None | Not needed | Merged by Shina; not approved as a release. Recorded 1 Dec 2026 |
 
 Pushes to `main` that did not deploy, so have no row: `744b1e6` and `1691e7a` (30 Nov 2026, the HAZ-14
-known issue, both `[skip ci]`).
+known issue, both `[skip ci]`); `7fa265d` (1 Dec 2026, this log, `[skip ci]`); and the squash merge that
+added the path filter (`[skip ci]`; rule 2).
 
 Before the baseline: CI deployed `76f972f` (20 Sep, 08:49 UTC), `323ea9b` (20 Sep, 11:25) and
 `9bcd798` (25 Sep, 12:22; W1 Push 1, the HAZ-19 fix in `src/dispatcher` and `src/status`). v1.4
@@ -121,11 +123,13 @@ git (`src/` unchanged) and on the package being built from the commit.
 
 ## 5. Open
 
-- **The `ci-cd.yml` path filter** (proposed 30 Nov 2026; awaiting the CSO's OK). Its own merge
-  changes `ci-cd.yml`, so it carries `[skip ci]`. `feat/agentic-pipeline` has its own `ci-cd.yml`,
-  which needs the same filter before the W11 merge, or the cut-over drops it.
-- **While docs-only pushes still deploy**, each one replaces all five functions with packages that
-  the CI runner builds and no test exercises before they go live, and the alarms that would catch a
-  broken deploy do not email (HAZ-14 known issue, 30 Nov 2026). Rule 2 is the control until the
-  filter is merged.
+- **The path filter's first real test is the next docs-only push to `main`:** its CI list should
+  show no new run for it. Until then the filter is checked only by reading (GitHub documents that the
+  last matching pattern decides). If it ever lets a docs-only push run, `[skip ci]` still stops it.
+  If it ever stops a code push, the start-of-session check (rule 5) finds a commit with no run.
+- **`feat/agentic-pipeline` has its own `ci-cd.yml`.** At the W11 merge into `main`, check that the
+  merged file keeps the filter, or the cut-over drops it.
+- **Every deploy still replaces all five functions** with packages the CI runner builds and no test
+  exercises before they go live, and the alarms that would catch a broken deploy do not email
+  (HAZ-14 known issue, 30 Nov 2026).
 - §7.3.4 and §7.3.3 stay open for the CSO at the v2.0 re-issue.

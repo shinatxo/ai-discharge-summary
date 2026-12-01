@@ -7,6 +7,20 @@ name: CI / CD
 on:
   push:
     branches: [main]
+    # DOCS NEVER DEPLOY (Shina, author/CSO, 30 Nov 2026; docs/WS4-RELEASE-LOG.md).
+    # A push runs this workflow - the tests and, on main, the deploy - unless
+    # EVERY file it changes is documentation. GitHub reads these patterns in
+    # order and the last one that matches a file decides: everything, less
+    # docs/ and Markdown anywhere, but anything under src/ again. src/ is what
+    # the Lambda packages are built from, and the two live prompts are Markdown
+    # files there (src/generate/system_prompt.md and patient_system_prompt.md),
+    # so a prompt change always runs the tests and deploys. A push that mixes
+    # docs with anything else runs in full. Pull requests are not filtered.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'src/**'
   pull_request:
     branches: [main]
   workflow_dispatch:

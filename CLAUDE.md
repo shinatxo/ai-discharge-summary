@@ -155,6 +155,36 @@ deleted, so:
       prints nothing.
   ```
 
+## h2) Change control for the live stack
+
+Decided by Shina (author/CSO) on 30 Nov 2026. The live stack is `discharge-audit`. It deploys
+from `main` through `.github/workflows/ci-cd.yml`. `docs/WS4-RELEASE-LOG.md` on `main` is its
+release and patch log (DCB0129 7.3.4), one row per deploy.
+
+- Docs never deploy. Docs reach `main` only with the skip-ci marker in the newest commit's
+  message; for a squash merge, that means in its title. A merge commit does not inherit the marker
+  from the PR's commits. A paths filter in `ci-cd.yml` on `main` (merged 1 Dec 2026: PR #15,
+  `e0b4dd9`) also stops docs-only pushes. Markdown under `src/` is not docs. The filter keeps
+  every change under `src/`, because the two v1 prompts are Markdown files there, so changing
+  either of them deploys. `feat/agentic-pipeline` has its own `ci-cd.yml`; at the W11 merge into
+  `main`, the merged file must keep the filter.
+- A change to clinical behaviour needs a hazard-log re-assessment entry before it goes live, and
+  a safety case addendum (DCB0129 7.3.3) if it changes clinical risk. Shina (author/CSO) decides
+  both. Clinical behaviour means the two prompts (`src/generate/system_prompt.md` and
+  `src/generate/patient_system_prompt.md`), the model, the pipeline, the review gate and the
+  safety-net gate. Nothing on `feat/agentic-pipeline` is live until the W11 cut-over.
+- The approved v1.4 text of `docs/WS4-HAZARD-LOG.md` and `docs/WS4-SAFETY-CASE.md` is not
+  edited. Known issues are recorded against it without re-scoring (as on 30 Nov 2026, when the
+  alarm-email defect was recorded on `main` as a known issue against HAZ-14's control 3, without
+  re-scoring) and carried to v2.0 at the W11 cut-over.
+
+What this means for Claude Code:
+
+- A PR that changes clinical behaviour says so in its body: what changed, and that it needs a
+  hazard-log entry before it goes live.
+- `docs/WS4-RELEASE-LOG.md` is on `main` only, until the W11 merge. Refer to it by name; do not
+  create it on this branch.
+
 ## i) No spend, no deploys
 
 No AWS deploy, no Bedrock call and no command that costs money without Shina's explicit yes in

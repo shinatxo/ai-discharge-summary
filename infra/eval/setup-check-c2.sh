@@ -29,10 +29,19 @@
 #   schedules.sh read the stack's two schedules by name and do not see it; force-off
 #   does not disable it. To stop it before it fires: Ctrl-C here (this script deletes
 #   it), or the one guarded delete-schedule command it prints.
-# - DELETED ON ANY END. From just before create-schedule the schedule is treated as
-#   POSSIBLY MADE, whatever the CLI returns: a create that reports an error may still
-#   have made it. The clean-up looks for it by its own name (unique to this attempt) and
-#   deletes it unless get-schedule answers ResourceNotFoundException, and says which.
+# - DELETED ON ANY END THIS SCRIPT CAN CATCH. From just before create-schedule the
+#   schedule is treated as POSSIBLY MADE, whatever the CLI returns: a create that reports
+#   an error may still have made it. The clean-up looks for it by its own name and
+#   deletes it unless GetSchedule itself answers ResourceNotFoundException, and says which.
+#   - ITS OWN SCHEDULE ONLY: the name is unique to each invocation (a time stamp and 16
+#     random hex characters), and a ConflictException from this script's own
+#     CreateSchedule means the schedule is not this attempt's: it is left alone.
+#   - NO AMBIGUOUS VERDICT: "not there" is said only when the Scheduler operation that was
+#     called answered ResourceNotFoundException. The same code from anything else (a
+#     credential provider, say) is "may still exist", with the command.
+#   - IT FINISHES: INT and TERM that arrive while the clean-up runs are deferred until it
+#     is done, and the script then ends with the status the signal asked for.
+#   - A KILL IT CANNOT CATCH: the guarded delete command is printed once BEFORE the create.
 #
 # `check` calls ledger.expire(), which writes a ledger object when an open entry is past
 # its expiry: so this STOPS unless ws7/ledger/ is empty. It sends one email ("no claim").
@@ -45,7 +54,10 @@
 # COST: one task, under one penny. EVERY LINE THIS PRINTS IS A FIXED LABEL OR A VALUE THAT
 # MATCHED A PATTERN (hold (c)): a line of the log only when it is its pass line; never
 # the AWS CLI's own error text, whose stderr goes to a file in the work folder (a STOP
-# prints at most the error's code); and not the guard's line, which names the caller.
+# prints at most the error's code); and no line of the guard's output, which names the
+# caller and can carry a value. ON ANY PATH, INTERRUPTS INCLUDED: after its first lines
+# this script sends descriptor 2 nowhere, for itself and every program it runs, and
+# writes its own lines for stderr through descriptor 3.
 # EVERY AWS COMMAND IT PRINTS FOR THE AUTHOR TO RUN BY HAND STARTS WITH THE GUARD (hold (h)).
 # aws and python3 are called by name only.
 
@@ -54,53 +66,96 @@ set -u
 # are checked.
 LC_ALL=C; export LC_ALL
 
-HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
+HERE=$({ cd "$(dirname "$0")" && pwd; } 2>/dev/null) || { echo "STOP: this script's own folder could not be read. Nothing was done." >&2; exit 1; }
 # shellcheck source=locale.sh
-. "$HERE/locale.sh" || { echo "STOP: infra/eval/locale.sh could not be read. Nothing was done." >&2; exit 1; }
+. "$HERE/locale.sh" 2>/dev/null || { echo "STOP: infra/eval/locale.sh could not be read. Nothing was done." >&2; exit 1; }
 ws7_locale_selftest || { echo "STOP: this shell does not match patterns as this script needs (the C locale did not take, or infra/eval/locale.sh is missing). Nothing was done." >&2; exit 1; }
 # shellcheck source=guard.sh
-. "$HERE/guard.sh" || { echo "STOP: infra/eval/guard.sh could not be read. Nothing was done." >&2; exit 1; }
+. "$HERE/guard.sh" 2>/dev/null || { echo "STOP: infra/eval/guard.sh could not be read. Nothing was done." >&2; exit 1; }
+
+# FROM HERE NOTHING BUT THIS SCRIPT'S OWN LINES REACHES THE TERMINAL, ON ANY PATH (hold (c);
+# Codex's re-check 1 of PR #13). File descriptor 3 is the terminal's stderr, and only this
+# script's own `echo`s write to it. Descriptor 2, which every program this script runs
+# inherits, goes nowhere: so the error message of a utility (mktemp, rm, mkdir, cat, date,
+# sleep), of bash itself, of python3 or of anything interrupted, which can carry a path or
+# a value, is never shown. Where a program's stderr is NEEDED it is sent to a file in the
+# work folder and only a code is read out of it. A failure is told by a fixed STOP.
+exec 3>&2 2>/dev/null
 CHECKS="$HERE/checks"
 LIVE=discharge-eval-ws7-check
 MINUTES=3
 
-WORK="" ERR="" NAME="" MAYBE=0
-gone() {              # is the one-off schedule gone? 0 only when get-schedule answers ResourceNotFoundException
+WORK="" ERR="" NAME="" MAYBE=0 ENDING=0 SIGNALLED=0
+# MAYBE: 0 nothing of this attempt's can exist; 1 this attempt's schedule may exist (from
+# just before create-schedule until it is SEEN to be gone); 2 a schedule of this name was
+# already there when this script tried to create it, so it is NOT this attempt's.
+gone() {              # is the one-off schedule gone? 0 ONLY when GetSchedule itself answers ResourceNotFoundException
   aws scheduler get-schedule --region "$WS7_REGION" --group-name "$WS7_SCHEDULE_GROUP" --name "$NAME" \
     --query Name --output text >/dev/null 2>"$WORK/gone.txt" && return 1
-  [ "$(py code "$WORK/gone.txt")" = ResourceNotFoundException ]
+  # The code AND the operation the CLI was calling: the same code from a credential
+  # provider (the command never reached Scheduler) is not Scheduler's answer.
+  py answered "$WORK/gone.txt" ResourceNotFoundException GetSchedule
 }
 by_hand() {           # the one command for the author to run by hand: THE GUARD FIRST, as the runbook writes it
   # ${ACCOUNT} is printed as it stands, braced: the author's shell holds it (the runbook's set-up).
   echo "  ws7_guard \${ACCOUNT} && aws scheduler delete-schedule --region $WS7_REGION --group-name $WS7_SCHEDULE_GROUP --name $NAME"
 }
+on_signal() {         # INT and TERM. WHILE THE CLEAN-UP RUNS THEY ARE DEFERRED: noted, and obeyed when it has finished
+  if [ "$ENDING" -eq 1 ]; then
+    SIGNALLED=$1
+  else
+    exit "$1"
+  fi
+}
 cleanup() {
+  local status=$?
+  ENDING=1
   # The schedule deletes itself after it fires. If this script ends first, it is deleted
-  # here. MAYBE is 1 from just before create-schedule until the schedule is SEEN to be
-  # gone: so a create whose outcome is unknown is looked for too. One line says what was found.
-  if [ "$MAYBE" -eq 1 ] && [ -n "$WORK" ] && [ -d "$WORK" ]; then
+  # here: THIS ATTEMPT'S OWN, by its own name, and no other. One line says what was found.
+  # "Not there" is said only on ResourceNotFoundException from the Scheduler operation
+  # that was called. Anything else is "may still exist", with the command.
+  if [ "$MAYBE" -eq 2 ]; then
+    echo "the clean-up: a schedule named $NAME was there before this script tried to make it (CreateSchedule answered ConflictException). It is not this attempt's: it was left alone, and nothing was deleted." >&3
+  elif [ "$MAYBE" -eq 1 ] && [ -n "$WORK" ] && [ -d "$WORK" ]; then
     if gone; then
-      echo "the clean-up: the one-off schedule $NAME is not there (get-schedule answered ResourceNotFoundException)" >&2
+      echo "the clean-up: the one-off schedule $NAME is not there (GetSchedule answered ResourceNotFoundException)" >&3
     elif aws scheduler delete-schedule --region "$WS7_REGION" --group-name "$WS7_SCHEDULE_GROUP" \
         --name "$NAME" >/dev/null 2>"$WORK/delete.txt"; then
-      echo "the clean-up: the one-off schedule $NAME was deleted by this script" >&2
-    elif [ "$(py code "$WORK/delete.txt")" = ResourceNotFoundException ]; then
-      echo "the clean-up: the one-off schedule $NAME is not there (delete-schedule answered ResourceNotFoundException)" >&2
+      echo "the clean-up: the one-off schedule $NAME was deleted by this script" >&3
+    elif py answered "$WORK/delete.txt" ResourceNotFoundException DeleteSchedule; then
+      echo "the clean-up: the one-off schedule $NAME is not there (DeleteSchedule answered ResourceNotFoundException)" >&3
     else
-      echo "the clean-up: THE ONE-OFF SCHEDULE $NAME MAY STILL EXIST. Delete it:" >&2
-      by_hand >&2
+      echo "the clean-up: THE ONE-OFF SCHEDULE $NAME MAY STILL EXIST. Delete it:" >&3
+      by_hand >&3
     fi
+  elif [ "$MAYBE" -eq 1 ]; then
+    echo "the clean-up: THE ONE-OFF SCHEDULE $NAME MAY STILL EXIST (this script's work folder is gone, so it could not look). Delete it:" >&3
+    by_hand >&3
+  fi
+  if [ "$SIGNALLED" -ne 0 ]; then
+    status=$SIGNALLED       # a signal came while the clean-up ran: it finished first, and ends as the signal asked
+  fi
+  if [ "$status" -ne 0 ] && [ "${SAID:-0}" -eq 0 ]; then
+    echo "STOP: this script ended early, with status $status, without a STOP or a FAIL of its own (130 and 143 are an interrupt). Nothing above is a PASS." >&3
   fi
   if [ -n "$WORK" ] && [ -d "$WORK" ]; then
     rm -rf "$WORK"
   fi
+  trap - EXIT
+  exit "$status"
 }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
+SAID=0
 stop() {
-  echo "STOP: $*" >&2
+  SAID=1
+  echo "STOP: $*" >&3
+  exit 1
+}
+quit() {              # after a STOP that a $(...) printed: end here, having said why
+  SAID=1
   exit 1
 }
 py() { python3 "$CHECKS/launch.py" "$@"; }
@@ -116,17 +171,17 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# The work folder first (it is on this machine: no AWS call), so that nothing the guard's
-# own calls print reaches the terminal either.
+# The work folder first (it is on this machine: no AWS call). mktemp's own message, which
+# names the path it tried, goes nowhere (descriptor 2, above).
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ws7-check-c2.XXXXXXXX") || stop "no temporary folder could be made"
 [ -n "$WORK" ] && [ -d "$WORK" ] || stop "no temporary folder could be made"
 ERR="$WORK/aws-stderr.txt"
 
-# THE GUARD, BEFORE ANY AWS CALL OF THIS SCRIPT'S. Its own STOP is shown when it is one of
-# its fixed sentences; what the AWS CLI printed is not.
-if ! ws7_guard "$ACCOUNT" >/dev/null 2>"$WORK/guard.txt"; then
-  grep -E "^STOP: [A-Za-z0-9 .,_'-]{1,200}\$" "$WORK/guard.txt" >&2
-  stop "the identity and region check failed"
+# THE GUARD, BEFORE ANY AWS CALL OF THIS SCRIPT'S. NO LINE OF THE GUARD'S OWN OUTPUT IS
+# SHOWN: its last line names the caller, and its STOP sentences can carry a value (the
+# region it found in the shell). A failure is this script's one fixed sentence.
+if ! ws7_guard "$ACCOUNT" >/dev/null; then
+  stop "the identity and region check failed. Nothing was done. This script does not print the guard's reason: the check day's first block (infra/eval/schedules.sh --account ... status) runs the same check and says it."
 fi
 echo "guard: account $ACCOUNT, region $WS7_REGION"
 
@@ -135,11 +190,11 @@ aws cloudformation describe-stacks --region "$WS7_REGION" --stack-name "$WS7_STA
 value() {
   py stack "$WORK/stack.json" "$1" || stop "the stack's $1 could not be read, or is not what it should be"
 }
-DIGEST=$(value ImageDigest) || exit 1
-TARGET=$(value Target) || exit 1
-STATE=$(value ScheduleState) || exit 1
-BUCKET=$(value BucketName) || exit 1
-TASK_DEFINITION=$(value TaskDefinitionArn) || exit 1
+DIGEST=$(value ImageDigest) || quit
+TARGET=$(value Target) || quit
+STATE=$(value ScheduleState) || quit
+BUCKET=$(value BucketName) || quit
+TASK_DEFINITION=$(value TaskDefinitionArn) || quit
 [ "$STATE" = DISABLED ] || stop "the stack's ScheduleState is $STATE. The set-up checks are run with both schedules DISABLED."
 [ "$BUCKET" = "discharge-eval-$ACCOUNT-$WS7_REGION" ] || stop "the stack's bucket is not the eval bucket of this account"
 
@@ -170,8 +225,12 @@ IFS= read -r answer || answer=""
 # THE INSTANT IS MADE NOW, AFTER THE TYPED WORD (the class: a time checked once and used
 # after a wait). The name's stamp and the claim-day check below are made from this
 # moment too.
-STAMP=$(date -u +%Y%m%dT%H%M%SZ) || stop "the time could not be read"
-NAME="discharge-eval-ws7-setup-c2-$STAMP"
+STAMP=$(date -u +%Y%m%dT%H%M%SZ) || stop "the time could not be read. Nothing was made."
+# A NAME UNIQUE TO THIS INVOCATION, not only to its second: two runs started in one second
+# must never share a name, or one's clean-up would act on the other's schedule. 61
+# characters; Scheduler allows 64.
+UNIQUE=$(py nonce) || stop "no name could be made for the schedule. Nothing was made."
+NAME="discharge-eval-ws7-setup-c2-$STAMP-$UNIQUE"
 INSTANT=$(py c2-schedule "$WORK/live.json" "$WORK/once.json" "$NAME" "$MINUTES" "$TARGET" "$TASK_DEFINITION") \
   || stop "the one-off schedule was not built: the live check schedule's target is not the stack's check command. Nothing was made."
 # `check` at that instant looks at the UTC day before it: there must be no claim there.
@@ -186,14 +245,25 @@ echo "check c2: the one-off schedule $NAME runs the live check schedule's own ta
 py ahead "$INSTANT" 120 \
   || stop "the schedule's instant is no longer at least two minutes ahead. Nothing was made. Run C2 again."
 
+# BEFORE THE CREATE, the one command that deletes this attempt's schedule, so that it is
+# on the screen whatever happens next (a kill this script cannot catch included).
+echo "check c2: IF THIS SCRIPT STOPS BEFORE A LINE STARTING 'the clean-up:' APPEARS, the schedule may exist. This deletes it:"
+by_hand
+
 # FROM HERE THE SCHEDULE MAY EXIST, WHATEVER create-schedule RETURNS. MAYBE is set before
 # the call and is never set back by a failure: the clean-up looks for the schedule by its
-# name on any end.
+# name on any end. ONE EXCEPTION: ConflictException from this script's own CreateSchedule
+# says a schedule of this name was already there, so it is not this attempt's. The
+# clean-up then leaves it alone, and says so.
 MAYBE=1
-aws scheduler create-schedule --region "$WS7_REGION" --cli-input-json "file://$WORK/once.json" >/dev/null 2>"$ERR" \
-  || stop "the one-off schedule could not be made, as far as this script was told. IT MAY EXIST ALL THE SAME: the clean-up below looks for it by its name and says what it found. [error code: $(why)]"
-echo "check c2: made. To stop it before it fires: Ctrl-C here, or"
-by_hand
+if ! aws scheduler create-schedule --region "$WS7_REGION" --cli-input-json "file://$WORK/once.json" >/dev/null 2>"$ERR"; then
+  if py answered "$ERR" ConflictException CreateSchedule; then
+    MAYBE=2
+    stop "a schedule of this attempt's name already exists, and this script did not make it. Nothing was made, and nothing is deleted. Run C2 again."
+  fi
+  stop "the one-off schedule could not be made, as far as this script was told. IT MAY EXIST ALL THE SAME: the clean-up below looks for it by its name and says what it found. [error code: $(why)]"
+fi
+echo "check c2: made. To stop it before it fires: Ctrl-C here (this script then deletes it), or the command above."
 
 # Wait for the task it starts: up to ten minutes from now.
 try=0 TASK="" LITERAL="" VERDICT=""
@@ -289,7 +359,7 @@ fi
 
 if [ "$FAILED" -ne 0 ]; then
   echo "FAIL: check c2."
-  exit 1
+  quit
 fi
 echo "check c2: one email is expected: 'no claim: the run did not start, or stopped before its claim'. Read it and record it."
 echo "PASS: check c2. Cost: one task, under one penny."

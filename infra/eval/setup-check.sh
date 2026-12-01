@@ -48,8 +48,12 @@
 # - THE AWS CLI'S OWN ERROR TEXT NEVER REACHES THE TERMINAL. It can hold an ARN and the
 #   caller's name. Every `aws` call here sends its stderr to a file in the work folder,
 #   and a STOP prints at most the error's code, when it matches a code's pattern;
-# - the guard's own line names the caller, so this script prints the account and the
-#   region itself and not that line.
+# - the guard's own line names the caller, and its STOP sentences can carry a value, so
+#   this script prints the account and the region itself, and one fixed sentence if the
+#   guard fails: never a line of the guard's output;
+# - ON ANY PATH, INTERRUPTS INCLUDED: after its first lines this script sends descriptor 2
+#   nowhere, for itself and for every program it runs, and writes its own STOPs to the
+#   terminal through descriptor 3.
 # aws and python3 are called by name only.
 
 set -u
@@ -57,17 +61,32 @@ set -u
 # are checked.
 LC_ALL=C; export LC_ALL
 
-HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
+HERE=$({ cd "$(dirname "$0")" && pwd; } 2>/dev/null) || { echo "STOP: this script's own folder could not be read. Nothing was done." >&2; exit 1; }
 # shellcheck source=locale.sh
-. "$HERE/locale.sh" || { echo "STOP: infra/eval/locale.sh could not be read. Nothing was done." >&2; exit 1; }
+. "$HERE/locale.sh" 2>/dev/null || { echo "STOP: infra/eval/locale.sh could not be read. Nothing was done." >&2; exit 1; }
 ws7_locale_selftest || { echo "STOP: this shell does not match patterns as this script needs (the C locale did not take, or infra/eval/locale.sh is missing). Nothing was done." >&2; exit 1; }
 # shellcheck source=guard.sh
-. "$HERE/guard.sh" || { echo "STOP: infra/eval/guard.sh could not be read. Nothing was done." >&2; exit 1; }
+. "$HERE/guard.sh" 2>/dev/null || { echo "STOP: infra/eval/guard.sh could not be read. Nothing was done." >&2; exit 1; }
+
+# FROM HERE NOTHING BUT THIS SCRIPT'S OWN LINES REACHES THE TERMINAL, ON ANY PATH (hold (c);
+# Codex's re-check 1 of PR #13). File descriptor 3 is the terminal's stderr, and only this
+# script's own `echo`s write to it. Descriptor 2, which every program this script runs
+# inherits, goes nowhere: so the error message of a utility (mktemp, rm, mkdir, cat, date,
+# sleep), of bash itself, of python3 or of anything interrupted, which can carry a path or
+# a value, is never shown. Where a program's stderr is NEEDED it is sent to a file in the
+# work folder and only a code is read out of it. A failure is told by a fixed STOP.
+exec 3>&2 2>/dev/null
 CHECKS="$HERE/checks"
 MARGIN_S=60
 
 WORK="" ERR=""
 cleanup() {
+  local status=$?
+  # An end this script did not name (a command it could not run, a signal): one fixed line,
+  # since nothing else would say so now that descriptor 2 goes nowhere.
+  if [ "$status" -ne 0 ] && [ "${SAID:-0}" -eq 0 ]; then
+    echo "STOP: this script ended early, with status $status, without a STOP or a FAIL of its own (130 and 143 are an interrupt). Nothing above is a PASS." >&3
+  fi
   if [ -n "$WORK" ] && [ -d "$WORK" ]; then
     rm -rf "$WORK"
   fi
@@ -76,8 +95,14 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+SAID=0
 stop() {
-  echo "STOP: $*" >&2
+  SAID=1
+  echo "STOP: $*" >&3
+  exit 1
+}
+quit() {              # after a STOP that a $(...) printed: end here, having said why
+  SAID=1
   exit 1
 }
 py() { python3 "$CHECKS/launch.py" "$@"; }
@@ -104,17 +129,17 @@ else
   [ -z "$B1" ] || stop "--b1 is for b2 only"
 fi
 
-# The work folder first (it is on this machine: no AWS call), so that nothing the guard's
-# own calls print reaches the terminal either.
+# The work folder first (it is on this machine: no AWS call). mktemp's own message, which
+# names the path it tried, goes nowhere (descriptor 2, above).
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ws7-check.XXXXXXXX") || stop "no temporary folder could be made"
 [ -n "$WORK" ] && [ -d "$WORK" ] || stop "no temporary folder could be made"
 ERR="$WORK/aws-stderr.txt"
 
-# THE GUARD, BEFORE ANY AWS CALL OF THIS SCRIPT'S. Its own STOP is shown when it is one of
-# its fixed sentences; what the AWS CLI printed is not.
-if ! ws7_guard "$ACCOUNT" >/dev/null 2>"$WORK/guard.txt"; then
-  grep -E "^STOP: [A-Za-z0-9 .,_'-]{1,200}\$" "$WORK/guard.txt" >&2
-  stop "the identity and region check failed"
+# THE GUARD, BEFORE ANY AWS CALL OF THIS SCRIPT'S. NO LINE OF THE GUARD'S OWN OUTPUT IS
+# SHOWN: its last line names the caller, and its STOP sentences can carry a value (the
+# region it found in the shell). A failure is this script's one fixed sentence.
+if ! ws7_guard "$ACCOUNT" >/dev/null; then
+  stop "the identity and region check failed. Nothing was done. This script does not print the guard's reason: the check day's first block (infra/eval/schedules.sh --account ... status) runs the same check and says it."
 fi
 echo "guard: account $ACCOUNT, region $WS7_REGION"
 
@@ -125,15 +150,15 @@ aws cloudformation describe-stacks --region "$WS7_REGION" --stack-name "$WS7_STA
 value() {             # value <name>: one value of the stack, checked by its shape; or a STOP
   py stack "$WORK/stack.json" "$1" || stop "the stack's $1 could not be read, or is not what it should be"
 }
-DIGEST=$(value ImageDigest) || exit 1
-TARGET=$(value Target) || exit 1
-STATE=$(value ScheduleState) || exit 1
-TASK_DEFINITION=$(value TaskDefinitionArn) || exit 1
-SUBNET=$(value SubnetId) || exit 1
-GROUP=$(value SecurityGroupId) || exit 1
-BUCKET=$(value BucketName) || exit 1
-KEY=$(value KeyArn) || exit 1
-TOPIC=$(value AlertsTopicArn) || exit 1
+DIGEST=$(value ImageDigest) || quit
+TARGET=$(value Target) || quit
+STATE=$(value ScheduleState) || quit
+TASK_DEFINITION=$(value TaskDefinitionArn) || quit
+SUBNET=$(value SubnetId) || quit
+GROUP=$(value SecurityGroupId) || quit
+BUCKET=$(value BucketName) || quit
+KEY=$(value KeyArn) || quit
+TOPIC=$(value AlertsTopicArn) || quit
 [ "$STATE" = DISABLED ] || stop "the stack's ScheduleState is $STATE. The set-up checks are run with both schedules DISABLED."
 [ "$BUCKET" = "discharge-eval-$ACCOUNT-$WS7_REGION" ] || stop "the stack's bucket is not the eval bucket of this account"
 
@@ -430,7 +455,7 @@ esac
 
 if [ "$FAILED" -ne 0 ]; then
   echo "FAIL: check $CHECK. A task that ends with a status other than 0 also sends one 'WS7 eval task stopped' email."
-  exit 1
+  quit
 fi
 echo "PASS: check $CHECK. Cost: one task, under one penny."
 exit 0

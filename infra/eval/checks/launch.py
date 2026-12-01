@@ -27,6 +27,9 @@ here at all: their text is sent to the task, and runs under the image's Python.)
   token <get-log-events.json>                 that page's nextForwardToken
   judge <expect> <pages folder> [k=v ...]     the task's WHOLE log against the written pass lines
   code <stderr file>                          the AWS CLI's error code, never its message
+  answered <stderr file> <code> <operation>   status 0 only when the CLI's one refusal is that
+                                              code FROM THAT OPERATION, and no other
+  nonce                                       16 hex characters, new on every call
   quiet <describe-alarms.json> <name> ...     status 0 only when exactly these alarms are in OK
   alarm <history.json> <topic> <since>        did this alarm go to ALARM and then act, since then
   c2-live <get-schedule.json> <target> <task definition ARN>    is the live check target the stack's
@@ -38,6 +41,9 @@ here at all: their text is sent to the task, and runs under the image's Python.)
 EVERYTHING IT PRINTS IS A FIXED LABEL, OR A VALUE THAT MATCHED A PATTERN. A line of a
 task's log is printed only when it is its pass line; any other line is named by its
 number and a fixed reason. The AWS CLI's error text is never printed: only its code.
+ON ANY PATH, AN INTERRUPT INCLUDED: whatever ends this program other than its own exit
+(Ctrl-C, or any error nothing below foresaw) is one fixed line, `refused: interrupted` or
+`refused: unexpected`, and never a traceback.
 """
 from __future__ import annotations
 
@@ -72,7 +78,7 @@ WHEN_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 PLAIN_RE = re.compile(r"[ -~]{0,400}")
 TOKEN_RE = r"[A-Za-z0-9/+=_.-]{1,1024}"
 # The AWS CLI's own line for a refused call. Only the code in the brackets is ever used.
-CODE_RE = re.compile(r"An error occurred \(([A-Za-z0-9.]{1,64})\) when calling the [A-Za-z0-9]{1,64} operation")
+CODE_RE = re.compile(r"An error occurred \(([A-Za-z0-9.]{1,64})\) when calling the ([A-Za-z0-9]{1,64}) operation")
 LONDON = "Europe/London"
 
 
@@ -114,7 +120,25 @@ def code(path: str) -> str:
         found = CODE_RE.findall(Path(path).read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return "none"
-    return found[-1] if found else "none"
+    return found[-1][0] if found else "none"
+
+
+def answered(path: str, wanted: str, operation: str) -> bool:
+    """Did the AWS CLI's refusal come FROM THAT OPERATION, with that code, and is it the
+    only refusal in the file? The CLI's line names the operation it was calling. A
+    credential provider can fail with the same code while the command never reached
+    the service (`... when calling the AssumeRole operation`): that is not the
+    service's answer, and neither is a file that holds two refusals."""
+    try:
+        found = CODE_RE.findall(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return False
+    return found == [(wanted, operation)]
+
+
+def nonce() -> str:
+    import secrets
+    return secrets.token_hex(8)
 
 
 # ------------------------------------------------------------------ the stack
@@ -405,6 +429,9 @@ def alarm(path: str, topic: str, since: str) -> list:
 # ------------------------------------------------------------------------ C2
 
 C2_PREFIX = "discharge-eval-ws7-setup-c2-"
+# A time stamp and 16 hex characters: unique to each INVOCATION, not only to its second. 61
+# characters; EventBridge Scheduler allows a name 64.
+C2_NAME = re.escape(C2_PREFIX) + r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}"
 C2_ZONE = "Europe/Paris"      # not at UTC in winter: the value's form under an offset is seen now
 LIVE_CHECK = "discharge-eval-ws7-check"
 
@@ -462,7 +489,7 @@ def c2_schedule(path: str, name: str, minutes: str, target: str, definition: str
     `minutes` ahead: between `minutes` and `minutes` + 1 from now, never less."""
     from zoneinfo import ZoneInfo
     live = c2_live(path, target, definition)
-    if not re.fullmatch(re.escape(C2_PREFIX) + r"[0-9]{8}T[0-9]{6}Z", name) or not 2 <= int(minutes) <= 10:
+    if not re.fullmatch(C2_NAME, name) or len(name) > 64 or not 2 <= int(minutes) <= 10:
         raise Refused("arguments")
     fire = (now or datetime.now(timezone.utc)).replace(second=0, microsecond=0) + timedelta(minutes=int(minutes) + 1)
     local = fire.astimezone(ZoneInfo(C2_ZONE))
@@ -563,6 +590,10 @@ def main(argv: list) -> int:
             print(token(rest[0]))
         elif what == "code":
             print(code(rest[0]))
+        elif what == "answered":
+            return 0 if answered(rest[0], rest[1], rest[2]) else 1
+        elif what == "nonce":
+            print(nonce())
         elif what == "quiet":
             return 0 if quiet(rest[0], rest[1:]) else 1
         elif what == "listed":
@@ -601,5 +632,27 @@ def main(argv: list) -> int:
         return 3
 
 
+def run(argv: list) -> int:
+    """main(), with EVERY other way out closed: Ctrl-C (KeyboardInterrupt), and any other
+    BaseException but SystemExit, is one fixed line and status 3. Python would otherwise
+    print a traceback, whose lines quote this file's code and can quote a reply."""
+    try:
+        return main(argv)
+    except SystemExit:
+        raise
+    except BaseException:
+        try:
+            print("refused: interrupted", file=sys.stderr)
+        except BaseException:
+            pass
+        return 3
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        status = run(sys.argv[1:])
+    except SystemExit:
+        raise
+    except BaseException:             # an interrupt that arrived between the two
+        status = 3
+    sys.exit(status)

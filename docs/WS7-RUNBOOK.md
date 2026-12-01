@@ -1312,8 +1312,11 @@ infra/eval/setup-check-c2.sh --account ${ACCOUNT}
     the command.
   - **It acts only on this attempt's own schedule.** The name ends in a time stamp and 16 random
     hex characters, so two runs in one second never share one (61 characters; Scheduler allows
-    64). If `CreateSchedule` answers `ConflictException`, a schedule of that name was there
-    already and is not this attempt's: the script deletes nothing and says so.
+    64), and no other run can hold it.
+  - **Every error from its own `CreateSchedule` is "may exist"**, `ConflictException` included
+    (the author's ruling, 1 Dec 2026, correcting an earlier one): with a name no other run can
+    hold, a conflict can only be this run's own create reaching Scheduler twice, so the schedule
+    is this run's. The clean-up looks for it by its name and deletes it, as for any other error.
 - It reads both of ECS's task lists (running and stopped), each whole, on every poll, and takes
   only a task created at or after the schedule's instant.
 - **The proof is not in the log.** `check` never prints its scheduled time. The script reads it

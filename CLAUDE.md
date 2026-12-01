@@ -84,8 +84,9 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 ## e) Branch and PR rules
 
 - The base branch is `feat/agentic-pipeline`.
-- Never commit to, push to, or open a PR against `main`. Every push to `main` deploys the live
-  stack.
+- Never commit to, push to, or open a PR against `main`. A push to `main` that changes more than
+  docs runs the tests and, if they pass, redeploys the live stack, unless its newest commit
+  carries the skip-ci marker (section (h2)).
 - One task = one branch named `task/<short-name>` = one PR into `feat/agentic-pipeline`.
 - Plan first and wait for Shina's "approved" before you write code.
 - Small commits. Never force-push. Never merge; Shina does every merge.
@@ -115,20 +116,23 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 
 - Do not read `evals/runs/`, `evals/calibration/` or `docs/_local/`. A plain `git status` or
   `git ls-files` can print file names from them; exclude the three folders in git commands.
-- Do not change these without Shina's explicit approval in that session. They are the
-  instrument of a running experiment (R1):
+- Do not change the scorer without Shina's explicit approval in that session. WS7 runs it
+  unchanged on its batches (decided 17 Nov 2026), so a change would break the baseline comparison.
   - the scorer, frozen at commit `76276c9`. Six files: `evals/score_patient.py`,
     `src/generate/pipeline/meaning.py`, `src/generate/pipeline/compose_patient.py`,
     `tests/test_score_patient.py`, `tests/test_pipeline_meaning.py`,
     `tests/test_pipeline_compose_patient.py`
-  - the render tables, approved at commit `3cf3847` (`src/generate/pipeline/render_tables/`)
-  - the patient renderer (`src/generate/pipeline/render_patient.py`) and its offline harness
-    (`evals/render_offline.py`)
-  - the R1 tooling: `evals/r1_*.py`, `evals/r1/`, `tests/test_r1_*.py`, `tests/r1_fixture.py`
-  - everything else in `src/generate/pipeline/`: `pipeline_version` is a hash of every `.py`
-    file in that package, and the R1 freeze records it. Until Shina says the R1 run is
-    finished, ask before changing any file there.
-- Do no R1 work until Shina gives the R1 handoff.
+- R1 was declined on 1 Dec 2026 and never run. Its tooling stays in the repository, unrun and
+  unwired: `src/generate/pipeline/render_patient.py`, `src/generate/pipeline/render_tables/`,
+  `evals/render_offline.py`, `evals/r1_*.py`, `evals/r1/`, `tests/test_r1_*.py`,
+  `tests/r1_fixture.py`. Change it only in a task that names it.
+- R1 is declined: do no R1 work.
+- The freeze on the rest of `src/generate/pipeline/` ended with R1. `pipeline_version` is a hash
+  of the `.py` files directly in that package, its four step prompts and its facts schema
+  (`pipeline_version()` in `src/generate/pipeline/orchestrate.py`). The WS7 baseline is keyed by
+  it: once a baseline is frozen, a run at another `pipeline_version` has no baseline. A PR that
+  changes any file under `src/generate/pipeline/` is a change to the pipeline. Its body says so,
+  and says whether `pipeline_version` changes (section (h2)).
 - Never run the renderer or the scorer on saved batch records.
 
 ### The git rule
@@ -153,6 +157,40 @@ deleted, so:
       included: stop and tell Shina; any other status is a failure). It
       prints nothing.
   ```
+
+## h2) Change control for the live stack
+
+Decided by Shina (author/CSO) on 30 Nov 2026. The live stack is `discharge-audit`. It deploys
+from `main` through `.github/workflows/ci-cd.yml`. `docs/WS4-RELEASE-LOG.md` on `main` is its
+release and patch log (DCB0129 7.3.4), one row per deploy.
+
+- Docs never deploy. A push to `main` that changes only docs carries the skip-ci marker in its
+  newest commit's message; for a squash merge, that means in its title. A merge commit does not
+  inherit the marker from the PR's commits. The marker stops the tests as well as the deploy. So
+  a push that changes anything other than docs does not carry it, unless Shina (author/CSO)
+  decides otherwise for that push. He did for the paths filter's own merge, `e0b4dd9`, which
+  changed `ci-cd.yml` and carried the marker. A paths filter in `ci-cd.yml` on `main` (merged
+  1 Dec 2026: PR #15, `e0b4dd9`) also stops docs-only pushes. Markdown under `src/` is not docs.
+  The filter keeps every change under `src/`, because the two v1 prompts are Markdown files
+  there, so a push that changes either of them runs the tests and, if they pass, deploys.
+  `feat/agentic-pipeline` has its own `ci-cd.yml`; at the W11 merge into `main`, the merged file
+  must keep the filter.
+- A change to clinical behaviour needs a hazard-log re-assessment entry before it goes live, and
+  a safety case addendum (DCB0129 7.3.3) if it changes clinical risk. Shina (author/CSO) decides
+  both. Clinical behaviour means the two prompts (`src/generate/system_prompt.md` and
+  `src/generate/patient_system_prompt.md`), the model, the pipeline, the review gate and the
+  safety-net gate. Nothing on `feat/agentic-pipeline` is live until the W11 cut-over.
+- The approved v1.4 text of `docs/WS4-HAZARD-LOG.md` and `docs/WS4-SAFETY-CASE.md` is not
+  edited. Known issues are recorded against it without re-scoring (as on 30 Nov 2026, when the
+  alarm-email defect was recorded on `main` as a known issue against HAZ-14's control 3) and
+  carried to v2.0 at the W11 cut-over.
+
+What this means for Claude Code:
+
+- A PR that changes clinical behaviour says so in its body: what changed, and that it needs a
+  hazard-log entry before it goes live.
+- `docs/WS4-RELEASE-LOG.md` is on `main` only, until the W11 merge. Refer to it by name; do not
+  create it on this branch.
 
 ## i) No spend, no deploys
 

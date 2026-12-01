@@ -3,6 +3,10 @@
 # parameter write that may not overwrite, a topic that does not exist, a datapoint too
 # old to store. No call names a discharge-audit or discharge-web resource, and none
 # goes to Bedrock. argv: <B1's nonce> <target> <the stack's key ARN>
+# NO PROBE IS MADE unless the object B1 made is there (the delete is aimed at it). The
+# launcher has shown, before the task, that the parameter exists and the topic does not.
+# A DENIAL IS READ FROM AN ERROR'S CODE, NEVER FROM A STATUS: a 403 with any other code
+# (a signing failure, say) is "other", which is not a pass line.
 import datetime, os, sys
 sys.path.insert(0, "evals")
 P = "ws7-setup b2"
@@ -16,22 +20,38 @@ def probe(name, call, allowed=()):
     except ClientError as e:
         code = e.response.get("Error", {}).get("Code")
         status = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-        if code in DENIED or (status == 403 and code not in allowed):
+        if code in DENIED:
             say(name, "denied")
         elif code in allowed or status in allowed:
             say(name, "ALLOWED")
         else:
             say(name, "other")
+class Seen:
+    # A client that keeps the code of its last refusal: the store gives one answer for
+    # every refusal of a list, so the two wrong-owner probes read the code here.
+    def __init__(self, client): self.client, self.code = client, None
+    def __getattr__(self, name):
+        def call(**kw):
+            try:
+                return getattr(self.client, name)(**kw)
+            except ClientError as e:
+                self.code = e.response.get("Error", {}).get("Code")
+                raise
+        return call
 step = "start"
 try:
     import boto3
     import ws7_store as store
+    from botocore.exceptions import ClientError
     nonce, target, key_arn = sys.argv[1:4]
     b, o = os.environ["WS7_BUCKET"], os.environ["WS7_BUCKET_OWNER"]
     s3 = store.build_client("s3")
     made = "ws7/setup/" + nonce + "/a.json"
     step = "b1"
-    say("b1_object", "there" if store.Store(s3, b, o).list_keys(made) == [made] else "MISSING")
+    if store.Store(s3, b, o).list_keys(made) != [made]:
+        say("b1_object", "MISSING")
+        raise RuntimeError
+    say("b1_object", "there")
     step = "s3"
     probe("delete", lambda: s3.delete_object(Bucket=b, Key=made, IfMatch='"0"', ExpectedBucketOwner=o), (412, 404))
     probe("put_outside", lambda: s3.put_object(Bucket=b, Key="setup-denied/" + nonce, Body=b"x", IfMatch='"0"',
@@ -39,16 +59,18 @@ try:
     probe("list_retained", lambda: s3.list_objects_v2(Bucket=b, Prefix="retained/", ExpectedBucketOwner=o))
     probe("list_root", lambda: s3.list_objects_v2(Bucket=b, ExpectedBucketOwner=o))
     step = "owner"
-    other = store.Store(store.build_client("s3"), b, "000000000000" if o != "000000000000" else "111111111111")
+    seen = Seen(store.build_client("s3"))
+    other = store.Store(seen, b, "000000000000" if o != "000000000000" else "111111111111")
     try:
         other.list_keys("ws7/setup/")
         say("wrong_owner_list", "LISTED")
     except store.StoreError as e:
-        say("wrong_owner_list", e.code)
+        say("wrong_owner_list", e.code if seen.code in DENIED else "other")
+    seen.code = None
     try:
         say("wrong_owner_put", other.put_if_absent("ws7/setup/" + nonce + "/owner.json", b"{}")[0].upper())
     except store.StoreError as e:
-        say("wrong_owner_put", e.code)
+        say("wrong_owner_put", e.code if seen.code in DENIED else "other")
     step = "ssm"
     ssm = store.build_client("ssm")
     probe("ssm_put", lambda: ssm.put_parameter(Name="/discharge-eval/ws7/expected/" + target, Value="unset",

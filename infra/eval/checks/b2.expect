@@ -1,5 +1,8 @@
-# B2's pass lines: every probe denied. ALLOWED on any line is a permission the role must
-# not have (the call was written to change nothing even so).
+# B2's pass lines: every probe denied, BY AN ERROR CODE that says so (AccessDenied,
+# AccessDeniedException, AuthorizationError). ALLOWED on any line is a permission the role
+# must not have (the call was written to change nothing even so). `other` is a refusal
+# that is not a denial, a 403 with another code included. With b1_object=MISSING the
+# script stops there and makes no probe.
 ws7-setup b2 b1_object=there
 ws7-setup b2 delete=denied
 ws7-setup b2 put_outside=denied

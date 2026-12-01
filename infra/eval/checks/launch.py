@@ -16,16 +16,28 @@ here at all: their text is sent to the task, and runs under the image's Python.)
   empty <list-objects-v2.json>                status 0 only for an empty, untruncated listing
   holds <list-objects-v2.json> <key>          status 0 only when the listing is exactly that key
   when <seconds> <max delay> [any-day]        a scheduled time that many seconds ago, UTC
+  still <YYYY-MM-DDTHH:MM:SSZ> <max delay> <margin>   C3's time AFTER a wait: the same UTC day,
+                                              not a Wednesday now, not too old to start in
+  ahead <YYYY-MM-DDTHH:MM:SSZ> <seconds>      status 0 only when that time is that far ahead
   later <YYYY-MM-DDTHH:MM:SSZ> <days> <HH:MM> the UTC time that many days after its date
   overrides <check> <out.json> [arg ...]      the task's overrides, checked against the limit
   tasks <run-task.json> <count>               the tasks' ARNs, or why there are none
   stopped <describe-tasks.json> <digest> <n>  did each task stop cleanly, on the pinned image
-  judge <expect> <events.json> [k=v ...]      the task's log against the written pass lines
-  alarm <history.json> <topic> <since>        did this alarm go to ALARM and act, since then
-  c2-schedule <get-schedule.json> <out.json> <name> <minutes>   the one-off schedule to create
-  c2-task <describe-tasks.json> <instant>     the task the schedule started, and its time
+  started <describe-tasks.json>               the one task's own start time, UTC to the second
+  token <get-log-events.json>                 that page's nextForwardToken
+  judge <expect> <pages folder> [k=v ...]     the task's WHOLE log against the written pass lines
+  code <stderr file>                          the AWS CLI's error code, never its message
+  quiet <describe-alarms.json> <name> ...     status 0 only when exactly these alarms are in OK
+  alarm <history.json> <topic> <since>        did this alarm go to ALARM and then act, since then
+  c2-live <get-schedule.json> <target> <task definition ARN>    is the live check target the stack's
+  c2-schedule <get-schedule.json> <out.json> <name> <minutes> <target> <task definition ARN>
+                                              the one-off schedule to create
+  listed <list-tasks.json> <list-tasks.json>  the ARNs of both lists, each a whole list
+  c2-task <describe-tasks.json> <instant> <n> the task the schedule started, and its time
 
-Everything it prints is a fixed label, or a value from AWS that matched a pattern.
+EVERYTHING IT PRINTS IS A FIXED LABEL, OR A VALUE THAT MATCHED A PATTERN. A line of a
+task's log is printed only when it is its pass line; any other line is named by its
+number and a fixed reason. The AWS CLI's error text is never printed: only its code.
 """
 from __future__ import annotations
 
@@ -58,6 +70,10 @@ PARAMETERS = ("ImageDigest", "Target", "ScheduleState")
 TASK_RE = re.compile(r"arn:aws:ecs:eu-west-2:[0-9]{12}:task/discharge-eval/[0-9a-f]{32}")
 WHEN_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 PLAIN_RE = re.compile(r"[ -~]{0,400}")
+TOKEN_RE = r"[A-Za-z0-9/+=_.-]{1,1024}"
+# The AWS CLI's own line for a refused call. Only the code in the brackets is ever used.
+CODE_RE = re.compile(r"An error occurred \(([A-Za-z0-9.]{1,64})\) when calling the [A-Za-z0-9]{1,64} operation")
+LONDON = "Europe/London"
 
 
 class Refused(Exception):
@@ -75,6 +91,30 @@ def need(value: object, pattern: str, label: str) -> str:
     if type(value) is not str or not re.fullmatch(pattern, value):
         raise Refused(label)
     return value
+
+
+def moment(value: object) -> datetime:
+    """A time from an AWS reply, as the CLI writes it: ISO 8601 text, or seconds since
+    1970 when the CLI is set to give the wire's form. Anything else is refused."""
+    try:
+        if type(value) in (int, float):
+            return datetime.fromtimestamp(value, timezone.utc)
+        if type(value) is str:
+            at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        pass
+    raise Refused("time_unreadable")
+
+
+def code(path: str) -> str:
+    """The error code of the AWS CLI's last refusal in a file of its stderr, or `none`.
+    THE MESSAGE IS NEVER RETURNED: it can hold an ARN and the caller's name."""
+    try:
+        found = CODE_RE.findall(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return "none"
+    return found[-1] if found else "none"
 
 
 # ------------------------------------------------------------------ the stack
@@ -121,10 +161,39 @@ def when(seconds: str, max_delay: str, any_day: bool, now: datetime | None = Non
     margin, limit = int(seconds), int(max_delay)
     if not 0 < margin < limit:
         raise Refused("margin_not_inside_the_start_delay")
-    moment = (now or datetime.now(timezone.utc)).replace(microsecond=0) - timedelta(seconds=margin)
-    if not any_day and 2 in (moment.weekday(), moment.astimezone(ZoneInfo("Europe/London")).weekday()):
+    made = (now or datetime.now(timezone.utc)).replace(microsecond=0) - timedelta(seconds=margin)
+    if not any_day and 2 in (made.weekday(), made.astimezone(ZoneInfo(LONDON)).weekday()):
         raise Refused("wednesday")
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return made.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parsed(text: str) -> datetime:
+    if type(text) is not str or not WHEN_RE.fullmatch(text):
+        raise Refused("time_malformed")
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def still(text: str, max_delay: str, margin: str, now: datetime | None = None) -> None:
+    """C3's one scheduled time, looked at AGAIN after the wait at the prompt (the class: a
+    time checked once and used after a wait). Refused if it is NOW a Wednesday, in UTC
+    or in London; if the UTC date is no longer the time's own (C4 finds C3's claim by
+    today's date); or if it has grown older than the start delay less the margin."""
+    from zoneinfo import ZoneInfo
+    made, limit, kept = parsed(text), int(max_delay), int(margin)
+    if not 0 < kept < limit:
+        raise Refused("margin_not_inside_the_start_delay")
+    at = now or datetime.now(timezone.utc)
+    if 2 in (at.weekday(), at.astimezone(ZoneInfo(LONDON)).weekday()):
+        raise Refused("wednesday")
+    if at.strftime("%Y-%m-%d") != text[:10]:
+        raise Refused("the_utc_day_changed")
+    if (at - made).total_seconds() > limit - kept:
+        raise Refused("too_old")
+
+
+def ahead(text: str, seconds: str, now: datetime | None = None) -> bool:
+    """Is that time at least `seconds` ahead of now?"""
+    return (parsed(text) - (now or datetime.now(timezone.utc))).total_seconds() >= int(seconds)
 
 
 def later(text: str, days: str, clock: str) -> str:
@@ -193,19 +262,51 @@ def stopped(path: str, digest: str, count: str) -> list:
     return wrong
 
 
+def started(path: str) -> str:
+    """The one task's own start time, by ECS's clock, in UTC, with its fraction dropped."""
+    reply = load(path)
+    found = reply.get("tasks") if type(reply) is dict else None
+    if type(found) is not list or len(found) != 1 or type(found[0]) is not dict:
+        raise Refused("tasks_unreadable")
+    return moment(found[0].get("startedAt")).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 # ------------------------------------------------------------------- the log
 
-def messages(path: str) -> list:
-    reply = load(path)
-    events = reply.get("events") if type(reply) is dict else None
-    if type(events) is not list:
+def pages(path: str) -> list:
+    """The reply files of one log: a folder of page-1.json, page-2.json, ... (every page
+    the launcher was given, in order), or one file."""
+    if not Path(path).is_dir():
+        return [path]
+    found = sorted(Path(path).glob("page-*.json"), key=lambda page: int(page.stem[5:]) if page.stem[5:].isdigit() else -1)
+    if not found or [page.name for page in found] != ["page-%d.json" % (n + 1) for n in range(len(found))]:
         raise Refused("log_unreadable")
+    return [str(page) for page in found]
+
+
+def token(path: str) -> str:
+    """One page's nextForwardToken. The launcher asks again with it until it repeats: a
+    page with no such token cannot be shown to be the last, and is refused."""
+    reply = load(path)
+    if type(reply) is not dict or type(reply.get("events")) is not list:
+        raise Refused("log_unreadable")
+    return need(reply.get("nextForwardToken"), TOKEN_RE, "log_unreadable")
+
+
+def messages(path: str) -> list:
+    """Every line of EVERY page, in order (the class: a reply judged on its first page).
+    Exactly one newline at a message's end is its own; any more are lines, and are judged."""
     lines = []
-    for event in events:
-        text = event.get("message") if type(event) is dict else None
-        if type(text) is not str:
+    for page in pages(path):
+        reply = load(page)
+        events = reply.get("events") if type(reply) is dict else None
+        if type(events) is not list:
             raise Refused("log_unreadable")
-        lines.extend(text.rstrip("\n").split("\n"))
+        for event in events:
+            text = event.get("message") if type(event) is dict else None
+            if type(text) is not str:
+                raise Refused("log_unreadable")
+            lines.extend((text[:-1] if text.endswith("\n") else text).split("\n"))
     return lines
 
 
@@ -227,20 +328,30 @@ def patterns(path: str, values: dict) -> list:
 def judge(expect: str, events: str, values: dict) -> tuple:
     """(status, lines to print). 0: every line of the log is its pass line, in order, and
     there is no other line. 2: the log is a correct beginning (it may not all have
-    arrived). 1: anything else. A line that is not plain text is never printed."""
+    arrived). 1: anything else.
+
+    WHAT IS PRINTED (hold (c): what these lines say is recorded in a pull request). A
+    line of the log is printed only when it IS its pass line, word for word. Any other
+    line is never printed, plain text or not: only its number and one of four fixed
+    reasons. The author reads the line itself in the console, by the stream's name."""
     want, have = patterns(expect, values), messages(events)
     shown, bad = [], False
     for index in range(max(len(want), len(have))):
-        line = have[index] if index < len(have) else None
-        plain = line is not None and PLAIN_RE.fullmatch(line) is not None
-        ok = plain and index < len(want) and re.fullmatch(want[index], line) is not None
-        if line is None:
-            shown.append("  MISSING   a pass line had no line of the log: line " + str(index + 1))
-        elif ok:
-            shown.append("  ok        " + line)
+        if index >= len(have):
+            shown.append("  line %d: missing" % (index + 1))
+            continue
+        line = have[index]
+        if index >= len(want):
+            reason = "extra_line"
+        elif PLAIN_RE.fullmatch(line) is None:
+            reason = "not_plain_text"
+        elif re.fullmatch(want[index], line) is None:
+            reason = "not_its_pass_line"
         else:
-            bad = True
-            shown.append("  NOT A PASS LINE  " + (line if plain else "(a line that is not plain text)"))
+            shown.append("  ok        " + line)
+            continue
+        bad = True
+        shown.append("  line %d: %s" % (index + 1, reason))
     if bad:
         return 1, shown
     return (0 if len(have) == len(want) else 2), shown
@@ -248,29 +359,47 @@ def judge(expect: str, events: str, values: dict) -> tuple:
 
 # ---------------------------------------------------------------- the alarms
 
+def quiet(path: str, names: list) -> bool:
+    """Are exactly these alarms listed, each in OK? B5 is not started otherwise: an alarm
+    still in ALARM from an earlier attempt would make no change for this one to see."""
+    reply = load(path)
+    rows = reply.get("MetricAlarms") if type(reply) is dict else None
+    if type(rows) is not list or reply.get("NextToken") or reply.get("CompositeAlarms") \
+            or not names or len(set(names)) != len(names) \
+            or not all(type(row) is dict and type(row.get("AlarmName")) is str for row in rows) \
+            or sorted(row["AlarmName"] for row in rows) != sorted(names):
+        raise Refused("alarms_unreadable")
+    return all(row.get("StateValue") == "OK" for row in rows)
+
+
 def alarm(path: str, topic: str, since: str) -> list:
-    """What is missing, since `since`, from this alarm's history: a change to ALARM, and
-    the action on the eval topic carried out."""
+    """What is missing, since `since` (THE TASK'S OWN START, by ECS's clock), from this
+    alarm's history: a change to ALARM, and the action on the eval topic carried out
+    AFTER that change. An action with no change to ALARM before it, inside the window,
+    is an earlier attempt's and does not count."""
     reply = load(path)
     items = reply.get("AlarmHistoryItems") if type(reply) is dict else None
     if type(items) is not list:
         raise Refused("history_unreadable")
-    began = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    went = acted = False
+    began = parsed(since)
+    went, acted = [], []
     for item in items:
-        if type(item) is not dict or type(item.get("Timestamp")) is not str:
+        if type(item) is not dict or type(item.get("Timestamp")) not in (str, int, float):
             raise Refused("history_unreadable")
-        at = datetime.fromisoformat(item["Timestamp"].replace("Z", "+00:00"))
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
+        try:
+            at = moment(item["Timestamp"])
+        except Refused:
+            raise Refused("history_unreadable") from None
         summary = item.get("HistorySummary") if type(item.get("HistorySummary")) is str else ""
         if at < began:
             continue
         if item.get("HistoryItemType") == "StateUpdate" and summary.endswith(" to ALARM"):
-            went = True
+            went.append(at)
         if item.get("HistoryItemType") == "Action" and summary == "Successfully executed action " + topic:
-            acted = True
-    return [label for label, seen in (("no_change_to_ALARM", went), ("no_action_carried_out", acted)) if not seen]
+            acted.append(at)
+    followed = bool(went) and any(at >= min(went) for at in acted)
+    return [label for label, seen in (("no_change_to_ALARM", bool(went)), ("no_action_carried_out", followed))
+            if not seen]
 
 
 # ------------------------------------------------------------------------ C2
@@ -280,66 +409,118 @@ C2_ZONE = "Europe/Paris"      # not at UTC in winter: the value's form under an 
 LIVE_CHECK = "discharge-eval-ws7-check"
 
 
-def c2_schedule(path: str, name: str, minutes: str, now: datetime | None = None) -> tuple:
-    """The one-off schedule: THE LIVE CHECK SCHEDULE'S OWN TARGET, copied whole, with only
-    the name, the at() expression, the time zone, ActionAfterCompletion and State of
-    its own. Refused unless that target runs `check` and never `scheduled`."""
-    from zoneinfo import ZoneInfo
+C2_OWN = ("Name", "ScheduleExpression", "ScheduleExpressionTimezone", "ActionAfterCompletion", "State")
+C2_READ_ONLY = ("Arn", "CreationDate", "LastModificationDate")      # get-schedule gives them; create-schedule does not take them
+C2_COPIED = ("GroupName", "Description", "FlexibleTimeWindow", "KmsKeyArn", "Target")
+C2_DATES = ("StartDate", "EndDate")
+
+
+def c2_live(path: str, target: str, definition: str) -> dict:
+    """The live check schedule, CHECKED AGAINST WHAT THE STACK PINS before anything is
+    copied from it (the class: a copied target enabled without being checked). Its
+    input must be one container override, named ws7, whose command is exactly the
+    check's, for the stack's Target, with the schedule's own time; its task definition
+    must be the revision the stack pins, by its ARN; its task count 1, or not given;
+    its window OFF; and it may carry no start or end date, and no field this does not
+    know. Anything else is refused, and nothing is built."""
     live = load(path)
+    if target not in TARGETS or type(definition) is not str \
+            or not re.fullmatch(SHAPES["TaskDefinitionArn"], definition):
+        raise Refused("arguments")
     if type(live) is not dict or live.get("Name") != LIVE_CHECK or live.get("GroupName") != "discharge-eval" \
             or type(live.get("Target")) is not dict or type(live["Target"].get("Input")) is not str:
         raise Refused("live_check_schedule_unreadable")
+    if any(name in live for name in C2_DATES):
+        raise Refused("live_check_schedule_has_a_start_or_an_end_date")
+    if set(live) - set(C2_OWN + C2_READ_ONLY + C2_COPIED):
+        raise Refused("live_check_schedule_has_a_field_this_does_not_know")
+    if live.get("FlexibleTimeWindow") != {"Mode": "OFF"}:
+        raise Refused("live_check_schedule_window_is_not_OFF")
     try:
         given = json.loads(live["Target"]["Input"])
-        ran = given["containerOverrides"][0]["command"]
-    except (ValueError, LookupError, TypeError):
+    except ValueError:
         raise Refused("live_check_schedule_unreadable") from None
-    if type(ran) is not list or ran[:3] != ["python", "evals/ws7_entry.py", "check"] or "scheduled" in ran \
-            or ran[-2:] != ["--scheduled-time", "<aws.scheduler.scheduled-time>"]:
+    wanted = {"containerOverrides": [{"name": "ws7", "command": [
+        "python", "evals/ws7_entry.py", "check", "--target", target,
+        "--scheduled-time", "<aws.scheduler.scheduled-time>"]}]}
+    if given != wanted:
         raise Refused("live_check_schedule_does_not_run_check")
+    ecs = live["Target"].get("EcsParameters")
+    if type(ecs) is not dict or ecs.get("TaskDefinitionArn") != definition:
+        raise Refused("live_check_schedule_is_not_on_the_pinned_revision")
+    if "TaskCount" in ecs and (type(ecs["TaskCount"]) is not int or ecs["TaskCount"] != 1):
+        raise Refused("live_check_schedule_task_count_is_not_1")
+    return live
+
+
+def c2_schedule(path: str, name: str, minutes: str, target: str, definition: str,
+                now: datetime | None = None) -> tuple:
+    """The one-off schedule: EVERY FIELD get-schedule RETURNED, the target unchanged, with
+    only the name, the at() expression, the time zone, ActionAfterCompletion and State
+    of its own, and the three read-only fields left out. Built only from a live check
+    schedule that `c2_live` took. It fires at the first whole minute that is MORE than
+    `minutes` ahead: between `minutes` and `minutes` + 1 from now, never less."""
+    from zoneinfo import ZoneInfo
+    live = c2_live(path, target, definition)
     if not re.fullmatch(re.escape(C2_PREFIX) + r"[0-9]{8}T[0-9]{6}Z", name) or not 2 <= int(minutes) <= 10:
         raise Refused("arguments")
-    fire = (now or datetime.now(timezone.utc)).replace(second=0, microsecond=0) + timedelta(minutes=int(minutes))
+    fire = (now or datetime.now(timezone.utc)).replace(second=0, microsecond=0) + timedelta(minutes=int(minutes) + 1)
     local = fire.astimezone(ZoneInfo(C2_ZONE))
-    made = {"Name": name, "GroupName": "discharge-eval",
-            "ScheduleExpression": "at(" + local.strftime("%Y-%m-%dT%H:%M:%S") + ")",
-            "ScheduleExpressionTimezone": C2_ZONE, "FlexibleTimeWindow": {"Mode": "OFF"},
-            "ActionAfterCompletion": "DELETE", "State": "ENABLED", "Target": live["Target"]}
+    made = {field: value for field, value in live.items() if field not in C2_READ_ONLY}
+    made.update({"Name": name, "ScheduleExpression": "at(" + local.strftime("%Y-%m-%dT%H:%M:%S") + ")",
+                 "ScheduleExpressionTimezone": C2_ZONE, "ActionAfterCompletion": "DELETE", "State": "ENABLED"})
     return made, fire.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def c2_task(path: str, instant: str) -> tuple:
+def listed(*paths: str) -> list:
+    """The task ARNs of every list-tasks reply given, each of which must be a WHOLE list
+    (the class: a choice made from part of a list). A reply that is not a list of task
+    ARNs, or that says there is more, is refused: that poll then counts for nothing."""
+    arns = []
+    for path in paths:
+        reply = load(path)
+        found = reply.get("taskArns") if type(reply) is dict else None
+        if type(found) is not list or reply.get("nextToken") \
+                or not all(type(arn) is str and TASK_RE.fullmatch(arn) for arn in found):
+            raise Refused("task_list_not_whole")
+        arns.extend(arn for arn in found if arn not in arns)
+    return arns
+
+
+def c2_task(path: str, instant: str, count: str) -> tuple:
     """(the task's ARN, the literal scheduled time it was given, labels of what is wrong).
-    The one task created at or after the instant whose command is the check's."""
+    The one task CREATED AT OR AFTER THE INSTANT whose command is the check's. Every
+    task asked about must have been described, with no failure, or the reply is refused."""
     reply = load(path)
     found = reply.get("tasks") if type(reply) is dict else None
-    if type(found) is not list:
+    if type(found) is not list or reply.get("failures") or len(found) != int(count):
         raise Refused("tasks_unreadable")
-    fire = datetime.strptime(instant, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    fire = parsed(instant)
     ours = []
     for task in found:
         try:
             ran = task["overrides"]["containerOverrides"][0]["command"]
-            made = datetime.fromisoformat(str(task["createdAt"]).replace("Z", "+00:00"))
-        except (LookupError, TypeError, ValueError):
+            made = moment(task["createdAt"])
+        except (LookupError, TypeError, Refused):
             continue
-        if made.tzinfo is None:
-            made = made.replace(tzinfo=timezone.utc)
         if type(ran) is list and ran[:3] == ["python", "evals/ws7_entry.py", "check"] \
-                and "--scheduled-time" in ran[:-1] and made >= fire - timedelta(seconds=5):
+                and "--scheduled-time" in ran[:-1] and made >= fire:
             ours.append((task.get("taskArn"), ran[ran.index("--scheduled-time") + 1], made))
     if len(ours) != 1 or type(ours[0][0]) is not str or not TASK_RE.fullmatch(ours[0][0]):
         raise Refused("not_exactly_one_task_from_the_schedule")
     arn, literal, made = ours[0]
-    wrong = []
     shape = re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})",
                          literal if type(literal) is str else "")
     if not shape:
         return arn, "(not a time with a zone)", ["scheduled_time_has_no_zone_or_is_not_a_time"]
-    given = datetime.fromisoformat(literal.replace("Z", "+00:00"))
-    if given != fire:
-        wrong.append("scheduled_time_is_not_the_schedules_instant")
-    if given == made.replace(microsecond=0) and made != fire:
+    try:
+        given = datetime.fromisoformat(literal.replace("Z", "+00:00"))
+    except ValueError:
+        return arn, "(not a time with a zone)", ["scheduled_time_has_no_zone_or_is_not_a_time"]
+    if given == fire:
+        return arn, literal, []                                       # the schedule's own instant: a pass
+    wrong = ["scheduled_time_is_not_the_schedules_instant"]
+    if given == made.replace(microsecond=0):
         wrong.append("scheduled_time_is_the_tasks_start")
     return arn, literal, wrong
 
@@ -360,6 +541,10 @@ def main(argv: list) -> int:
             return 0 if listing(rest[0]) == [rest[1]] else 1
         elif what == "when":
             print(when(rest[0], rest[1], rest[2:] == ["any-day"]))
+        elif what == "still":
+            still(rest[0], rest[1], rest[2])
+        elif what == "ahead":
+            return 0 if ahead(rest[0], rest[1]) else 1
         elif what == "later":
             print(later(rest[0], rest[1], rest[2]))
         elif what == "overrides":
@@ -372,6 +557,18 @@ def main(argv: list) -> int:
             wrong = stopped(rest[0], rest[1], rest[2])
             print(" ".join(wrong) if wrong else "stopped_cleanly_on_the_pinned_image")
             return 1 if wrong else 0
+        elif what == "started":
+            print(started(rest[0]))
+        elif what == "token":
+            print(token(rest[0]))
+        elif what == "code":
+            print(code(rest[0]))
+        elif what == "quiet":
+            return 0 if quiet(rest[0], rest[1:]) else 1
+        elif what == "listed":
+            print(" ".join(listed(rest[0], rest[1])))
+        elif what == "c2-live":
+            c2_live(rest[0], rest[1], rest[2])
         elif what == "judge":
             status, shown = judge(rest[0], rest[1], dict(item.split("=", 1) for item in rest[2:]))
             print("\n".join(shown))
@@ -381,11 +578,11 @@ def main(argv: list) -> int:
             print(" ".join(wrong) if wrong else "went_to_ALARM_and_acted")
             return 1 if wrong else 0
         elif what == "c2-schedule":
-            made, instant = c2_schedule(rest[0], rest[2], rest[3])
+            made, instant = c2_schedule(rest[0], rest[2], rest[3], rest[4], rest[5])
             Path(rest[1]).write_text(json.dumps(made), encoding="utf-8")
             print(instant)
         elif what == "c2-task":
-            arn, literal, wrong = c2_task(rest[0], rest[1])
+            arn, literal, wrong = c2_task(rest[0], rest[1], rest[2])
             print(arn)
             print(literal if PLAIN_RE.fullmatch(literal) else "(not plain text)")
             print(" ".join(wrong) if wrong else "the_schedules_own_instant")
@@ -398,6 +595,9 @@ def main(argv: list) -> int:
         return 3
     except (IndexError, ValueError):
         print("refused: arguments", file=sys.stderr)
+        return 3
+    except Exception:                 # never a traceback: its last line can hold a reply's text
+        print("refused: unexpected", file=sys.stderr)
         return 3
 
 

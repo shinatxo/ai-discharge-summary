@@ -3,6 +3,11 @@
 # scheduled-time string, sys.argv[2], goes unchanged to the seed, to the second claim
 # (which must raise Duplicate) and to the entrypoint, and the entrypoint is called only
 # after the exact claim key has been listed and the second claim has been refused.
+# THE AGE IS CHECKED AGAIN just before the entrypoint (a time checked once, at the seed,
+# and used after the steps between): once the time is older than the start delay less
+# 60 seconds the entrypoint is NOT called. Its own claim would refuse such a time before
+# any reservation, so nothing would be spent, but the check would then fail for a
+# reason that is not its own.
 # argv: <target> <the scheduled time>
 import json, os, sys
 sys.path.insert(0, "evals")
@@ -42,6 +47,12 @@ try:
         raise RuntimeError
     except wl.Duplicate:
         say("second", "duplicate")
+    step = "age"
+    age = (store.read_clock(store.utc_now) - wl.parse_scheduled_time(when)).total_seconds()
+    if age > cfg.max_start_delay_s - 60:
+        say("age", "TOO_OLD")
+        raise RuntimeError
+    say("age", "in_time")
     step = "entry"
     code = ws7_entry.main(["scheduled", "--target", target, "--scheduled-time", when])
     say("exit", code if type(code) is int else "other")

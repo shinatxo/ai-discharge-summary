@@ -30,10 +30,12 @@
 > (m0.1 also blanked the frequency, D4 Fail 0–3/5 by batch); ruling 2b
 > stands — flagged, never resolved. (4) S15: a drug, pack or rest of a course
 > the patient is given to use after discharge is a discharge drug even when
-> only the narrative mentions it (D4 Fail 5/5 in every batch). Fix (5) of
-> the same change is code: reconcile.py's dh_lines_unreconciled no longer
-> reports a line cited only by a pre-admission fact that states no drug
-> (S2, S3, S10, S18). Fix (2), S1's regimen named by a class term, was
+> only the narrative mentions it (D4 Fail 5/5 in every batch). Fix (5), a
+> code change to reconcile.py's dh_lines_unreconciled for the "DH: nil"
+> false alarm (S2, S3, S10, S18), was dropped after an offline replay (I3)
+> by the author's decision D5 of 2 Dec 2026: it parsed step 2's free-text
+> wording and cleared 2 of 17 false alarms; the fix belongs in step 2 (a
+> drug-history status). Fix (2), S1's regimen named by a class term, was
 > dropped before the build by the author's decision D1 of 2 Dec 2026: S1's
 > aspirin stays `inferred_from_dh` (continued, confirm against the TTO),
 > which errs safe. Every other m0.1 rule, and decisions 2a–2c, are kept. The

@@ -12,9 +12,7 @@ note lines for each. Code then:
   2. regroups the wire form (one `cites` list with a `role` per cite) into the
      gold / ADR shape: dh_cites, discharge_cites, previous{dose, frequency};
   3. runs flag-don't-fix checks (fixed words, like step 3's field_check);
-  4. copies discharge_status from step 3 — 5a does not decide it;
-  5. lists the drug-history lines no verified dh cite covers (dh_lines_unreconciled),
-     leaving out a line only pre-admission facts that state no drug cite ("DH: nil").
+  4. copies discharge_status from step 3 — 5a does not decide it.
 
 run_step("reconcile_medications", {"lines", "facts", "evidence"}, ctx=StepContext(...)):
   in:  lines    — step 1's line index
@@ -74,15 +72,6 @@ NOT_ACTIVE = {"stopped", "withheld"}
 CHECKS = ("missing_dh_cite", "missing_discharge_cite", "inferred_not_continued",
           "conflict_one_side", "previous_missing", "previous_on_unchanged_tag", "duplicate_drug")
 DRUGS_WHERE_NONE_DOCUMENTED = "drugs_where_none_documented"
-
-# m0.2 fix 5 (2 Dec 2026). A pre-admission fact that states no drug ("DH: nil") is not a drug
-# to reconcile. NO_DRUG must match the WHOLE text, never a part: one word outside it — a drug,
-# a dose, "else", "other", "known", "not" — and the fact does not qualify (fail safe).
-_QUAL = r"(?:regular|current|usual|repeat|prescribed|pre admission)"
-_NOUN = r"(?:medications?|medicines?|meds|drugs?)"
-_CLAUSE = (rf"(?:(?:takes|taking|on) )?(?:(?:{_QUAL} )*(?:dh|(?:drug|medication) history|{_NOUN}) )?"
-           rf"(?:nil|none|no)(?: {_QUAL})*(?: {_NOUN})?(?: (?:before|prior to|on) admission)?")
-NO_DRUG = re.compile(rf"{_CLAUSE}(?: {_CLAUSE})?")
 
 
 def tool_config() -> dict:
@@ -239,30 +228,11 @@ def group_reconciliation(wire: dict, lines: dict) -> tuple[list[dict], dict]:
     return entries, counts
 
 
-def _words(text) -> str:
-    """Lower case; each run of anything but a-z, 0-9 becomes one space ("DH: nil." -> "dh nil")."""
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", str(text).lower()).split())
-
-
-def states_no_drug(item: dict) -> bool:
-    """A verified fact whose value and every quote, each WHOLE, state that no drug is taken.
-    The quotes anchor it to note text step 3 verified, not to step 2's wording alone."""
-    return (_is_verified(item)
-            and NO_DRUG.fullmatch(_words(item.get("value", ""))) is not None
-            and all(NO_DRUG.fullmatch(_words(c.get("quote", ""))) for c in item["cites"]))
-
-
 def dh_lines_unreconciled(facts: dict, entries: list[dict]) -> list[str]:
     """Lines that a verified pre-admission fact cites and no verified dh cite in
-    5a covers — the "silently dropped drug-history drug" signal. Line IDs only, by
-    LINE, not by drug. m0.2 fix 5: a line is not reported when only facts that state
-    no drug cite it; any other pre-admission, discharge or contradiction fact citing
-    it, verified or not, keeps it."""
-    meds = facts["medications"]
-    other = {lid for i in meds["pre_admission"] + meds["discharge"] + facts["contradictions"]
-             if not states_no_drug(i) for c in i.get("cites") or [] for lid in c.get("lines") or []}
-    dh_fact_lines = {lid for i in meds["pre_admission"] if _is_verified(i) for lid in _cited_lines(i)
-                     if lid in other or not states_no_drug(i)}
+    5a covers — the "silently dropped drug-history drug" signal. Line IDs only."""
+    dh_fact_lines = {lid for i in facts["medications"]["pre_admission"] if _is_verified(i)
+                     for lid in _cited_lines(i)}
     covered = {lid for e in entries for c in e["dh_cites"] if c["verified"] for lid in c["lines"]}
     return sorted(dh_fact_lines - covered)
 

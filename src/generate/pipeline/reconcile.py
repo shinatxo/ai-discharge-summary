@@ -63,7 +63,7 @@ PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "reconcile_medicatio
 PROMPT_MARKER = "## SYSTEM PROMPT"
 _LINE_ID = re.compile(r"^L\d{3}$")
 
-# Which citations each tag needs (prompt m0.1, "cites"). Checked, not enforced.
+# Which citations each tag needs (prompt m0.2, "cites"). Checked, not enforced.
 NEEDS_DH = {"continued", "increased", "decreased", "changed", "stopped", "withheld"}
 CHANGE_TAGS = {"increased", "decreased", "changed"}
 NOT_ACTIVE = {"stopped", "withheld"}
@@ -137,7 +137,7 @@ def _fact_lines(items: list) -> list[str]:
 
 
 def user_text(lines: dict, facts: dict, med_rows: list) -> str:
-    """NOTES, MEDICATION LINES, EXTRACTED FACTS — the three parts the m0.1 prompt
+    """NOTES, MEDICATION LINES, EXTRACTED FACTS — the three parts the m0.2 prompt
     describes. Only VERIFIED facts go in (ADR-009: "verified medication facts");
     contradictions only if they cite a medication line (B6)."""
     meds = facts["medications"]

@@ -1,5 +1,5 @@
 """Step 5a — reconcile_medications (ADR-009 row 5a): the record_reconciliation
-schema and tool, the m0.1 prompt, and the step through run_step with a fake
+schema and tool, the m0.2 prompt, and the step through run_step with a fake
 Bedrock. No AWS.
 
 The notes below are invented for these tests (four drugs, one conflict) — not
@@ -183,6 +183,72 @@ def test_every_schema_name_and_value_is_explained_in_the_prompt():
              "previous_dose", "previous_frequency", "conflict", "role", "dh", "discharge", "lines",
              "quote", "documented", "inferred_from_dh", *RECON_TAGS]
     assert [n for n in names if f"`{n}`" not in text] == []
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split()).casefold()                         # rules and notes wrap across lines
+
+
+SCENARIO_FILES = [ROOT / "src" / "canary" / "scenarios.json", *sorted((ROOT / "evals" / "scenarios").glob("*.md"))]
+
+# m0.2 (2 Dec 2026): the new rules' own phrases, fixes 1 (S17), 3 (B6) and 4 (S15). The
+# wording has no example (CSO decision D2), so these phrases are pinned instead: each must
+# be in the prompt and in none of the scenario files. "regimen" alone is not on the list:
+# it is a rule word, and S9's notes use it.
+M02_PHRASES = (
+    # fix 1
+    "one entry per drug also when the notes write several drugs together as one",
+    "each of those drugs that belongs on the list",
+    "one quote that names them all may be the `discharge` cite of each",
+    "a product the notes name as one item stays one entry",
+    "never split it into ingredients the notes do not name",
+    # fix 3
+    "different values for the drug's dose, or for its frequency",
+    "leave only the field whose values differ",
+    "record the other fields as the notes write them",
+    # fix 4
+    "a drug, a pack of medicines or the rest of a course",
+    "the patient is given to use after discharge is a discharge drug",
+    "even when only the narrative mentions it and no tto list includes it",
+    "the pack is the entry",
+    "and name no drug in it",
+    # fix 4 after Codex round 1 (2 Dec 2026): a pack keeps the directions the notes give it
+    # (finding 3), and the "none needed / not addressed" rule keeps a drug, pack or course
+    # given for after discharge (finding 1)
+    "as the notes write them for the pack",
+    "when they give none",
+    "and any drug, pack of medicines or rest of a course the notes say the patient is given to use after discharge",
+    "never list a drug only because it is in the drug history",
+)
+# The scenarios' own words for the three cases; the wording CSO decisions D1 (fix 2, a
+# regimen's class term) and D2 (fix 3's example) took out; and the two rules Codex round 1
+# replaced (a pack's directions blanked; "nothing else" overriding fix 4).
+M02_ABSENT = ("rescue", "supplied", "clarithromycin", "amoxicillin", "pylori", "eradication", "warfarin",
+              "dapt", "ticagrelor", "aspirin", "antiplatelet", "dual", "at home",
+              "class term", "same frequency", "two different doses",
+              'leave `dose` and `frequency` `""`', "stopped or withheld, and nothing else")
+
+# The sent text the CSO accepted (2 Dec 2026, after Codex round 1). Any edit to it, a
+# scenario's answer paraphrased in included, changes this hash and fails here: the phrase
+# checks alone cannot see a new sentence. The header above the marker is not sent.
+M02_ACCEPTED_SHA256 = "2d97dbbe65c3f264054220f9c4a13871f2345fc6813f974f92c6a1e0356e1018"
+
+
+def test_m02_sent_text_is_the_accepted_wording():
+    assert R.system_prompt()[1] == M02_ACCEPTED_SHA256
+
+
+def test_m02_phrases_are_in_the_prompt_and_clear_of_the_scenarios():
+    text = _flat(R.system_prompt()[0])
+    scenarios = "\n".join(_flat(p.read_text(encoding="utf-8")) for p in SCENARIO_FILES)
+    assert len(SCENARIO_FILES) == 4
+    assert [p for p in M02_PHRASES if p not in text] == []
+    assert [p for p in M02_PHRASES if p in scenarios] == []
+
+
+def test_m02_carries_no_scenario_wording_and_no_dropped_rule():
+    text = _flat(R.system_prompt()[0])
+    assert [w for w in M02_ABSENT if w in text] == []
 
 
 # --- the step ---------------------------------------------------------------------

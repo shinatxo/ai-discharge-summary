@@ -212,12 +212,30 @@ M02_PHRASES = (
     "even when only the narrative mentions it and no tto list includes it",
     "the pack is the entry",
     "and name no drug in it",
+    # fix 4 after Codex round 1 (2 Dec 2026): a pack keeps the directions the notes give it
+    # (finding 3), and the "none needed / not addressed" rule keeps a drug, pack or course
+    # given for after discharge (finding 1)
+    "as the notes write them for the pack",
+    "when they give none",
+    "and any drug, pack of medicines or rest of a course the notes say the patient is given to use after discharge",
+    "never list a drug only because it is in the drug history",
 )
-# The scenarios' own words for the three cases, and the wording CSO decisions D1 (fix 2, a
-# regimen's class term) and D2 (fix 3's example) took out.
+# The scenarios' own words for the three cases; the wording CSO decisions D1 (fix 2, a
+# regimen's class term) and D2 (fix 3's example) took out; and the two rules Codex round 1
+# replaced (a pack's directions blanked; "nothing else" overriding fix 4).
 M02_ABSENT = ("rescue", "supplied", "clarithromycin", "amoxicillin", "pylori", "eradication", "warfarin",
               "dapt", "ticagrelor", "aspirin", "antiplatelet", "dual", "at home",
-              "class term", "same frequency", "two different doses")
+              "class term", "same frequency", "two different doses",
+              'leave `dose` and `frequency` `""`', "stopped or withheld, and nothing else")
+
+# The sent text the CSO accepted (2 Dec 2026, after Codex round 1). Any edit to it, a
+# scenario's answer paraphrased in included, changes this hash and fails here: the phrase
+# checks alone cannot see a new sentence. The header above the marker is not sent.
+M02_ACCEPTED_SHA256 = "2d97dbbe65c3f264054220f9c4a13871f2345fc6813f974f92c6a1e0356e1018"
+
+
+def test_m02_sent_text_is_the_accepted_wording():
+    assert R.system_prompt()[1] == M02_ACCEPTED_SHA256
 
 
 def test_m02_phrases_are_in_the_prompt_and_clear_of_the_scenarios():

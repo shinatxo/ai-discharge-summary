@@ -38,7 +38,11 @@
 > drug-history status). Fix (2), S1's regimen named by a class term, was
 > dropped before the build by the author's decision D1 of 2 Dec 2026: S1's
 > aspirin stays `inferred_from_dh` (continued, confirm against the TTO),
-> which errs safe. Every other m0.1 rule, and decisions 2a–2c, are kept. The
+> which errs safe. After Codex round 1 (2 Dec 2026, before any call): a pack
+> keeps the dose and frequency the notes write for it, and m0.1's rule for
+> notes that say no discharge medication is needed, or do not address it,
+> also lists a drug, pack or course they say the patient is given to use
+> after discharge. Every other m0.1 rule, and decisions 2a–2c, are kept. The
 > new wording has no example; a test pins its phrases as absent from the
 > scenario files. Nothing else changed from m0.1 (prompt_sha256
 > b06f8c12a739). Drafted by Claude at the author's request.
@@ -98,7 +102,8 @@ A drug, a pack of medicines or the rest of a course that the notes say the
 patient is given to use after discharge is a discharge drug, even when only
 the narrative mentions it and no TTO list includes it. Where the notes name a
 pack but not what is in it, the pack is the entry: write `drug` as the notes
-name it, leave `dose` and `frequency` `""`, and name no drug in it.
+name it, `dose` and `frequency` as the notes write them for the pack (`""`
+when they give none), and name no drug in it.
 
 Do not list a drug that was given only during the admission (for example an
 intravenous antibiotic, a one-off dose or a procedure drug) unless it was in
@@ -106,8 +111,10 @@ the drug history or the notes say it continues after discharge.
 
 Never build a discharge list from the drug history. If the notes do not
 address discharge medication at all, or say none is needed, list only the
-drug-history drugs the notes record as stopped or withheld, and nothing else;
-code states the rest.
+drug-history drugs the notes record as stopped or withheld, and any drug,
+pack of medicines or rest of a course the notes say the patient is given to
+use after discharge (as above); never list a drug only because it is in the
+drug history. Code states the rest.
 
 One entry per drug. A drug in both the drug history and the discharge list is
 one entry, with both citations. Write `drug` as the notes name it — generic

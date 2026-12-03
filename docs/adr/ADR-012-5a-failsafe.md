@@ -78,13 +78,27 @@ holds:
 marks. The drug, tag, basis, dose, route, frequency, previous value, conflict flag, citations
 and checks stay exactly as the model wrote them, for every tag. It never drops, adds or
 reorders an entry (item 1). A conflict entry is kept as written like any other, with its
-disputed field still blank, and is marked if a condition holds. Where no condition holds, the
-entry is unchanged and its `failsafe` is null.
+disputed field still blank if the model left it blank, and is marked if a condition holds. (A
+disputed value the model supplied stays visible, with both warnings.) Where no condition holds,
+the entry is unchanged and its `failsafe` is null.
+
+**What the guarantee covers.** The fail-safe acts only on an entry where (a1), (a2) or (b)
+holds. Condition (b) checks that a verified discharge citation *names* the drug. Nothing here
+checks that a citation supports the change, the dose or the previous value. An example from
+Codex's re-check: the drug history and the TTO both say 5mg, and the model writes an increase to
+10mg, previous 5mg. The TTO quote verifies and names the drug, so no condition holds and the
+entry reaches all three drafts unmarked. See "Known limits".
 
 **What the reader sees** is the existing wording for an unverified entry (item 6), with no new
 text: "(source not verified — check the notes)" in PART A and PART B, and "[to be confirmed —
 source not verified]" in PART C. In PART B a marked `continued` entry is listed on its own line
 and is not counted under "Continued unchanged".
+
+The fail-safe never *introduces* the "inferred from drug history" wording, but it keeps it
+where the model wrote basis `inferred_from_dh`. A marked inferred entry shows both notes:
+"[inferred from drug history — confirm]" and "(source not verified — check the notes)" in PART A
+and PART B; "[to be confirmed — in the drug history, not on the discharge list]" and "[to be
+confirmed — source not verified]" in PART C.
 
 **In the trace.** Every entry carries `failsafe`. Step 5a's `counts` gains `failsafe_marked`.
 Its `entries_unverified` and `entries_flagged` still count the model's output, before the mark.
@@ -94,8 +108,8 @@ The `checks` list still describes the model's output.
 
 ## Considered and rejected
 
-**Rewriting the entry as "continued from the drug history"** (the first design: commits
-`b285985` and `430eac3`, never merged). Where a condition held and a drug-history quote named
+**Rewriting the entry as "continued from the drug history"** (the first design: `b285985`, then
+`8f2c1a9` and `430eac3`; never merged). Where a condition held and a drug-history quote named
 the drug, code set the tag to `continued`, the basis to `inferred_from_dh`, and showed a dose,
 route or frequency only if it was found in that quote. Otherwise it marked the entry. The aim
 was to reuse the existing "inferred from drug history — confirm" wording.
@@ -104,13 +118,14 @@ It was rejected because code that rewrites an entry makes a claim of its own, an
 added to keep that claim safe had a gap:
 
 - **Cowork's finding, at `b285985`.** A conflict entry whose discharge quotes did not name the
-  drug was shown as continued, and its blank disputed field was filled with the drug-history
-  value: one side of the conflict chosen (HAZ-09). A conflict rule was added in `430eac3`.
+  drug was retagged as continued, and its blank disputed field was filled with the drug-history
+  value: one side of the conflict chosen (HAZ-09). The fix, that a conflict entry is never
+  retagged as continued, landed in the code in `8f2c1a9`; `430eac3` documented it.
 - **Codex's six P1 findings, at `430eac3`** (review round 1 of pull request #19). Every one came
   from rewriting an entry as continued or from filling in its values:
-  1. a withheld drug whose "drug-history" citation quotes the TTO line was shown as continued
-     from the drug history;
-  2. a true increase whose discharge quote was clipped of the drug's name was shown as
+  1. a withheld drug whose "drug-history" citation quotes the TTO line was retagged as
+     continued from the drug history;
+  2. a true increase whose discharge quote was clipped of the drug's name was retagged as
      continued at the old dose;
   3. a dose of "2 mg" was accepted as found in "1/2 mg";
   4. on a two-drug history line, with the neighbour left out of the list, the neighbour's dose
@@ -121,9 +136,10 @@ added to keep that claim safe had a gap:
      built a "continued" entry from the drug history.
 
 The author's ruling 1: mark only. Marking closes all seven by construction, because code no
-longer asserts a tag, a basis or a value. It still meets the decision of 07:17: an unsupported
-change or "documented" basis never reaches the page unflagged. Each of the seven shapes is a
-test, and each of the six P1 tests fails against `430eac3`.
+longer asserts a tag, a basis or a value. It still meets the decision of 07:17, within the three
+conditions: an entry where (a1), (a2) or (b) holds never reaches the page unflagged. Each of the
+seven shapes is a test, and each of the six P1 tests fails against `430eac3`. At `4a11b13` Codex
+re-ran its own six reproductions and found all six resolved.
 
 Ruling 1 supersedes the rulings that shaped only the rewrite: the three changes of the morning
 (a drug-history quote that names the drug; values from a quote naming the drug alone; (a1)
@@ -137,9 +153,9 @@ exception. These five are marked.
 
 ## Consequences
 
-**An unsupported change stays visible as written, flagged.** S15 run 4's entry will still read
-`INCREASED`, now followed by "(source not verified — check the notes)". The fail-safe does not
-correct the model. That holds as a control only if the flag is read (HAZ-04).
+**An entry the rule marks stays visible as written, flagged.** S15 run 4's entry will still
+read `INCREASED`, now followed by "(source not verified — check the notes)". The fail-safe does
+not correct the model. That holds as a control only if the flag is read (HAZ-04).
 
 **D4 does not change.** D4 reads 5a's tag, basis and values, and the fail-safe changes none of
 them. S15 run 4 stays a D4 Fail. The replay bar K5 checks that D4's verdicts and findings are
@@ -147,6 +163,12 @@ identical before and after.
 
 **Known limits.**
 
+- **The rule checks that a quote names the drug, not what the quote says.** It marks only where
+  (a1), (a2) or (b) holds. It does not check that a citation supports the change, the dose or
+  the previous value, and previous-dose agreement is not checked at all: no 5a check produces a
+  flag for it. This is the limit of step 3 again (it verifies that a quote is in the notes, not
+  that a value says what the quote says), which is the January value-faithfulness item, and it
+  is the main way this rule could give false assurance (HAZ-13). A test pins Codex's example.
 - **One wording for every mark** (for the W10 wording review). "Source not verified" is now
   shown for all three conditions, including where the quote verifies but does not name the
   drug, and where only the previous value is missing.
@@ -167,8 +189,7 @@ identical before and after.
   W10, with the "notes disagree, confirm" note already owed.
 - **Left as flags in the trace only.** A change tag with basis `inferred_from_dh` and a
   supporting discharge citation (it already carries the confirm note); a change tag with no
-  drug-history citation; a previous value that is not in the drug-history quote;
-  `conflict_one_side`, `previous_on_unchanged_tag`, `duplicate_drug`.
+  drug-history citation; `conflict_one_side`, `previous_on_unchanged_tag`, `duplicate_drug`.
 - **`citation_status` has a second cause.** An entry can be `citation_unverified` because the
   fail-safe marked it. The `failsafe` block and `failsafe_marked` tell the two apart.
 
@@ -197,9 +218,13 @@ of the medication list in PART A and PART B, and of the medicines box in PART C,
     correct entries may dull it.
   - **HAZ-09** (silent resolution of a contradiction): the fail-safe must never choose a side.
     The guarantee above, and a test on a conflict entry, are there for this.
-  - **HAZ-13** (a rule scoped too narrowly): the limits above, the clipped-quote limit first.
+  - **HAZ-13** (a rule scoped too narrowly): the limits above. First, the rule checks naming
+    and not content, so an unsupported dose or previous value can pass unmarked. Second, the
+    clipped-quote limit.
   - **HAZ-18** (its control 2 is D4 on an altered pre-admission drug): the page now flags the
     S15 run 4 shape, which D4 already fails; D4 itself is unchanged.
   - **HAZ-17** (the patient version): PART C's medicines box carries the "[to be confirmed —
-    source not verified]" note on a marked entry. The reason it was first listed, a note that
-    could be untrue to the patient, went with the rejected design.
+    source not verified]" note on a marked entry. Where the model wrote the entry as inferred,
+    PART C also keeps "[to be confirmed — in the drug history, not on the discharge list]". The
+    fail-safe no longer introduces that note, as the rejected design did, but it keeps the
+    model's, and that note can be untrue to the patient where the model's basis is wrong.

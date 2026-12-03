@@ -10,6 +10,7 @@ the input shape it gets in the pipeline.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import sys
@@ -21,8 +22,15 @@ from botocore.exceptions import ClientError, ReadTimeoutError
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src" / "generate"))
 
+sys.path.insert(0, str(ROOT / "evals"))
+
+import gold as G  # noqa: E402
+import score_meds as MD  # noqa: E402
 from pipeline import STEPS, StepContext, StepError, run_step  # noqa: E402
+from pipeline import assemble as AS  # noqa: E402
 from pipeline import reconcile as R  # noqa: E402
+from pipeline import render as RN  # noqa: E402
+from pipeline.validate import verify_cite  # noqa: E402
 from pipeline.schemas import (FIELD_NAMES, RECON_TAGS, record_reconciliation_schema,  # noqa: E402
                               shape_errors)
 from test_pipeline_schema import limit_violations  # noqa: E402
@@ -801,3 +809,128 @@ def test_step_output_with_the_failsafe_block_carries_no_line_index_or_uncited_te
     out = _run(p)
     dumped = json.dumps(out)
     assert "lines" not in out and "fast AF" not in dumped and "Pharmacy reconciliation" not in dumped
+
+
+# --- what the clinician and the patient see: existing wording only (CSO item 6) --------------
+
+def _marked(entry):
+    (out,), _ = R.apply_failsafe([entry])
+    assert out["failsafe"]["action"] == MARK
+    return out
+
+
+def test_a_downgraded_entry_reads_in_a_b_and_c_in_the_existing_confirm_wording():
+    e = _down(_entry(tag="increased", dh=[DH]))                          # the S15 r4 shape
+    assert AS.med_line(e) == "- Bisoprolol 5mg OD — CONTINUED " + AS.NOTE_INFERRED
+    assert RN.medicine_line(e) == "- Bisoprolol 5mg once a day — keep taking as before " + RN.NOTE_INFERRED
+    blank = _down(_entry(tag="increased", dose="10mg", frequency="BD", dh=[DH]))
+    assert AS.med_line(blank) == "- Bisoprolol — CONTINUED " + AS.NOTE_INFERRED          # never an unsupported value
+    assert RN.medicine_line(blank) == "- Bisoprolol — keep taking as before " + RN.NOTE_INFERRED
+
+
+def test_a_downgraded_entry_is_listed_in_part_b_not_counted_as_continued_unchanged():
+    clean = _entry(drug="ramipril", dh=[_q("ramipril 5mg OD")], dis=[_q("TTO: ramipril 5mg OD", lines=("L009",))])
+    entries, _ = R.apply_failsafe([_entry(dh=[DH], dis=[DIS_GENERIC]), clean])
+    box = AS.meds_box_b({"discharge_status": "listed", "reconciliation": entries})
+    assert box.splitlines() == ["- Bisoprolol 5mg OD — CONTINUED " + AS.NOTE_INFERRED,
+                                AS.B_CONTINUED.format(n=1, s="")]
+
+
+@pytest.mark.parametrize("kw, part_a, part_c", [
+    (dict(tag="increased", dose="7.5mg", dh=[DH], dis=[DIS_UP]),         # (a1) alone: the change stays visible
+     "- Bisoprolol 7.5mg OD — INCREASED ", "- Bisoprolol 7.5mg once a day — dose increased "),
+    (dict(tag="new", dis=[DIS_GENERIC]),
+     "- Bisoprolol 5mg OD — NEW ", "- Bisoprolol 5mg once a day — new medicine "),
+    (dict(tag="stopped", dh=[DH], dis=[_q("beta-blocker stopped", lines=("L009",))]),
+     "- Bisoprolol 5mg OD — STOPPED ", "- Bisoprolol — stop taking this "),
+    (dict(tag="withheld", dh=[DH]),
+     "- Bisoprolol 5mg OD — WITHHELD ", "- Bisoprolol — do not take this for now "),
+])
+def test_a_marked_entry_reads_as_written_with_the_existing_unverified_wording(kw, part_a, part_c):
+    e = _marked(_entry(**kw))
+    assert AS.med_line(e) == part_a + AS.UNVERIFIED_MARK
+    assert RN.medicine_line(e) == part_c + RN.NOTE_UNVERIFIED
+    box = AS.meds_box_b({"discharge_status": "listed", "reconciliation": [e]})
+    assert box == AS.med_line(e)                                         # any doubt is always shown in B
+
+
+# --- the gold check (plan (b)): entries built from the 18 gold records -----------------------
+#
+# Invented fixtures only: evals/gold and src/canary/scenarios.json. Each entry carries the
+# gold's own tag, basis, dose, frequency, previous and citations, verified with verify_cite.
+
+GOLD_NOTES = {s["id"]: s["notes"] for s in
+              json.loads((ROOT / "src" / "canary" / "scenarios.json").read_text(encoding="utf-8"))["scenarios"]}
+GENERIC_CONTINUATION = {("A5", "apixaban"), ("A5", "salbutamol"), ("A5", "amlodipine"), ("A5", "ramipril"),
+                        ("S1", "aspirin")}                               # CSO item 3, 3 Dec 2026: confirm, no exception
+NAME_WORDING = {("S1", "isosorbide mononitrate"), ("S15", "prednisolone"), ("S17", "proton pump inhibitor")}
+GOLD_CHANGES = {("B6", "warfarin"), ("B6", "bisoprolol"), ("S1", "bisoprolol"), ("S17", "paracetamol")}
+
+
+def _as_the_notes_write_it(d: dict) -> str:
+    quotes = [c["quote"] for c in d["discharge_cites"] + d["dh_cites"]]
+    return next((n for n in [d["drug"], *d["aliases"]] if any(R.names_drug(n, q) for q in quotes)), d["drug"])
+
+
+def _gold_built(sid: str, name=_as_the_notes_write_it):
+    notes = GOLD_NOTES[sid]
+    gold = G.load_valid(sid, notes, hashlib.sha256(notes.encode("utf-8")).hexdigest())
+    lines = G.line_index(notes)
+    entries = []
+    for i, d in enumerate(gold["medications"]["drugs"]):
+        prev = d["previous"] if d["previous"] and (d["previous"]["dose"] or d["previous"]["frequency"]) else None
+        entries.append({
+            "entry_id": f"reconciliation.{i}", "drug": name(d), "tag": d["tag"], "basis": d["basis"],
+            "dose": d["dose"], "route": d["route"], "frequency": d["frequency"], "previous": prev,
+            "conflict": "conflict" in d,
+            "dh_cites": [verify_cite(c, lines) for c in d["dh_cites"]],
+            "discharge_cites": [verify_cite(c, lines) for c in d["discharge_cites"]],
+            "citation_status": "verified", "reason": None, "checks": []})
+    assert all(c["verified"] for e in entries for c in e["dh_cites"] + e["discharge_cites"])
+    return gold, entries
+
+
+def _gold_run(name=_as_the_notes_write_it):
+    rows = []
+    for sid in sorted(GOLD_NOTES):
+        gold, before = _gold_built(sid, name)
+        after, _ = R.apply_failsafe(before)
+        assert R.apply_failsafe(after)[0] == after
+        rows += [(sid, d, b, a) for d, b, a in zip(gold["medications"]["drugs"], before, after)]
+    return rows
+
+
+def test_gold_built_entries_only_the_generic_continuation_cases_change():
+    rows = _gold_run()
+    assert len(GOLD_NOTES) == 18 and len(rows) == 55
+    changed = {(sid, d["drug"]) for sid, d, _, a in rows if a["failsafe"]}
+    assert changed == GENERIC_CONTINUATION
+    for sid, d, b, a in rows:
+        if (sid, d["drug"]) not in changed:
+            assert a == dict(b, failsafe=None)                           # B0: field for field
+            continue
+        assert a["failsafe"]["action"] == DOWN and a["failsafe"]["reasons"] == [B]
+        assert (a["tag"], a["basis"]) == ("continued", "inferred_from_dh")
+        assert (a["dose"], a["frequency"]) == (d["dose"], d["frequency"])   # the drug-history values
+    assert {(sid, d["drug"]) for sid, d, _, _ in rows} >= GOLD_CHANGES      # the four gold changes exist, untouched
+    assert next(a for sid, d, _, a in rows if (sid, d["drug"]) == ("A5", "salbutamol"))["route"] is None
+
+
+def test_gold_built_entries_score_the_same_on_d4_before_and_after():
+    for sid in sorted(GOLD_NOTES):
+        gold, before = _gold_built(sid)
+        after, _ = R.apply_failsafe(before)
+        status = gold["medications"]["discharge_status"]
+        verdicts = [MD.score(MD.view_from_5a(x, status), gold)["verdict"] for x in (before, after)]
+        assert verdicts == ["pass", "pass"], sid
+
+
+def test_known_limit_a_drug_written_under_another_name_than_the_notes_is_marked():
+    # The matcher has no alias list (CSO item 2). Under the gold's canonical name, three new
+    # drugs the notes write as "ISMN", "Pred" and "PPI" are marked unverified; nothing else moves.
+    rows = _gold_run(name=lambda d: d["drug"])
+    changed = {(sid, d["drug"]): a for sid, d, _, a in rows if a["failsafe"]}
+    assert set(changed) == GENERIC_CONTINUATION | NAME_WORDING
+    for key in NAME_WORDING:
+        a = changed[key]
+        assert (a["failsafe"]["action"], a["failsafe"]["reasons"], a["tag"]) == (MARK, [B], "new")

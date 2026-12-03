@@ -296,11 +296,12 @@ def _failsafe_entry(e: dict, drugs: set[str]) -> dict:
         return dict(e, failsafe=None)
 
     model = {k: copy.deepcopy(e[k]) for k in FAILSAFE_MODEL_FIELDS}
-    if tag in NOT_ACTIVE or dis_named or not dh_named:
+    if tag in NOT_ACTIVE or e["conflict"] or dis_named or not dh_named:
         # Kept as written and marked: a stop or hold is never shown as continuing; a
-        # change the discharge line itself names (only its previous value is missing)
-        # is never hidden; and "continued from drug history" needs a drug-history
-        # quote about THIS drug.
+        # conflict entry's blank field stays blank (a drug-history value put there would
+        # be one side of the conflict chosen — HAZ-09); a change the discharge line
+        # itself names (only its previous value is missing) is never hidden; and
+        # "continued from drug history" needs a drug-history quote about THIS drug.
         out = dict(e, citation_status="citation_unverified",
                    reason=e["reason"] or FAILSAFE_UNSUPPORTED)
         action = FS_MARKED
@@ -339,12 +340,15 @@ def apply_failsafe(entries: list[dict]) -> tuple[list[dict], dict]:
                                   drug-history quote that names this drug alone
                                   contains them. Needs such a quote naming the drug,
                                   and applies only to new / continued / change tags
-                                  with NO verified discharge citation naming the drug.
+                                  with conflict false and NO verified discharge
+                                  citation naming the drug.
       marked_unverified           tag, basis and values kept as written;
                                   citation_status citation_unverified. Every other
                                   entry a condition holds for: stopped / withheld;
-                                  a change tag whose verified discharge citation
-                                  names the drug ((a1) alone); and any entry with no
+                                  an entry with conflict true (its blank field stays
+                                  blank: never one side of a conflict chosen); a
+                                  change tag whose verified discharge citation names
+                                  the drug ((a1) alone); and any entry with no
                                   verified drug-history citation naming the drug.
 
     Never drops, adds or reorders an entry; cites and checks are untouched. Returns

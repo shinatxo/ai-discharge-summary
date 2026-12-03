@@ -499,6 +499,7 @@ DIS = _q("TTO: bisoprolol 5mg OD", lines=("L009",))           # verified, names 
 DIS_UP = _q("Bisoprolol up to 7.5mg OD.", lines=("L009",))
 DIS_GENERIC = _q("continue regular medications.", lines=("L009",))   # verified, names no drug
 DIS_BAD = _q("TTO: bisoprolol 5mg OD", verified=False, lines=("L009",))
+CONFLICT_UNNAMED = [_q("Anticoag: 3mg OD", lines=("L009",)), _q("INR clinic: 4mg OD", lines=("L010",))]
 PREV = {"dose": "5mg", "frequency": "OD"}
 PREV_FREQ = {"dose": None, "frequency": "PRN"}
 PREV_DOSE = {"dose": "5mg", "frequency": None}
@@ -557,6 +558,21 @@ FAILSAFE_TABLE = [
     ("stopped, class-level discharge line", dict(tag="stopped", dh=[DH], dis=[_q("beta-blocker stopped", lines=("L009",))]), MARK, [B]),
     ("withheld, no discharge cite", dict(tag="withheld", dh=[DH]), MARK, [B]),
     ("stopped inferred (left as a flag)", dict(tag="stopped", basis="inferred_from_dh", dh=[DH]), None, []),
+    # --- conflict: never downgraded (a drug-history value would be one side chosen)
+    ("conflict, supported: both discharge cites name the drug",
+     dict(tag="increased", dose=None, previous=PREV, conflict=True, dh=[DH],
+          dis=[_q("TTO: bisoprolol 7.5mg OD", lines=("L009",)), _q("bisoprolol 10mg OD", lines=("L010",))]), None, []),
+    ("conflict, continued, supported", dict(dose=None, conflict=True, dh=[DH], dis=[DIS, DIS_UP]), None, []),
+    ("conflict, changed, two discharge cites that do not name the drug (Cowork's shape)",
+     dict(tag="changed", dose=None, previous=PREV, conflict=True, dh=[DH], dis=CONFLICT_UNNAMED), MARK, [B]),
+    ("conflict, continued documented, discharge cites do not name the drug",
+     dict(dose=None, conflict=True, dh=[DH], dis=CONFLICT_UNNAMED), MARK, [B]),
+    ("conflict, new with a DH cite, discharge cites do not name the drug",
+     dict(tag="new", dose=None, conflict=True, dh=[DH], dis=CONFLICT_UNNAMED), MARK, [B]),
+    ("conflict, increased, no previous, no discharge cite",
+     dict(tag="increased", dose=None, conflict=True, dh=[DH]), MARK, [A1, A2, B]),
+    ("conflict, decreased inferred, no discharge cite",
+     dict(tag="decreased", basis="inferred_from_dh", frequency=None, previous=PREV, conflict=True, dh=[DH]), MARK, [A2]),
 ]
 
 
@@ -594,6 +610,14 @@ def test_failsafe_table_covers_every_tag_action_and_reason():
     for tag in R.CHANGE_TAGS:                                            # each change tag: a1 alone, and downgraded
         rows = [(a, rs) for _, kw, a, rs in FAILSAFE_TABLE if kw.get("tag") == tag]
         assert (MARK, [A1]) in rows and any(a == DOWN for a, _ in rows)
+    # every cause of "marked": a stop or hold, a conflict, (a1) alone, no drug-history cite naming the drug
+    marked = [kw for _, kw, a, _ in FAILSAFE_TABLE if a == MARK]
+    assert {"stopped", "withheld"} <= {kw.get("tag") for kw in marked}
+    assert any(not kw.get("dh") for kw in marked) and any(kw.get("dh") == [DH_OTHER] for kw in marked)
+    # conflict: marked for every tag the rule could otherwise downgrade, and never downgraded
+    conflict = [(kw.get("tag", "continued"), a) for _, kw, a, _ in FAILSAFE_TABLE if kw.get("conflict")]
+    assert {t for t, a in conflict if a == MARK} >= {"new", "continued", "increased", "decreased", "changed"}
+    assert DOWN not in {a for _, a in conflict} and None in {a for _, a in conflict}
 
 
 @pytest.mark.parametrize("drug, quote, named", [
@@ -940,3 +964,36 @@ def test_known_limit_a_drug_written_under_another_name_than_the_notes_is_marked(
     for key in NAME_WORDING:
         a = changed[key]
         assert (a["failsafe"]["action"], a["failsafe"]["reasons"], a["tag"]) == (MARK, [B], "new")
+
+
+# --- a conflict entry is never shown as continued (Cowork's finding at b285985; CSO, 3 Dec 2026) ---
+
+def test_a_conflict_entrys_blank_field_is_never_filled_from_the_drug_history():
+    # m0.2 leaves the disputed field blank (fix 3, B6). Shown as continued, the fail-safe
+    # would fill it with the drug-history value: one side of the conflict chosen (HAZ-09).
+    before = _entry(drug="warfarin", tag="changed", dose=None, previous=PREV, conflict=True,
+                    dh=[_q("warfarin 5mg OD")], dis=CONFLICT_UNNAMED)
+    (e,), counts = R.apply_failsafe([before])
+    assert e["failsafe"]["action"] == MARK and e["failsafe"]["reasons"] == [B]
+    assert (e["tag"], e["basis"], e["dose"], e["frequency"], e["previous"], e["conflict"]) == (
+        "changed", "documented", None, "OD", PREV, True)
+    assert e["citation_status"] == "citation_unverified"
+    assert counts == {"failsafe_downgraded": 0, "failsafe_marked": 1}
+    assert AS.med_line(e) == ("- Warfarin OD — CHANGED (was 5mg OD) " + AS.NOTE_CONFLICT + " "
+                              + AS.UNVERIFIED_MARK)
+    assert RN.medicine_line(e) == ("- Warfarin once a day — changed (was 5mg once a day) "
+                                   + RN.NOTE_CONFLICT + " " + RN.NOTE_UNVERIFIED)
+
+
+def test_step_marks_a_conflict_entry_and_leaves_its_disputed_dose_blank():
+    # The invented notes above: the two warfarin values are quoted without the drug's name.
+    p = _good()
+    p["drugs"][2]["cites"] = [_c("dh", ["L003"], "Warfarin 3mg OD"),
+                              _c("discharge", ["L005"], "5mg OD"), _c("discharge", ["L006"], "4mg OD")]
+    out = _run(p)
+    w = _by_drug(out)["warfarin"]
+    assert all(c["verified"] for c in w["dh_cites"] + w["discharge_cites"])
+    assert (w["tag"], w["basis"], w["dose"], w["conflict"]) == ("increased", "documented", None, True)
+    assert w["previous"] == {"dose": "3mg", "frequency": None}
+    assert w["failsafe"]["action"] == R.FS_MARKED and w["failsafe"]["reasons"] == [B]
+    assert (out["counts"]["failsafe_downgraded"], out["counts"]["failsafe_marked"]) == (0, 1)

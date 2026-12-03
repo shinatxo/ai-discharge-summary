@@ -78,16 +78,16 @@ holds:
 marks. The drug, tag, basis, dose, route, frequency, previous value, conflict flag, citations
 and checks stay exactly as the model wrote them, for every tag. It never drops, adds or
 reorders an entry (item 1). A conflict entry is kept as written like any other, with its
-disputed field still blank if the model left it blank, and is marked if a condition holds. (A
-disputed value the model supplied stays visible, with both warnings.) Where no condition holds,
-the entry is unchanged and its `failsafe` is null.
+disputed field still blank if the model left it blank, and is marked if a condition holds. A
+disputed value the model supplied is preserved. A marked conflict entry carries both warnings.
+Where no condition holds, the entry is unchanged and its `failsafe` is null.
 
 **What the guarantee covers.** The fail-safe acts only on an entry where (a1), (a2) or (b)
 holds. Condition (b) checks that a verified discharge citation *names* the drug. Nothing here
 checks that a citation supports the change, the dose or the previous value. An example from
 Codex's re-check: the drug history and the TTO both say 5mg, and the model writes an increase to
-10mg, previous 5mg. The TTO quote verifies and names the drug, so no condition holds and the
-entry reaches all three drafts unmarked. See "Known limits".
+10mg, previous 5mg. A previous value is given, and the TTO quote verifies and names the drug, so
+no condition holds and the entry reaches all three drafts unmarked. See "Known limits".
 
 **What the reader sees** is the existing wording for an unverified entry (item 6), with no new
 text: "(source not verified — check the notes)" in PART A and PART B, and "[to be confirmed —
@@ -153,7 +153,7 @@ exception. These five are marked.
 
 ## Consequences
 
-**An entry the rule marks stays visible as written, flagged.** S15 run 4's entry will still
+**An entry the rule marks is kept as written and flagged.** S15 run 4's entry will still
 read `INCREASED`, now followed by "(source not verified — check the notes)". The fail-safe does
 not correct the model. That holds as a control only if the flag is read (HAZ-04).
 

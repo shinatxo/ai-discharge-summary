@@ -455,3 +455,242 @@ def test_output_never_carries_the_line_index_or_uncited_note_text():
     assert "lines" not in out
     assert "fast AF" not in dumped and "Pharmacy reconciliation" not in dumped
     assert shape_errors({"drugs": []}, record_reconciliation_schema()) == []
+
+
+# --- the fail-safe (ADR-012; CSO rulings of 3 Dec 2026) -------------------------------
+#
+# The class, in one sentence: a change tag or a "documented" basis that the entry's own
+# verified citations do not support is never shown as written — it is shown as continued
+# from the drug history (to confirm) where a verified drug-history quote names the drug
+# and no verified discharge quote does, and otherwise kept as written and marked
+# unverified; nothing is dropped. Entries here are invented, in 5a's grouped form.
+
+def _q(quote, verified=True, lines=("L002",)):
+    return {"lines": list(lines), "quote": quote, "verified": verified,
+            "reason": None if verified else "quote_not_found"}
+
+
+def _entry(drug="bisoprolol", tag="continued", basis="documented", dose="5mg", route=None,
+           frequency="OD", previous=None, dh=(), dis=(), conflict=False, checks=()):
+    bad = [c for c in [*dh, *dis] if not c["verified"]]
+    return {"entry_id": "reconciliation.0", "drug": drug, "tag": tag, "basis": basis, "dose": dose,
+            "route": route, "frequency": frequency, "previous": previous, "conflict": conflict,
+            "dh_cites": list(dh), "discharge_cites": list(dis),
+            "citation_status": "citation_unverified" if bad else "verified",
+            "reason": bad[0]["reason"] if bad else None, "checks": list(checks)}
+
+
+DH = _q("bisoprolol 5mg OD")                                  # verified, names the drug
+DH_OTHER = _q("ramipril 5mg OD")                              # verified, names another drug
+DH_BAD = _q("bisoprolol 5mg OD", verified=False)
+DIS = _q("TTO: bisoprolol 5mg OD", lines=("L009",))           # verified, names the drug
+DIS_UP = _q("Bisoprolol up to 7.5mg OD.", lines=("L009",))
+DIS_GENERIC = _q("continue regular medications.", lines=("L009",))   # verified, names no drug
+DIS_BAD = _q("TTO: bisoprolol 5mg OD", verified=False, lines=("L009",))
+PREV = {"dose": "5mg", "frequency": "OD"}
+PREV_FREQ = {"dose": None, "frequency": "PRN"}
+PREV_DOSE = {"dose": "5mg", "frequency": None}
+A1, A2, B = R.FS_PREVIOUS_MISSING, R.FS_NO_DISCHARGE_CITE, R.FS_CITE_NOT_NAMING
+DOWN, MARK = R.FS_DOWNGRADED, R.FS_MARKED
+
+FAILSAFE_TABLE = [
+    # label, entry, action, reasons
+    # --- continued
+    ("continued documented, both cites name the drug", dict(dh=[DH], dis=[DIS]), None, []),
+    ("continued documented, generic discharge line", dict(dh=[DH], dis=[DIS_GENERIC]), DOWN, [B]),
+    ("continued documented, no discharge cite", dict(dh=[DH]), DOWN, [B]),
+    ("continued documented, naming discharge cite unverified", dict(dh=[DH], dis=[DIS_BAD]), DOWN, [B]),
+    ("continued documented, one of two discharge cites names it", dict(dh=[DH], dis=[DIS_GENERIC, DIS]), None, []),
+    ("continued documented, DH cite names another drug", dict(dh=[DH_OTHER], dis=[DIS_GENERIC]), MARK, [B]),
+    ("continued documented, naming DH cite unverified", dict(dh=[DH_BAD], dis=[DIS_GENERIC]), MARK, [B]),
+    ("continued documented, no DH cite", dict(dis=[DIS_GENERIC]), MARK, [B]),
+    ("continued inferred, DH cite only", dict(basis="inferred_from_dh", dh=[DH]), None, []),
+    ("continued inferred, generic discharge line", dict(basis="inferred_from_dh", dh=[DH], dis=[DIS_GENERIC]), None, []),
+    # --- change tags
+    ("increased, supported", dict(tag="increased", dose="7.5mg", previous=PREV, dh=[DH], dis=[DIS_UP]), None, []),
+    ("decreased, supported", dict(tag="decreased", dose="2.5mg", previous=PREV, dh=[DH], dis=[DIS]), None, []),
+    ("changed, previous frequency only", dict(tag="changed", previous=PREV_FREQ, dh=[DH], dis=[DIS]), None, []),
+    ("changed, previous dose only", dict(tag="changed", previous=PREV_DOSE, dh=[DH], dis=[DIS]), None, []),
+    ("increased, no previous, discharge cite names it (a1 alone)",
+     dict(tag="increased", dose="7.5mg", dh=[DH], dis=[DIS_UP]), MARK, [A1]),
+    ("increased, previous frequency but no previous dose (a1 alone)",
+     dict(tag="increased", dose="7.5mg", previous=PREV_FREQ, dh=[DH], dis=[DIS_UP]), MARK, [A1]),
+    ("decreased, no previous (a1 alone)", dict(tag="decreased", dose="2.5mg", dh=[DH], dis=[DIS]), MARK, [A1]),
+    ("changed, no previous (a1 alone)", dict(tag="changed", dh=[DH], dis=[DIS]), MARK, [A1]),
+    ("a1 alone, no DH cite", dict(tag="increased", dose="7.5mg", dis=[DIS_UP]), MARK, [A1]),
+    ("increased, previous given, no discharge cite", dict(tag="increased", dose="7.5mg", previous=PREV, dh=[DH]), DOWN, [A2, B]),
+    ("increased, no previous, no discharge cite (the S15 r4 shape)",
+     dict(tag="increased", dh=[DH]), DOWN, [A1, A2, B]),
+    ("decreased, no previous, no discharge cite", dict(tag="decreased", dh=[DH]), DOWN, [A1, A2, B]),
+    ("changed, no previous, no discharge cite", dict(tag="changed", dh=[DH]), DOWN, [A1, A2, B]),
+    ("increased, naming discharge cite unverified",
+     dict(tag="increased", dose="7.5mg", previous=PREV, dh=[DH], dis=[DIS_BAD]), DOWN, [A2, B]),
+    ("increased, generic discharge line", dict(tag="increased", dose="7.5mg", previous=PREV, dh=[DH], dis=[DIS_GENERIC]), DOWN, [B]),
+    ("increased inferred, no discharge cite", dict(tag="increased", basis="inferred_from_dh", previous=PREV, dh=[DH]), DOWN, [A2]),
+    ("increased inferred, no previous, generic discharge line",
+     dict(tag="increased", basis="inferred_from_dh", dh=[DH], dis=[DIS_GENERIC]), DOWN, [A1]),
+    ("increased inferred, supported (left as a flag, item 11)",
+     dict(tag="increased", basis="inferred_from_dh", dose="7.5mg", previous=PREV, dh=[DH], dis=[DIS_UP]), None, []),
+    ("the S15 r4 shape, DH cite names another drug", dict(tag="increased", dh=[DH_OTHER]), MARK, [A1, A2, B]),
+    ("the S15 r4 shape, no DH cite", dict(tag="increased"), MARK, [A1, A2, B]),
+    # --- new
+    ("new, discharge cite names it", dict(tag="new", dis=[DIS]), None, []),
+    ("new, generic discharge line", dict(tag="new", dis=[DIS_GENERIC]), MARK, [B]),
+    ("new, no discharge cite", dict(tag="new"), MARK, [B]),
+    ("new, naming discharge cite unverified", dict(tag="new", dis=[DIS_BAD]), MARK, [B]),
+    ("new, generic discharge line, DH cite names it", dict(tag="new", dh=[DH], dis=[DIS_GENERIC]), DOWN, [B]),
+    # --- stopped / withheld: never retagged
+    ("stopped, supported", dict(tag="stopped", dh=[DH], dis=[_q("bisoprolol STOPPED", lines=("L009",))]), None, []),
+    ("withheld, supported", dict(tag="withheld", dh=[DH], dis=[_q("Bisoprolol: WITHHELD", lines=("L009",))]), None, []),
+    ("stopped, class-level discharge line", dict(tag="stopped", dh=[DH], dis=[_q("beta-blocker stopped", lines=("L009",))]), MARK, [B]),
+    ("withheld, no discharge cite", dict(tag="withheld", dh=[DH]), MARK, [B]),
+    ("stopped inferred (left as a flag)", dict(tag="stopped", basis="inferred_from_dh", dh=[DH]), None, []),
+]
+
+
+@pytest.mark.parametrize("label, kw, action, reasons", FAILSAFE_TABLE, ids=[r[0] for r in FAILSAFE_TABLE])
+def test_failsafe_conditions_and_actions(label, kw, action, reasons):
+    before = _entry(**kw)
+    snapshot = copy.deepcopy(before)
+    (after,), counts = R.apply_failsafe([before])
+    assert before == snapshot                                            # the input is never mutated
+    fs = after["failsafe"]
+    assert (fs and fs["action"], fs["reasons"] if fs else []) == (action, reasons)
+    assert counts == {"failsafe_downgraded": int(action == DOWN), "failsafe_marked": int(action == MARK)}
+    # never touched, whatever the action: identity, evidence and the model's own checks
+    for k in ("entry_id", "drug", "conflict", "dh_cites", "discharge_cites", "checks"):
+        assert after[k] == before[k]
+    if action is None:
+        assert after == dict(before, failsafe=None)                      # B0: field for field
+        return
+    assert fs["model"] == {k: before[k] for k in R.FAILSAFE_MODEL_FIELDS}   # what the model wrote
+    if action == DOWN:
+        assert (after["tag"], after["basis"], after["previous"]) == ("continued", "inferred_from_dh", None)
+        assert (after["citation_status"], after["reason"]) == (before["citation_status"], before["reason"])
+    else:
+        for k in ("tag", "basis", "dose", "route", "frequency", "previous"):
+            assert after[k] == before[k]                                 # kept as written
+        assert after["citation_status"] == "citation_unverified"
+        assert after["reason"] == (before["reason"] or R.FAILSAFE_UNSUPPORTED)
+
+
+def test_failsafe_table_covers_every_tag_action_and_reason():
+    tags = {kw.get("tag", "continued") for _, kw, _, _ in FAILSAFE_TABLE}
+    assert tags == set(RECON_TAGS)
+    assert {a for _, _, a, _ in FAILSAFE_TABLE} == {None, *R.FAILSAFE_ACTIONS}
+    assert {r for _, _, _, rs in FAILSAFE_TABLE for r in rs} == set(R.FAILSAFE_REASONS)
+    for tag in R.CHANGE_TAGS:                                            # each change tag: a1 alone, and downgraded
+        rows = [(a, rs) for _, kw, a, rs in FAILSAFE_TABLE if kw.get("tag") == tag]
+        assert (MARK, [A1]) in rows and any(a == DOWN for a, _ in rows)
+
+
+@pytest.mark.parametrize("drug, quote, named", [
+    ("bisoprolol", "Bisoprolol up to 7.5mg OD.", True),                  # case
+    ("Co-amoxiclav", "complete oral co-amoxiclav course (5 days)", True),
+    ("rescue pack", "rescue  pack\tsupplied", True),                     # whitespace runs
+    ("ISMN", "Added ISMN 30mg OD.", True),
+    ("bisoprolol", "(bisoprolol)", True),
+    ("bisoprolol", "continue regular medications.", False),
+    ("pred", "prednisolone 30mg OD", False),                             # no prefix rule
+    ("prednisolone", "Pred 30mg OD for 5 days total", False),            # no abbreviation rule
+    ("isosorbide mononitrate", "Added ISMN 30mg OD.", False),            # no alias list
+    ("amoxiclav", "co-amoxiclav 625mg TDS", False),                      # a hyphen is part of the word
+    ("iron", "environment reviewed", False),
+    ("rescue pack", "rescue inhaler and pack", False),                   # the whole field, not any word
+    ("", "bisoprolol 5mg OD", False),
+    ("   ", "bisoprolol 5mg OD", False),
+    (None, "bisoprolol 5mg OD", False),
+    ("bisoprolol", "", False),
+    ("bisoprolol", None, False),
+])
+def test_names_drug_is_the_whole_field_at_word_boundaries(drug, quote, named):
+    assert R.names_drug(drug, quote) is named
+
+
+def _down(entry, *others):
+    out, _ = R.apply_failsafe([entry, *others])
+    assert out[0]["failsafe"]["action"] == DOWN
+    return out[0]
+
+
+def _other(drug="ramipril"):
+    return _entry(drug=drug, basis="inferred_from_dh", dh=[_q(f"{drug} 5mg OD")])
+
+
+@pytest.mark.parametrize("label, kw, others, shown", [
+    ("values in a quote naming this drug alone are shown",
+     dict(dh=[DH]), [_other()], ("5mg", None, "OD")),
+    ("a quote that also names another entry's drug supplies nothing",
+     dict(dh=[_q("bisoprolol 2.5mg OD, ramipril 5mg OD")]), [_other()], (None, None, None)),
+    ("the same quote supplies its values when no other entry's drug is in it",
+     dict(dh=[_q("bisoprolol 2.5mg OD, ramipril 5mg OD")], dose="2.5mg"), [_other("digoxin")], ("2.5mg", None, "OD")),
+    ("the entry's own drug written twice in the record is not another drug",
+     dict(dh=[DH]), [_entry(drug="Bisoprolol", basis="inferred_from_dh", dh=[DH])], ("5mg", None, "OD")),
+    ("a verified quote that names only another drug supplies nothing",
+     dict(dh=[_q("bisoprolol"), _q("ramipril 5mg OD")]), [], (None, None, None)),
+    ("an unverified quote supplies nothing",
+     dict(dh=[_q("bisoprolol"), DH_BAD]), [], (None, None, None)),
+    ("a value is matched whole: 5mg is not in 2.5mg",
+     dict(dh=[_q("bisoprolol 2.5mg OD")]), [], (None, None, "OD")),
+    ("a value is matched whole: 5mg is not in 5.5mg",
+     dict(dh=[_q("bisoprolol 5.5mg OD")]), [], (None, None, "OD")),
+    ("a value at the end of a sentence is found",
+     dict(dh=[_q("bisoprolol OD, 5mg.")]), [], ("5mg", None, "OD")),
+    ("a value the quote does not hold is blank, the rest stay",
+     dict(dose="10mg", frequency="BD", dh=[DH]), [], (None, None, None)),
+    ("the previous value is preferred to the entry's",
+     dict(tag="increased", dose="7.5mg", previous={"dose": "5mg", "frequency": "OD"}, frequency="BD", dh=[DH]),
+     [], ("5mg", None, "OD")),
+    ("the entry's value is used when the previous one is not in the quote",
+     dict(tag="increased", dose="5mg", previous={"dose": "2.5mg", "frequency": None}, dh=[DH]),
+     [], ("5mg", None, "OD")),
+    ("a route in the quote is kept", dict(route="SC", dh=[_q("bisoprolol 5mg SC OD")]), [], ("5mg", "SC", "OD")),
+    ("a route not in the quote is blank", dict(route="inhaled", dh=[_q("bisoprolol inhaler 5mg OD")]), [], ("5mg", None, "OD")),
+    ("case and spacing as step 3 normalises them",
+     dict(dose="5MG", frequency="od", dh=[_q("Bisoprolol  5mg   OD")]), [], ("5MG", None, "od")),
+])
+def test_a_downgraded_entry_shows_only_values_from_a_dh_quote_naming_it_alone(label, kw, others, shown):
+    e = _down(_entry(**kw), *others)
+    assert (e["dose"], e["route"], e["frequency"]) == shown, label
+    assert e["previous"] is None
+
+
+def test_a_marked_entry_keeps_an_existing_reason_and_takes_the_fixed_one_otherwise():
+    (kept,), _ = R.apply_failsafe([_entry(tag="new", dis=[DIS_BAD])])
+    assert (kept["citation_status"], kept["reason"]) == ("citation_unverified", "quote_not_found")
+    (marked,), _ = R.apply_failsafe([_entry(tag="new", dis=[DIS_GENERIC])])
+    assert (marked["citation_status"], marked["reason"]) == ("citation_unverified", R.FAILSAFE_UNSUPPORTED)
+    assert marked["failsafe"]["model"]["citation_status"] == "verified"
+    assert marked["failsafe"]["model"]["reason"] is None
+
+
+def test_a_downgraded_unverified_entry_stays_unverified():
+    e = _down(_entry(tag="increased", dose="7.5mg", previous=PREV, dh=[DH], dis=[DIS_BAD]))
+    assert (e["citation_status"], e["reason"]) == ("citation_unverified", "quote_not_found")
+
+
+def test_failsafe_never_drops_adds_or_reorders_and_a_second_pass_changes_nothing():
+    entries = [dict(_entry(**kw), entry_id=f"reconciliation.{i}", drug=f"drug{i}",
+                    dh_cites=[dict(c, quote=c["quote"].replace("bisoprolol", f"drug{i}")) for c in kw.get("dh", [])],
+                    discharge_cites=[dict(c, quote=c["quote"].replace("bisoprolol", f"drug{i}").replace("Bisoprolol", f"drug{i}"))
+                                     for c in kw.get("dis", [])])
+               for i, (_, kw, _, _) in enumerate(FAILSAFE_TABLE)]
+    once, counts = R.apply_failsafe(entries)
+    assert [e["entry_id"] for e in once] == [e["entry_id"] for e in entries]
+    assert [e["drug"] for e in once] == [e["drug"] for e in entries]
+    expected = [a for _, _, a, _ in FAILSAFE_TABLE]
+    assert [e["failsafe"] and e["failsafe"]["action"] for e in once] == expected
+    assert counts == {"failsafe_downgraded": expected.count(DOWN), "failsafe_marked": expected.count(MARK)}
+    twice, counts2 = R.apply_failsafe(once)
+    assert twice == once and counts2 == counts
+
+
+def test_the_trace_block_carries_fixed_words_and_the_models_own_values_only():
+    e = _down(_entry(tag="increased", dose="7.5mg", previous=PREV, dh=[DH], checks=["missing_discharge_cite"]))
+    fs = e["failsafe"]
+    assert set(fs) == {"action", "reasons", "model"} and set(fs["model"]) == set(R.FAILSAFE_MODEL_FIELDS)
+    assert fs["action"] in R.FAILSAFE_ACTIONS and set(fs["reasons"]) <= set(R.FAILSAFE_REASONS)
+    assert fs["model"] == {"tag": "increased", "basis": "documented", "dose": "7.5mg", "route": None,
+                           "frequency": "OD", "previous": PREV, "citation_status": "verified", "reason": None}
+    assert fs["model"]["previous"] is not PREV                           # a copy, not the caller's object
+    assert e["checks"] == ["missing_discharge_cite"]                     # still the model's output

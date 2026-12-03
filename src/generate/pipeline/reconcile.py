@@ -24,6 +24,9 @@ run_step("reconcile_medications", {"lines", "facts", "evidence"}, ctx=StepContex
        evidence — step 3b's output (its "medication" block is used)
   out: {"reconciliation": [entry, ...], "discharge_status", "reconciliation_check",
         "dh_lines_unreconciled": [line IDs], "counts": {...}, "call": {...}}
+       counts: entries, cites_total, cites_verified, entries_unverified,
+               entries_flagged (these five describe the model's output, before the
+               fail-safe), failsafe_downgraded, failsafe_marked, dh_lines_unreconciled.
   entry: {entry_id, drug, tag, basis, dose, route, frequency, previous, conflict,
           dh_cites, discharge_cites, citation_status, reason, checks, failsafe}
          dose / route / frequency: None where the model wrote "" (not written).
@@ -395,6 +398,10 @@ def reconcile_medications(inp: dict, ctx: StepContext) -> dict:
         raise StepError("reconciliation_shape_invalid")
 
     entries, counts = group_reconciliation(wire, lines)
+    # ADR-012: after grouping, so the trace, 8a / 8b and the D4 view all read one result.
+    # counts' entries_unverified and entries_flagged stay the model's (before the fail-safe).
+    entries, failsafe_counts = apply_failsafe(entries)
+    counts.update(failsafe_counts)
     status = facts["medications"]["discharge_status"]
     check = ("ok" if status not in ("none_required", "not_documented")
              or all(e["tag"] in NOT_ACTIVE for e in entries) else DRUGS_WHERE_NONE_DOCUMENTED)

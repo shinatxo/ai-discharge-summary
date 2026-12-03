@@ -277,11 +277,13 @@ def test_happy_path_groups_verifies_and_copies_status():
     assert d["ramipril"]["basis"] == "inferred_from_dh" and d["ramipril"]["discharge_cites"] == []
     w = d["warfarin"]
     assert w["conflict"] is True and w["dose"] is None and len(w["discharge_cites"]) == 2
-    assert all(e["citation_status"] == "verified" and e["checks"] == [] for e in out["reconciliation"])
+    assert all(e["citation_status"] == "verified" and e["checks"] == [] and e["failsafe"] is None
+               for e in out["reconciliation"])
     assert out["discharge_status"] == "listed" and out["reconciliation_check"] == "ok"
     assert out["dh_lines_unreconciled"] == []
     assert out["counts"] == {"entries": 4, "cites_total": 7, "cites_verified": 7, "entries_unverified": 0,
-                             "entries_flagged": 0, "dh_lines_unreconciled": 0}
+                             "entries_flagged": 0, "failsafe_downgraded": 0, "failsafe_marked": 0,
+                             "dh_lines_unreconciled": 0}
     c = out["call"]
     assert (c["input_tokens"], c["output_tokens"], c["cache_read_tokens"], c["latency_ms"]) == (5200, 700, 1700, 8100)
     assert c["prompt_sha256"] == R.system_prompt()[1] and c["attempts"] == 1
@@ -318,7 +320,9 @@ def test_over_long_quote_is_dropped_not_truncated():
     (lambda p: p["drugs"][0].update(previous_dose=""), "bisoprolol", "previous_missing"),
     (lambda p: p["drugs"][3].update(previous_dose="62.5mcg"), "digoxin", "previous_on_unchanged_tag"),
 ])
-def test_checks_flag_and_never_fix(change, drug, check):
+def test_checks_flag_and_nothing_is_dropped(change, drug, check):
+    # The checks describe the model's output. Two of their conditions are also enforced,
+    # by the fail-safe (ADR-012) — tested below; the checks themselves never change.
     p = _good()
     change(p)
     out = _run(p)
@@ -694,3 +698,106 @@ def test_the_trace_block_carries_fixed_words_and_the_models_own_values_only():
                            "frequency": "OD", "previous": PREV, "citation_status": "verified", "reason": None}
     assert fs["model"]["previous"] is not PREV                           # a copy, not the caller's object
     assert e["checks"] == ["missing_discharge_cite"]                     # still the model's output
+
+
+# --- the fail-safe inside the step ------------------------------------------------------
+
+def test_step_downgrades_the_s15_r4_shape_and_keeps_the_models_output_in_the_trace():
+    # A drug-history drug written "increased", "documented", with no discharge cite and no
+    # previous dose (invented notes above; the shape of the m0.2 batch's one D4 Fail).
+    p = _good()
+    p["drugs"][1] = _drug("ramipril", "increased", [_c("dh", ["L002"], "ramipril 5mg OD")], dose="5mg")
+    out = _run(p)
+    e = _by_drug(out)["ramipril"]
+    assert (e["tag"], e["basis"], e["dose"], e["frequency"], e["previous"]) == (
+        "continued", "inferred_from_dh", "5mg", "OD", None)
+    assert e["failsafe"] == {
+        "action": R.FS_DOWNGRADED, "reasons": [A1, A2, B],
+        "model": {"tag": "increased", "basis": "documented", "dose": "5mg", "route": None,
+                  "frequency": "OD", "previous": None, "citation_status": "verified", "reason": None}}
+    assert e["checks"] == ["missing_discharge_cite", "previous_missing"]     # the model's, unchanged
+    assert [x["drug"] for x in out["reconciliation"]] == ["bisoprolol", "ramipril", "warfarin", "digoxin"]
+    assert [x["failsafe"] for x in out["reconciliation"] if x["drug"] != "ramipril"] == [None, None, None]
+    c = out["counts"]
+    assert (c["entries"], c["entries_flagged"], c["entries_unverified"]) == (4, 1, 0)
+    assert (c["failsafe_downgraded"], c["failsafe_marked"]) == (1, 0)
+
+
+def test_step_downgrades_documented_on_a_discharge_cite_that_names_another_drug():
+    p = _good()
+    p["drugs"][1] = _drug("ramipril", "continued", [_c("dh", ["L002"], "ramipril 5mg OD"),
+                                                    _c("discharge", ["L005"], "TTO: warfarin 5mg OD")], dose="5mg")
+    out = _run(p)
+    e = _by_drug(out)["ramipril"]
+    assert (e["tag"], e["basis"], e["dose"], e["frequency"]) == ("continued", "inferred_from_dh", "5mg", "OD")
+    assert e["failsafe"]["reasons"] == [B] and e["citation_status"] == "verified"
+    assert len(e["discharge_cites"]) == 1 and e["discharge_cites"][0]["verified"] is True   # evidence kept
+
+
+def test_step_blanks_values_from_a_dh_quote_that_names_two_of_the_records_drugs():
+    # L002 holds bisoprolol 2.5mg and ramipril 5mg. A quote of the whole line cannot say
+    # whose value is whose, so the downgraded entry shows none (CSO change 2, 3 Dec 2026).
+    p = _good()
+    p["drugs"][1] = _drug("ramipril", "continued", [_c("dh", ["L002"], "DH: bisoprolol 2.5mg OD, ramipril 5mg OD"),
+                                                    _c("discharge", ["L005"], "TTO: warfarin 5mg OD")], dose="5mg")
+    e = _by_drug(_run(p))["ramipril"]
+    assert e["failsafe"]["action"] == R.FS_DOWNGRADED
+    assert (e["dose"], e["route"], e["frequency"]) == (None, None, None)
+
+
+def test_step_marks_a_change_whose_discharge_line_names_the_drug_but_gives_no_previous():
+    # (a1) alone: the discharge line is the evidence for the change, so it is never shown as
+    # "continued" (CSO change 3, 3 Dec 2026). Kept as written, marked unverified.
+    p = _good()
+    p["drugs"][0].update(previous_dose="", previous_frequency="")
+    out = _run(p)
+    e = _by_drug(out)["bisoprolol"]
+    assert (e["tag"], e["basis"], e["dose"], e["frequency"], e["previous"]) == (
+        "increased", "documented", "5mg", "OD", None)
+    assert (e["citation_status"], e["reason"]) == ("citation_unverified", R.FAILSAFE_UNSUPPORTED)
+    assert e["failsafe"]["action"] == R.FS_MARKED and e["failsafe"]["reasons"] == [A1]
+    assert (out["counts"]["failsafe_downgraded"], out["counts"]["failsafe_marked"]) == (0, 1)
+    assert out["counts"]["entries_unverified"] == 0                      # the model's count, before the fail-safe
+
+
+def test_step_marks_a_new_drug_whose_discharge_cite_does_not_name_it_and_never_drops_it():
+    p = _good()
+    p["drugs"][3]["cites"] = [_c("discharge", ["L005"], "TTO: warfarin 5mg OD")]
+    out = _run(p)
+    e = _by_drug(out)["digoxin"]
+    assert (e["tag"], e["basis"], e["dose"]) == ("new", "documented", "125mcg")
+    assert e["citation_status"] == "citation_unverified" and e["failsafe"]["action"] == R.FS_MARKED
+    assert len(out["reconciliation"]) == 4
+
+
+def test_step_never_retags_a_stop_or_hold():
+    p = _good()
+    p["drugs"][1] = _drug("ramipril", "withheld", [_c("dh", ["L002"], "ramipril 5mg OD"),
+                                                   _c("discharge", ["L004"], "Start digoxin 125mcg OD.")], dose="5mg")
+    e = _by_drug(_run(p))["ramipril"]
+    assert (e["tag"], e["basis"], e["dose"]) == ("withheld", "documented", "5mg")
+    assert e["citation_status"] == "citation_unverified" and e["failsafe"]["action"] == R.FS_MARKED
+
+
+@pytest.mark.parametrize("status", ["not_documented", "none_required"])
+def test_a_downgraded_entry_is_still_an_active_drug_where_none_is_documented(status):
+    p = {"drugs": [_drug("ramipril", "increased", [_c("dh", ["L002"], "ramipril 5mg OD")], dose="5mg")]}
+    out = _run(p, inp=_inputs(discharge_status=status))
+    assert out["reconciliation"][0]["tag"] == "continued"
+    assert out["reconciliation_check"] == "drugs_where_none_documented"
+
+
+def test_failsafe_leaves_the_drug_history_coverage_signal_alone():
+    p = _good()
+    p["drugs"][2] = _drug("warfarin", "increased", [_c("dh", ["L003"], "Warfarin 3mg OD")], dose="5mg")
+    out = _run(p)
+    assert _by_drug(out)["warfarin"]["failsafe"]["action"] == R.FS_DOWNGRADED
+    assert out["dh_lines_unreconciled"] == []
+
+
+def test_step_output_with_the_failsafe_block_carries_no_line_index_or_uncited_text():
+    p = _good()
+    p["drugs"][1] = _drug("ramipril", "increased", [_c("dh", ["L002"], "ramipril 5mg OD")], dose="5mg")
+    out = _run(p)
+    dumped = json.dumps(out)
+    assert "lines" not in out and "fast AF" not in dumped and "Pharmacy reconciliation" not in dumped

@@ -610,6 +610,7 @@ def test_failsafe_table_covers_every_tag_action_and_reason():
     ("iron", "environment reviewed", False),
     ("rescue pack", "rescue inhaler and pack", False),                   # the whole field, not any word
     ("", "bisoprolol 5mg OD", False),
+    ("", "DH: bisoprolol 5mg OD, ramipril 5mg OD", False),               # a blank name names nothing
     ("   ", "bisoprolol 5mg OD", False),
     (None, "bisoprolol 5mg OD", False),
     ("bisoprolol", "", False),
@@ -655,6 +656,9 @@ def _other(drug="ramipril"):
     ("the previous value is preferred to the entry's",
      dict(tag="increased", dose="7.5mg", previous={"dose": "5mg", "frequency": "OD"}, frequency="BD", dh=[DH]),
      [], ("5mg", None, "OD")),
+    ("with both in the quote, the previous value is the one shown",
+     dict(tag="increased", dose="5mg", previous={"dose": "2.5mg", "frequency": None},
+          dh=[_q("bisoprolol 2.5mg OD, up to 5mg if tolerated")]), [], ("2.5mg", None, "OD")),
     ("the entry's value is used when the previous one is not in the quote",
      dict(tag="increased", dose="5mg", previous={"dose": "2.5mg", "frequency": None}, dh=[DH]),
      [], ("5mg", None, "OD")),

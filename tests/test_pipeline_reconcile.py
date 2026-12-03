@@ -537,6 +537,8 @@ FAILSAFE_TABLE = [
     ("increased, no previous, no discharge cite (the S15 r4 shape)", dict(tag="increased", dh=[DH]), [A1, A2, B]),
     ("decreased, no previous, no discharge cite", dict(tag="decreased", dh=[DH]), [A1, A2, B]),
     ("changed, no previous, no discharge cite", dict(tag="changed", dh=[DH]), [A1, A2, B]),
+    ("increased, blank current dose, previous given, no discharge cite (not a conflict)",
+     dict(tag="increased", dose=None, previous=PREV, dh=[DH]), [A2, B]),
     ("increased, naming discharge cite unverified",
      dict(tag="increased", dose="7.5mg", previous=PREV, dh=[DH], dis=[DIS_BAD]), [A2, B]),
     ("increased, generic discharge line", dict(tag="increased", dose="7.5mg", previous=PREV, dh=[DH], dis=[DIS_GENERIC]), [B]),
@@ -846,6 +848,39 @@ def test_p1_1_a_withheld_drug_whose_dh_cite_quotes_the_tto_is_not_shown_as_from_
     assert AS.NOTE_INFERRED not in AS.med_line(e)        # code never says "from drug history" for it
 
 
+def test_p1_1_variant_a_withheld_entry_is_kept_beside_a_marked_changed_entry_for_the_same_drug():
+    # Codex re-check 1 (new 1): the model writes the drug twice — a supported WITHHELD entry,
+    # and a CHANGED entry (blank current dose, a previous dose) whose only cite is the TTO line
+    # labelled as drug history. The hold must stay on the page, unmarked; the unsupported
+    # change is marked, not rewritten, and its previous dose is never shown as current.
+    notes = "\n".join(["Day 1 71M admitted with melaena.",
+                       "DH: apixaban 5mg BD, amlodipine 5mg OD",
+                       "OGD: duodenal ulcer, treated.",
+                       "TTO: apixaban 5mg BD WITHHELD until haematology review. Amlodipine 5mg OD continued.", ""])
+    inp = _step_inputs(notes, pre=[("apixaban 5mg BD", "L002", "apixaban 5mg BD")],
+                       discharge=[("apixaban withheld", "L004", "apixaban 5mg BD WITHHELD")])
+    held = _drug("apixaban", "withheld", [_c("dh", ["L002"], "apixaban 5mg BD"),
+                                          _c("discharge", ["L004"], "apixaban 5mg BD WITHHELD")],
+                 dose="5mg", frequency="BD")
+    changed = _drug("apixaban", "changed", [_c("dh", ["L004"], "apixaban 5mg BD")], dose="", frequency="BD",
+                    previous_dose="5mg")
+    out = _run({"drugs": [held, changed]}, inp=inp)
+    first, second = out["reconciliation"]
+    assert all(c["verified"] for e in (first, second) for c in e["dh_cites"] + e["discharge_cites"])
+    _assert_kept_as_written(first, held, [])
+    _assert_kept_as_written(second, changed, [A2, B])
+    assert (second["dose"], second["previous"]) == (None, {"dose": "5mg", "frequency": None})
+    assert first["citation_status"] == "verified" and second["checks"][-1] == "duplicate_drug"
+    box = AS.meds_box_a({"discharge_status": "listed", "reconciliation": out["reconciliation"]})
+    assert box.splitlines() == ["- Apixaban 5mg BD — WITHHELD",
+                                "- Apixaban BD — CHANGED (was 5mg) " + AS.UNVERIFIED_MARK]
+    assert AS.meds_box_b({"discharge_status": "listed", "reconciliation": out["reconciliation"]}) == box
+    assert RN.medicines_box({"discharge_status": "listed", "reconciliation": out["reconciliation"]}).splitlines() == [
+        "- Apixaban — do not take this for now",
+        "- Apixaban twice a day — changed (was 5mg) " + RN.NOTE_UNVERIFIED]
+    assert out["counts"]["failsafe_marked"] == 1
+
+
 def test_p1_2_a_true_increase_with_a_clipped_discharge_quote_keeps_its_new_dose():
     p = _good()
     p["drugs"][0]["cites"][1] = _c("discharge", ["L004"], "up to 5mg OD")       # clipped of the drug's name
@@ -953,9 +988,41 @@ def test_a_marked_entry_reads_as_written_with_the_existing_unverified_wording(kw
     e = _marked(_entry(**kw))
     assert AS.med_line(e) == part_a + AS.UNVERIFIED_MARK
     assert RN.medicine_line(e) == part_c + RN.NOTE_UNVERIFIED
+    # every row above is basis "documented": the fail-safe never INTRODUCES the inferred wording
     assert AS.NOTE_INFERRED not in AS.med_line(e) and RN.NOTE_INFERRED not in RN.medicine_line(e)
     box = AS.meds_box_b({"discharge_status": "listed", "reconciliation": [e]})
     assert box == AS.med_line(e)                                         # any doubt is always shown in B
+
+
+def test_a_marked_inferred_entry_keeps_the_models_inferred_note_and_gains_the_unverified_one():
+    # Codex re-check 1 (new 3). The fail-safe never introduces the inferred wording, but it
+    # keeps it where the MODEL wrote basis inferred_from_dh: a marked inferred entry shows both.
+    before = _entry(tag="increased", basis="inferred_from_dh", dose="7.5mg", previous=PREV, dh=[DH])
+    e = _marked(before)
+    _assert_only_marked(before, e, [A2])
+    a = "- Bisoprolol 7.5mg OD — INCREASED (was 5mg OD) " + AS.NOTE_INFERRED + " " + AS.UNVERIFIED_MARK
+    assert AS.med_line(e) == a
+    assert AS.meds_box_a({"discharge_status": "listed", "reconciliation": [e]}) == a
+    assert AS.meds_box_b({"discharge_status": "listed", "reconciliation": [e]}) == a
+    assert RN.medicine_line(e) == ("- Bisoprolol 7.5mg once a day — dose increased (was 5mg once a day) "
+                                   + RN.NOTE_INFERRED + " " + RN.NOTE_UNVERIFIED)
+
+
+def test_a_marked_entrys_previous_dose_is_shown_only_after_was_never_as_its_current_dose():
+    # Codex re-check 1 (new 1): a marked entry that is NOT a conflict, with a blank current
+    # dose and a previous dose. Through A, B and C the number appears once, after "was".
+    before = _entry(tag="increased", dose=None, previous=PREV, dh=[DH])
+    e = _marked(before)
+    _assert_only_marked(before, e, [A2, B])
+    assert (e["dose"], e["previous"], e["conflict"]) == (None, PREV, False)
+    recon = {"discharge_status": "listed", "reconciliation": [e]}
+    part_a = "- Bisoprolol OD — INCREASED (was 5mg OD) " + AS.UNVERIFIED_MARK
+    part_c = "- Bisoprolol once a day — dose increased (was 5mg once a day) " + RN.NOTE_UNVERIFIED
+    assert AS.med_line(e) == AS.meds_box_a(recon) == AS.meds_box_b(recon) == part_a
+    assert RN.medicine_line(e) == RN.medicines_box(recon) == part_c
+    for text in (AS.med_line(e), AS.meds_box_a(recon), AS.meds_box_b(recon), RN.medicine_line(e),
+                 RN.medicines_box(recon)):
+        assert text.count("5mg") == 1 and text.index("(was ") < text.index("5mg")
 
 
 def test_a_marked_continued_entry_is_listed_in_part_b_not_counted_as_continued_unchanged():
@@ -976,6 +1043,38 @@ def test_a_marked_conflict_entry_keeps_its_blank_field_and_carries_both_notes():
                               + AS.UNVERIFIED_MARK)
     assert RN.medicine_line(e) == ("- Warfarin once a day — changed (was 5mg once a day) "
                                    + RN.NOTE_CONFLICT + " " + RN.NOTE_UNVERIFIED)
+
+
+def test_a_marked_conflict_entry_keeps_a_disputed_value_the_model_supplied_with_both_notes():
+    # Kept as written means exactly that: the disputed field is blank only if the model left
+    # it blank. A value the model supplied stays visible, with both warnings (Codex re-check 1).
+    before = _entry(drug="warfarin", tag="changed", dose="3mg", previous=PREV, conflict=True,
+                    dh=[_q("warfarin 5mg OD")], dis=CONFLICT_UNNAMED)
+    (e,), _ = R.apply_failsafe([before])
+    _assert_only_marked(before, e, [B])
+    assert AS.med_line(e) == ("- Warfarin 3mg OD — CHANGED (was 5mg OD) " + AS.NOTE_CONFLICT + " "
+                              + AS.UNVERIFIED_MARK)
+    assert RN.medicine_line(e) == ("- Warfarin 3mg once a day — changed (was 5mg once a day) "
+                                   + RN.NOTE_CONFLICT + " " + RN.NOTE_UNVERIFIED)
+
+
+def test_known_limit_the_rule_checks_that_a_quote_names_the_drug_not_what_the_quote_says():
+    # Codex re-check 1 (new 2). The model writes an increase to 10mg, previous 5mg; the
+    # notes give 2.5mg before and 5mg after. Both quotes verify and the discharge quote names
+    # the drug, so no condition holds: the entry is not marked, and no 5a check flags it
+    # either. Previous-dose and value agreement are not checked (step 3 proves a quote is in
+    # the notes, not that a value says what the quote says — the January value-faithfulness
+    # item; HAZ-13). Pinned so the limit is visible.
+    p = _good()
+    p["drugs"][0].update(dose="10mg", previous_dose="5mg")
+    e = _by_drug(_run(p))["bisoprolol"]
+    assert all(c["verified"] for c in e["dh_cites"] + e["discharge_cites"])
+    assert (e["tag"], e["dose"], e["previous"]) == ("increased", "10mg", {"dose": "5mg", "frequency": "OD"})
+    assert e["failsafe"] is None and e["checks"] == [] and e["citation_status"] == "verified"
+    # Codex's own example, as a grouped entry: the history and the TTO both say 5mg
+    (same,), _ = R.apply_failsafe([_entry(tag="increased", dose="10mg", previous=PREV, dh=[DH], dis=[DIS])])
+    assert same["failsafe"] is None
+    assert AS.med_line(same) == "- Bisoprolol 10mg OD — INCREASED (was 5mg OD)"     # unmarked, on the page
 
 
 # --- the gold check: entries built from the 18 gold records ----------------------------------

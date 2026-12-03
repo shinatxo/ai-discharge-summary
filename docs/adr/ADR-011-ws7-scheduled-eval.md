@@ -453,7 +453,7 @@ which an entry was resolved as an accepted estimate has no such assurance, and i
    | Step | `maxTokens` | Set at | Sent at |
    |---|---|---|---|
    | 2 `extract_facts` | 8,192 | `src/generate/pipeline/extract.py:75` | `:121` |
-   | 5a `reconcile_medications` | 4,096 | `src/generate/pipeline/reconcile.py:58` | `:251` |
+   | 5a `reconcile_medications` | 4,096 | `src/generate/pipeline/reconcile.py:71` | `:342` |
    | 6 `compose_clinical` | 6,000 | `src/generate/pipeline/compose.py:85` | `:411` |
    | 7 `compose_patient` | 3,000 | `src/generate/pipeline/compose_patient.py:103` | `:431` |
    | v1 combined call | 4,096 | `evals/run_cold_eval.py:96` | `:333` |

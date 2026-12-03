@@ -64,7 +64,7 @@ For every model step of every generation, the reservation counts:
 | Step | `maxTokens` | Set at | Sent at | Input allowance (tokens) | From |
 |---|---|---|---|---|---|
 | 2 `extract_facts` | 8,192 | `src/generate/pipeline/extract.py:75` | `:121` | 6,000 | `evals/run_pipeline_eval.py:75` |
-| 5a `reconcile_medications` | 4,096 | `src/generate/pipeline/reconcile.py:58` | `:251` | 7,000 | `evals/run_pipeline_eval.py:76` |
+| 5a `reconcile_medications` | 4,096 | `src/generate/pipeline/reconcile.py:71` | `:342` | 7,000 | `evals/run_pipeline_eval.py:76` |
 | 6 `compose_clinical` | 6,000 | `src/generate/pipeline/compose.py:85` | `:411` | 5,000 | `evals/run_pipeline_eval.py:76` |
 | 7 `compose_patient` | 3,000 | `src/generate/pipeline/compose_patient.py:103` | `:431` | 2,500 | `evals/run_pipeline_eval.py:78` |
 | v1 `combined` | 4,096 | `evals/run_cold_eval.py:96` | `:333` | 5,600 | `evals/run_cold_eval.py:121` |
@@ -134,7 +134,7 @@ once. Its timeouts:
 | Target | Read timeout | Connect timeout | From |
 |---|---|---|---|
 | Pipeline, steps 2 and 6 | 90 s | 10 s | `evals/run_pipeline_eval.py:64`, asked for at `:333`; connect as `live_client`, `:174` |
-| Pipeline, steps 5a and 7 | 60 s | 10 s | `evals/run_pipeline_eval.py:65` (`reconcile.py:60`), asked for at `:335` |
+| Pipeline, steps 5a and 7 | 60 s | 10 s | `evals/run_pipeline_eval.py:65` (`reconcile.py:73`), asked for at `:335` |
 | v1, both calls | 60 s | 60 s | Fixed in `evals/ws7_reserve.py`. These are botocore's defaults, which the v1 runner's default client (`evals/run_cold_eval.py:684`) runs on today |
 
 **The endpoint.** Only an explicit `endpoint_url` argument can change where the client sends its

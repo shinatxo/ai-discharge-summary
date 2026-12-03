@@ -646,6 +646,8 @@ def _other(drug="ramipril"):
      dict(dh=[_q("bisoprolol 2.5mg OD")]), [], (None, None, "OD")),
     ("a value is matched whole: 5mg is not in 5.5mg",
      dict(dh=[_q("bisoprolol 5.5mg OD")]), [], (None, None, "OD")),
+    ("a number is matched whole: 2 is not in 2.5mg",
+     dict(dose="2", dh=[_q("bisoprolol 2.5mg OD")]), [], (None, None, "OD")),
     ("a value at the end of a sentence is found",
      dict(dh=[_q("bisoprolol OD, 5mg.")]), [], ("5mg", None, "OD")),
     ("a value the quote does not hold is blank, the rest stay",

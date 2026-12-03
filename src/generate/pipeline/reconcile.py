@@ -14,8 +14,9 @@ note lines for each. Code then:
   3. runs flag-don't-fix checks (fixed words, like step 3's field_check);
   4. applies the fail-safe (ADR-012; CSO, 3 Dec 2026) — apply_failsafe below: a
      change tag or a "documented" basis the entry's own verified citations do
-     not support is not shown as written. Nothing is dropped; the model's
-     original tag, basis and values stay in the entry's `failsafe` block;
+     not support is MARKED unverified, so it never reaches the page unflagged.
+     The fail-safe only marks: it never retags an entry, never changes a value
+     and never drops an entry;
   5. copies discharge_status from step 3 — 5a does not decide it.
 
 run_step("reconcile_medications", {"lines", "facts", "evidence"}, ctx=StepContext(...)):
@@ -26,13 +27,14 @@ run_step("reconcile_medications", {"lines", "facts", "evidence"}, ctx=StepContex
         "dh_lines_unreconciled": [line IDs], "counts": {...}, "call": {...}}
        counts: entries, cites_total, cites_verified, entries_unverified,
                entries_flagged (these five describe the model's output, before the
-               fail-safe), failsafe_downgraded, failsafe_marked, dh_lines_unreconciled.
+               fail-safe), failsafe_marked, dh_lines_unreconciled.
   entry: {entry_id, drug, tag, basis, dose, route, frequency, previous, conflict,
           dh_cites, discharge_cites, citation_status, reason, checks, failsafe}
          dose / route / frequency: None where the model wrote "" (not written).
-         failsafe: None, or {action, reasons, model} where the fail-safe changed
-         the entry (fixed words; `model` is what the model wrote). `checks`
-         always describes the model's output, before the fail-safe.
+         failsafe: None, or {action, reasons, model} where the fail-safe marked
+         the entry (fixed words; `model` is what the model wrote, with its
+         citation_status and reason before the mark). `checks` always
+         describes the model's output, before the fail-safe.
 Fails closed with a fixed code: bad_input, no_client (registry), max_tokens,
 unexpected_stop_reason, no_tool_call, reconciliation_not_object,
 reconciliation_shape_invalid, throttled, read_timeout, request_rejected,
@@ -74,8 +76,8 @@ PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "reconcile_medicatio
 PROMPT_MARKER = "## SYSTEM PROMPT"
 _LINE_ID = re.compile(r"^L\d{3}$")
 
-# Which citations each tag needs (prompt m0.2, "cites"). Checked here; two of the
-# checks' conditions are also enforced, by apply_failsafe (ADR-012).
+# Which citations each tag needs (prompt m0.2, "cites"). Checked here; apply_failsafe
+# (ADR-012) also marks an entry unverified on three conditions of its own.
 NEEDS_DH = {"continued", "increased", "decreased", "changed", "stopped", "withheld"}
 CHANGE_TAGS = {"increased", "decreased", "changed"}
 NOT_ACTIVE = {"stopped", "withheld"}
@@ -90,9 +92,8 @@ FS_PREVIOUS_MISSING = "change_previous_missing"                # (a1)
 FS_NO_DISCHARGE_CITE = "change_no_verified_discharge_cite"     # (a2)
 FS_CITE_NOT_NAMING = "documented_cite_not_naming_drug"         # (b)
 FAILSAFE_REASONS = (FS_PREVIOUS_MISSING, FS_NO_DISCHARGE_CITE, FS_CITE_NOT_NAMING)
-FS_DOWNGRADED = "shown_as_continued_from_dh"
 FS_MARKED = "marked_unverified"
-FAILSAFE_ACTIONS = (FS_DOWNGRADED, FS_MARKED)
+FAILSAFE_ACTIONS = (FS_MARKED,)                 # the fail-safe marks only (CSO ruling 1, 3 Dec 2026)
 FAILSAFE_UNSUPPORTED = "failsafe_unsupported"   # `reason` of an entry only the fail-safe marked
 FAILSAFE_MODEL_FIELDS = ("tag", "basis", "dose", "route", "frequency", "previous",
                          "citation_status", "reason")
@@ -263,25 +264,16 @@ def names_drug(drug, quote) -> bool:
     """True when the WHOLE drug field, as the entry writes it, is in the quote: equal
     after _flat, at word boundaries (a hyphen is part of a word, as in the D4 scorer's
     name matcher). No alias list and no abbreviation rule, on purpose: no match means
-    "confirm", the safe direction (CSO, 3 Dec 2026, item 2)."""
+    the entry is marked, the safe direction (CSO, 3 Dec 2026, item 2)."""
     name = _flat(drug)
     return bool(name) and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", _flat(quote)) is not None
 
 
-def _value_in(value, quotes: list[str]) -> bool:
-    """`value` (a dose, route or frequency as the entry writes it) is in one of the
-    already-flat quotes, whole: "5mg" is not found inside "2.5mg" or "5.5mg"."""
-    v = _flat(value)
-    return bool(v) and any(re.search(rf"(?<![\w.]){re.escape(v)}(?!\w|\.\d)", q) for q in quotes)
-
-
-def _failsafe_entry(e: dict, drugs: set[str]) -> dict:
+def _failsafe_entry(e: dict) -> dict:
     if e.get("failsafe"):
         return e                                  # already applied: a second pass changes nothing
     tag, prev = e["tag"], e["previous"] or {}
-    dh_named = [c for c in e["dh_cites"] if c["verified"] and names_drug(e["drug"], c["quote"])]
     dis_ok = [c for c in e["discharge_cites"] if c["verified"]]
-    dis_named = [c for c in dis_ok if names_drug(e["drug"], c["quote"])]
 
     reasons = []
     if tag in CHANGE_TAGS:
@@ -290,74 +282,41 @@ def _failsafe_entry(e: dict, drugs: set[str]) -> dict:
             reasons.append(FS_PREVIOUS_MISSING)
         if not dis_ok:
             reasons.append(FS_NO_DISCHARGE_CITE)
-    if e["basis"] == "documented" and not dis_named:
+    if e["basis"] == "documented" and not any(names_drug(e["drug"], c["quote"]) for c in dis_ok):
         reasons.append(FS_CITE_NOT_NAMING)
     if not reasons:
         return dict(e, failsafe=None)
 
+    # Marked, and nothing else: the entry keeps its drug, tag, basis, dose, route,
+    # frequency, previous, conflict, cites and checks exactly as the model wrote them.
+    # Code that rewrites an entry asserts something of its own (ADR-012, "Considered and
+    # rejected"); a mark only tells the clinician to check the notes.
     model = {k: copy.deepcopy(e[k]) for k in FAILSAFE_MODEL_FIELDS}
-    if tag in NOT_ACTIVE or e["conflict"] or dis_named or not dh_named:
-        # Kept as written and marked: a stop or hold is never shown as continuing; a
-        # conflict entry's blank field stays blank (a drug-history value put there would
-        # be one side of the conflict chosen — HAZ-09); a change the discharge line
-        # itself names (only its previous value is missing) is never hidden; and
-        # "continued from drug history" needs a drug-history quote about THIS drug.
-        out = dict(e, citation_status="citation_unverified",
-                   reason=e["reason"] or FAILSAFE_UNSUPPORTED)
-        action = FS_MARKED
-    else:
-        # Shown as continued from the drug history, to confirm against the TTO. A value
-        # is shown only if a verified drug-history quote that names this drug, and no
-        # other drug of this record, contains it; otherwise it is blank.
-        others = drugs - {_flat(e["drug"])}
-        alone = [_flat(c["quote"]) for c in dh_named
-                 if not any(names_drug(o, c["quote"]) for o in others)]
-
-        def shown(field):
-            return next((v for v in (prev.get(field), e[field]) if _value_in(v, alone)), None)
-
-        out = dict(e, tag="continued", basis="inferred_from_dh", dose=shown("dose"),
-                   route=shown("route"), frequency=shown("frequency"), previous=None)
-        action = FS_DOWNGRADED
-    out["failsafe"] = {"action": action, "reasons": reasons, "model": model}
-    return out
+    return dict(e, citation_status="citation_unverified",
+                reason=e["reason"] or FAILSAFE_UNSUPPORTED,
+                failsafe={"action": FS_MARKED, "reasons": reasons, "model": model})
 
 
 def apply_failsafe(entries: list[dict]) -> tuple[list[dict], dict]:
-    """The 5a fail-safe (ADR-012; Shina (author/CSO), 3 Dec 2026). Pure code over the
-    grouped entries — no notes, no model — so it runs the same on a saved 5a output.
+    """The 5a fail-safe (ADR-012; Shina (author/CSO), 3 Dec 2026; mark-only by ruling 1
+    of about 14:45 that day). Pure code over the grouped entries — no notes, no model —
+    so it runs the same on a saved 5a output.
 
     Conditions, per entry:
       (a1) a change tag with no previous value: increased / decreased with no
            previous dose; changed with no previous dose and no previous frequency;
       (a2) a change tag with no verified discharge citation;
       (b)  basis "documented" and no verified discharge citation that names the drug.
-    Where none holds, the entry is returned as it was, with failsafe None.
 
-    Actions:
-      shown_as_continued_from_dh  tag continued, basis inferred_from_dh, previous None;
-                                  dose / route / frequency only where a verified
-                                  drug-history quote that names this drug alone
-                                  contains them. Needs such a quote naming the drug,
-                                  and applies only to new / continued / change tags
-                                  with conflict false and NO verified discharge
-                                  citation naming the drug.
-      marked_unverified           tag, basis and values kept as written;
-                                  citation_status citation_unverified. Every other
-                                  entry a condition holds for: stopped / withheld;
-                                  an entry with conflict true (its blank field stays
-                                  blank: never one side of a conflict chosen); a
-                                  change tag whose verified discharge citation names
-                                  the drug ((a1) alone); and any entry with no
-                                  verified drug-history citation naming the drug.
-
-    Never drops, adds or reorders an entry; cites and checks are untouched. Returns
-    (entries, {"failsafe_downgraded", "failsafe_marked"})."""
-    drugs = {_flat(e["drug"]) for e in entries} - {""}
-    out = [_failsafe_entry(e, drugs) for e in entries]
-    actions = [e["failsafe"]["action"] for e in out if e["failsafe"]]
-    return out, {"failsafe_downgraded": actions.count(FS_DOWNGRADED),
-                 "failsafe_marked": actions.count(FS_MARKED)}
+    Where none holds, the entry is returned as it was, with failsafe None. Where any
+    holds, the entry is MARKED: citation_status becomes citation_unverified, reason is
+    the existing reason or failsafe_unsupported, and failsafe = {action, reasons,
+    model}. That is all the fail-safe does. It never retags an entry, never changes a
+    value, and never drops, adds or reorders an entry: drug, tag, basis, dose, route,
+    frequency, previous, conflict, dh_cites, discharge_cites and checks are the
+    model's. Returns (entries, {"failsafe_marked"})."""
+    out = [_failsafe_entry(e) for e in entries]
+    return out, {"failsafe_marked": sum(1 for e in out if e["failsafe"])}
 
 
 def dh_lines_unreconciled(facts: dict, entries: list[dict]) -> list[str]:
@@ -402,7 +361,7 @@ def reconcile_medications(inp: dict, ctx: StepContext) -> dict:
         raise StepError("reconciliation_shape_invalid")
 
     entries, counts = group_reconciliation(wire, lines)
-    # ADR-012: after grouping, so the trace, 8a / 8b and the D4 view all read one result.
+    # ADR-012: after grouping, so the trace, 8a / 8b and the stored units all read one result.
     # counts' entries_unverified and entries_flagged stay the model's (before the fail-safe).
     entries, failsafe_counts = apply_failsafe(entries)
     counts.update(failsafe_counts)

@@ -15,7 +15,7 @@
 | ADR-009 | The agentic pipeline: named steps, step traces, a review-gate seam, a branch-isolated build | [`docs/ADR-phase1.md`](../ADR-phase1.md) |
 | ADR-010 | The step 7v verifier | Not committed (see below) |
 | ADR-011 | WS7: scheduled re-evaluation and drift alarms (Proposed, 16 Nov 2026) | [`ADR-011-ws7-scheduled-eval.md`](ADR-011-ws7-scheduled-eval.md) |
-| ADR-012 | Step 5a fail-safe: an unsupported change tag or "documented" basis is not shown as written (Accepted, 3 Dec 2026) | [`ADR-012-5a-failsafe.md`](ADR-012-5a-failsafe.md) |
+| ADR-012 | Step 5a fail-safe: an unsupported change tag or "documented" basis is marked unverified (Accepted, 3 Dec 2026) | [`ADR-012-5a-failsafe.md`](ADR-012-5a-failsafe.md) |
 
 ADR-001 to ADR-009 stay where they are in `docs/ADR-phase1.md`. They are not moved or copied
 into this folder.

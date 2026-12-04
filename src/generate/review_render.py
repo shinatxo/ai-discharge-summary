@@ -21,7 +21,8 @@ runs: PART A's advice field must be readable, and PART C must carry the pinned l
 
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
-marks_unresolved, clinician_note_in_part_c.
+marks_unresolved, status_contradicts_entries, clinician_note_in_part_c,
+required_block_missing.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from pipeline import safety_net as SN
 from pipeline.compose import A_HEADINGS, B_HEADINGS
 from pipeline.compose_patient import BOXES as BOXES_7
 from pipeline.errors import StepError
+from pipeline.reconcile import NOT_ACTIVE
 from pipeline.safety_net_gate import _ADVICE_HEADING, advice_block
 
 UNIT_5A = "reconcile_medications"
@@ -60,6 +62,15 @@ MAX_DOCUMENT_CHARS = 60_000
 _FORBIDDEN = re.compile(r"[\[\]{}]")
 _PLACEHOLDER = re.compile(r"\{\{[^{}]*\}\}")
 _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLINICIAN REVIEW"
+
+# A discharge status that says there are no discharge medicines to list. It cannot stand
+# beside an active entry (5a's own rule: reconcile.py, drugs_where_none_documented).
+STATUS_WITHOUT_ACTIVE = ("none_required", "not_documented")
+
+# Fixed safety blocks a whole-document edit may not remove or alter (CSO, 4 Dec 2026;
+# Codex round 1, finding 3). Names are fixed words, safe in a refusal.
+BLOCK_PINNED, BLOCK_TRANSLATION = "pinned_line", "translation_header"
+BLOCK_CONFLICTS, BLOCK_RESUS = "contradictions", "resuscitation_status"
 
 # Section keys a `changed` summary may name (fixed words; never text).
 SECTION_HEADER, SECTION_CONFLICTS = "header", "contradictions"
@@ -127,6 +138,25 @@ def unresolved(content: dict) -> list[int]:
     return [i for i, e in enumerate(content["entries"]) if e["marks"]]
 
 
+def status_conflicts(content: dict) -> list[int]:
+    """Indices of the entries a discharge status contradicts. The class: the status says
+    there is nothing to list (none_required, not_documented) and an entry is active (any
+    tag but stopped / withheld). PART C would say "no medicines are needed" and print a
+    medicine under it. `listed` and `referenced_not_listed` contradict no entry."""
+    if content["discharge_status"] not in STATUS_WITHOUT_ACTIVE:
+        return []
+    return [i for i, e in enumerate(content["entries"]) if e["tag"] not in NOT_ACTIVE]
+
+
+def check_5a(content: dict) -> None:
+    """The two things 5a's final content may never hold, however it was reached (accept or
+    edit): an entry still marked, and a status that contradicts an entry."""
+    if unresolved(content):
+        raise ReviewError("marks_unresolved", {"entries": unresolved(content)})
+    if status_conflicts(content):
+        raise ReviewError("status_contradicts_entries", {"entries": status_conflicts(content)})
+
+
 def _field_error(index: int, field: str) -> ReviewError:
     return ReviewError("edit_invalid", {"entry": index, "field": field})
 
@@ -157,7 +187,8 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     if not isinstance(payload, dict) or set(payload) != {"discharge_status", "entries"}:
         raise ReviewError("edit_invalid", {"field": "edit"})
     status, rows = payload["discharge_status"], payload["entries"]
-    if status not in AS.MED_STATUSES:
+    # Types first, everywhere: a list or an object in a field must never reach a lookup.
+    if not isinstance(status, str) or status not in AS.MED_STATUSES:
         raise ReviewError("edit_invalid", {"field": "discharge_status"})
     if not isinstance(rows, list) or len(rows) > MAX_ENTRIES:
         raise ReviewError("edit_invalid", {"field": "entries"})
@@ -168,9 +199,13 @@ def apply_5a_edit(generated: dict, payload) -> dict:
             raise _field_error(i, "entry")
         values = {f: _text_field(row.get(f), i, f, required=(f == "drug")) for f in VALUE_FIELDS if f != "tag"}
         values["tag"] = row.get("tag")
-        if values["tag"] not in AS.TAG_WORD:
+        if not isinstance(values["tag"], str) or values["tag"] not in AS.TAG_WORD:
             raise _field_error(i, "tag")
+        if "confirmed" in row and not isinstance(row["confirmed"], bool):
+            raise _field_error(i, "confirmed")
         entry_id = row.get("entry_id")
+        if entry_id is not None and not isinstance(entry_id, str):
+            raise _field_error(i, "entry_id")
         if entry_id is None:
             out.append(dict(values, entry_id=None, marks=[], clinician="added"))
             continue
@@ -188,7 +223,9 @@ def apply_5a_edit(generated: dict, payload) -> dict:
             unconfirmed.append(i)
     if unconfirmed:
         raise ReviewError("marks_unresolved", {"entries": unconfirmed})
-    return {"discharge_status": status, "entries": out}
+    content = {"discharge_status": status, "entries": out}
+    check_5a(content)
+    return content
 
 
 def recon_for_render(stored: dict, content: dict) -> dict:
@@ -279,6 +316,13 @@ def inputs_from(units: dict, templates: dict, generated_on: str) -> tuple[dict, 
         raise ReviewError("render_failed") from None
 
 
+def has_lines(doc_lines: list[str], block_lines: list[str]) -> bool:
+    """True when the block is in the document verbatim: every line of it, whole, in order
+    and next to each other. Text added to the end of one of its lines is not verbatim."""
+    n = len(block_lines)
+    return any(doc_lines[i:i + n] == block_lines for i in range(len(doc_lines) - n + 1))
+
+
 def _block(doc_lines: list[str], block_lines: list[str]) -> dict:
     n = len(block_lines)
     hits = [i for i in range(len(doc_lines) - n + 1) if doc_lines[i:i + n] == block_lines]
@@ -289,8 +333,9 @@ def _block(doc_lines: list[str], block_lines: list[str]) -> dict:
 
 def render(inputs: dict, step7: dict) -> dict:
     """8a, then PART C as 8b assembles it, then the 8b checks that need no notes. Returns
-    {part_a, part_b, part_c, banner, c_body, warnings, blocks}. `blocks` are the line
-    ranges (0-based, end exclusive) of the two step units inside PART A."""
+    {part_a, part_b, part_c, banner, c_body, warnings, blocks, required}. `blocks` are the
+    line ranges (0-based, end exclusive) of the two step units inside PART A. `required`
+    names, per document, the fixed safety blocks its final text must keep."""
     try:
         clinical = AS.assemble_clinical(inputs)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
@@ -309,6 +354,9 @@ def render(inputs: dict, step7: dict) -> dict:
         part_c = banner + "\n\n" + c_body
         meds_block = [AS.label("medications")] + AS.meds_box_a(recon).split("\n")
         advice_lines = [AS.label("safety_net")] + sn["part_ab"].split("\n")
+        conflicts = AS.conflict_block(AS.contradictions(inputs["facts"], inputs["flags"]))
+        header = RN.translation_header(inputs["language"], step7["audience"])
+        resus_box = inputs["resus"]["rendered"]
     except StepError as exc:
         raise ReviewError("render_failed", {"step_code": exc.code}) from None
     except (KeyError, TypeError, AttributeError, ValueError):
@@ -322,8 +370,19 @@ def render(inputs: dict, step7: dict) -> dict:
     if sn["pinned_line"] not in (SN.ADULT_LINE, SN.PAEDIATRIC_LINE) or sn["pinned_line"] not in c_body:
         raise ReviewError("pinned_line_missing")
     a_lines = part_a.split("\n")
+    candidates = {
+        "part_a": [(BLOCK_RESUS, resus_box), (BLOCK_CONFLICTS, conflicts)],
+        "part_b": [(BLOCK_CONFLICTS, conflicts)],
+        "part_c": [(BLOCK_PINNED, sn["pinned_line"]), (BLOCK_TRANSLATION, header)],
+    }
+    texts = {"part_a": part_a, "part_b": part_b, "part_c": c_body}
+    # "whenever the generated document had them": a block is required of a final text only
+    # if it is in the rendered one, as whole lines.
+    required = {doc: [{"block": name, "lines": text.split("\n")} for name, text in blocks
+                      if text and has_lines(texts[doc].split("\n"), text.split("\n"))]
+                for doc, blocks in candidates.items()}
     return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
-            "warnings": warnings,
+            "warnings": warnings, "required": required,
             "blocks": {UNIT_5A: _block(a_lines, meds_block), UNIT_5B: _block(a_lines, advice_lines)}}
 
 
@@ -348,19 +407,33 @@ def final_document(doc: str, rendered: dict, text) -> str:
     """The text a document review releases. `text` None = accepted as rendered. PART C is
     released WITHOUT its draft banner, and never with a note to the clinician in it: a
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
-    lines and notes are addressed to the reviewing clinician, not the patient)."""
+    lines and notes are addressed to the reviewing clinician, not the patient).
+
+    A whole-document edit may change the prose but not the fixed safety blocks the
+    rendered document carries (`rendered["required"]`): PART C's pinned seek-help line and
+    translation header, the contradictions block in PART A and B, PART A's RESUSCITATION
+    STATUS box. Each must still be there verbatim, as whole lines
+    (required_block_missing). A document that needs one of them changed is rejected and
+    written by hand."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
         if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS or _has_control(text, True) \
-                or not text.strip() or _PLACEHOLDER.search(text):
+                or _PLACEHOLDER.search(text):
             raise ReviewError("edit_invalid", {"field": "text"})
         final = text
         if doc == "part_c" and final.startswith(rendered["banner"]):
             final = final[len(rendered["banner"]):].lstrip("\n")
         final = final.rstrip() + "\n"
+    # Every check below is on the text that would be released — after the banner is gone.
+    if not final.strip():
+        raise ReviewError("edit_invalid", {"field": "text"})
     if doc == "part_c" and (_BANNER_OPENING in final or "[" in final or "]" in final):
         raise ReviewError("clinician_note_in_part_c")
+    final_lines = final.split("\n")
+    for block in rendered["required"][doc]:
+        if not has_lines(final_lines, block["lines"]):
+            raise ReviewError("required_block_missing", {"block": block["block"]})
     return final
 
 

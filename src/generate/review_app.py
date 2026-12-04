@@ -25,7 +25,10 @@ decision that is not a rejection. A step unit can be decided again until the gen
 is finalised. An edit to a step unit re-renders PART A, B and C by code
 (review_render.py); every document whose text changed loses its decision and its final
 text. A decision is current only while the hash it was bound to is still the hash of the
-content.
+content. A document the clinician EDITED is bound to more: to the content of both step
+units as they stood when it was decided. Its final text was typed against them, and the
+server cannot tell whether a later step change left it right, so any change to either
+step unit drops it (State.is_current; Codex round 1, finding 1).
 
 THE FLIP. The transaction that records the last document decision — all three documents
 decided, at least one not rejected — also sets draft = false and reviewed_at on the GEN#
@@ -35,6 +38,18 @@ generation.
 OWNER. The key of every read and write is built from the JWT `sub`: PK = USER#<sub>.
 Another user's generation is not found (404, the status endpoint's body). IAM cannot
 express this for a Lambda role; the schema and this code do.
+
+CALLER INPUT IN A REFUSAL. Until a generation has been read under the caller's own key,
+the id in the path is just text the caller typed: it could be a name. So the 404 body is
+one fixed object that does not echo it, and a log line carries the API request id, never
+the path value. Only after the GEN# row is found does a log line name the job id.
+
+PRECEDENCE. A request behind the stored revision is `stale` whatever else is true (an
+identical retry is behind it); then `finalised`; then a hash that is behind is `stale`.
+A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#): the
+RES# item too large -> 413; the RES# condition or a conflict -> stale; only the REV#
+item existing -> review_record_exists; only the flip refused -> finalised. Anything
+this code does not recognise is review_write_failed, never `stale`.
 
 EXPIRY. The RES# item is read with its `ttl`: missing, not an integer or past -> 410, on
 GET and POST alike (unlike the status endpoint, a row with no ttl is refused). The RES#
@@ -49,10 +64,11 @@ Logs carry ids, fixed codes and counts only: never text, never the reviewer's su
 
 Fixed error codes: unauthenticated, method_not_allowed, not_found, not_complete,
 outputs_unavailable, not_reviewable, rerender_mismatch, bad_request, payload_too_large,
-stale, finalised, unit_order, review_limit, marks_unresolved, edit_invalid,
-clinician_note_in_part_c, advice_not_readable, render_failed, placeholder_unfilled,
-pinned_line_missing, block_not_found, review_state_too_large, review_record_exists,
-review_record_invalid, lookup_failed, review_write_failed.
+stale, finalised, unit_order, review_limit, marks_unresolved, status_contradicts_entries,
+edit_invalid, clinician_note_in_part_c, required_block_missing, advice_not_readable,
+render_failed, placeholder_unfilled, pinned_line_missing, block_not_found,
+review_state_too_large, review_record_exists, review_record_invalid, lookup_failed,
+review_write_failed, review_error.
 """
 
 import json
@@ -73,11 +89,16 @@ AUDIT_TABLE_NAME = os.environ["AUDIT_TABLE_NAME"]
 RESULTS_TABLE_NAME = os.environ["RESULTS_TABLE_NAME"]
 
 MAX_BODY_BYTES = 200_000
-MAX_STATE_BYTES = 150_000        # review_json; the RES# item's own limit is DynamoDB's 400 KB
+MAX_STATE_BYTES = 150_000        # review_json alone
+RESULTS_ITEM_MAX_BYTES = 400_000  # the whole RES# item, by the worker's estimate (src/generate/app.py)
 STATE_VERSION = 1
 ACTIONS_IN = ("accept", "edit", "reject")
-UNPROCESSABLE = ("edit_invalid", "clinician_note_in_part_c", "advice_not_readable", "render_failed",
-                 "placeholder_unfilled", "pinned_line_missing", "block_not_found")
+UNPROCESSABLE = ("edit_invalid", "clinician_note_in_part_c", "required_block_missing",
+                 "advice_not_readable", "render_failed", "placeholder_unfilled", "pinned_line_missing",
+                 "block_not_found")
+# What a document's `text` is, in the view: never the reviewed text (that is `final_text`).
+DRAFT_LABEL = "unreviewed_generated_draft"
+NOT_FOUND_BODY = {"ok": False, "error": "not_found", "message": "no such generation for this user"}
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -86,6 +107,7 @@ _ddb = boto3.client("dynamodb", region_name=REGION)
 
 _ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9_=-]{1,64}")
 
 
 class Refuse(Exception):
@@ -100,10 +122,16 @@ def _http(status: int, body: dict) -> dict:
             "body": json.dumps(body, ensure_ascii=False)}
 
 
-def _not_found(job_id: str) -> dict:
-    """The status endpoint's 404, word for word: unknown and another user's are one answer."""
-    return _http(404, {"ok": False, "error": "not_found", "job_id": job_id,
-                       "message": "no such generation for this user"})
+def _not_found() -> dict:
+    """One fixed body, the status endpoint's word for word: malformed, unknown and another
+    user's are one answer, and nothing the caller sent is in it."""
+    return _http(404, dict(NOT_FOUND_BODY))
+
+
+def _item_bytes(item: dict) -> int:
+    """The worker's own estimate of an item's size (src/generate/app.py, _write_results).
+    It over-counts, which is the safe side of DynamoDB's 400 KB limit."""
+    return sum(len(k.encode()) + len(json.dumps(v).encode()) for k, v in item.items())
 
 
 def _now_iso() -> str:
@@ -159,6 +187,9 @@ class State:
             raise Refuse(409, "not_reviewable") from None
         self.completed_at = (res.get("completed_at") or {}).get("S")
         self.draft = (gen.get("draft") or {}).get("BOOL", True)
+        # Everything on the item that is not the review state: the worker's attributes.
+        self.base_bytes = _item_bytes({k: v for k, v in res.items()
+                                       if k not in ("review_json", "review_rev")})
         try:
             self.gen_render = RR.generated(docs, item_hashes, self.units, templates, self.generated_on)
             self.inputs, self.step7 = RR.inputs_from(self.units, templates, self.generated_on)
@@ -170,9 +201,29 @@ class State:
             self.set_edits(self.review["recon"], self.review["advice"])
         except (RR.ReviewError, KeyError, TypeError):
             raise Refuse(409, "not_reviewable") from None
-        # A decision whose bound hash is no longer the content's hash is not a decision.
-        self.review["units"] = {u: d for u, d in self.review["units"].items()
-                                if u in RR.UNITS and d.get("bound") == self.hash[u]}
+        try:
+            self.drop_stale()
+        except (KeyError, TypeError, AttributeError):
+            raise Refuse(409, "not_reviewable") from None
+
+    def step_hashes(self) -> list[str]:
+        return [self.hash[u] for u in RR.STEP_UNITS]
+
+    def is_current(self, unit: str, d) -> bool:
+        """THE one rule for whether a recorded decision still stands. Every decision: its
+        bound hash is the content's hash now. An EDITED document as well: both step units
+        are as they were when it was decided — its final text is not the rendered text,
+        so the document's own hash cannot show that it went out of date."""
+        if (unit not in RR.UNITS or not isinstance(d, dict) or d.get("action") not in REC.ACTIONS
+                or d.get("bound") != self.hash[unit]):
+            return False
+        if unit in RR.DOCS and d["action"] == REC.EDITED:
+            return d.get("steps") == self.step_hashes()
+        return True
+
+    def drop_stale(self) -> None:
+        """Remove every decision that is no longer current, and its final text."""
+        self.review["units"] = {u: d for u, d in self.review["units"].items() if self.is_current(u, d)}
         self.review["finals"] = {d: t for d, t in self.review["finals"].items()
                                  if d in self.review["units"]}
 
@@ -223,6 +274,8 @@ class State:
             dec = decisions.get(d)
             documents[d] = {
                 "sha256": self.hash[d], "state": state(d), "text": self.render[d],
+                "text_label": DRAFT_LABEL,
+                "required_blocks": [b["block"] for b in self.render["required"][d]],
                 "final_text": self.review["finals"].get(d),
                 # The gate's answer for this document: only after the flip, never if rejected.
                 "can_release": bool(released and dec and dec["action"] != REC.REJECTED),
@@ -250,10 +303,11 @@ class State:
         }
 
 
-def _load(sub: str, job_id: str) -> State:
+def _load(sub: str, job_id: str, seen: dict) -> State:
     gen = _get_item(AUDIT_TABLE_NAME, sub, f"GEN#{job_id}")
     if not gen:
         raise Refuse(404, "not_found")
+    seen["job_id"] = job_id          # the caller's own generation: from here a log may name it
     if (gen.get("status") or {}).get("S") != "complete":
         raise Refuse(409, "not_complete")
     res = _get_item(RESULTS_TABLE_NAME, sub, f"RES#{job_id}")
@@ -287,14 +341,13 @@ def _parse_body(event) -> dict:
 def _decide_step(st: State, unit: str, action: str, edit) -> dict:
     """Returns {action, generated_sha256, final_sha256, changed}; applies the decision to
     st (content, render, hashes) and resets every document whose text changed."""
-    before = {d: st.hash[d] for d in RR.DOCS}
     recon, advice = st.review["recon"], st.review["advice"]
     if unit == RR.UNIT_5A:
         if action == "edit":
             content = RR.apply_5a_edit(st.gen_5a, edit)
             recon = None if RR.sha256_json(content) == st.gen_hash[unit] else content
-        elif action == "accept" and RR.unresolved(st.cur_5a):
-            raise RR.ReviewError("marks_unresolved", {"entries": RR.unresolved(st.cur_5a)})
+        elif action == "accept":
+            RR.check_5a(st.cur_5a)       # no mark left, no status that contradicts an entry
     elif action == "edit":
         if not isinstance(edit, dict) or set(edit) != {"advice"}:
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
@@ -310,10 +363,7 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
         recorded = REC.ACCEPTED if final == st.gen_hash[unit] else REC.EDITED
         changed = (RR.changed_5a(st.gen_5a, st.cur_5a) if unit == RR.UNIT_5A
                    else RR.changed_5b(st.gen_advice, st.cur_advice))
-    for d in RR.DOCS:                                   # HAZ-04 control 5: a changed document resets
-        if st.hash[d] != before[d]:
-            st.review["units"].pop(d, None)
-            st.review["finals"].pop(d, None)
+    st.drop_stale()        # HAZ-04 control 5: a changed document resets, an edited one always
     return {"action": recorded, "generated_sha256": st.gen_hash[unit], "final_sha256": final,
             "changed": changed, "bound": st.hash[unit]}
 
@@ -345,13 +395,15 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
             "changed": RR.changed_document(doc, body, final), "bound": generated_sha}
 
 
-def _post(sub: str, job_id: str, event) -> dict:
+def _post(sub: str, job_id: str, event, seen: dict) -> dict:
     body = _parse_body(event)
-    st = _load(sub, job_id)
+    st = _load(sub, job_id, seen)
     unit, action = body["unit"], body["action"]
+    if body["review_rev"] != st.review_rev:          # first: an identical retry is behind
+        raise Refuse(409, "stale")
     if st.finalised:
         raise Refuse(409, "finalised")
-    if body["review_rev"] != st.review_rev or body["base_sha256"] != st.hash[unit]:
+    if body["base_sha256"] != st.hash[unit]:
         raise Refuse(409, "stale")
     seq = st.review["seqs"].get(unit, 0) + 1
     if seq > REC.MAX_SEQ:
@@ -365,6 +417,8 @@ def _post(sub: str, job_id: str, event) -> dict:
     now_iso = _now_iso()
     st.review["seqs"][unit] = seq
     st.review["units"][unit] = {"seq": seq, "action": decision["action"], "bound": decision["bound"]}
+    if unit in RR.DOCS:
+        st.review["units"][unit]["steps"] = st.step_hashes()
     docs = [st.review["units"].get(d) for d in RR.DOCS]
     flip = (st.steps_decided() and all(docs) and any(d["action"] != REC.REJECTED for d in docs))
     if flip:
@@ -379,7 +433,8 @@ def _post(sub: str, job_id: str, event) -> dict:
     except REC.RecordInvalid:
         raise Refuse(500, "review_record_invalid") from None
     state_json = json.dumps(st.review, ensure_ascii=False, separators=(",", ":"))
-    if len(state_json.encode("utf-8")) > MAX_STATE_BYTES:
+    grown = _item_bytes({"review_json": {"S": state_json}, "review_rev": {"N": str(st.review_rev + 1)}})
+    if len(state_json.encode("utf-8")) > MAX_STATE_BYTES or st.base_bytes + grown > RESULTS_ITEM_MAX_BYTES:
         raise Refuse(413, "review_state_too_large")
 
     _write(sub, job_id, sk, attrs, state_json, st.review_rev, now_iso if flip else None)
@@ -427,16 +482,43 @@ def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_
     except ClientError as exc:
         code = _aws_code(exc)
         if code == "TransactionCanceledException":
-            reasons = [r.get("Code") for r in exc.response.get("CancellationReasons") or []]
-            if reasons[:1] == ["ConditionalCheckFailed"]:
-                raise Refuse(409, "review_record_exists") from None    # write-once: nothing changed
-            raise Refuse(409, "stale") from None
+            refusal = _cancelled(exc.response.get("CancellationReasons"), flipping=bool(flip_at))
+            if refusal.status >= 500:
+                logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id,
+                                         "aws_code": code}))
+            raise refusal from None
         logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id, "aws_code": code}))
         raise Refuse(500, "review_write_failed") from None
     except BotoCoreError as exc:
         logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id,
                                  "aws_code": _aws_code(exc)}))
         raise Refuse(500, "review_write_failed") from None
+
+
+def _cancelled(reasons, *, flipping: bool) -> Refuse:
+    """A cancelled transaction wrote NOTHING. Which refusal it is depends on which
+    operation failed and why — one reason per operation, in order: REV#, RES#, GEN#.
+    `stale` is only ever the answer when a refresh would help."""
+    failed, validation, conflict = "ConditionalCheckFailed", "ValidationError", "TransactionConflict"
+    expected = 3 if flipping else 2
+    codes = [(r.get("Code") if isinstance(r, dict) else None) or "None" for r in reasons or []]
+    if len(codes) != expected or any(c not in ("None", failed, validation, conflict) for c in codes):
+        return Refuse(500, "review_write_failed")
+    rev, res = codes[0], codes[1]
+    gen = codes[2] if flipping else "None"
+    if res == validation:
+        # The RES# update is `SET review_json = <S>, review_rev = <N>` with fixed names and
+        # typed values: the one validation error it can meet is the item passing 400 KB.
+        return Refuse(413, "review_state_too_large")
+    if validation in codes:
+        return Refuse(500, "review_write_failed")
+    if res == failed or conflict in codes:
+        return Refuse(409, "stale")                   # the revision moved, or the row is gone
+    if rev == failed:
+        return Refuse(409, "review_record_exists")    # write-once, and only that
+    if gen == failed:
+        return Refuse(409, "finalised")               # the row is already marked reviewed
+    return Refuse(500, "review_write_failed")
 
 
 # --- handler ------------------------------------------------------------------------------
@@ -451,27 +533,35 @@ def lambda_handler(event, context):
     sub = (claims.get("sub") or "").strip()
     if not sub:
         return _http(401, {"ok": False, "error": "unauthenticated"})
-    job_id = ((event.get("pathParameters") or {}).get("id") or "").strip()
-    if not _ULID_RE.match(job_id):
-        return _not_found(job_id)
-    method = http.get("method")
+    # What a log line may say about this request. The request id is API Gateway's own; the
+    # job id is added by _load, only once the generation is known to be the caller's.
+    rid = rc.get("requestId")
+    seen = {"request_id": rid if isinstance(rid, str) and _REQUEST_ID.fullmatch(rid) else "unavailable"}
+    method = http.get("method") if http.get("method") in ("GET", "POST") else "other"
+    job_id = (event.get("pathParameters") or {}).get("id")
     try:
+        if not isinstance(job_id, str) or not _ULID_RE.match(job_id):
+            raise Refuse(404, "not_found")
         if method == "GET":
-            response = _http(200, _load(sub, job_id).view())
+            response = _http(200, _load(sub, job_id, seen).view())
         elif method == "POST":
-            response = _post(sub, job_id, event)
+            response = _post(sub, job_id, event, seen)
         else:
-            response = _http(405, {"ok": False, "error": "method_not_allowed"})
+            raise Refuse(405, "method_not_allowed")
     except Refuse as r:
-        logger.info(json.dumps({"event": "review_refused", "job_id": job_id, "method": method,
-                                "code": r.code, "latency_ms": int((time.time() - started) * 1000)}))
+        logger.info(json.dumps({"event": "review_refused", **seen, "method": method, "code": r.code,
+                                "latency_ms": int((time.time() - started) * 1000)}))
         if r.status == 404:
-            return _not_found(job_id)
+            return _not_found()
         body = {"ok": False, "error": r.code}
         if r.detail:
             body["detail"] = r.detail
         return _http(r.status, body)
-    logger.info(json.dumps({"event": "review_request", "job_id": job_id, "method": method,
+    except Exception as exc:  # noqa: BLE001 — fail closed with a fixed code; never the message
+        logger.error(json.dumps({"event": "review_error", **seen, "method": method,
+                                 "type": type(exc).__name__}))
+        return _http(500, {"ok": False, "error": "review_error"})
+    logger.info(json.dumps({"event": "review_request", **seen, "method": method,
                             "status": response["statusCode"],
                             "latency_ms": int((time.time() - started) * 1000)}))
     return response

@@ -115,6 +115,10 @@ class FakeDynamoDB:
         })
         pk, sk = self._key_of(Key)
         key = (TableName, pk, sk)
+        # Strict (W10, Codex round 1 finding 9): every assignment and every placeholder is
+        # checked before anything is applied. DynamoDB rejects these requests; so does this.
+        assignments = self._assignments(UpdateExpression, ExpressionAttributeValues or {},
+                                        ExpressionAttributeNames or {}, ConditionExpression)
         if key not in self.items:
             self._raise("ResourceNotFoundException", "no item")
         if ConditionExpression:
@@ -129,11 +133,7 @@ class FakeDynamoDB:
             for attr in re.findall(r"attribute_not_exists\((\w+)\)", ConditionExpression):
                 if attr in self.items[key]:
                     self._raise("ConditionalCheckFailedException", "attribute exists")
-        # Apply a very small subset of UpdateExpression - "SET attr = :val, ..."
-        # parsed naively. Good enough for our use cases.
-        self._apply_set(self.items[key], UpdateExpression,
-                        ExpressionAttributeValues or {},
-                        ExpressionAttributeNames or {})
+        self.items[key].update(assignments)
         return {"Attributes": dict(self.items[key])}
 
     def transact_write_items(self, *, TransactItems):
@@ -142,21 +142,42 @@ class FakeDynamoDB:
         # function writes with Update only); one cancellation reason per operation,
         # in order, as DynamoDB returns them.
         self.transact_calls.append(TransactItems)
+        # 1. Validate EVERY operation before any condition is read or any item is touched:
+        #    an operation DynamoDB would reject fails the test, it is never half-applied.
+        planned, targets = [], set()
+        for op in TransactItems:
+            if set(op) == {"Put"}:
+                put = op["Put"]
+                if put.get("ConditionExpression") not in self.PUT_CONDITIONS:
+                    raise AssertionError(
+                        f"FakeDynamoDB: unsupported ConditionExpression {put.get('ConditionExpression')!r}")
+                target = (put["TableName"], *self._key_of(put["Item"]))
+                planned.append(None)
+            elif set(op) == {"Update"}:
+                upd = op["Update"]
+                target = (upd["TableName"], *self._key_of(upd["Key"]))
+                planned.append(self._assignments(
+                    upd["UpdateExpression"], upd.get("ExpressionAttributeValues") or {},
+                    upd.get("ExpressionAttributeNames") or {}, upd.get("ConditionExpression"),
+                    strict_condition=True))
+            else:
+                raise AssertionError(f"FakeDynamoDB: unsupported transaction operation {sorted(op)!r}")
+            if target in targets:
+                raise AssertionError(f"FakeDynamoDB: two operations on one item {target!r}")
+            targets.add(target)
+        # 2. Conditions, on a snapshot.
         cancellation = []
         for op in TransactItems:
             if "Put" in op:
                 put = op["Put"]
-                cond = put.get("ConditionExpression")
                 pk, sk = self._key_of(put["Item"])
                 key = (put["TableName"], pk, sk)
-                if cond == "attribute_not_exists(PK) AND attribute_not_exists(SK)" and key in self.items:
+                if put.get("ConditionExpression") is not None and key in self.items:
                     cancellation.append("ConditionalCheckFailed")
                 else:
                     cancellation.append("None")
-            elif "Update" in op:
-                cancellation.append("None" if self._condition_holds(op["Update"]) else "ConditionalCheckFailed")
             else:
-                raise AssertionError(f"FakeDynamoDB: unsupported transaction operation {sorted(op)!r}")
+                cancellation.append("None" if self._condition_holds(op["Update"]) else "ConditionalCheckFailed")
         if any(reason == "ConditionalCheckFailed" for reason in cancellation):
             err = ClientError(
                 error_response={
@@ -167,7 +188,8 @@ class FakeDynamoDB:
                 operation_name="TransactWriteItems",
             )
             raise err
-        for op in TransactItems:
+        # 3. Apply, all or nothing.
+        for op, assignments in zip(TransactItems, planned):
             if "Put" in op:
                 put = op["Put"]
                 pk, sk = self._key_of(put["Item"])
@@ -176,9 +198,7 @@ class FakeDynamoDB:
                 upd = op["Update"]
                 pk, sk = self._key_of(upd["Key"])
                 # UpdateItem is an upsert: with no condition to stop it, it CREATES the item.
-                item = self.items.setdefault((upd["TableName"], pk, sk), dict(upd["Key"]))
-                self._apply_set(item, upd["UpdateExpression"], upd.get("ExpressionAttributeValues") or {},
-                                upd.get("ExpressionAttributeNames") or {})
+                self.items.setdefault((upd["TableName"], pk, sk), dict(upd["Key"])).update(assignments)
         return {}
 
     def _condition_holds(self, upd) -> bool:
@@ -209,24 +229,57 @@ class FakeDynamoDB:
         return True
 
     # --- helpers ------------------------------------------------------------
-    def _apply_set(self, item, expr, values, names):
-        """Apply a comma-separated SET ... clause. Naive but sufficient."""
-        # Strip leading "SET "
-        body = expr.strip()
-        if body.upper().startswith("SET "):
-            body = body[4:]
-        # Split on commas that aren't inside a quoted string (we don't quote).
-        for clause in body.split(","):
-            lhs, _, rhs = clause.strip().partition("=")
-            attr = lhs.strip()
-            placeholder = rhs.strip()
-            # Resolve attribute name aliases (#st -> "status").
-            if attr.startswith("#"):
-                attr = names.get(attr, attr)
-            value = values.get(placeholder)
-            if value is None:
-                continue
-            item[attr] = value
+    _CONDITION_TERMS = (r"attribute_(?:not_)?exists\(([#\w]+)\)", r"([#\w]+) = (:\w+)")
+
+    def _assignments(self, expr, values, names, condition=None, *, strict_condition=False) -> dict:
+        """`SET a = :x, #b = :y` -> {attribute: value}, or an AssertionError. Checked before
+        anything is applied: the expression is SET clauses only; every value placeholder
+        and every name alias it uses is supplied; every placeholder and alias supplied is
+        used, here or in the condition; no attribute is set twice. (DynamoDB rejects each
+        of these with a ValidationException.) With strict_condition, every condition term
+        must be one this fake evaluates, with its placeholder and alias supplied."""
+        body = (expr or "").strip()
+        if not body.startswith("SET "):
+            raise AssertionError(f"FakeDynamoDB: unsupported UpdateExpression {expr!r}")
+        out, used_values, used_names = {}, set(), set()
+
+        def resolve(name):
+            if name.startswith("#"):
+                if name not in names:
+                    raise AssertionError(f"FakeDynamoDB: unknown name alias {name!r}")
+                used_names.add(name)
+                return names[name]
+            return name
+
+        for clause in body[4:].split(","):
+            m = re.fullmatch(r"([#\w]+) = (:\w+)", clause.strip())
+            if not m:
+                raise AssertionError(f"FakeDynamoDB: unsupported SET clause {clause.strip()!r}")
+            attr, placeholder = resolve(m.group(1)), m.group(2)
+            if placeholder not in values:
+                raise AssertionError(f"FakeDynamoDB: unknown value placeholder {placeholder!r}")
+            if attr in out:
+                raise AssertionError(f"FakeDynamoDB: attribute {attr!r} is set twice")
+            used_values.add(placeholder)
+            out[attr] = values[placeholder]
+        cond = condition or ""
+        if strict_condition and cond:
+            for term in (t.strip() for t in cond.split(" AND ")):
+                m = next((x for x in (re.fullmatch(p, term) for p in self._CONDITION_TERMS) if x), None)
+                if not m:
+                    raise AssertionError(f"FakeDynamoDB: unsupported condition term {term!r}")
+                resolve(m.group(1))
+                if m.lastindex == 2 and m.group(2) not in values:
+                    raise AssertionError(f"FakeDynamoDB: unknown value placeholder {m.group(2)!r}")
+        used_values |= set(re.findall(r":\w+", cond))
+        used_names |= {n for n in re.findall(r"#\w+", cond)}
+        for n in used_names:
+            if n not in names:
+                raise AssertionError(f"FakeDynamoDB: unknown name alias {n!r}")
+        spare = (set(values) - used_values) | (set(names) - used_names)
+        if spare:
+            raise AssertionError(f"FakeDynamoDB: supplied but unused {sorted(spare)!r}")
+        return out
 
     @staticmethod
     def _raise(code: str, msg: str):

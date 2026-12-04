@@ -41,9 +41,15 @@ def gate(load_dispatcher, load_worker, load_review, fake_ddb):
     return _make
 
 
-def call(app, method, body=None, *, user=F.USER, job=F.JOB):
-    evt = http_api_event(user, body=body, method=method, path=f"/generations/{job}/review",
+REQUEST_ID = "req-w10-0001"
+CONFLICT = [F._cite("L004", "ramipril 5mg OD"), F._cite("L005", "ramipril 2.5mg OD")]
+GONE = {"ok": False, "error": "not_found", "message": "no such generation for this user"}
+
+
+def call(app, method, body=None, *, user=F.USER, job=F.JOB, request_id=REQUEST_ID):
+    evt = http_api_event(user, body=body, method=method, path="/generations/{id}/review",
                          path_params={"id": job})
+    evt["requestContext"]["requestId"] = request_id
     resp = app.lambda_handler(evt, None)
     return resp["statusCode"], json.loads(resp["body"]), resp
 
@@ -181,7 +187,7 @@ def test_another_users_generation_answers_404_with_the_status_endpoints_body(gat
     evt = http_api_event(F.OTHER_USER, method="GET", path=f"/generations/{F.JOB}", path_params={"id": F.JOB})
     status_body = json.loads(status_app.lambda_handler(evt, None)["body"])
     assert status_get == status_post == 404
-    assert body_get == body_post == status_body
+    assert body_get == body_post == status_body == GONE
     assert fake_ddb.items == before and not fake_ddb.transact_calls
 
 
@@ -419,12 +425,13 @@ def test_a_changed_discharge_status_is_recorded_and_rendered(gate, fake_ddb):
     assert "referenced_not_listed" not in raw and '"listed"' not in raw
     assert "status_changed" in REC.CHANGED_KEYS
     # and a change of status alone is an edit, with nothing else recorded as changed
-    status, v = post(app, v, U5A, "edit", dict(confirm_all(v), discharge_status="none_required"))
+    status, v = post(app, v, U5A, "edit", dict(confirm_all(v), discharge_status="listed"))
     assert status == 201 and v["units"][U5A]["state"] == {"action": "edited", "seq": 2}
-    assert changed(fake_ddb, U5A, 2) == {
+    assert changed(fake_ddb, U5A, 2)["status_changed"] is False       # back to the generated status
+    status, v = post(app, v, U5A, "edit", dict(confirm_all(v), discharge_status="referenced_not_listed"))
+    assert changed(fake_ddb, U5A, 3) == {
         "kind": "reconciliation", "entries_before": 4, "entries_after": 4, "edited": [], "added": 0,
         "removed": [], "confirmed": [1, 2, 3], "status_changed": True}
-    assert AS.MED_STATUS["none_required"] in v["units"]["part_a"]["text"]
 
 
 def _bad_edits():
@@ -784,7 +791,7 @@ def test_the_flip_happens_once_a_concurrent_flip_cancels_the_whole_transaction(g
     for doc in ("part_a", "part_b"):
         _, v = post(app, v, doc, "accept")
     _before_the_write(fake_ddb, monkeypatch, lambda: F.gen_row(fake_ddb).update(draft={"BOOL": False}))
-    assert post(app, v, "part_c", "accept") == (409, {"ok": False, "error": "stale"})
+    assert post(app, v, "part_c", "accept") == (409, {"ok": False, "error": "finalised"})
     assert f"REV#{F.JOB}#part_c#01" not in F.rev_rows(fake_ddb)
     assert F.gen_row(fake_ddb)["reviewed_at"] == {"NULL": True}
 
@@ -999,10 +1006,10 @@ def test_check_clean_refuses_a_key_that_does_not_match_the_item():
 
 @pytest.mark.parametrize("kw", [{}, {"advice": True}, {"unverified_treatment": True},
                                 {"status": "none_required"}, {"status": "not_documented"},
-                                {"contradiction": [F._cite("L004", "ramipril 5mg OD"),
-                                                   F._cite("L005", "ramipril 2.5mg OD")]}],
+                                {"contradiction": CONFLICT}, {"language": True},
+                                {"contradiction": CONFLICT, "language": True, "advice": True}],
                          ids=["default", "advice", "unverified_section", "none_required", "not_documented",
-                              "contradiction"])
+                              "contradiction", "language", "all_blocks"])
 def test_the_unedited_re_render_is_the_released_documents_byte_for_byte(kw):
     outcome, _notes, _trace = F.released(**kw)
     s = outcome.stored
@@ -1144,3 +1151,622 @@ def test_the_released_text_matches_the_recorded_hash(gate, fake_ddb):
     for doc in RR.DOCS:
         assert sha(v["units"][doc]["final_text"]) == rev(fake_ddb, doc, 1)["rev_final_sha256"]["S"]
         assert "reviewed" not in v["units"][doc]["final_text"].lower()     # no mark in any document
+
+
+# =================================================================================================
+# Codex round 1 on PR #21 (4 Dec 2026). Each block states the CLASS it closes, then covers it.
+# =================================================================================================
+
+# --- finding 1 ----------------------------------------------------------------------------------
+# CLASS: a document decision whose final text depended on step content that has since changed,
+# where the document's own rendered hash cannot show it. Members: an EDITED document (its final
+# text is not the rendered text) after ANY change to the content of 5a or 5b. Not members: a
+# document accepted unchanged or rejected (its hash is the whole of what it depended on), and a
+# step decision that changes no content (accepted again, rejected, or an edit equal to what is
+# there).
+
+PARACETAMOL_IN_B = "- Paracetamol 1g QDS — CONTINUED\n\nGP ACTIONS:"
+
+
+def _b_decided(app, how):
+    """Both step units decided, then PART B decided `how`. Returns the view."""
+    v = through_steps(app)
+    if how == "edited":           # the clinician types the continued medicine and its dose into the letter
+        text = v["units"]["part_b"]["text"].replace("\nGP ACTIONS:", "\n" + PARACETAMOL_IN_B, 1)
+        status, v = post(app, v, "part_b", "edit", {"text": text})
+    else:
+        status, v = post(app, v, "part_b", "accept" if how == "accepted_unchanged" else "reject")
+    assert status == 201 and v["units"]["part_b"]["state"]["action"] == how
+    return v
+
+
+def _step_event(app, v, event):
+    if event == "5a_dose_corrected":          # changes A and C; PART B's rendered text stays the same
+        edit = confirm_all(v)
+        edit["entries"][3]["dose"] = "500mg"
+        return post(app, v, U5A, "edit", edit)
+    if event == "5a_same_content_sent_again":
+        return post(app, v, U5A, "edit", confirm_all(v))
+    if event == "5a_accepted_again":
+        return post(app, v, U5A, "accept")
+    if event == "5b_accepted_again":
+        return post(app, v, U5B, "accept")
+    if event == "5b_rejected":
+        return post(app, v, U5B, "reject")
+    raise AssertionError(event)
+
+
+def test_codex_case_a_dose_typed_into_part_b_does_not_survive_the_dose_being_corrected_in_5a(gate, fake_ddb):
+    app, _ = gate()
+    v = _b_decided(app, "edited")
+    assert "Paracetamol 1g QDS" in v["units"]["part_b"]["final_text"]
+    b_rendered = v["units"]["part_b"]["text"]
+    status, v2 = _step_event(app, v, "5a_dose_corrected")
+    assert status == 201
+    assert v2["units"]["part_b"]["text"] == b_rendered and v2["units"]["part_b"]["sha256"] == v["units"]["part_b"]["sha256"]
+    assert v2["units"]["part_b"]["state"] is None and v2["units"]["part_b"]["final_text"] is None
+    assert v2["units"]["part_b"]["can_release"] is False
+    # and it stays gone: on a fresh read, and the generation cannot flip without PART B decided again
+    assert view(app)["units"]["part_b"]["state"] is None
+    for doc in ("part_a", "part_c"):
+        status, v2 = post(app, v2, doc, "accept")
+        assert status == 201
+    assert v2["finalised"] is False and F.gen_row(fake_ddb)["draft"] == {"BOOL": True}
+    assert all(v2["units"][d]["can_release"] is False for d in RR.DOCS)
+    assert "1g" not in json.dumps([v2["units"][d]["final_text"] for d in RR.DOCS])
+    status, v3 = post(app, v2, "part_b", "accept")
+    assert status == 201 and v3["finalised"] is True and v3["units"]["part_b"]["state"]["seq"] == 2
+
+
+@pytest.mark.parametrize("how,event,kept", [
+    ("edited", "5a_dose_corrected", False),
+    ("edited", "5a_same_content_sent_again", True),
+    ("edited", "5a_accepted_again", True),
+    ("edited", "5b_accepted_again", True),
+    ("edited", "5b_rejected", True),
+    ("accepted_unchanged", "5a_dose_corrected", True),       # B's text did not change: the hash rule
+    ("rejected", "5a_dose_corrected", True),
+    ("accepted_unchanged", "5a_accepted_again", True),
+])
+def test_an_edited_document_is_dropped_by_any_step_content_change_and_only_by_that(
+        gate, fake_ddb, how, event, kept):
+    app, _ = gate()
+    v = _b_decided(app, how)
+    status, v2 = _step_event(app, v, event)
+    assert status == 201
+    assert (v2["units"]["part_b"]["state"] is not None) is kept
+    assert (view(app)["units"]["part_b"]["state"] is not None) is kept
+
+
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_an_edited_document_is_dropped_when_5b_changes_and_so_is_every_other(gate, fake_ddb, doc):
+    app, _ = gate()
+    v = through_steps(app)
+    text = v["units"][doc]["text"].replace("1 week", "7 days")
+    status, v = post(app, v, doc, "edit", {"text": text})
+    assert status == 201 and v["units"][doc]["state"]["action"] == "edited"
+    status, v = post(app, v, U5B, "edit", {"advice": "Rest and drink plenty of fluids."})
+    assert status == 201 and [v["units"][d]["state"] for d in RR.DOCS] == [None, None, None]
+
+
+def test_a_stored_edited_decision_with_no_record_of_the_step_content_is_not_a_decision(gate, fake_ddb):
+    """The rule is one function, applied on every read as well: an edited document whose
+    record does not say which step content it was decided against fails closed."""
+    app, _ = gate()
+    v = _b_decided(app, "edited")
+    state = json.loads(F.res_row(fake_ddb)["review_json"]["S"])
+    assert state["units"]["part_b"]["steps"] == [v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]
+    for change in (lambda d: d.pop("steps"), lambda d: d.update(steps=["0" * 64, d["steps"][1]]),
+                   lambda d: d.update(action="approved")):
+        broken = json.loads(json.dumps(state))
+        change(broken["units"]["part_b"])
+        F.res_row(fake_ddb)["review_json"] = {"S": json.dumps(broken)}
+        now = view(app)
+        assert now["units"]["part_b"]["state"] is None and now["units"]["part_b"]["final_text"] is None
+
+
+# --- finding 2 ----------------------------------------------------------------------------------
+# CLASS: a value the caller sent, repeated in a response body or a log line before the server has
+# shown it to be the caller's own generation. Members: the id in the path — malformed, of the right
+# shape but unknown, or another user's — on every method and on both endpoints; and the request id
+# when it is not API Gateway's shape. After the GEN# row is read under the caller's key, the job
+# id is the caller's own and a log may name it.
+
+UNOWNED = {
+    "words_and_a_date": f"{F.SENTINEL_LABEL} Zyxa Quvalim 01-02-1950",
+    "digits": "7770001111",
+    "right_shape_unknown": "ZYXQVVZYXQVVZYXQVVZYXQVVZY",
+    "padded_real_id": f" {F.JOB} ",
+    "path_tricks": "../../" + F.SENTINEL_LABEL,
+}
+
+
+def _echoes(value: str, responses, caplog) -> list[str]:
+    found = [f"body of {r['statusCode']}" for r in responses if value.strip() in r["body"]]
+    if value.strip() in caplog.text:
+        found.append("log")
+    return found
+
+
+def _all_methods(app, job, user=F.USER):
+    good = {"unit": U5B, "action": "accept", "review_rev": 0, "base_sha256": "0" * 64}
+    return [call(app, "GET", job=job, user=user)[2], call(app, "POST", good, job=job, user=user)[2],
+            call(app, "POST", {"unit": job}, job=job, user=user)[2], call(app, "PUT", job=job, user=user)[2]]
+
+
+@pytest.mark.parametrize("name", sorted(UNOWNED))
+def test_an_id_that_is_not_the_callers_generation_is_never_repeated_in_a_body_or_a_log(
+        gate, fake_ddb, load_status, caplog, name):
+    app, _ = gate()
+    value = UNOWNED[name]
+    with caplog.at_level("DEBUG"):
+        responses = _all_methods(app, value)
+        evt = http_api_event(F.USER, method="GET", path="/generations/{id}", path_params={"id": value})
+        responses.append(load_status().lambda_handler(evt, None))
+    assert _echoes(value, responses, caplog) == []
+    assert [json.loads(r["body"]) for r in (responses[0], responses[1], responses[4])] == [GONE, GONE, GONE]
+    assert REQUEST_ID in caplog.text and "review_refused" in caplog.text     # real refusal lines were read
+
+
+def test_another_users_real_job_id_is_not_logged_or_returned_to_them(gate, fake_ddb, load_status, caplog):
+    app, _ = gate()
+    with caplog.at_level("DEBUG"):
+        responses = _all_methods(app, F.JOB, user=F.OTHER_USER)
+        evt = http_api_event(F.OTHER_USER, method="GET", path="/generations/{id}", path_params={"id": F.JOB})
+        responses.append(load_status().lambda_handler(evt, None))
+    assert _echoes(F.JOB, responses, caplog) == []
+
+
+def test_the_echo_check_can_fire_positive_control(gate, fake_ddb, caplog, monkeypatch):
+    app, _ = gate()
+    value = UNOWNED["right_shape_unknown"]
+    real_get = app._get_item
+
+    def leaky_get(table, sub, sk):
+        app.logger.info(json.dumps({"event": "lookup", "sk": sk}))       # a log line with the path value
+        return real_get(table, sub, sk)
+    monkeypatch.setattr(app, "_get_item", leaky_get)
+    monkeypatch.setattr(app, "NOT_FOUND_BODY", dict(app.NOT_FOUND_BODY, job_id=value))   # and an echoing body
+    with caplog.at_level("DEBUG"):
+        responses = [call(app, "GET", job=value)[2]]
+    assert _echoes(value, responses, caplog) == ["body of 404", "log"]
+
+
+def test_once_the_generation_is_the_callers_own_a_refusal_log_names_it(gate, fake_ddb, caplog):
+    app, _ = gate()
+    v = view(app)
+    with caplog.at_level("INFO"):
+        caplog.clear()
+        assert post(app, v, "part_a", "accept")[0] == 409                 # unit_order: after the load
+        owned = [json.loads(r.getMessage()) for r in caplog.records if "review_refused" in r.getMessage()]
+        caplog.clear()
+        call(app, "POST", {"unit": "nonsense"})                           # 400: before the load
+        not_yet = [json.loads(r.getMessage()) for r in caplog.records if "review_refused" in r.getMessage()]
+    assert owned == [{"event": "review_refused", "request_id": REQUEST_ID, "job_id": F.JOB, "method": "POST",
+                      "code": "unit_order", "latency_ms": owned[0]["latency_ms"]}]
+    assert "job_id" not in not_yet[0] and not_yet[0]["request_id"] == REQUEST_ID
+
+
+@pytest.mark.parametrize("rid", [f"{F.SENTINEL_LABEL} Zyxa Quvalim", "x" * 65, "", None, ["a"], {"a": 1}, 7])
+def test_a_request_id_that_is_not_api_gateways_shape_is_not_logged(gate, fake_ddb, caplog, rid):
+    app, _ = gate()
+    with caplog.at_level("DEBUG"):
+        call(app, "GET", job="not-a-ulid", request_id=rid)
+        call(app, "GET", request_id=rid)
+    assert '"request_id": "unavailable"' in caplog.text
+    if isinstance(rid, str) and rid:
+        assert rid not in caplog.text
+
+
+def test_an_unexpected_method_is_logged_as_other_never_as_sent(gate, fake_ddb, caplog):
+    app, _ = gate()
+    with caplog.at_level("DEBUG"):
+        status, body, _ = call(app, F.SENTINEL_LABEL)
+    assert (status, body) == (405, {"ok": False, "error": "method_not_allowed"})
+    assert F.SENTINEL_LABEL not in caplog.text and '"method": "other"' in caplog.text
+    assert F.JOB not in caplog.text                 # refused before the generation was loaded
+
+
+# --- finding 3 ----------------------------------------------------------------------------------
+# CLASS: fixed safety text that code rendered into a document and that a whole-document edit
+# removes or alters. Members ruled on (CSO, 4 Dec 2026): PART C's pinned seek-help line and its
+# translation header; the contradictions block in PART A and in PART B; PART A's RESUSCITATION
+# STATUS box. "Removed or altered" has three shapes: the block deleted, a word of it changed,
+# text added to one of its lines. And the check is on the text that would be released: after
+# the banner is removed.
+
+def _all_blocks(gate):
+    app, _ = gate(contradiction=CONFLICT, language=True, advice=True)
+    return app, through_steps(app)
+
+
+def _block_text(v, doc, block):
+    text = v["units"][doc]["text"]
+    if block == "pinned_line":
+        return SN.ADULT_LINE
+    if block == "translation_header":
+        from pipeline import render as RN
+        return RN.TRANSLATION_HEADER["adult"]
+    if block == "contradictions":
+        start = text.index(AS.CONFLICT_HEAD)
+        return text[start:text.index("\n\n", start)]
+    return "RESUSCITATION STATUS\nNot documented."
+
+
+REQUIRED = [("part_c", "pinned_line"), ("part_c", "translation_header"), ("part_a", "contradictions"),
+            ("part_b", "contradictions"), ("part_a", "resuscitation_status")]
+
+
+def test_the_view_names_the_blocks_each_document_must_keep(gate):
+    app, v = _all_blocks(gate)
+    assert v["units"]["part_a"]["required_blocks"] == ["resuscitation_status", "contradictions"]
+    assert v["units"]["part_b"]["required_blocks"] == ["contradictions"]
+    assert v["units"]["part_c"]["required_blocks"] == ["pinned_line", "translation_header"]
+
+
+def test_a_block_the_generated_document_does_not_have_is_not_required(gate, fake_ddb):
+    app, _ = gate()                              # no conflict, no language need
+    v = through_steps(app)
+    assert [v["units"][d]["required_blocks"] for d in RR.DOCS] == [["resuscitation_status"], [], ["pinned_line"]]
+    status, v = post(app, v, "part_c", "edit", {"text": v["units"]["part_c"]["text"].replace("1 week", "7 days")})
+    assert status == 201                         # no translation header was there to keep
+
+
+@pytest.mark.parametrize("doc,block", REQUIRED)
+@pytest.mark.parametrize("damage", ["deleted", "a_word_changed", "text_added_to_its_last_line",
+                                    "text_added_before_its_first_line"])
+def test_a_document_edit_that_removes_or_alters_a_required_block_is_refused(gate, fake_ddb, doc, block, damage):
+    app, v = _all_blocks(gate)
+    text, fixed = v["units"][doc]["text"], _block_text(v, doc, block)
+    assert text.count(fixed) == 1
+    if damage == "deleted":
+        edited = text.replace(fixed, "Removed by the editor.")
+    elif damage == "a_word_changed":
+        word = fixed.split()[-1]
+        edited = text.replace(fixed, fixed[:fixed.rindex(word)] + "otherwise")
+    elif damage == "text_added_to_its_last_line":
+        edited = text.replace(fixed, fixed + " Unless told otherwise.")
+    else:
+        edited = text.replace(fixed, "Note: " + fixed)
+    before = snapshot(fake_ddb)
+    status, body = post(app, v, doc, "edit", {"text": edited})
+    assert (status, body) == (422, {"ok": False, "error": "required_block_missing", "detail": {"block": block}})
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_the_prose_around_the_required_blocks_can_still_be_edited(gate, fake_ddb, doc):
+    app, v = _all_blocks(gate)
+    text = v["units"][doc]["text"]
+    edited = text.replace("1 week", "7 days") + "\nAdded by the reviewing clinician.\n"
+    assert edited != text
+    status, v2 = post(app, v, doc, "edit", {"text": edited})
+    assert status == 201 and v2["units"][doc]["state"]["action"] == "edited"
+    for d, block in REQUIRED:
+        if d == doc:
+            assert _block_text(v, doc, block) in v2["units"][doc]["final_text"]
+
+
+@pytest.mark.parametrize("text", ["{banner}", "{banner}\n", "{banner}\n\n   \n", "{banner}\n\n\t\n"])
+def test_a_part_c_edit_that_is_only_the_banner_is_not_a_blank_document(gate, fake_ddb, text):
+    """The blank check runs on what would be released, after the banner is taken off."""
+    app, _ = gate()
+    v = through_steps(app)
+    before = snapshot(fake_ddb)
+    status, body = post(app, v, "part_c", "edit", {"text": text.format(banner=v["units"]["part_c"]["banner"])})
+    assert (status, body["error"]) == (422, "edit_invalid")
+    assert fake_ddb.items == before
+
+
+def test_part_c_without_its_pinned_line_is_refused_even_when_nothing_else_is_wrong(gate, fake_ddb):
+    app, _ = gate()
+    v = through_steps(app)
+    text = v["units"]["part_c"]["text"].replace(SN.ADULT_LINE, "Come back if you are worried.")
+    status, body = post(app, v, "part_c", "edit", {"text": text})
+    assert (status, body["detail"]) == (422, {"block": "pinned_line"})
+    assert not any("#part_c#" in sk for sk in F.rev_rows(fake_ddb))
+
+
+# --- finding 4 ----------------------------------------------------------------------------------
+# CLASS: generated text presented beside a flag that reads as "reviewed", without saying the text
+# is the unreviewed generated draft. Members: the status endpoint's `outputs` whenever it has
+# them (before a review, and after one whatever was decided); the review view's `text`.
+
+def test_after_a_flip_with_a_rejected_and_an_edited_document_the_status_endpoint_labels_its_outputs(
+        gate, fake_ddb, load_status):
+    app, outcome = gate()
+    v = through_steps(app)
+    _, v = post(app, v, "part_a", "reject")
+    edited_b = v["units"]["part_b"]["text"].replace("1 week", f"3 days {F.SENTINEL_LABEL}")
+    _, v = post(app, v, "part_b", "edit", {"text": edited_b})
+    status, v = post(app, v, "part_c", "accept")
+    assert status == 201 and v["finalised"] is True
+    evt = http_api_event(F.USER, method="GET", path="/generations/{id}", path_params={"id": F.JOB})
+    resp = load_status().lambda_handler(evt, None)
+    body = json.loads(resp["body"])
+    assert body["draft"] is False                                    # the row says reviewed ...
+    assert body["outputs_label"] == "unreviewed_generated_draft"     # ... and the text says what it is
+    assert body["review_path"] == f"/generations/{F.JOB}/review"
+    assert body["outputs"] == {"summary": outcome.bundle["part_a"], "gp_letter": outcome.bundle["part_b"],
+                               "patient": outcome.bundle["part_c"]}  # the worker's originals, as before
+    assert F.SENTINEL_LABEL not in resp["body"]                      # never the edited text
+    assert "final_text" not in resp["body"] and "can_release" not in resp["body"]
+
+
+def test_every_document_text_in_the_review_view_carries_the_same_label(gate):
+    app, _ = gate()
+    for v in (view(app), finalise(app)):
+        assert [v["units"][d]["text_label"] for d in RR.DOCS] == ["unreviewed_generated_draft"] * 3
+    assert app.DRAFT_LABEL == "unreviewed_generated_draft"
+    # one word on both endpoints
+    assert 'OUTPUTS_LABEL = "unreviewed_generated_draft"' in (F.ROOT / "src" / "status" / "app.py").read_text()
+
+
+# --- finding 5 ----------------------------------------------------------------------------------
+# CLASS: a final 5a content whose discharge status and entries cannot both be true, reached by an
+# edit OR by accepting what was generated. The table is every status against every kind of list.
+# "Active" is any tag but stopped / withheld (5a's own rule).
+
+def _entries(kind, v):
+    rows = rows_of(v)
+    if kind == "none":
+        return []
+    if kind == "not_active":
+        return [dict(rows[1], tag="stopped"), dict(rows[2], tag="withheld")]
+    if kind == "one_active":
+        return [dict(rows[1], tag="stopped"), rows[0]]
+    return rows
+
+
+@pytest.mark.parametrize("status_word", ["listed", "referenced_not_listed", "none_required", "not_documented"])
+@pytest.mark.parametrize("kind", ["none", "not_active", "one_active", "all_four"])
+def test_a_discharge_status_that_contradicts_an_active_entry_is_refused(gate, fake_ddb, status_word, kind):
+    app, _ = gate()
+    v = view(app)
+    rows = _entries(kind, v)
+    contradicts = status_word in ("none_required", "not_documented") and kind in ("one_active", "all_four")
+    before = snapshot(fake_ddb)
+    status, body = post(app, v, U5A, "edit", {"discharge_status": status_word, "entries": rows})
+    if contradicts:
+        active = [1] if kind == "one_active" else [0, 1, 2, 3]
+        assert (status, body) == (409, {"ok": False, "error": "status_contradicts_entries",
+                                        "detail": {"entries": active}})
+        assert fake_ddb.items == before
+    else:
+        assert status == 201, body
+        raw = rev(fake_ddb, U5A, 1)["rev_changed"]["S"]
+        assert json.loads(raw)["status_changed"] is (status_word != "listed")
+        # the audit item says THAT the status changed, never which status
+        assert not any(w in raw for w in ("none_required", "not_documented", "not_listed", '"listed"'))
+
+
+@pytest.mark.parametrize("status_word", ["none_required", "not_documented"])
+def test_a_generated_contradiction_cannot_be_accepted_as_it_stands(gate, fake_ddb, status_word):
+    """The same class by the other door: nothing is marked, so only this rule stops the accept."""
+    recon = F.reconciliation(status_word)
+    recon["reconciliation"] = recon["reconciliation"][:1]            # one clean, active entry
+    app, outcome = gate(recon=recon)
+    v = view(app)
+    assert v["units"][U5A]["unresolved"] == []
+    assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "status_contradicts_entries",
+                                                 "detail": {"entries": [0]}})
+    assert post(app, v, U5A, "edit", confirm_all(v))[0] == 409       # sent back unchanged: still refused
+    assert not F.rev_rows(fake_ddb)
+    status, v2 = post(app, v, U5A, "edit", dict(confirm_all(v), discharge_status="listed"))
+    assert status == 201 and v2["units"][U5A]["state"] == {"action": "edited", "seq": 1}
+    from pipeline import render as RN
+    assert RN.STATUS_LINES[status_word] not in v2["units"]["part_c"]["text"]
+
+
+# --- finding 6 ----------------------------------------------------------------------------------
+# CLASS: a write that fails for a reason a refresh cannot fix, reported as `stale`. Members: the
+# RES# item passing DynamoDB's 400 KB (caught before the write by the combined size, and after it
+# by the cancellation reason); and every cancellation this code does not recognise.
+
+def test_the_combined_item_boundary_not_only_the_review_states_own_limit(gate, fake_ddb, monkeypatch):
+    app, _ = gate()
+    v = view(app)
+    start, calls = snapshot(fake_ddb), len(fake_ddb.transact_calls)
+    assert post(app, v, U5B, "accept")[0] == 201
+    combined = app._item_bytes(F.res_row(fake_ddb))                  # the whole item, as written
+    state_bytes = len(F.res_row(fake_ddb)["review_json"]["S"].encode())
+    assert state_bytes < 2000 < combined < app.RESULTS_ITEM_MAX_BYTES   # the state is the small part
+
+    def reset():
+        fake_ddb.items.clear()
+        fake_ddb.items.update(copy.deepcopy(start))
+        del fake_ddb.transact_calls[calls:]
+    reset()
+    monkeypatch.setattr(app, "RESULTS_ITEM_MAX_BYTES", combined)          # exactly at the limit: written
+    assert post(app, v, U5B, "accept")[0] == 201
+    reset()
+    monkeypatch.setattr(app, "RESULTS_ITEM_MAX_BYTES", combined - 1)      # one byte over: refused whole
+    assert post(app, v, U5B, "accept") == (413, {"ok": False, "error": "review_state_too_large"})
+    assert fake_ddb.items == start and len(fake_ddb.transact_calls) == calls
+
+
+def test_a_large_worker_item_with_a_small_review_state_is_too_large_not_stale(gate, fake_ddb):
+    app, _ = gate()
+    v = view(app)
+    F.res_row(fake_ddb)["warnings_json"] = {"S": json.dumps(["x" * 399_000])}
+    before = snapshot(fake_ddb)
+    assert post(app, v, U5B, "accept") == (413, {"ok": False, "error": "review_state_too_large"})
+    assert fake_ddb.items == before and not fake_ddb.transact_calls
+
+
+CCF, VAL, TXC = "ConditionalCheckFailed", "ValidationError", "TransactionConflict"
+
+
+@pytest.mark.parametrize("codes,flipping,expected", [
+    (["None", VAL], False, (413, "review_state_too_large")),
+    ([CCF, VAL], False, (413, "review_state_too_large")),
+    (["None", VAL, "None"], True, (413, "review_state_too_large")),
+    ([VAL, "None"], False, (500, "review_write_failed")),          # not the item that can grow
+    (["None", "None", VAL], True, (500, "review_write_failed")),
+    (["None", CCF], False, (409, "stale")),
+    ([CCF, CCF], False, (409, "stale")),                           # finding 7: stale takes precedence
+    ([CCF, CCF, CCF], True, (409, "stale")),
+    (["None", TXC], False, (409, "stale")),
+    ([TXC, "None"], False, (409, "stale")),
+    ([CCF, "None"], False, (409, "review_record_exists")),         # the isolated REV# collision
+    ([CCF, "None", CCF], True, (409, "review_record_exists")),
+    (["None", "None", CCF], True, (409, "finalised")),
+    (["None", "None"], False, (500, "review_write_failed")),       # cancelled, for no reason given
+    (["None", "ThrottlingError"], False, (500, "review_write_failed")),
+    (["None", "ProvisionedThroughputExceeded"], False, (500, "review_write_failed")),
+    (["None", "ItemCollectionSizeLimitExceeded"], False, (500, "review_write_failed")),
+    (["None", "SomethingNew"], False, (500, "review_write_failed")),
+    ([], False, (500, "review_write_failed")),
+    (["None"], False, (500, "review_write_failed")),
+    (["None", "None", "None"], False, (500, "review_write_failed")),   # more reasons than operations
+    (["None", CCF], True, (500, "review_write_failed")),               # fewer
+])
+def test_a_cancelled_transaction_is_read_reason_by_reason_and_is_never_stale_by_default(
+        load_review, codes, flipping, expected):
+    app = load_review()
+    refusal = app._cancelled([{"Code": c} for c in codes], flipping=flipping)
+    assert (refusal.status, refusal.code) == expected
+    for odd in (None, "x", [None, None], [{"Message": "no code"}, 7]):
+        r = app._cancelled(odd, flipping=False)
+        assert (r.status, r.code) == (500, "review_write_failed")
+
+
+def test_dynamodbs_item_size_cancellation_answers_413_and_leaves_nothing(gate, fake_ddb, monkeypatch, caplog):
+    app, _ = gate()
+    v = view(app)
+
+    def too_large(**kw):
+        raise ClientError({"Error": {"Code": "TransactionCanceledException", "Message": "cancelled"},
+                           "CancellationReasons": [
+                               {"Code": "None"},
+                               {"Code": "ValidationError",
+                                "Message": "Item size to update has exceeded the maximum allowed size"}]}, "X")
+    monkeypatch.setattr(fake_ddb, "transact_write_items", too_large)
+    before = snapshot(fake_ddb)
+    assert post(app, v, U5B, "accept") == (413, {"ok": False, "error": "review_state_too_large"})
+    assert fake_ddb.items == before
+
+
+# --- finding 7 ----------------------------------------------------------------------------------
+# CLASS: a request that meets more than one refusal at once; the order decides what the client is
+# told. Ruled: behind the stored revision -> stale, first, on the read path and on the cancelled
+# write; `finalised` only for a request at the current (final) revision; `review_record_exists`
+# only for a REV# collision on its own.
+
+def test_an_identical_retry_is_stale_before_and_after_the_flip(gate, fake_ddb):
+    app, _ = gate()
+    v0 = view(app)
+    status, v1 = post(app, v0, U5B, "accept")
+    assert status == 201
+    assert post(app, v0, U5B, "accept") == (409, {"ok": False, "error": "stale"})       # a mid-review retry
+    _, v = post(app, v1, U5A, "edit", confirm_all(v1))
+    for doc in ("part_a", "part_b"):
+        _, v = post(app, v, doc, "accept")
+    last = v
+    status, final = post(app, last, "part_c", "accept")
+    assert status == 201 and final["finalised"] is True
+    before = snapshot(fake_ddb)
+    assert post(app, last, "part_c", "accept") == (409, {"ok": False, "error": "stale"})    # the final one, retried
+    assert post(app, final, "part_c", "accept") == (409, {"ok": False, "error": "finalised"})  # at the final revision
+    assert post(app, final, "part_c", "accept", base_sha256="0" * 64) == (409, {"ok": False, "error": "finalised"})
+    assert fake_ddb.items == before
+
+
+def test_two_identical_submissions_at_once_the_loser_is_stale_not_record_exists(gate, fake_ddb, monkeypatch):
+    app, _ = gate()
+    v = view(app)
+    key = (F.AUDIT, f"USER#{F.USER}", f"REV#{F.JOB}#{U5B}#01")
+
+    def the_winner_lands_first():
+        fake_ddb.items[key] = {"PK": {"S": key[1]}, "SK": {"S": key[2]}}
+        F.res_row(fake_ddb)["review_rev"] = {"N": "1"}
+    _before_the_write(fake_ddb, monkeypatch, the_winner_lands_first)
+    assert post(app, v, U5B, "accept") == (409, {"ok": False, "error": "stale"})
+
+
+# --- finding 8 ----------------------------------------------------------------------------------
+# CLASS: a JSON value of the wrong type, anywhere in a request, reaching code that assumes a type.
+# Members: every field of the 5a edit, the advice, a document's text, and the five top-level
+# fields — each with an array, an object, a number, a boolean and null. None may be a 5xx.
+
+WRONG = {"array": ["x"], "object": {"x": 1}, "number": 1.5, "boolean": True, "null": None, "string": "x"}
+FIELDS_5A = {            # field -> the JSON types that are NOT valid for it
+    "discharge_status": ("array", "object", "number", "boolean", "null", "string"),
+    "entries": ("object", "number", "boolean", "null", "string"),
+    "row": ("array", "number", "boolean", "null", "string"),
+    "entry_id": ("array", "object", "number", "boolean", "string"),        # null means "added"
+    "drug": ("array", "object", "number", "boolean", "null"),
+    "tag": ("array", "object", "number", "boolean", "null", "string"),
+    "dose": ("array", "object", "number", "boolean"),
+    "route": ("array", "object", "number", "boolean"),
+    "frequency": ("array", "object", "number", "boolean"),
+    "previous_dose": ("array", "object", "number", "boolean"),
+    "previous_frequency": ("array", "object", "number", "boolean"),
+    "confirmed": ("array", "object", "number", "null", "string"),
+}
+
+
+@pytest.mark.parametrize("field,kind", [(f, k) for f, kinds in FIELDS_5A.items() for k in kinds])
+def test_a_wrong_type_in_any_5a_field_is_422_edit_invalid_never_an_exception(gate, fake_ddb, field, kind):
+    app, _ = gate()
+    v = view(app)
+    edit = confirm_all(v)
+    if field in ("discharge_status", "entries"):
+        edit[field] = WRONG[kind]
+    elif field == "row":
+        edit["entries"][1] = WRONG[kind]
+    else:
+        edit["entries"][1][field] = WRONG[kind]
+    before = snapshot(fake_ddb)
+    status, body = post(app, v, U5A, "edit", edit)
+    assert (status, body["error"]) == (422, "edit_invalid"), (field, kind, body)
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("unit,key", [(U5A, None), (U5B, "advice"), ("part_a", "text"), ("part_c", "text")])
+@pytest.mark.parametrize("kind", ["array", "object", "number", "boolean", "null"])
+def test_a_wrong_type_as_the_edit_or_inside_it_is_422_for_every_unit(gate, fake_ddb, unit, key, kind):
+    app, _ = gate()
+    v = through_steps(app) if unit.startswith("part_") else view(app)
+    def send(edit):                              # `"edit": null` must be sent, not left out
+        body = {"unit": unit, "action": "edit", "review_rev": v["review_rev"],
+                "base_sha256": v["units"][unit]["sha256"], "edit": edit}
+        status, out, _ = call(app, "POST", body)
+        return status, out.get("error")
+    before = snapshot(fake_ddb)
+    assert send(WRONG[kind]) == (422, "edit_invalid")                    # as the edit itself
+    if key is not None:
+        assert send({key: WRONG[kind]}) == (422, "edit_invalid")         # and inside it
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("field", ["unit", "action", "review_rev", "base_sha256"])
+@pytest.mark.parametrize("kind", ["array", "object", "number", "boolean", "null"])
+def test_a_wrong_type_in_a_top_level_field_is_400(gate, fake_ddb, field, kind):
+    app, _ = gate()
+    body = _valid(view(app))
+    if field == "review_rev" and kind == "number":
+        body[field] = 1.5
+    body[field] = WRONG[kind]
+    before = snapshot(fake_ddb)
+    assert call(app, "POST", body)[:2] == (400, {"ok": False, "error": "bad_request"})
+    assert fake_ddb.items == before
+
+
+def test_anything_the_checks_miss_is_a_fixed_500_never_an_integration_failure(gate, fake_ddb, monkeypatch, caplog):
+    """The backstop for the class: an exception no check foresaw becomes one fixed body, the
+    log carries the exception's type and never its message, and nothing is written."""
+    app, _ = gate()
+    v = view(app)
+
+    def boom(*a, **k):
+        raise TypeError(f"unhashable type for {F.SENTINEL_LABEL}")
+    monkeypatch.setattr(RR, "apply_5a_edit", boom)
+    before = snapshot(fake_ddb)
+    with caplog.at_level("DEBUG"):
+        status, body, resp = call(app, "POST", {"unit": U5A, "action": "edit", "review_rev": 0,
+                                                "base_sha256": v["units"][U5A]["sha256"], "edit": {}})
+    assert (status, body) == (500, {"ok": False, "error": "review_error"})
+    assert resp["headers"]["cache-control"] == "no-store"
+    assert fake_ddb.items == before
+    assert F.SENTINEL_LABEL not in caplog.text and '"type": "TypeError"' in caplog.text

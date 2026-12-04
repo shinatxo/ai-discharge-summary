@@ -47,6 +47,7 @@ LINES = {
     "L006": "Plan: home today. GP to recheck U&E in 1 week.",
 }
 ADVICE_LINE = "Advised: return to A&E if breathing gets worse."
+LANGUAGE_LINE = "Needs a Polish interpreter for all discussions."
 
 
 def notes_of(lines: dict) -> str:
@@ -165,17 +166,20 @@ class TraceList:
 
 
 def released(*, contradiction=None, advice=False, unverified_treatment=False, status="listed",
-             recon=None, generated_on="2026-12-04"):
+             recon=None, language=False, generated_on="2026-12-04"):
     """Run the orchestrator on the invented generation. Returns (outcome, notes, trace)."""
     lines = dict(LINES)
     if advice:
         lines["L007"] = ADVICE_LINE
+    if language:
+        lines["L008"] = LANGUAGE_LINE
     f = facts(contradiction=contradiction, advice=advice)
     canned = {
         "guard_input": {"line_count": len(lines), "lines": lines, "flags": []},
         "extract_facts": {"facts": {"wire": "not used by the canned validator"}},
         "validate_facts": {"facts": f},
-        "retrieve_evidence": {"language": [], "medication": [{"line": "L004"}, {"line": "L005"}]},
+        "retrieve_evidence": {"language": [{"line": "L008"}] if language else [],
+                              "medication": [{"line": "L004"}, {"line": "L005"}]},
         "route_resus": dict(RESUS),
         "reconcile_medications": recon if recon is not None else reconciliation(status),
         "compose_clinical": composition(unverified_treatment=unverified_treatment),

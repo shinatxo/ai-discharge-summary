@@ -1,0 +1,115 @@
+"""tests/conftest.py's FakeDynamoDB must refuse what DynamoDB would refuse (W10; Codex round 1
+on PR #21, finding 9). CLASS: a write the real service rejects, accepted by the fake — so a test
+passes on a request that could never land. Members covered here, for a transaction Update and
+for a plain update_item: an unknown value placeholder; an unknown name alias; a value or a name
+supplied and not used; an expression that is not SET clauses; an attribute set twice; and, for a
+transaction, an unsupported condition term, an unknown Put condition, two operations on one item
+and an operation kind the fake does not know. In every case NOTHING is applied."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+T = "a-table"
+KEY = {"PK": {"S": "USER#u"}, "SK": {"S": "GEN#j"}}
+OTHER = {"PK": {"S": "USER#u"}, "SK": {"S": "REV#j"}}
+
+
+def seeded(fake_ddb):
+    fake_ddb.items[(T, "USER#u", "GEN#j")] = dict(KEY, status={"S": "pending"})
+    return copy.deepcopy(fake_ddb.items)
+
+
+def good(**over):
+    op = {"TableName": T, "Key": OTHER, "UpdateExpression": "SET a = :a",
+          "ExpressionAttributeValues": {":a": {"S": "1"}}, "ConditionExpression": "attribute_not_exists(PK)"}
+    op.update(over)
+    return op
+
+
+BAD_UPDATES = {
+    "unknown_value_placeholder": dict(UpdateExpression="SET a = :a, b = :missing"),
+    "unknown_name_alias": dict(UpdateExpression="SET #x = :a"),
+    "unused_value": dict(ExpressionAttributeValues={":a": {"S": "1"}, ":spare": {"S": "2"}}),
+    "unused_name": dict(ExpressionAttributeNames={"#n": "a"}),
+    "not_a_set_expression": dict(UpdateExpression="REMOVE a"),
+    "set_and_remove": dict(UpdateExpression="SET a = :a REMOVE b"),
+    "a_literal_not_a_placeholder": dict(UpdateExpression="SET a = 1"),
+    "attribute_set_twice": dict(UpdateExpression="SET a = :a, a = :a"),
+    "aliased_attribute_set_twice": dict(UpdateExpression="SET a = :a, #n = :a",
+                                        ExpressionAttributeNames={"#n": "a"}),
+    "empty_expression": dict(UpdateExpression=""),
+}
+BAD_CONDITIONS = {
+    "unsupported_term": dict(ConditionExpression="attribute_exists(PK) AND size(a) > :a"),
+    "comparison_other_than_equals": dict(ConditionExpression="a > :a"),
+    "condition_placeholder_unknown": dict(ConditionExpression="a = :missing"),
+    "condition_alias_unknown": dict(ConditionExpression="attribute_exists(#x)"),
+    "an_or": dict(ConditionExpression="attribute_exists(PK) OR a = :a"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(BAD_UPDATES) + sorted(BAD_CONDITIONS))
+def test_a_transaction_with_one_invalid_update_raises_and_applies_nothing(fake_ddb, name):
+    """The valid first operation must not land either: validation comes before everything."""
+    before = seeded(fake_ddb)
+    first = good(Key=KEY, ConditionExpression="attribute_exists(PK)")
+    bad = good(**{**BAD_UPDATES, **BAD_CONDITIONS}[name])
+    for ops in ([{"Update": first}, {"Update": bad}], [{"Update": bad}, {"Update": first}]):
+        with pytest.raises(AssertionError, match="FakeDynamoDB"):
+            fake_ddb.transact_write_items(TransactItems=ops)
+        assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("name", sorted(BAD_UPDATES))
+def test_a_plain_update_item_with_an_invalid_assignment_raises_and_applies_nothing(fake_ddb, name):
+    before = seeded(fake_ddb)
+    kw = dict(TableName=T, Key=KEY, UpdateExpression="SET a = :a",
+              ExpressionAttributeValues={":a": {"S": "1"}})
+    kw.update(BAD_UPDATES[name])
+    with pytest.raises(AssertionError, match="FakeDynamoDB"):
+        fake_ddb.update_item(**kw)
+    assert fake_ddb.items == before
+
+
+def test_a_transaction_refuses_two_operations_on_one_item_and_unknown_shapes(fake_ddb):
+    before = seeded(fake_ddb)
+    put = {"TableName": T, "Item": dict(OTHER, a={"S": "1"}),
+           "ConditionExpression": "attribute_not_exists(PK) AND attribute_not_exists(SK)"}
+    cases = [
+        [{"Update": good()}, {"Update": good()}],                                   # the same item twice
+        [{"Put": put}, {"Update": good()}],                                         # ... by a Put and an Update
+        [{"Update": good(Key=KEY, ConditionExpression=None)}, {"Delete": {"TableName": T, "Key": OTHER}}],
+        [{"Update": good(Key=KEY, ConditionExpression=None)}, {"Put": dict(put, ConditionExpression="a = :a")}],
+        [{"Update": good(Key=KEY, ConditionExpression=None), "Put": put}],          # two kinds in one entry
+    ]
+    for ops in cases:
+        with pytest.raises(AssertionError, match="FakeDynamoDB"):
+            fake_ddb.transact_write_items(TransactItems=ops)
+        assert fake_ddb.items == before
+
+
+def test_valid_writes_still_land_and_a_failed_condition_still_cancels_everything(fake_ddb):
+    seeded(fake_ddb)
+    ok = [{"Update": good()},
+          {"Update": {"TableName": T, "Key": KEY, "UpdateExpression": "SET #st = :done, n = :n",
+                      "ExpressionAttributeNames": {"#st": "status"},
+                      "ExpressionAttributeValues": {":done": {"S": "complete"}, ":n": {"N": "1"},
+                                                    ":was": {"S": "pending"}},
+                      "ConditionExpression": "attribute_exists(PK) AND #st = :was"}}]
+    fake_ddb.transact_write_items(TransactItems=ok)
+    assert fake_ddb.items[(T, "USER#u", "REV#j")]["a"] == {"S": "1"}                # created by the upsert
+    assert fake_ddb.items[(T, "USER#u", "GEN#j")]["status"] == {"S": "complete"}
+    after = copy.deepcopy(fake_ddb.items)
+    with pytest.raises(Exception) as cancelled:                                    # both conditions now fail
+        fake_ddb.transact_write_items(TransactItems=ok)
+    assert [r["Code"] for r in cancelled.value.response["CancellationReasons"]] == [
+        "ConditionalCheckFailed", "ConditionalCheckFailed"]
+    assert fake_ddb.items == after
+    fake_ddb.update_item(TableName=T, Key=KEY, UpdateExpression="SET #st = :s",
+                         ExpressionAttributeNames={"#st": "status"},
+                         ExpressionAttributeValues={":s": {"S": "failed"}, ":pending": {"S": "complete"}},
+                         ConditionExpression="#st = :pending")
+    assert fake_ddb.items[(T, "USER#u", "GEN#j")]["status"] == {"S": "failed"}

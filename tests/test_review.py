@@ -293,7 +293,7 @@ def test_a_write_on_a_row_expired_since_the_read_leaves_ttl_alone_and_the_row_st
     it) and is refused on every later read, here and at the status endpoint."""
     app, _ = gate()
     v = view(app)
-    expired = {"N": "1"}
+    expired = {"N": "1700000000"}            # a past time no write could produce by chance
     _before_the_write(fake_ddb, monkeypatch, lambda: F.res_row(fake_ddb).update(ttl=dict(expired)))
     status, _body = post(app, v, U5B, "accept")
     assert status == 201 and "review_json" in F.res_row(fake_ddb)

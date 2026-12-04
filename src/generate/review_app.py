@@ -38,8 +38,12 @@ express this for a Lambda role; the schema and this code do.
 
 EXPIRY. The RES# item is read with its `ttl`: missing, not an integer or past -> 410, on
 GET and POST alike (unlike the status endpoint, a row with no ttl is refused). The RES#
-update is conditioned on attribute_exists(PK) AND ttl > now, so a decision is never
-written to a missing or expired item and no item without a ttl can be created.
+update is conditioned on attribute_exists(PK) — UpdateItem is an upsert, and without it
+a write to a deleted row would create an item with no ttl. No write names `ttl`, in an
+update or a condition, so it can stay off the role's whitelist and IAM stops this role
+extending a draft's life (CSO ruling 1, 4 Dec 2026). The cost: a write can land on a row
+that expired between the read and the write. That row keeps its ttl, is refused on every
+later read and is deleted by DynamoDB TTL.
 
 Logs carry ids, fixed codes and counts only: never text, never the reviewer's sub.
 
@@ -390,13 +394,13 @@ def _post(sub: str, job_id: str, event) -> dict:
 def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_rev: int,
            flip_at: str | None) -> None:
     """One transaction: the REV# item (created, never changed), the review state on RES#
-    (only on an existing, unexpired item at the revision that was read), and — for the
-    last document decision — the draft -> reviewed flip on GEN#."""
+    (only on an existing item at the revision that was read; `ttl` was checked when the
+    row was read and is never named here), and — for the last document decision — the
+    draft -> reviewed flip on GEN#."""
     pk = {"S": f"USER#{sub}"}
     names = sorted(attrs)
     rev_lock = "attribute_not_exists(review_rev)" if review_rev == 0 else "review_rev = :expected"
-    res_values = {":j": {"S": state_json}, ":n": {"N": str(review_rev + 1)},
-                  ":now": {"N": str(int(time.time()))}}
+    res_values = {":j": {"S": state_json}, ":n": {"N": str(review_rev + 1)}}
     if review_rev:
         res_values[":expected"] = {"N": str(review_rev)}
     ops = [
@@ -408,8 +412,7 @@ def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_
         {"Update": {
             "TableName": RESULTS_TABLE_NAME, "Key": {"PK": pk, "SK": {"S": f"RES#{job_id}"}},
             "UpdateExpression": "SET review_json = :j, review_rev = :n",
-            "ConditionExpression": f"attribute_exists(PK) AND #ttl > :now AND {rev_lock}",
-            "ExpressionAttributeNames": {"#ttl": "ttl"},
+            "ConditionExpression": f"attribute_exists(PK) AND {rev_lock}",
             "ExpressionAttributeValues": res_values}},
     ]
     if flip_at:

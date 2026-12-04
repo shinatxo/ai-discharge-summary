@@ -183,8 +183,8 @@ class FakeDynamoDB:
 
     def _condition_holds(self, upd) -> bool:
         """A strict evaluator for a transaction Update's ConditionExpression: terms joined
-        by AND, each one attribute_exists(x), attribute_not_exists(x), `x = :v` or
-        `x > :v` (numbers). Anything else is an error, never ignored."""
+        by AND, each one attribute_exists(x), attribute_not_exists(x) or `x = :v`.
+        Anything else is an error, never ignored."""
         expr = upd.get("ConditionExpression")
         if expr is None:
             return True
@@ -200,17 +200,11 @@ class FakeDynamoDB:
                 if present == bool(m.group(1)):
                     return False
                 continue
-            m = re.fullmatch(r"([#\w]+) (=|>) (:\w+)", term)
+            m = re.fullmatch(r"([#\w]+) = (:\w+)", term)
             if not m:
                 raise AssertionError(f"FakeDynamoDB: unsupported condition term {term!r}")
             have = (item or {}).get(names.get(m.group(1), m.group(1)))
-            want = values[m.group(3)]
-            if have is None:
-                return False
-            if m.group(2) == "=":
-                if have != want:
-                    return False
-            elif "N" not in have or "N" not in want or not float(have["N"]) > float(want["N"]):
+            if have is None or have != values[m.group(2)]:
                 return False
         return True
 

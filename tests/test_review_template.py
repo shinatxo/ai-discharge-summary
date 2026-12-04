@@ -86,9 +86,12 @@ def test_the_audit_whitelist_is_the_rev_attributes_plus_the_two_flip_attributes(
     assert set(names) == ON_GEN_ROW | set(REC.REV_ATTRIBUTES)
 
 
-def test_the_results_whitelist_is_the_review_state_and_the_ttl_the_condition_reads():
+def test_the_results_whitelist_is_the_review_state_only_and_ttl_is_not_on_it():
+    """CSO ruling 1 (4 Dec 2026). ResultsTable has no stream and no ledger: nothing would
+    detect a changed ttl. Off the list, IAM stops this role extending a draft's life."""
     names = whitelist(statement(res()["ReviewFunctionRole"], "ReviewResultsUpdateWhitelisted"))
-    assert sorted(names) == ["PK", "SK", "review_json", "review_rev", "ttl"]
+    assert sorted(names) == ["PK", "SK", "review_json", "review_rev"]
+    assert "ttl" not in names
     for worker_attribute in ("summary", "gp_letter", "patient", "units_json", "templates_json",
                              "output_sha256_json", "completed_at", "pipeline_version"):
         assert worker_attribute not in names

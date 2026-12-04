@@ -1197,11 +1197,13 @@ Resources:
   #     PutItem (its whitelist includes draft and reviewed_at). The WORM ledger
   #     is the detection control for both (ADR-013).
   #   - Results table: GetItem, and UpdateItem on review_json and review_rev.
-  #     `ttl` is on the whitelist ONLY because every update is conditioned on
-  #     `ttl > now`, and AWS counts an attribute named in a ConditionExpression
-  #     as accessed by the request (documented; not yet verified live - a W11
-  #     check). The code never sets ttl (tests/test_review.py), but IAM alone
-  #     would let this role change it.
+  #     `ttl` is deliberately NOT on the whitelist (CSO ruling 1, 4 Dec 2026):
+  #     this table has no stream and no ledger, so nothing would detect a
+  #     changed ttl, and the clinician's edited text would outlive the 24-hour
+  #     bound. An attribute named in a ConditionExpression counts as accessed,
+  #     so the code never names ttl in a write: it checks ttl when it reads the
+  #     row, and conditions the update on attribute_exists(PK) and the
+  #     review_rev lock. IAM therefore stops this role extending retention.
   #   - No Bedrock, no TraceTable, no Lambda invoke, no S3.
   # ---------------------------------------------------------------------------
   ReviewFunctionLogGroup:
@@ -1276,7 +1278,6 @@ Resources:
                       - SK
                       - review_json
                       - review_rev
-                      - ttl
                   StringEqualsIfExists:
                     dynamodb:ReturnValues: NONE
         - PolicyName: cmk-via-dynamodb-only

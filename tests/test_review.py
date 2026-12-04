@@ -11,7 +11,6 @@ import copy
 import hashlib
 import json
 import re
-import time
 
 import pytest
 from botocore.exceptions import ClientError
@@ -246,17 +245,24 @@ def test_a_missing_results_row_is_410(gate, fake_ddb):
     assert call(app, "GET")[:2] == (410, {"ok": False, "error": "outputs_unavailable"})
 
 
-def test_every_results_update_is_conditioned_on_an_existing_unexpired_item(gate, fake_ddb):
+def test_every_results_update_requires_an_existing_item_and_no_write_names_ttl(gate, fake_ddb):
+    """CSO ruling 1 (4 Dec 2026): ttl is checked when the row is read and is never named in
+    a write, so it can stay off the role's whitelist. attribute_exists(PK) is what stops
+    UpdateItem creating an item."""
     app, _ = gate()
     finalise(app)
     res_ops = [op["Update"] for op in review_ops(fake_ddb) if op["Update"]["TableName"] == F.RESULTS]
     assert len(res_ops) == 5
-    now = int(time.time())
-    for op in res_ops:
-        terms = op["ConditionExpression"].split(" AND ")
-        assert terms[:2] == ["attribute_exists(PK)", "#ttl > :now"]
-        assert op["ExpressionAttributeNames"] == {"#ttl": "ttl"}
-        assert abs(int(op["ExpressionAttributeValues"][":now"]["N"]) - now) < 60
+    for n, op in enumerate(res_ops):
+        lock = "attribute_not_exists(review_rev)" if n == 0 else "review_rev = :expected"
+        assert op["ConditionExpression"] == f"attribute_exists(PK) AND {lock}"
+        assert op["UpdateExpression"] == "SET review_json = :j, review_rev = :n"
+        assert "ExpressionAttributeNames" not in op
+        assert set(op["ExpressionAttributeValues"]) == ({":j", ":n"} if n == 0 else {":j", ":n", ":expected"})
+    for op in review_ops(fake_ddb):                       # every table, every expression
+        u = op["Update"]
+        assert not re.search(r"ttl", u["UpdateExpression"] + " " + (u.get("ConditionExpression") or ""), re.I)
+        assert "ttl" not in (u.get("ExpressionAttributeNames") or {}).values()
 
 
 def _before_the_write(fake_ddb, monkeypatch, change):
@@ -280,12 +286,25 @@ def test_a_row_deleted_between_the_read_and_the_write_is_not_recreated(gate, fak
     assert key not in fake_ddb.items and not F.rev_rows(fake_ddb)
 
 
-def test_a_row_that_expires_between_the_read_and_the_write_is_not_written(gate, fake_ddb, monkeypatch):
+def test_a_write_on_a_row_expired_since_the_read_leaves_ttl_alone_and_the_row_stays_refused(
+        gate, fake_ddb, monkeypatch, load_status):
+    """The cost ruling 1 accepts: no write names ttl, so a decision can land on a row that
+    expired between the read and the write. The row keeps its ttl (DynamoDB TTL deletes
+    it) and is refused on every later read, here and at the status endpoint."""
     app, _ = gate()
     v = view(app)
-    _before_the_write(fake_ddb, monkeypatch, lambda: F.res_row(fake_ddb).update(ttl={"N": "1"}))
-    assert post(app, v, U5B, "accept") == (409, {"ok": False, "error": "stale"})
-    assert "review_json" not in F.res_row(fake_ddb) and not F.rev_rows(fake_ddb)
+    expired = {"N": "1"}
+    _before_the_write(fake_ddb, monkeypatch, lambda: F.res_row(fake_ddb).update(ttl=dict(expired)))
+    status, _body = post(app, v, U5B, "accept")
+    assert status == 201 and "review_json" in F.res_row(fake_ddb)
+    assert F.res_row(fake_ddb)["ttl"] == expired                     # unchanged by the write
+    gone = (410, {"ok": False, "error": "outputs_unavailable"})
+    assert call(app, "GET")[:2] == gone
+    assert post(app, v, U5A, "edit", confirm_all(v), review_rev=1) == gone
+    assert len(F.rev_rows(fake_ddb)) == 1 and F.res_row(fake_ddb)["ttl"] == expired
+    evt = http_api_event(F.USER, method="GET", path=f"/generations/{F.JOB}", path_params={"id": F.JOB})
+    served = json.loads(load_status().lambda_handler(evt, None)["body"])
+    assert served["status"] == "expired" and "outputs" not in served
 
 
 def test_the_review_function_never_sets_ttl_and_never_changes_the_workers_attributes(gate, fake_ddb):
@@ -297,7 +316,7 @@ def test_the_review_function_never_sets_ttl_and_never_changes_the_workers_attrib
     assert {k: after[k] for k in before} == before                      # ttl and the documents untouched
     for op in review_ops(fake_ddb):
         assert "ttl" not in re.findall(r"[#\w]+(?= =)", op["Update"]["UpdateExpression"])
-        assert "#ttl" not in op["Update"]["UpdateExpression"]
+        assert "ttl" not in (op["Update"].get("ExpressionAttributeNames") or {}).values()
     assert all("ttl" not in item for item in F.rev_rows(fake_ddb).values())
 
 
@@ -394,6 +413,18 @@ def test_a_changed_discharge_status_is_recorded_and_rendered(gate, fake_ddb):
     status, v = post(app, v, U5A, "edit", edit)
     assert status == 201 and changed(fake_ddb, U5A, 1)["status_changed"] is True
     assert AS.MED_STATUS["referenced_not_listed"] in v["units"]["part_a"]["text"]
+    assert v["units"][U5A]["discharge_status"] == "referenced_not_listed"
+    # recorded by the fixed name only: neither the old nor the new status is in the audit item
+    raw = json.dumps(rev(fake_ddb, U5A, 1))
+    assert "referenced_not_listed" not in raw and '"listed"' not in raw
+    assert "status_changed" in REC.CHANGED_KEYS
+    # and a change of status alone is an edit, with nothing else recorded as changed
+    status, v = post(app, v, U5A, "edit", dict(confirm_all(v), discharge_status="none_required"))
+    assert status == 201 and v["units"][U5A]["state"] == {"action": "edited", "seq": 2}
+    assert changed(fake_ddb, U5A, 2) == {
+        "kind": "reconciliation", "entries_before": 4, "entries_after": 4, "edited": [], "added": 0,
+        "removed": [], "confirmed": [1, 2, 3], "status_changed": True}
+    assert AS.MED_STATUS["none_required"] in v["units"]["part_a"]["text"]
 
 
 def _bad_edits():

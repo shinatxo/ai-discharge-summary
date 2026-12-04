@@ -189,3 +189,56 @@ def test_no_jwt_sub_returns_401(load_status, fake_ddb):
     evt["requestContext"]["authorizer"]["jwt"]["claims"] = {}
     resp = app.lambda_handler(evt, None)
     assert resp["statusCode"] == 401
+
+
+# ---------------------------------------------------------------------------
+# W10 (ADR-013; Codex round 1 on PR #21, findings 2 and 4)
+# ---------------------------------------------------------------------------
+NOT_FOUND = {"ok": False, "error": "not_found", "message": "no such generation for this user"}
+
+
+def test_the_404_is_one_fixed_body_for_malformed_unknown_and_another_users(load_status, fake_ddb, caplog):
+    """CLASS: the id in the path, repeated before any row has been read under the caller's
+    key. An invented, identifier-like value must appear in no body and no log line."""
+    _seed_complete(fake_ddb, sub=OTHER_SUB)
+    app = load_status()
+    typed = "BED-7-QQ Zyxa Quvalim 01-02-1950"
+    with caplog.at_level("DEBUG"):
+        responses = [app.lambda_handler(_get(job_id=j), None)
+                     for j in (typed, "ZYXQVVZYXQVVZYXQVVZYXQVVZY", "../../etc/passwd", f" {JOB_ID} ",
+                               JOB_ID, "", None, 7, ["x"])]
+    assert all(r["statusCode"] == 404 and json.loads(r["body"]) == NOT_FOUND for r in responses)
+    for value in (typed, "ZYXQVVZYXQVVZYXQVVZYXQVVZY", "etc/passwd", JOB_ID):
+        assert all(value not in r["body"] for r in responses) and value not in caplog.text
+
+
+def test_the_404_check_can_fire_positive_control(load_status, fake_ddb, monkeypatch):
+    app = load_status()
+    typed = "BED-7-QQ Zyxa Quvalim 01-02-1950"
+    monkeypatch.setattr(app, "NOT_FOUND_BODY", dict(app.NOT_FOUND_BODY, job_id=typed))
+    assert typed in app.lambda_handler(_get(job_id=typed), None)["body"]
+
+
+def test_outputs_always_say_they_are_the_unreviewed_generated_draft(load_status, fake_ddb):
+    """CLASS: generated text beside a flag that can read as "reviewed". The label is on
+    every response that has outputs, whatever `draft` says, with the review path."""
+    _seed_complete(fake_ddb)
+    app = load_status()
+    row = fake_ddb.items[("discharge-audit-audit", f"USER#{JWT_SUB}", f"GEN#{JOB_ID}")]
+    for draft in (True, False):
+        row["draft"] = {"BOOL": draft}
+        body = json.loads(app.lambda_handler(_get(), None)["body"])
+        assert body["draft"] is draft and "outputs" in body
+        assert body["outputs_label"] == "unreviewed_generated_draft"
+        assert body["review_path"] == f"/generations/{JOB_ID}/review"
+
+
+def test_no_outputs_no_label(load_status, fake_ddb):
+    app = load_status()
+    _seed_pending(fake_ddb)
+    assert "outputs_label" not in json.loads(app.lambda_handler(_get(), None)["body"])
+    _seed_failed(fake_ddb)
+    assert "outputs_label" not in json.loads(app.lambda_handler(_get(), None)["body"])
+    _seed_complete(fake_ddb, with_outputs=False)
+    body = json.loads(app.lambda_handler(_get(), None)["body"])
+    assert body["status"] == "expired" and "outputs" not in body and "outputs_label" not in body

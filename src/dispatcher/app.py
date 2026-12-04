@@ -41,6 +41,11 @@ holds a UUID; a TransactWriteItems pairs (IDEM# row, GEN# pending row) into one
 atomic write, so a retried POST with the same key returns the SAME job_id - the
 ghost-record retry hazard from slice 4a is closed at this layer.
 
+W10 (HAZ-15; Shina (author/CSO), 4 Dec 2026): a key is bound to the notes it was
+first used with. A replay whose notes hash differs from the receipt's is refused
+with 409 `idempotency_key_reused`: it returns no job_id and starts nothing, so a
+reused key can never hand back another patient's generation.
+
 The execution role (see infra/template.yaml) is scoped to exactly:
   - dynamodb:PutItem / GetItem on the audit table (TransactWriteItems +
     idempotency-hit lookup) - no Delete, no Scan,
@@ -226,7 +231,7 @@ def lambda_handler(event, context):
     if enforce_idempotency:
         existing = _lookup_idem(user_sub, idempotency_key)
         if existing is not None:
-            return _idempotency_replay_response(user_sub, existing, started)
+            return _idempotency_replay_response(user_sub, existing, started, input_hash)
 
     job_id = _ulid()
     now = datetime.now(timezone.utc).isoformat()
@@ -278,7 +283,7 @@ def lambda_handler(event, context):
                     "job_id": existing["job_id"],
                     "latency_ms": int((time.time() - started) * 1000),
                 }))
-                return _idempotency_replay_response(user_sub, existing, started)
+                return _idempotency_replay_response(user_sub, existing, started, input_hash)
             # If we can't find the existing record but a collision happened,
             # something is wrong - fall through to error.
         logger.error("dispatch_transact_failed: %s reasons=%s",
@@ -378,10 +383,9 @@ def _idem_receipt_item(*, user_sub, idempotency_key, job_id, now, ttl_epoch,
     24h is a comfortable replay window for browser/UI retries. The GEN# row it
     points to has NO TTL attribute, so it survives the receipt's expiry.
 
-    We also record `input_sha256` here. We do NOT enforce that a retried POST
-    with the same idempotency key carries the same body (Stripe doesn't either -
-    it just returns the first response); we record it so operators can spot
-    "different body, same key" misuse in the ledger if it ever matters.
+    We also record `input_sha256` here. Since W10 (HAZ-15) a retried POST with
+    the same key must carry the same notes: `_idempotency_replay_response`
+    compares this hash with the retry's and refuses a mismatch (409).
     """
     return {
         "PK":              {"S": f"USER#{user_sub}"},
@@ -406,6 +410,7 @@ def _lookup_idem(user_sub: str, idempotency_key: str):
     Reads the IDEM# row (cheap GetItem, single RCU), then the GEN# row to
     surface the current status. We always echo the CURRENT status on a replay,
     not the status at first dispatch - the client cares about state right now.
+    `receipt_input_sha256` is the notes hash the key was first used with.
     """
     try:
         idem_resp = _ddb.get_item(
@@ -423,6 +428,7 @@ def _lookup_idem(user_sub: str, idempotency_key: str):
     job_id = item.get("generation_id", {}).get("S")
     if not job_id:
         return None
+    receipt_hash = (item.get("input_sha256") or {}).get("S")
     # Surface the GEN# row's status so the client gets fresh state on replay.
     try:
         job_resp = _ddb.get_item(
@@ -432,7 +438,8 @@ def _lookup_idem(user_sub: str, idempotency_key: str):
             ConsistentRead=True,
         )
     except ClientError:
-        return {"job_id": job_id, "status_at_replay": "pending"}
+        return {"job_id": job_id, "status_at_replay": "pending",
+                "receipt_input_sha256": receipt_hash}
     job_item = job_resp.get("Item") or {}
     status = job_item.get("status", {}).get("S", "pending")
     return {
@@ -440,11 +447,22 @@ def _lookup_idem(user_sub: str, idempotency_key: str):
         "status_at_replay": status,
         "started_at": (job_item.get("started_at") or {}).get("S"),
         "input_sha256": (job_item.get("input_sha256") or {}).get("S"),
+        "receipt_input_sha256": receipt_hash,
     }
 
 
-def _idempotency_replay_response(user_sub, existing, started):
-    """200 (not 202) on replay - we are NOT starting a new job."""
+def _idempotency_replay_response(user_sub, existing, started, input_hash):
+    """200 (not 202) on replay - we are NOT starting a new job.
+
+    W10 (HAZ-15): only when the retry carries the notes the key was first used
+    with. Anything else - different notes, or a receipt with no hash to compare
+    - is 409 with no job_id: the earlier generation may be another patient's."""
+    if existing.get("receipt_input_sha256") != input_hash:
+        logger.info(json.dumps({"event": "idempotency_key_reused",
+                                "latency_ms": int((time.time() - started) * 1000)}))
+        return _http_response(409, {
+            "ok": False, "error": "idempotency_key_reused",
+            "message": "this Idempotency-Key was used with different notes; send a new key"})
     body = {
         "ok": True,
         "job_id": existing["job_id"],

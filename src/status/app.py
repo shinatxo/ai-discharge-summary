@@ -13,6 +13,18 @@ as a 404 - the same response another user would see if the job did not exist -
 which is the correct posture for not leaking the existence of other users'
 work. (cf. Cognito's PreventUserExistenceErrors.)
 
+W10 (ADR-013; feature branch only), two changes to what this endpoint answers:
+
+  - The 404 is ONE FIXED BODY that does not echo the id from the path. Until a row has
+    been read under the caller's own key, that id is only text the caller typed. The
+    review endpoint answers the same body, so malformed, unknown and another user's are
+    indistinguishable across both.
+  - `outputs` are the GENERATED drafts, always. After a review the row's `draft` is
+    false, but this endpoint never serves reviewed text: an edited document's final text
+    and whether a document may be released are the review endpoint's to say. So every
+    response that carries `outputs` also carries `outputs_label` =
+    "unreviewed_generated_draft" and `review_path`, whatever `draft` says.
+
 The execution role (see infra/template.yaml) is scoped to exactly:
   - dynamodb:GetItem on the audit table (status row) and the results table,
   - kms:Decrypt on the CMK via DynamoDB only (kms:ViaService),
@@ -45,6 +57,11 @@ _ddb = boto3.client("dynamodb", region_name=REGION)
 # (DynamoDB would reject them anyway, but failing fast is friendlier).
 _ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 
+# What `outputs` are, whatever the row's `draft` flag says (ADR-013; Codex round 1,
+# finding 4). The same word the review view uses for a document's `text`.
+OUTPUTS_LABEL = "unreviewed_generated_draft"
+NOT_FOUND_BODY = {"ok": False, "error": "not_found", "message": "no such generation for this user"}
+
 
 def _http_response(status: int, body: dict) -> dict:
     return {
@@ -73,11 +90,11 @@ def lambda_handler(event, context):
                                       "message": "no verified sub claim on request"})
 
     path_params = event.get("pathParameters") or {}
-    job_id = (path_params.get("id") or "").strip()
+    job_id = path_params.get("id")
 
     # Defensive: reject anything that isn't a ULID before hitting DDB.
-    if not _ULID_RE.match(job_id):
-        return _not_found_response(job_id)
+    if not isinstance(job_id, str) or not _ULID_RE.match(job_id):
+        return _not_found_response()
 
     # --- 1) Read the GEN# row -------------------------------------------------
     try:
@@ -99,7 +116,7 @@ def lambda_handler(event, context):
     if not job_item:
         # Either the job doesn't exist OR it exists for a different user_sub.
         # Same response either way - we don't confirm/deny existence.
-        return _not_found_response(job_id)
+        return _not_found_response()
 
     status = (job_item.get("status") or {}).get("S", "pending")
     response = {
@@ -126,6 +143,9 @@ def lambda_handler(event, context):
             response["error"] = "outputs_unavailable"
         else:
             response["outputs"] = outputs
+            # Never reviewed text, even when draft is false: say so beside it.
+            response["outputs_label"] = OUTPUTS_LABEL
+        response["review_path"] = f"/generations/{job_id}/review"
         response["output_sha256"] = _output_hashes(job_item)
         response["completed_at"] = (job_item.get("completed_at") or {}).get("S")
 
@@ -194,11 +214,7 @@ def _output_hashes(job_item: dict):
     return {k: (v or {}).get("S", "") for k, v in raw.items()}
 
 
-def _not_found_response(job_id: str):
-    """Uniform 404 for the unknown-job case AND the cross-user case."""
-    return _http_response(404, {
-        "ok": False,
-        "error": "not_found",
-        "job_id": job_id,
-        "message": "no such generation for this user",
-    })
+def _not_found_response():
+    """One fixed 404 for a malformed id, an unknown job AND the cross-user case. It does
+    not echo the id: nothing has shown that value to be the caller's own generation."""
+    return _http_response(404, dict(NOT_FOUND_BODY))

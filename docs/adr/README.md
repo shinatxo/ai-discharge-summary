@@ -16,6 +16,7 @@
 | ADR-010 | The step 7v verifier | Not committed (see below) |
 | ADR-011 | WS7: scheduled re-evaluation and drift alarms (Proposed, 16 Nov 2026) | [`ADR-011-ws7-scheduled-eval.md`](ADR-011-ws7-scheduled-eval.md) |
 | ADR-012 | Step 5a fail-safe: an unsupported change tag or "documented" basis is marked unverified (Accepted, 3 Dec 2026) | [`ADR-012-5a-failsafe.md`](ADR-012-5a-failsafe.md) |
+| ADR-013 | The clinician review gate: five gated units, a write-once `REV#` record per decision, hand edits re-rendered by code (Accepted, 4 Dec 2026) | [`ADR-013-review-gate.md`](ADR-013-review-gate.md) |
 
 ADR-001 to ADR-009 stay where they are in `docs/ADR-phase1.md`. They are not moved or copied
 into this folder.
@@ -37,8 +38,9 @@ been pushed to a registry; nothing is deployed or run.
 
 ## Adding a new ADR
 
-- ADR-012 is taken (the step 5a fail-safe). Any other new decision takes **ADR-013 onward**.
-- One decision per file, in this folder: `docs/adr/ADR-013-<short-name>.md`.
+- ADR-012 (the step 5a fail-safe) and ADR-013 (the clinician review gate) are taken. Any other
+  new decision takes **ADR-014 onward**.
+- One decision per file, in this folder: `docs/adr/ADR-014-<short-name>.md`.
 - Each file has four sections: **Status**, **Context**, **Decision**, **Consequences**.
 - Add a row to the table above in the same PR.
 - The ADR goes in the same PR as the code it describes.

@@ -189,3 +189,88 @@ def test_worker_invoke_failure_marks_row_failed_and_returns_503(
     assert gen_rows
     assert gen_rows[0]["status"]["S"] == "failed"
     assert gen_rows[0]["error_code"]["S"] == "worker_invoke_failed"
+
+
+# ---------------------------------------------------------------------------
+# W10 (HAZ-15): an Idempotency-Key is bound to the notes it was first used with
+# ---------------------------------------------------------------------------
+KEY = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+
+def _gen_rows(fake_ddb):
+    return [k for k in fake_ddb.items if k[2].startswith("GEN#")]
+
+
+def test_a_replayed_key_with_different_notes_is_refused_and_starts_nothing(
+        load_dispatcher, fake_ddb, fake_lambda):
+    app = load_dispatcher()
+    first = app.lambda_handler(_post(body={"notes": "Invented patient one, cough."},
+                                     headers={"idempotency-key": KEY}), None)
+    first_job = json.loads(first["body"])["job_id"]
+    second = app.lambda_handler(_post(body={"notes": "Invented patient two, fall."},
+                                      headers={"idempotency-key": KEY}), None)
+    body = json.loads(second["body"])
+    assert second["statusCode"] == 409
+    assert body["ok"] is False and body["error"] == "idempotency_key_reused"
+    assert "job_id" not in body and "poll_url" not in body
+    assert first_job not in second["body"]             # the other generation is not handed back
+    assert len(fake_lambda.invocations) == 1           # nothing started
+    assert len(_gen_rows(fake_ddb)) == 1
+
+
+def test_notes_that_differ_only_in_outer_whitespace_are_the_same_notes(
+        load_dispatcher, fake_ddb, fake_lambda):
+    """The dispatcher hashes the notes after str.strip(); a retry that differs only there
+    is a replay, not a different patient."""
+    app = load_dispatcher()
+    first = app.lambda_handler(_post(body={"notes": "Invented notes."},
+                                     headers={"idempotency-key": KEY}), None)
+    second = app.lambda_handler(_post(body={"notes": "\n  Invented notes. \t"},
+                                      headers={"idempotency-key": KEY}), None)
+    assert second["statusCode"] == 200
+    assert json.loads(second["body"])["job_id"] == json.loads(first["body"])["job_id"]
+
+
+def test_a_receipt_with_no_notes_hash_cannot_be_replayed(load_dispatcher, fake_ddb, fake_lambda):
+    app = load_dispatcher()
+    app.lambda_handler(_post(body={"notes": "Invented notes."}, headers={"idempotency-key": KEY}), None)
+    receipt = next(v for k, v in fake_ddb.items.items() if k[2] == f"IDEM#{KEY}")
+    del receipt["input_sha256"]
+    again = app.lambda_handler(_post(body={"notes": "Invented notes."},
+                                     headers={"idempotency-key": KEY}), None)
+    assert again["statusCode"] == 409
+    assert json.loads(again["body"])["error"] == "idempotency_key_reused"
+    assert len(fake_lambda.invocations) == 1
+
+
+def test_the_transaction_collision_path_compares_the_notes_too(
+        load_dispatcher, fake_ddb, fake_lambda, monkeypatch):
+    """Two requests race: the fast-path lookup misses, the transaction collides on the
+    IDEM# row, and the second lookup finds the other request's receipt."""
+    app = load_dispatcher()
+    app.lambda_handler(_post(body={"notes": "Invented patient one."},
+                             headers={"idempotency-key": KEY}), None)
+    real, calls = app._lookup_idem, []
+
+    def miss_once(user_sub, key):
+        calls.append(key)
+        return None if len(calls) == 1 else real(user_sub, key)
+    monkeypatch.setattr(app, "_lookup_idem", miss_once)
+    resp = app.lambda_handler(_post(body={"notes": "Invented patient two."},
+                                    headers={"idempotency-key": KEY}), None)
+    assert len(calls) == 2
+    assert resp["statusCode"] == 409
+    assert json.loads(resp["body"])["error"] == "idempotency_key_reused"
+    assert len(fake_lambda.invocations) == 1 and len(_gen_rows(fake_ddb)) == 1
+
+
+def test_the_refusal_is_logged_without_the_key_or_any_hash(load_dispatcher, fake_ddb, fake_lambda, caplog):
+    app = load_dispatcher()
+    app.lambda_handler(_post(body={"notes": "Invented patient one."},
+                             headers={"idempotency-key": KEY}), None)
+    with caplog.at_level("INFO"):
+        caplog.clear()
+        app.lambda_handler(_post(body={"notes": "Invented patient two."},
+                                 headers={"idempotency-key": KEY}), None)
+    assert "idempotency_key_reused" in caplog.text
+    assert KEY not in caplog.text and "Invented" not in caplog.text

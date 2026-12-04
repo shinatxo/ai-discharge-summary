@@ -44,6 +44,50 @@
   but never the raw notes or the line index (`orchestrate.scrub`); it is never served to
   the SPA (ADR-009 (b)).
 
+## On this branch: the review function (W10, ADR-013)
+
+A second Lambda is packaged from this folder: `review_app.lambda_handler`, behind
+`GET` and `POST /generations/{id}/review`. It has its own role: no Bedrock grant, no
+`TraceTable` grant, no `PutItem`. It never receives the notes.
+
+- `review_app.py` — the handler. `GET` returns the review view: the three documents, the two
+  step units (5a's entries, 5b's advice), where those two blocks sit in PART A, and each unit's
+  decision. `POST` records **one** decision (`accept`, `edit` or `reject`) on **one** of the five
+  gated units, in one transaction:
+  1. a `REV#<generation_id>#<unit>#<seq>` item in the audit table, created once and never
+     changed (hashes, fixed words and counts only);
+  2. the review state on the generation's `RES#` item (`review_json`, `review_rev`), only if the
+     item exists and is at the revision that was read (`ttl` is checked when the row is read;
+     no write names it, and it is not on the role's whitelist);
+  3. for the last document decision, `draft = false` and `reviewed_at` on the `GEN#` row.
+- `review_render.py` — the rules and the re-render. An edit to 5a or 5b is rendered into PART
+  A, B and C by the pipeline's own code (`assemble.assemble_clinical`,
+  `render.assemble_part_c`), called from outside the package. On every request the unedited
+  units must reproduce the released documents byte for byte, or the request fails closed
+  (`rerender_mismatch`).
+- `review_record.py` — the `REV#` item and `check_clean`, the last check before a write: a
+  string outside the fixed vocabulary is refused.
+- **Rules a caller meets:** both step units before any document (`unit_order`); 5a cannot be
+  accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts its
+  list (`status_contradicts_entries`: nothing-to-list beside an active entry, or `listed` over
+  no entry); PART C's final text has no draft banner and no
+  square bracket (`clinician_note_in_part_c`); a document's final text keeps, verbatim, every
+  block code rendered from 5a, 5b or the notes' facts, and the lines completed in the record
+  (`required_block_missing`; ADR-013, decision 15); a request behind the stored revision or hash is
+  refused (`stale`); after the flip every decision is refused (`finalised`); a missing, expired
+  or `ttl`-less `RES#` item is 410.
+- **A hand-edited document is dropped by any change to 5a's or 5b's content**, even when its
+  rendered text did not change: its final text was typed against the earlier content.
+- **Nothing the caller typed is repeated before it is known to be theirs:** the 404 is one
+  fixed body without the id, and a refusal is logged with API Gateway's request id.
+- **The status endpoint** still serves the generated documents after a review. It labels them
+  `outputs_label: unreviewed_generated_draft` and gives `review_path`.
+- **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
+  clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
+- **What goes where.** The audit table and the logs never carry text. The clinician's edits
+  and final texts live only on the `RES#` item, under the worker's 24-hour `ttl`, which this
+  function never sets.
+
 ## Still here, not used by this worker
 
 - `system_prompt.md`, `patient_system_prompt.md` — the **v1** prompts. The branch worker

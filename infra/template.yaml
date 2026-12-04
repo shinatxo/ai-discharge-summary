@@ -1167,6 +1167,168 @@ Resources:
           AUDIT_TABLE_NAME: !Ref AuditTable
           RESULTS_TABLE_NAME: !Ref ResultsTable
 
+  # ---------------------------------------------------------------------------
+  # D3) Review log group + role + function (W10; ADR-013; feature branch only -
+  #     nothing here is live before the W11 cut-over).
+  #
+  # The clinician review gate. One function behind two routes:
+  #   GET  /generations/{id}/review   the review view
+  #   POST /generations/{id}/review   one decision on one gated unit
+  #
+  # It is packaged from ../src/generate because it calls the pipeline's
+  # rendering code (a hand edit to 5a or 5b is re-rendered into PART A, B and
+  # C by code, ADR-009 (c)); it is a separate function with a separate role.
+  #
+  # What the role can do, and what IAM cannot express:
+  #   - Audit table: GetItem, and UpdateItem on a dynamodb:Attributes whitelist.
+  #     NO PutItem: PutItem replaces a whole item, so a role that holds it can
+  #     overwrite any audit row. A REV# item is CREATED by UpdateItem with
+  #     attribute_not_exists(PK) (UpdateItem is an upsert).
+  #   - A whitelist applies by attribute NAME to ANY item; IAM has no condition
+  #     on the sort key, and none that ties a Lambda role to the caller. So
+  #     every REV# attribute is named rev_*: no GEN# or IDEM# item uses those
+  #     names, and the only attributes of a GEN# row this role can touch are
+  #     draft and reviewed_at (tests/test_review_template.py). "Only the
+  #     owner", "REV# is written once" and "draft flips once" are enforced by
+  #     the key built from the JWT sub and by ConditionExpressions in
+  #     src/generate/review_app.py - by code, not by IAM.
+  #   - IAM also still lets two OTHER roles write or replace audit items: the
+  #     dispatcher (PutItem, unconditioned) and, until W11, the worker's legacy
+  #     PutItem (its whitelist includes draft and reviewed_at). The WORM ledger
+  #     is the detection control for both (ADR-013).
+  #   - Results table: GetItem, and UpdateItem on review_json and review_rev.
+  #     `ttl` is deliberately NOT on the whitelist (CSO ruling 1, 4 Dec 2026):
+  #     this table has no stream and no ledger, so nothing would detect a
+  #     changed ttl, and the clinician's edited text would outlive the 24-hour
+  #     bound. An attribute named in a ConditionExpression counts as accessed,
+  #     so the code never names ttl in a write: it checks ttl when it reads the
+  #     row, and conditions the update on attribute_exists(PK) and the
+  #     review_rev lock. IAM therefore stops this role extending retention.
+  #   - No Bedrock, no TraceTable, no Lambda invoke, no S3.
+  # ---------------------------------------------------------------------------
+  ReviewFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-review"
+      RetentionInDays: 30
+
+  ReviewFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-review-fn-role"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: audit-table-review
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadOwnGenerationRow
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !GetAtt AuditTable.Arn
+              - Sid: ReviewAuditUpdateWhitelisted
+                Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt AuditTable.Arn
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:Attributes:
+                      - PK
+                      - SK
+                      - draft
+                      - reviewed_at
+                      - rev_generation_id
+                      - rev_unit
+                      - rev_seq
+                      - rev_action
+                      - rev_generated_sha256
+                      - rev_final_sha256
+                      - rev_changed
+                      - rev_reviewer_sub
+                      - rev_at
+                      - rev_schema_version
+                  StringEqualsIfExists:
+                    dynamodb:ReturnValues: NONE
+        - PolicyName: results-table-review
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadOwnResultsRow
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                Resource: !GetAtt ResultsTable.Arn
+              - Sid: ReviewResultsUpdateWhitelisted
+                Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt ResultsTable.Arn
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:Attributes:
+                      - PK
+                      - SK
+                      - review_json
+                      - review_rev
+                  StringEqualsIfExists:
+                    dynamodb:ReturnValues: NONE
+        - PolicyName: cmk-via-dynamodb-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: UseCmkViaDynamoDbOnly
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                  - kms:DescribeKey
+                Resource: !GetAtt AuditKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "dynamodb.${AWS::Region}.amazonaws.com"
+        - PolicyName: own-log-group-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteOwnLogsOnly
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-review:*"
+
+  ReviewFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ReviewFunctionLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-review"
+      Description: >-
+        The clinician review gate (W10, ADR-013). GET and POST
+        /generations/{id}/review. Records one write-once REV# audit item per
+        decision and flips draft to reviewed. No Bedrock; never the notes.
+      Code: ../src/generate
+      Handler: review_app.lambda_handler
+      Runtime: python3.13
+      Architectures:
+        - arm64
+      MemorySize: 512
+      Timeout: 10            # two GetItems, a re-render in memory, one transaction
+      Role: !GetAtt ReviewFunctionRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref ReviewFunctionLogGroup
+      Environment:
+        Variables:
+          AUDIT_TABLE_NAME: !Ref AuditTable
+          RESULTS_TABLE_NAME: !Ref ResultsTable
+
   # ===========================================================================
   # SLICE 4a - the authenticated front door.
   #
@@ -1419,6 +1581,42 @@ Resources:
       Target: !Sub "integrations/${StatusIntegration}"
 
   # ---------------------------------------------------------------------------
+  # 15c) The review gate - GET and POST /generations/{id}/review (W10, ADR-013).
+  #
+  # Same JWT authoriser. Both routes sit under /generations/*, the CloudFront
+  # behaviour that already forwards POST, so the discharge-web stack does not
+  # change. Another user's generation answers 404 with the status endpoint's
+  # body.
+  # ---------------------------------------------------------------------------
+  ReviewIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ReviewFunction.Arn
+      IntegrationMethod: POST          # always POST for AWS_PROXY Lambda integrations
+      PayloadFormatVersion: '2.0'
+      TimeoutInMillis: 15000
+
+  ReviewGetRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /generations/{id}/review"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub "integrations/${ReviewIntegration}"
+
+  ReviewPostRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "POST /generations/{id}/review"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub "integrations/${ReviewIntegration}"
+
+  # ---------------------------------------------------------------------------
   # 16) $default stage with AutoDeploy on.
   #
   # AutoDeploy means every Route/Integration change is published to the stage
@@ -1467,6 +1665,15 @@ Resources:
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/generations/*"
+
+  # GET and POST /generations/{id}/review -> ReviewFunction (W10).
+  ReviewInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ReviewFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/generations/*/review"
 
   # ===========================================================================
   # WAVE 3 - synthetic-traffic canary.
@@ -1949,6 +2156,15 @@ Outputs:
   StatusFunctionRoleArn:
     Description: Least-privilege status role (GetItem only on both tables + CMK via DDB)
     Value: !GetAtt StatusFunctionRole.Arn
+  ReviewFunctionName:
+    Description: W10 review Lambda (backs GET and POST /generations/{id}/review)
+    Value: !Ref ReviewFunction
+  ReviewFunctionArn:
+    Description: ARN of the review Lambda
+    Value: !GetAtt ReviewFunction.Arn
+  ReviewFunctionRoleArn:
+    Description: Review role (GetItem + whitelisted UpdateItem on the audit and results tables; no PutItem, no Bedrock)
+    Value: !GetAtt ReviewFunctionRole.Arn
   CanaryFunctionName:
     Description: Wave 3 synthetic-traffic canary (invoke manually to smoke-test before enabling the schedule)
     Value: !Ref CanaryFunction

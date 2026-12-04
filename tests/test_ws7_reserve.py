@@ -33,8 +33,8 @@ def pence(nanos: int) -> int:
 CITED = [
     ("src/generate/pipeline/extract.py", 75, "MAX_TOKENS = 8192"),
     ("src/generate/pipeline/extract.py", 121, '"maxTokens": MAX_TOKENS'),
-    ("src/generate/pipeline/reconcile.py", 58, "MAX_TOKENS = 4096"),
-    ("src/generate/pipeline/reconcile.py", 251, '"maxTokens": MAX_TOKENS'),
+    ("src/generate/pipeline/reconcile.py", 71, "MAX_TOKENS = 4096"),
+    ("src/generate/pipeline/reconcile.py", 342, '"maxTokens": MAX_TOKENS'),
     ("src/generate/pipeline/compose.py", 85, "MAX_TOKENS = 6000"),
     ("src/generate/pipeline/compose.py", 411, '"maxTokens": MAX_TOKENS'),
     ("src/generate/pipeline/compose_patient.py", 103, "MAX_TOKENS = 3000"),
@@ -63,8 +63,8 @@ CITED = [
     ("evals/run_pipeline_eval.py", 333, "factory(READ_TIMEOUT_S)"),
     ("evals/run_pipeline_eval.py", 335, "factory(READ_TIMEOUT_5A_S)"),
     ("src/generate/pipeline/extract.py", 45, 'TOOL_NAME = "record_facts"'),
-    ("src/generate/pipeline/reconcile.py", 52, 'TOOL_NAME = "record_reconciliation"'),
-    ("src/generate/pipeline/reconcile.py", 60, "READ_TIMEOUT_S = 60"),
+    ("src/generate/pipeline/reconcile.py", 65, 'TOOL_NAME = "record_reconciliation"'),
+    ("src/generate/pipeline/reconcile.py", 73, "READ_TIMEOUT_S = 60"),
     ("src/generate/pipeline/compose.py", 79, 'TOOL_NAME = "record_composition"'),
     ("src/generate/pipeline/compose_patient.py", 97, 'TOOL_NAME = "record_patient_version"'),
 ]

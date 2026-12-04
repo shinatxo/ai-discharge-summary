@@ -20,6 +20,8 @@ Browser (React SPA, Cognito sign-in)
   -> API Gateway HTTP API, native Cognito JWT authoriser
        POST /generate           -> dispatcher Lambda (src/dispatcher)
        GET  /generations/{id}   -> status Lambda (src/status)
+       GET, POST /generations/{id}/review -> review Lambda (src/generate/review_app.py;
+                                   this branch only, ADR-013)
   -> dispatcher: writes a pending audit row and an idempotency receipt,
      async-invokes the worker, returns 202 + job_id
   -> worker Lambda (src/generate) -> Bedrock
@@ -28,8 +30,11 @@ Browser (React SPA, Cognito sign-in)
 Where data lives:
 
 - **Generated outputs:** the DynamoDB results table (`<stack>-results`), 24-hour TTL. Never S3.
+  On this branch the same item also holds the review gate's working state (the clinician's
+  edits and each unit's decision), under the same TTL.
 - **Audit:** the DynamoDB audit table (`<stack>-audit`) is hash-only: SHA-256 hashes and
-  metadata, no clinical text. Its stream feeds the ledger Lambda (`src/ledger`).
+  metadata, no clinical text. Its stream feeds the ledger Lambda (`src/ledger`). On this branch
+  it also holds one `REV#` item per review decision (ADR-013): hashes, fixed words and counts.
 - **Ledger:** an S3 bucket with Object Lock (WORM) holds a copy of every audit change.
 - **Step traces:** the DynamoDB traces table (`<stack>-traces`) holds the pipeline's step
   traces. It has a TTL and is never served to the SPA.
@@ -53,7 +58,10 @@ Infrastructure:
 On this branch the worker runs the ADR-009 pipeline. The step order is written in one place,
 `src/generate/pipeline/orchestrate.py`, and the run is fail-closed: the first failure fails the
 job and no draft is released. Step 7v (`verify_patient`, ADR-010) is in the registry but is not
-run. `src/generate/README.md` describes the worker. `src/canary` replays synthetic scenarios
+run. `src/generate/README.md` describes the worker and the review function. The review function
+is packaged from `src/generate/` but is its own Lambda with its own role; `review_app.py`,
+`review_render.py` and `review_record.py` are outside the `pipeline` package, so a change to
+them does not move `pipeline_version`. `src/canary` replays synthetic scenarios
 through the deployed path on a schedule. `evals/` holds the eval and scoring scripts.
 
 ## c) Stack
@@ -98,8 +106,8 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 
 - In-repo docs are updated in the same PR as the code they describe.
 - New architecture decisions get one file each in `docs/adr/` with Status, Context, Decision
-  and Consequences. ADR-011 is reserved for the WS7 design; any other new decision takes
-  ADR-012 onward.
+  and Consequences. ADR-011 is reserved for the WS7 design; ADR-012 (the 5a fail-safe) and
+  ADR-013 (the review gate) are taken; any other new decision takes ADR-014 onward.
 - ADR-001 to ADR-009 stay in `docs/ADR-phase1.md`. See `docs/adr/README.md`.
 
 ## g) Data rule

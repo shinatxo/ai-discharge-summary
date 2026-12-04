@@ -1,0 +1,320 @@
+# ADR-013 — The clinician review gate
+
+## Status
+
+**Accepted** — 4 Dec 2026. Decided by Shina (author/CSO) on 4 Dec 2026, in two steps: the task
+for W10 (the checklist and the questions a to m), and the approval of the plan with rulings on
+eight findings, nine corrections (A to I) and the wording.
+
+Built in three pull requests into `feat/agentic-pipeline`:
+
+1. `task/w10-review-api` — the review function, its role and routes, the dispatcher's
+   Idempotency-Key check, and this ADR. **This is the part that is built.**
+2. `task/w10-review-ui` — the SPA. Not built yet. Where this ADR says "PR 2", the decision is
+   made and the code is not written.
+3. `task/w10-meds-wording` — two wording changes in the pipeline. Not built yet.
+
+Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
+behaviour (CLAUDE.md (h2)): it needs a hazard-log re-assessment entry, and a safety case addendum
+if the CSO finds it changes clinical risk, before it goes live.
+
+It builds the seam that ADR-009 (c) designed (`docs/ADR-phase1.md`) and changes one thing in it:
+the key of the review record (decision 3). ADR-009 (c) carries a dated note; its text is not
+rewritten.
+
+## Context
+
+- **HAZ-04** (automation bias, residual 4, Unacceptable). Its blocking item is a review gate
+  that writes `reviewed_at`, flips `draft` to reviewed, records what was changed and gates
+  download. Twelve hazards depend on it (hazard log §4.4). DPIA R-08 is the same item.
+- **HAZ-15** (wrong-patient association, Uncontrolled): an identifier on every output, a stale
+  poll flagged, and the Idempotency-Key scoped to the notes.
+- **PART C** (the CSO's ruling S4 (a), 9 Nov 2026): PART C becomes a final patient document only
+  through an implemented, tested review-and-correction workflow.
+- **Safety case §7.4**: the gate brings four hazards of its own, and the design responses must be
+  settled before it is built. They are in "The four §7.4 hazards" below.
+- **ADR-009 (c)** fixed the data: five gated units, a `REV#` audit item per review, the
+  structured units and templates kept in `ResultsTable` for 24 hours, hand edits propagated by
+  code.
+
+## Decision
+
+### 1. Five gated units
+
+`reconcile_medications` (5a) and `select_safety_net` (5b) are the two step units. `part_a`,
+`part_b` and `part_c` are the three documents. The step units are reviewed inside PART A: the
+review view gives the line range of each block in PART A, so the clinician sees three documents,
+not five screens.
+
+### 2. One function, two routes
+
+`GET /generations/{id}/review` returns the review view. `POST /generations/{id}/review` records
+one decision on one unit. Both sit under `/generations/*`, which CloudFront already forwards
+with POST, so the `discharge-web` stack does not change. Both use the Cognito JWT authoriser.
+Every response sends `cache-control: no-store`.
+
+The function is `src/generate/review_app.py`. It is packaged from `src/generate/` because it
+calls the pipeline's rendering code, and each Lambda is zipped from its own folder. It is its
+own function with its own role. It has no Bedrock grant and no `TraceTable` grant, and it never
+receives the notes.
+
+A request names the unit, an action (`accept`, `edit` or `reject`), the review revision the
+client read and the hash of the content it read. A request that is behind either one is refused
+(`stale`) and writes nothing. That is the two-tab case.
+
+The plan said an identical retry would answer 200. It does not: a retry is behind the revision
+and answers `stale`, and the refreshed view shows the decision that was recorded. One path is
+simpler than two.
+
+### 3. The review record: `REV#<generation_id>#<unit>#<seq>`
+
+**This changes ADR-009 (c)'s key**, which was `REV#<generation_id>#<unit>`. A write-once item
+under that key could never be reviewed again, and a changed document must be (decision 6). So
+each decision is its own item, and each item is written once.
+
+- `seq` is two digits, `01` to `99`. The width is fixed so that the sort key orders a unit's
+  decisions as they were made: `09` sorts before `10`. A hundredth decision for one unit is
+  refused (`review_limit`).
+- The item is created with `UpdateItem` and `attribute_not_exists(PK)`. An existing item is
+  never changed: the request is refused (`review_record_exists`).
+- Attributes: `rev_generation_id`, `rev_unit`, `rev_seq`, `rev_action`, `rev_generated_sha256`,
+  `rev_final_sha256`, `rev_changed`, `rev_reviewer_sub`, `rev_at`, `rev_schema_version`. No
+  `ttl`, so the item reaches the WORM ledger through the table's stream and is never expired.
+- **Every name starts with `rev_`** (correction A). A `dynamodb:Attributes` whitelist applies by
+  name to any item in the table. With names that no `GEN#` or `IDEM#` item uses, the only
+  attributes of a `GEN#` row the review role can touch are `draft` and `reviewed_at`. A test
+  holds the intersection to exactly `{PK, SK, draft, reviewed_at}`.
+- **`rev_changed` is computed by the server** (finding 2). It holds counts, indices and fixed
+  names: for 5a the entries edited (with field names), added, removed and confirmed; for 5b
+  whether the advice changed and line counts; for a document the lines added and removed and the
+  headings they fall under. Nothing in the request is copied into it. A last check before the
+  write (`review_record.check_clean`) refuses any item that holds a string outside a fixed
+  vocabulary (`review_record_invalid`).
+
+### 4. Which action is recorded
+
+The server decides, from hashes:
+
+- `accepted_unchanged`: the final content equals the generated content.
+- `edited`: it does not.
+- `rejected`: no final content; `rev_final_sha256` is null.
+
+`rev_generated_sha256` is the hash of what was put in front of the clinician. For a step unit
+that is the unit as the pipeline produced it. For a document it is the document as rendered at
+that moment, which after a step edit is the re-rendered text.
+
+**PART C** is released without its draft banner, so its two hashes always differ. Its action is
+therefore decided on the text below the banner (finding 5). `rev_changed` records
+`banner_removed`.
+
+### 5. Order, and the flip
+
+- A document can be decided only when both step units have a current decision that is not a
+  rejection (`unit_order` otherwise). All three documents contain the medicines and the advice.
+- A unit can be decided again, at the next `seq`, until the generation is finalised.
+- **The flip.** The transaction that records the last document decision, with all three
+  documents decided and at least one not rejected, also sets `draft = false` and `reviewed_at`
+  on the `GEN#` row. It is conditioned on `draft = true`, so it happens once.
+- If all three documents are rejected the row stays `draft`.
+- A rejected document is never released.
+- **After the flip everything is locked** (`finalised`). A correction after the flip needs a new
+  generation (correction G). PR 2 shows one sentence saying so before the last confirmation; its
+  wording is the CSO's to approve.
+- **Nothing is released before the flip**, not even a document already decided. The view's
+  `can_release` is the gate's answer for each document. A per-document release would let a copy
+  leave before a later 5a edit changed that document.
+
+### 6. A changed document resets (HAZ-04 control 5)
+
+A decision is bound to a hash. It is current only while that hash is still the hash of the
+content. An edit to 5a or 5b re-renders PART A, B and C by code. Every document whose text
+changed loses its decision and its final text, and must be decided again. A document whose text
+did not change keeps its decision.
+
+### 7. Hand edits, and where the re-render runs
+
+- **5a.** The clinician sends the final list: each generated entry kept (confirmed or with new
+  values), left out (removed), plus any added entry, and the discharge status. An entry the
+  clinician confirmed, edited or added is rendered without a mark. The stored state keeps what
+  the model wrote and what the clinician did.
+- **5b.** The clinician edits the advice. **The pinned seek-help line is not editable and is
+  always rendered**, in A and B under its label and in C.
+- **Documents.** Free text, one document at a time.
+- **The re-render** runs in the review function, in `src/generate/review_render.py`. That file
+  is outside the `pipeline` package, so `pipeline_version` does not move. It calls
+  `assemble.assemble_clinical` (8a) and `render.assemble_part_c` unchanged.
+- **About ten lines of 8b are repeated there**: the PART C marking and banner. 8b cannot be
+  called, because it needs the notes for the safety-net gate.
+- **Byte for byte, or fail closed** (correction F). On every request the function re-renders the
+  unedited units and requires the released documents back, by text and by hash. If they differ,
+  the request is refused with `rerender_mismatch`. One known cause: `ResultsTable`'s units are
+  scrubbed (`orchestrate.scrub` clears a quote over 200 characters and replaces a malformed line
+  ID), and 8a prints citation quotes and line IDs in the contradictions block. Step 3 already
+  clears an over-long quote, so this should not arise on a real run; tests show the gate closes
+  when it does.
+- **What the clinician sees then:** no review screen for that generation, no copy and no
+  download. The drafts cannot be released. PR 2 shows a fixed message saying so and to start
+  again or write the summary by hand; its wording is the CSO's to approve.
+- **Edited text lives in `ResultsTable`**, on the generation's own `RES#` item, in two
+  attributes (`review_json`, `review_rev`), under the worker's existing 24-hour `ttl`.
+
+### 8. The safety-net gate does not run on an edited 5b (HAZ-01, HAZ-03)
+
+The runtime gate compares the advice with the notes. The review function has no notes, so the
+gate cannot run on a clinician's edit. This is accepted (finding 4): an edited 5b is the
+clinician's own advice, and ADR-009 (c) says the responsible clinician decides what advice a
+patient is given.
+
+What still runs, in code: PART A's advice field must be readable (`advice_not_readable`
+otherwise), and PART C must carry the pinned line. So the control for HAZ-03 (a fixed line, never
+improvised) holds after an edit. The control for HAZ-01 (no advice the notes do not support)
+does not apply to an edit: after an edit the advice is the clinician's, not the model's.
+
+### 9. Marks
+
+- **5a cannot be accepted while an entry is marked** ("notes disagree", "inferred", "source not
+  verified"). Each marked entry is confirmed, changed or removed (`marks_unresolved` otherwise).
+- **PART C cannot be final with a note to the clinician in it.** The rule is the class, not a
+  list: PART C's final text may contain no square bracket (`clinician_note_in_part_c`). In the
+  pipeline a square bracket is the mark of a note addressed to the reviewing clinician
+  (`render.py`). The draft banner is one of them.
+- PART A and B are not blocked by a remaining mark. The identifiers line and the sign-off
+  placeholder are in every A and B and are completed in the patient record.
+
+### 10. Expiry (correction B)
+
+- The `RES#` item is read with its `ttl`. Missing, not an integer or past: refused with 410, on
+  GET and POST. Unlike the status endpoint, a row with no `ttl` is refused.
+- Every `ResultsTable` update is conditioned on `attribute_exists(PK) AND ttl > now`.
+  `UpdateItem` creates an item when the key does not exist; without the condition a write to a
+  deleted row would leave edited clinical text with no `ttl`, kept indefinitely.
+- **A consequence, stated plainly.** AWS counts an attribute named in a `ConditionExpression` as
+  accessed by the request, so `ttl` has to be on the review role's `ResultsTable` whitelist.
+  IAM therefore does not stop this role changing `ttl`. The code never sets it, and a test
+  checks every update. The other option was to check `ttl` in code only and keep it off the
+  whitelist; the condition was ruled in. Whether the condition key behaves as documented is a
+  W11 check on a deployed stack.
+
+### 11. What IAM enforces, and what it does not (correction C)
+
+IAM enforces: the review role has no `PutItem`, `DeleteItem`, `Query` or `Scan`; it can name
+only the attributes on its two whitelists; it cannot ask a write to return an item.
+
+IAM does not enforce, and code does:
+
+- **The owner.** A Lambda role cannot be tied to the caller. Every key is built from the JWT
+  `sub` (`PK = USER#<sub>`); another user's generation is not found (404, the status endpoint's
+  body).
+- **Write-once `REV#`** and **the single flip**: condition expressions in `review_app.py`.
+- **Which item.** IAM has no condition on the sort key. The `rev_` names are what limits the
+  role on a `GEN#` row.
+
+IAM still lets two other roles write or replace audit items: the dispatcher (`PutItem`,
+unconditioned) and, until W11, the worker's legacy `PutItem`, whose whitelist includes `draft`
+and `reviewed_at`. So "`draft` is flipped by the review function only" holds for code, not for
+IAM. The WORM ledger is the detection control: the stream carries the old and new image of every
+change. Those two roles are not changed here.
+
+### 12. Retention of `REV#` items (correction H; ADR-007)
+
+ADR-009 (c) says ADR-007's lifecycle must cover `REV#` items. It applies as it does to `GEN#`
+rows, with nothing added and nothing left out:
+
+- A `REV#` item holds no clinical content and no patient data. It holds the reviewer's `sub`,
+  twice: in `rev_reviewer_sub` and in the partition key.
+- **Attribution phase:** the full item is kept for the period the deploying organisation sets
+  (default 8 years), like the `GEN#` row it belongs to. It is never deleted or changed by the
+  write path, and has no `ttl`.
+- **Integrity phase:** the `sub` is removed or forward-hashed in both places, by the same
+  separate, authorised lifecycle operation, and the item is kept for the life of the system.
+  What remains is that a unit was accepted, edited or rejected, when, and the two hashes.
+- The lifecycle operation is not built, for `GEN#` or for `REV#` (ADR-007, "Built later"). A
+  partition key cannot be updated in place, so that operation re-keys the items; that was
+  already true of `GEN#`.
+
+Why the same and not shorter: a `REV#` item without its `GEN#` row cannot be read, and the
+review record is the evidence HAZ-04's control rests on. Why not longer: it is worker-monitoring
+data, more so than the `GEN#` row, because it records what a named clinician did with each
+unit. ADR-007's constraint applies with more force: collected for clinical safety, not to be
+used for performance management without a compatibility assessment (finding 8; the W11 DPIA
+list).
+
+### 13. HAZ-15
+
+- **Idempotency-Key (built here).** A key is bound to the notes it was first used with. A replay
+  whose notes hash differs from the receipt's answers 409 `idempotency_key_reused`, returns no
+  job id and starts nothing. This replaces ADR-005's "the body is not compared" (a dated note
+  there).
+- **Patient label (PR 2).** Typed by the clinician, kept in browser memory only, shown on every
+  document and in the session list. It is never sent, so it reaches no model, trace, audit item
+  or log.
+- **Notes-hash check (PR 2).** The browser hashes the notes it holds and refuses to show a
+  generation whose `input_sha256` differs. It hashes exactly what the dispatcher hashes: the
+  notes after Python's `str.strip()`, which is not JavaScript's `trim()` (correction E).
+- **Stale flag (PR 2).** At 60 minutes the screen shows the generation's age and label. A second
+  flag shows when a newer generation exists in the same browser.
+
+### 14. Download gating
+
+The gate closes the paths the app provides. PR 2 renders copy and download controls only where
+`can_release` is true. Selecting text is not blocked: HAZ-04 counts manual copy-across as
+friction, and blocking it would push a clinician to click through. The residual: selection, a
+screenshot and the browser's developer tools still work before review.
+
+### The four §7.4 hazards
+
+| §7.4 hazard | Analysis | Design response |
+|---|---|---|
+| 1. Click-through attestation | A confirm button becomes a reflex. Five confirmations per generation make that more likely, not less. | The step units are attested where they sit in PART A, so there are three documents and no extra screens. 5a cannot be accepted while an entry is marked: each mark needs its own act. PART C cannot be accepted with a note to the clinician in it. Text selection is left open so that the gate is not the only way to the text. **Residual:** an unmarked generation can still be accepted with five clicks. |
+| 2. False assurance from the record | `reviewed_at` proves a click. | The record says what was done, by hash: `accepted_unchanged` and `edited` are decided by the server, never claimed by the client, and `rev_changed` says which entries and which sections. A reader can tell an acknowledgement from an edit. **Residual:** `accepted_unchanged` on a correct draft and on an unread draft look the same. |
+| 3. Fatigue across tabs | Fifteen discharges, five units each. | Inline blocks. One list edit confirms every marked entry. The order rule means a late medicine correction re-renders the documents by code, not by retyping it three times. **Residual:** not measured; the January clinician study is where it would be. |
+| 4. Downstream trust | A document marked "reviewed" is read less carefully. | No released text carries a review mark. PART C loses its draft banner and gains nothing in its place. The review status is shown to the reviewing clinician on screen only. A test holds the released text free of the word. |
+
+Their hazard-log entries are the CSO's, at W11. The hazard log is not edited here.
+
+### Not decided, or not built
+
+- **Regenerate 5a** is not built before 13 Dec. A rejected 5a is corrected by hand, or the
+  generation is abandoned. ADR-009 (c) writes the regeneration path as "8a → 7 → 8b";
+  `orchestrate.py` says 5a → 8a → 8b, reusing step 7. **That discrepancy is open.** It is
+  corrected when regeneration is built.
+- **Trace attempt padding** (`#A10` sorts before `#A2`) matters only once regeneration writes a
+  second attempt. Carried.
+- **A partial job state** and regeneration outside the gate (ADR-009 question 5 and (f)):
+  revisited, kept out. The run stays fail-closed; the gate has no surface that shows a partial
+  generation as partial.
+- **Items 11 and 12** (the "notes disagree" note where no discharge medicines are documented,
+  and the wording of "source not verified") are PR 3. They change the pipeline.
+
+## Consequences
+
+- **Change control.** The gate bears on HAZ-04 and the hazards in §4.4, HAZ-15, HAZ-01 and
+  HAZ-03 (decision 8), HAZ-06 and HAZ-09 (a clinician clears a mark), HAZ-11 (a new writer to the
+  audit table), HAZ-12 (the translation header stays in PART C), HAZ-17 (PART C is corrected by
+  hand), HAZ-19 (expiry is enforced on the review routes) and HAZ-24 (decision 7).
+- **`pipeline_version` does not change** in PR 1 or PR 2. PR 3 changes it.
+- **Owed at W11, not edited now:** the DPIA (R-08; §3.3 for `REV#` and for edited text held 24
+  hours; the worker-monitoring section for what `REV#` records about a clinician), the privacy
+  notice, the model card (§8, §9) and the README.
+- **To check on a deployed stack at W11, on the author's yes:** the attribute whitelist on an
+  `Update` inside a transaction; `ttl` in a condition (decision 10); a `REV#` item reaching the
+  ledger; POST through CloudFront; a cross-user 404 arriving as JSON, given the distribution's
+  404 rewrite.
+- **The January clinician study** is not ruled out: the review screen renders from one JSON
+  view. Nothing is built for it.
+
+## Considered and rejected
+
+- **One write-once item per unit** (ADR-009 (c)'s key), with documents decided only after the
+  step units are locked. A medicine error found while reading PART C could then not be corrected:
+  the earlier acceptance would stand in the ledger.
+- **A `changed` summary sent by the client.** A path for clinical text into a hash-only table.
+- **`PutItem` for the review role.** It replaces a whole item.
+- **Re-rendering in the browser.** A second copy of the clinical rendering rules, in another
+  language.
+- **Refactoring 8b so its PART C half could be called.** It moves `pipeline_version` for no
+  change in behaviour. It can ride with PR 3.
+- **Releasing each document as it is decided.** See decision 5.
+- **A patient label stored with the result.** It would catch a reload and another device, at
+  the cost of an identifier at rest. The label stays in the browser.
+- **Blocking text selection before review.** See decision 14.

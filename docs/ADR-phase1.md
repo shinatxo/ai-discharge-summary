@@ -491,6 +491,12 @@ the audit trail); NO PITR (transient by design); 24 h TTL.
   dispatcher records the input hash on the IDEM# row for forensics but does
   not enforce equality, in line with the Stripe idempotency-key contract.
 
+> **Note, 4 Dec 2026 (W10; HAZ-15; `feat/agentic-pipeline` only, live from the W11 cut-over).**
+> The bullet above is replaced on the branch. A key is bound to the notes it was first used
+> with: a replay whose notes hash differs from the receipt's is refused with 409
+> `idempotency_key_reused`, returns no job id and starts nothing. Decided by Shina (author/CSO),
+> 4 Dec 2026; `docs/adr/ADR-013-review-gate.md`, decision 13.
+
 ### Status state machine
 
 ```
@@ -1602,6 +1608,16 @@ purpose says — not a qualification argument.
   changed), reviewer `sub`, time. Write-once, no TTL, so it inherits the ledger — the W1 attribute
   whitelist and ADR-007's lifecycle must cover `REV#` items when W10 builds them.
 
+> **Note, 4 Dec 2026 (W10).** As built, the key is `REV#<generation_id>#<unit>#<seq>`, with a
+> two-digit `seq`: one item per decision, each written once. A single write-once item per unit
+> could not be reviewed again after a reset. The attributes are named `rev_*`
+> (`rev_action`, `rev_generated_sha256`, `rev_final_sha256`, `rev_changed`, `rev_reviewer_sub`,
+> `rev_at` and four more), so that the review role's whitelist shares no name with a `GEN#` row
+> beyond `draft` and `reviewed_at`. Decided by Shina (author/CSO), 4 Dec 2026:
+> `docs/adr/ADR-013-review-gate.md`, decisions 3 and 12 (ADR-007's lifecycle). The regeneration
+> path below ("8a → 7 → 8b") differs from `orchestrate.py`'s comment (5a → 8a → 8b, reusing
+> step 7); regeneration is not built, and ADR-013 records that discrepancy as open.
+
 **When a step is rejected:**
 - **What regeneration and hand edits need, and where it lives.** Re-running 5a needs the notes and
   the outputs of steps 3, 3b, 4, 5b and 6; hand-edit propagation needs the structured units and the
@@ -1940,7 +1956,7 @@ control, which the author approves after the deploys.
 | `WS3-DPIA.md` R-04 still reads 12 (proposes 8); HAZ-11 is now 2 | DPIA | **Closed — DPIA v2.6, 28 Sep 2026**: R-04 = 2×4 = 8 |
 | CI hygiene: actions on Node 20 (forced to 24); `ubuntu-latest` → Ubuntu 26 from 19 Oct 2026 | `.github/workflows/ci-cd.yml` | **Scheduled W2** — bump `checkout`, `setup-python`, `configure-aws-credentials`; pin `ubuntu-24.04`. Only via a PR that changes the workflow alone. **Closed 28 Sep 2026** — PR #1, `0faeb69`: checkout v7, setup-python v7, configure-aws-credentials v6 (all `node24`), `ubuntu-24.04`; test and deploy green; live parameters identical, template differs only in the five `S3Key`s |
 | Worker loses `PutItem` on the audit table | `infra/template.yaml`, `src/generate/app.py` | **Scheduled W11** — the legacy direct-invoke path goes with the agentic worker |
-| `REV#` attribute whitelist | W10 review-function role | **Scheduled W10** — attributes listed in (c) of this ADR |
+| `REV#` attribute whitelist | W10 review-function role | **Scheduled W10** — attributes listed in (c) of this ADR. **Built 4 Dec 2026 on `task/w10-review-api`** (`ReviewFunctionRole` in `infra/template.yaml`; `UpdateItem` only, the names in ADR-013 decision 3); not deployed: live at the W11 cut-over |
 | OIDC `sub` changes when the deploy job gains a GitHub `environment:` | `infra/cicd-oidc-role.yaml` | **Scheduled W7** — same change as the CSO release gate |
 | Branch protection on `main` | GitHub | **Scheduled W7** — with the CSO release gate |
 | Live parameters invisible to the repo | CI | **Closed — `ModelId`, `PromptCaching`, `LedgerRetentionDays` pinned**; the rest match their template defaults |

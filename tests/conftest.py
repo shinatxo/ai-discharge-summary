@@ -138,20 +138,25 @@ class FakeDynamoDB:
 
     def transact_write_items(self, *, TransactItems):
         # Simulate atomicity: validate each ConditionExpression on a snapshot
-        # before applying any item.
+        # before applying any item. Put and Update operations (W10: the review
+        # function writes with Update only); one cancellation reason per operation,
+        # in order, as DynamoDB returns them.
         self.transact_calls.append(TransactItems)
         cancellation = []
         for op in TransactItems:
-            if "Put" not in op:
-                continue
-            put = op["Put"]
-            cond = put.get("ConditionExpression")
-            pk, sk = self._key_of(put["Item"])
-            key = (put["TableName"], pk, sk)
-            if cond == "attribute_not_exists(PK) AND attribute_not_exists(SK)" and key in self.items:
-                cancellation.append("ConditionalCheckFailed")
+            if "Put" in op:
+                put = op["Put"]
+                cond = put.get("ConditionExpression")
+                pk, sk = self._key_of(put["Item"])
+                key = (put["TableName"], pk, sk)
+                if cond == "attribute_not_exists(PK) AND attribute_not_exists(SK)" and key in self.items:
+                    cancellation.append("ConditionalCheckFailed")
+                else:
+                    cancellation.append("None")
+            elif "Update" in op:
+                cancellation.append("None" if self._condition_holds(op["Update"]) else "ConditionalCheckFailed")
             else:
-                cancellation.append("None")
+                raise AssertionError(f"FakeDynamoDB: unsupported transaction operation {sorted(op)!r}")
         if any(reason == "ConditionalCheckFailed" for reason in cancellation):
             err = ClientError(
                 error_response={
@@ -163,12 +168,51 @@ class FakeDynamoDB:
             )
             raise err
         for op in TransactItems:
-            if "Put" not in op:
-                continue
-            put = op["Put"]
-            pk, sk = self._key_of(put["Item"])
-            self.items[(put["TableName"], pk, sk)] = dict(put["Item"])
+            if "Put" in op:
+                put = op["Put"]
+                pk, sk = self._key_of(put["Item"])
+                self.items[(put["TableName"], pk, sk)] = dict(put["Item"])
+            else:
+                upd = op["Update"]
+                pk, sk = self._key_of(upd["Key"])
+                # UpdateItem is an upsert: with no condition to stop it, it CREATES the item.
+                item = self.items.setdefault((upd["TableName"], pk, sk), dict(upd["Key"]))
+                self._apply_set(item, upd["UpdateExpression"], upd.get("ExpressionAttributeValues") or {},
+                                upd.get("ExpressionAttributeNames") or {})
         return {}
+
+    def _condition_holds(self, upd) -> bool:
+        """A strict evaluator for a transaction Update's ConditionExpression: terms joined
+        by AND, each one attribute_exists(x), attribute_not_exists(x), `x = :v` or
+        `x > :v` (numbers). Anything else is an error, never ignored."""
+        expr = upd.get("ConditionExpression")
+        if expr is None:
+            return True
+        names = upd.get("ExpressionAttributeNames") or {}
+        values = upd.get("ExpressionAttributeValues") or {}
+        pk, sk = self._key_of(upd["Key"])
+        item = self.items.get((upd["TableName"], pk, sk))
+        for term in (t.strip() for t in expr.split(" AND ")):
+            m = re.fullmatch(r"attribute_(not_)?exists\(([#\w]+)\)", term)
+            if m:
+                name = names.get(m.group(2), m.group(2))
+                present = item is not None and name in item
+                if present == bool(m.group(1)):
+                    return False
+                continue
+            m = re.fullmatch(r"([#\w]+) (=|>) (:\w+)", term)
+            if not m:
+                raise AssertionError(f"FakeDynamoDB: unsupported condition term {term!r}")
+            have = (item or {}).get(names.get(m.group(1), m.group(1)))
+            want = values[m.group(3)]
+            if have is None:
+                return False
+            if m.group(2) == "=":
+                if have != want:
+                    return False
+            elif "N" not in have or "N" not in want or not float(have["N"]) > float(want["N"]):
+                return False
+        return True
 
     # --- helpers ------------------------------------------------------------
     def _apply_set(self, item, expr, values, names):
@@ -237,7 +281,7 @@ def _load_lambda_module(src_dir: Path, env: dict, monkeypatch,
                          fake_ddb: FakeDynamoDB | None = None,
                          fake_lambda: FakeLambda | None = None,
                          fake_bedrock: Any | None = None,
-                         module_name: str = "app"):
+                         module_name: str = "app", dynamodb_only: bool = False):
     """Import (or reload) a Lambda's app.py with the given env + boto3 stubs.
 
     Each test gets a FRESH module to avoid cross-test state on the boto3
@@ -252,6 +296,8 @@ def _load_lambda_module(src_dir: Path, env: dict, monkeypatch,
     def fake_client(name, region_name=None, **kwargs):
         if name == "dynamodb":
             return fake_ddb
+        if dynamodb_only:      # the review function: any other client is a test failure
+            raise AssertionError(f"unexpected boto3.client({name!r}) in test")
         if name == "lambda":
             return fake_lambda
         if name == "bedrock-runtime":
@@ -364,6 +410,24 @@ def load_worker(monkeypatch, fake_ddb):
             }
         return _load_lambda_module(SRC_DIRS["generate"], env, monkeypatch,
                                     fake_ddb=fake_ddb, fake_bedrock=fake_bedrock)
+    return _load
+
+
+@pytest.fixture
+def load_review(monkeypatch, fake_ddb):
+    """Loads generate/review_app.py (W10). The only AWS client it may create is DynamoDB."""
+    def _load(extra_env=None):
+        env = {
+            "AUDIT_TABLE_NAME":   "discharge-audit-audit",
+            "RESULTS_TABLE_NAME": "discharge-audit-results",
+        }
+        if extra_env:
+            env.update(extra_env)
+        sys.path = [p for p in sys.path if not p.endswith("dispatcher")
+                                       and not p.endswith("status")
+                                       and not p.endswith("generate")]
+        return _load_lambda_module(SRC_DIRS["generate"], env, monkeypatch, fake_ddb=fake_ddb,
+                                    module_name="review_app", dynamodb_only=True)
     return _load
 
 

@@ -118,7 +118,7 @@ def _sec(i, part, heading, text, ids=(), unverified=()):
             "text": text, "unverified_fact_ids": list(unverified)}
 
 
-def composition(*, unverified_treatment=False) -> dict:
+def composition(*, unverified_treatment=False, held=False) -> dict:
     a = [("presenting_complaint", "Cough and fever.", ["presenting_complaint.0"]),
          ("diagnosis", "Primary: right lower lobe pneumonia.", ["diagnosis_primary.0"]),
          ("key_investigations", "CXR showed right lower lobe consolidation.", ["key_investigations.0"]),
@@ -137,7 +137,16 @@ def composition(*, unverified_treatment=False) -> dict:
     secs += [_sec(len(a) + i, "part_b", h, t, ids) for i, (h, t, ids) in enumerate(b)]
     if unverified_treatment:
         secs[3]["unverified_fact_ids"] = ["treatment.0"]
-    return {"sections": secs, "held_back": [], "checks": [], "counts": {}, "age_group": "adult"}
+    checks, held_back = [], []
+    if held:
+        # 8a prints the "Held back" pointer where a section is missing and step 6 says it
+        # was held: PART A's treatment, and PART B's GP actions (which also shows the box in B).
+        secs = [s for s in secs if (s["part"], s["heading"]) not in
+                (("part_a", "treatment"), ("part_b", "gp_actions"))]
+        checks = [{"check": "section_held_back", "part": "part_a", "heading": "treatment"},
+                  {"check": "section_held_back", "part": "part_b", "heading": "gp_actions"}]
+        held_back = [{"fact_id": "gp_actions.0", "field": "gp_actions"}]
+    return {"sections": secs, "held_back": held_back, "checks": checks, "counts": {}, "age_group": "adult"}
 
 
 def patient_version() -> dict:
@@ -154,6 +163,8 @@ def patient_version() -> dict:
 
 RESUS = {"route": "absent", "forced": "no", "status": "not_documented", "changed": "not_documented",
          "cited_lines": [], "rendered": "RESUSCITATION STATUS\nNot documented."}
+RESUS_DOCUMENTED = dict(RESUS, route="documented", status="for_resuscitation",
+                        rendered="RESUSCITATION STATUS\nFor resuscitation (documented).")
 
 
 class TraceList:
@@ -166,7 +177,8 @@ class TraceList:
 
 
 def released(*, contradiction=None, advice=False, unverified_treatment=False, status="listed",
-             recon=None, language=False, generated_on="2026-12-04"):
+             recon=None, language=False, held=False, resus_documented=False,
+             generated_on="2026-12-04"):
     """Run the orchestrator on the invented generation. Returns (outcome, notes, trace)."""
     lines = dict(LINES)
     if advice:
@@ -180,9 +192,9 @@ def released(*, contradiction=None, advice=False, unverified_treatment=False, st
         "validate_facts": {"facts": f},
         "retrieve_evidence": {"language": [{"line": "L008"}] if language else [],
                               "medication": [{"line": "L004"}, {"line": "L005"}]},
-        "route_resus": dict(RESUS),
+        "route_resus": dict(RESUS_DOCUMENTED if resus_documented else RESUS),
         "reconcile_medications": recon if recon is not None else reconciliation(status),
-        "compose_clinical": composition(unverified_treatment=unverified_treatment),
+        "compose_clinical": composition(unverified_treatment=unverified_treatment, held=held),
         "compose_patient": patient_version(),
     }
 

@@ -128,3 +128,40 @@ def test_unit_hashes_are_canonical_and_change_with_any_value():
         other = copy.deepcopy(content)
         other["entries"][0][field] = "changed"
         assert RR.sha256_json(other) != RR.sha256_json(content), field
+
+
+def test_a_block_is_located_whatever_space_ends_its_lines_and_required_as_the_document_shows_it():
+    doc = ["Title", "Your medicines ", "  - Drug A", "", "tail"]
+    assert RR.locate(doc, ["Your medicines", "- Drug A"]) == ["Your medicines ", "  - Drug A"]
+    assert RR.locate(doc, ["Your medicines", "- Drug B"]) is None
+    assert RR.has_lines(doc, ["Your medicines ", "  - Drug A"]) and not RR.has_lines(doc, ["Your medicines", "- Drug A"])
+
+
+def test_a_block_code_should_have_rendered_and_did_not_closes_the_render(monkeypatch):
+    """Fail closed: a block that cannot be found is never just left unprotected."""
+    i, step7, _ = inputs()
+    real = RR.locate
+    expected = sum(len(blocks) for blocks in RR.render(i, step7)["required"].values())
+    assert expected == 11                       # this generation: 4 in A, 4 in B, 3 in C
+    for nth in range(expected):                 # whichever one is not found
+        calls = []
+
+        def locate(doc_lines, block_lines, nth=nth, calls=calls):
+            calls.append(1)
+            return None if len(calls) == nth + 1 else real(doc_lines, block_lines)
+        monkeypatch.setattr(RR, "locate", locate)
+        assert code(RR.render, i, step7) == "block_not_found", nth
+
+
+def test_the_status_table_every_status_against_every_kind_of_list():
+    def content(status, tags):
+        return {"discharge_status": status, "entries": [{"tag": t, "marks": []} for t in tags]}
+    lists = {"none": [], "not_active": ["stopped", "withheld"], "active": ["stopped", "new"]}
+    refused = {("none_required", "active"), ("not_documented", "active"), ("listed", "none")}
+    for status in AS.MED_STATUSES:
+        for kind, tags in lists.items():
+            conflict = RR.status_conflict(content(status, tags))
+            assert (conflict is not None) is ((status, kind) in refused), (status, kind)
+    assert RR.status_conflict(content("listed", [])) == {"reason": "listed_without_entries", "entries": []}
+    assert RR.status_conflict(content("none_required", ["stopped", "new"])) == {
+        "reason": "active_entry_under_no_list", "entries": [1]}

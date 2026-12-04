@@ -66,11 +66,23 @@ _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLI
 # A discharge status that says there are no discharge medicines to list. It cannot stand
 # beside an active entry (5a's own rule: reconcile.py, drugs_where_none_documented).
 STATUS_WITHOUT_ACTIVE = ("none_required", "not_documented")
+# ... and the one status that says there IS a list: it cannot stand over no entry at all.
+STATUS_NEEDS_ENTRY = "listed"
+REASON_ACTIVE, REASON_EMPTY = "active_entry_under_no_list", "listed_without_entries"
 
-# Fixed safety blocks a whole-document edit may not remove or alter (CSO, 4 Dec 2026;
-# Codex round 1, finding 3). Names are fixed words, safe in a refusal.
+# Blocks a whole-document edit may not remove or alter (CSO, 4 Dec 2026; Codex round 1,
+# finding 3, and the ruling on its list). ONE CLASS: text that code renders from an
+# attested step unit or straight from the notes' structured facts, and the fixed lines
+# that are completed in the patient record, not here. Names are fixed words, safe in a
+# refusal. Not in the class: the "(source not verified — check the notes)" marks and
+# "Not documented" in prose and header fields, which the review exists to resolve.
 BLOCK_PINNED, BLOCK_TRANSLATION = "pinned_line", "translation_header"
 BLOCK_CONFLICTS, BLOCK_RESUS = "contradictions", "resuscitation_status"
+BLOCK_MEDS, BLOCK_SAFETY_NET, BLOCK_LANGUAGE = "medications", "safety_net", "language_line"
+BLOCK_HELD, BLOCK_IDENTIFIERS = "held_back", "identifiers_line"
+BLOCK_RE, BLOCK_SIGN_OFF = "re_line", "sign_off"
+BLOCK_NAMES = (BLOCK_IDENTIFIERS, BLOCK_RE, BLOCK_LANGUAGE, BLOCK_TRANSLATION, BLOCK_CONFLICTS,
+               BLOCK_RESUS, BLOCK_HELD, BLOCK_MEDS, BLOCK_PINNED, BLOCK_SAFETY_NET, BLOCK_SIGN_OFF)
 
 # Section keys a `changed` summary may name (fixed words; never text).
 SECTION_HEADER, SECTION_CONFLICTS = "header", "contradictions"
@@ -138,23 +150,35 @@ def unresolved(content: dict) -> list[int]:
     return [i for i, e in enumerate(content["entries"]) if e["marks"]]
 
 
-def status_conflicts(content: dict) -> list[int]:
-    """Indices of the entries a discharge status contradicts. The class: the status says
-    there is nothing to list (none_required, not_documented) and an entry is active (any
-    tag but stopped / withheld). PART C would say "no medicines are needed" and print a
-    medicine under it. `listed` and `referenced_not_listed` contradict no entry."""
-    if content["discharge_status"] not in STATUS_WITHOUT_ACTIVE:
-        return []
-    return [i for i, e in enumerate(content["entries"]) if e["tag"] not in NOT_ACTIVE]
+def status_conflict(content: dict) -> dict | None:
+    """How a discharge status contradicts its list, or None. The class is every status
+    against every kind of list (CSO, 4 Dec 2026):
+      none_required / not_documented  say there is nothing to list: refused beside an
+                                      ACTIVE entry (any tag but stopped / withheld) —
+                                      PART C would say "no medicines are needed" and print
+                                      a medicine under it;
+      listed                          says there is a list: refused over NO entry — an
+                                      empty list under "listed" is ambiguous, and the
+                                      clinician chooses none_required or not_documented;
+      referenced_not_listed           contradicts nothing: a pointer to a separate list
+                                      can stand beside entries, or beside none."""
+    status, entries = content["discharge_status"], content["entries"]
+    if status in STATUS_WITHOUT_ACTIVE:
+        active = [i for i, e in enumerate(entries) if e["tag"] not in NOT_ACTIVE]
+        return {"reason": REASON_ACTIVE, "entries": active} if active else None
+    if status == STATUS_NEEDS_ENTRY and not entries:
+        return {"reason": REASON_EMPTY, "entries": []}
+    return None
 
 
 def check_5a(content: dict) -> None:
     """The two things 5a's final content may never hold, however it was reached (accept or
-    edit): an entry still marked, and a status that contradicts an entry."""
+    edit): an entry still marked, and a status that contradicts its list."""
     if unresolved(content):
         raise ReviewError("marks_unresolved", {"entries": unresolved(content)})
-    if status_conflicts(content):
-        raise ReviewError("status_contradicts_entries", {"entries": status_conflicts(content)})
+    conflict = status_conflict(content)
+    if conflict:
+        raise ReviewError("status_contradicts_entries", conflict)
 
 
 def _field_error(index: int, field: str) -> ReviewError:
@@ -316,6 +340,18 @@ def inputs_from(units: dict, templates: dict, generated_on: str) -> tuple[dict, 
         raise ReviewError("render_failed") from None
 
 
+def locate(doc_lines: list[str], block_lines: list[str]) -> list[str] | None:
+    """The document's OWN lines where a block is rendered, or None. Matching ignores space
+    at the ends of a line (a step-7 box section may carry some); what is returned, and so
+    what a final text must keep, is exactly what the document shows."""
+    want = [line.strip() for line in block_lines]
+    n = len(want)
+    for i in range(len(doc_lines) - n + 1):
+        if [line.strip() for line in doc_lines[i:i + n]] == want:
+            return doc_lines[i:i + n]
+    return None
+
+
 def has_lines(doc_lines: list[str], block_lines: list[str]) -> bool:
     """True when the block is in the document verbatim: every line of it, whole, in order
     and next to each other. Text added to the end of one of its lines is not verbatim."""
@@ -355,8 +391,14 @@ def render(inputs: dict, step7: dict) -> dict:
         meds_block = [AS.label("medications")] + AS.meds_box_a(recon).split("\n")
         advice_lines = [AS.label("safety_net")] + sn["part_ab"].split("\n")
         conflicts = AS.conflict_block(AS.contradictions(inputs["facts"], inputs["flags"]))
-        header = RN.translation_header(inputs["language"], step7["audience"])
+        audience = step7["audience"]
+        header = RN.translation_header(inputs["language"], audience)
+        language = AS.language_line(inputs["language"])
         resus_box = inputs["resus"]["rendered"]
+        resus_in_b = clinical["resus_in_b"]["shown"]
+        meds_b = AS.label("medications") + "\n" + AS.meds_box_b(recon)
+        meds_c = RN.HEADINGS[audience]["medicines"] + "\n" + RN.medicines_box(recon)
+        advice_c = RN.HEADINGS[audience]["safety_net"] + "\n" + sn["part_c"]
     except StepError as exc:
         raise ReviewError("render_failed", {"step_code": exc.code}) from None
     except (KeyError, TypeError, AttributeError, ValueError):
@@ -370,17 +412,35 @@ def render(inputs: dict, step7: dict) -> dict:
     if sn["pinned_line"] not in (SN.ADULT_LINE, SN.PAEDIATRIC_LINE) or sn["pinned_line"] not in c_body:
         raise ReviewError("pinned_line_missing")
     a_lines = part_a.split("\n")
-    candidates = {
-        "part_a": [(BLOCK_RESUS, resus_box), (BLOCK_CONFLICTS, conflicts)],
-        "part_b": [(BLOCK_CONFLICTS, conflicts)],
-        "part_c": [(BLOCK_PINNED, sn["pinned_line"]), (BLOCK_TRANSLATION, header)],
+    doc_lines = {"part_a": a_lines, "part_b": part_b.split("\n"), "part_c": c_body.split("\n")}
+    # What each document renders from an attested step unit, from the notes' structured
+    # facts, or as a fixed line completed in the record. None = this generation does not
+    # render it (no language need, no conflict, the box not shown in B ...).
+    expected = {
+        "part_a": [(BLOCK_IDENTIFIERS, AS.IDENTIFIERS_LINE), (BLOCK_LANGUAGE, language),
+                   (BLOCK_CONFLICTS, conflicts), (BLOCK_RESUS, resus_box),
+                   (BLOCK_MEDS, "\n".join(meds_block)), (BLOCK_SAFETY_NET, "\n".join(advice_lines))],
+        "part_b": [(BLOCK_RE, AS.B_RE), (BLOCK_CONFLICTS, conflicts),
+                   (BLOCK_RESUS, resus_box if resus_in_b else None),
+                   (BLOCK_MEDS, meds_b), (BLOCK_SAFETY_NET, "\n".join(advice_lines)),
+                   (BLOCK_SIGN_OFF, "\n".join(AS.B_SIGN_OFF))],
+        "part_c": [(BLOCK_TRANSLATION, header), (BLOCK_MEDS, meds_c),
+                   (BLOCK_PINNED, sn["pinned_line"]), (BLOCK_SAFETY_NET, advice_c)],
     }
-    texts = {"part_a": part_a, "part_b": part_b, "part_c": c_body}
-    # "whenever the generated document had them": a block is required of a final text only
-    # if it is in the rendered one, as whole lines.
-    required = {doc: [{"block": name, "lines": text.split("\n")} for name, text in blocks
-                      if text and has_lines(texts[doc].split("\n"), text.split("\n"))]
-                for doc, blocks in candidates.items()}
+    required = {}
+    for doc, blocks in expected.items():
+        required[doc] = []
+        for name, text in blocks:
+            if text is None:
+                continue
+            lines = locate(doc_lines[doc], text.split("\n"))
+            if lines is None:          # code should have rendered it: fail closed, never unprotected
+                raise ReviewError("block_not_found")
+            required[doc].append({"block": name, "lines": lines})
+        # The pointer to the resuscitation box, wherever 8a printed it, with its heading.
+        for i, line in enumerate(doc_lines[doc]):
+            if line == AS.HELD_BACK_LINE and doc != "part_c":
+                required[doc].append({"block": BLOCK_HELD, "lines": doc_lines[doc][max(i - 1, 0):i + 1]})
     return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
             "warnings": warnings, "required": required,
             "blocks": {UNIT_5A: _block(a_lines, meds_block), UNIT_5B: _block(a_lines, advice_lines)}}
@@ -409,12 +469,15 @@ def final_document(doc: str, rendered: dict, text) -> str:
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
     lines and notes are addressed to the reviewing clinician, not the patient).
 
-    A whole-document edit may change the prose but not the fixed safety blocks the
-    rendered document carries (`rendered["required"]`): PART C's pinned seek-help line and
-    translation header, the contradictions block in PART A and B, PART A's RESUSCITATION
-    STATUS box. Each must still be there verbatim, as whole lines
-    (required_block_missing). A document that needs one of them changed is rejected and
-    written by hand."""
+    A whole-document edit may change the prose and the header fields, but not the blocks
+    in `rendered["required"]`: what code renders from an attested step unit (the medicines
+    box and the safety-net block in A, B and C — those change through 5a and 5b, which
+    re-render all three), what it renders from the notes' structured facts (the
+    contradictions block, the RESUSCITATION STATUS box and the line that points to it,
+    the LANGUAGE line and the translation header), and the fixed lines completed in the
+    patient record (the identifiers line, PART B's "Re:" line and sign-off). Each must
+    still be there verbatim, as whole lines (required_block_missing). A document that
+    needs one of them changed is rejected and written by hand."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:

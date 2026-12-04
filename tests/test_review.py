@@ -898,10 +898,9 @@ def _full_flow_with_edits(app):
     rows.append({"entry_id": None, "drug": F.SENTINEL_EDIT, "tag": "new", "dose": "40mg", "frequency": "OD"})
     _, v = post(app, v, U5A, "edit", {"discharge_status": "listed", "entries": rows})
     _, v = post(app, v, U5B, "edit", {"advice": f"Come back if worse. {F.SENTINEL_LABEL}"})
-    text = v["units"]["part_a"]["text"].replace(
-        "PATIENT IDENTIFIERS: not extracted — confirm from the patient record",
-        f"PATIENT IDENTIFIERS: {F.SENTINEL_LABEL}")
-    _, v = post(app, v, "part_a", "edit", {"text": text})
+    text = v["units"]["part_a"]["text"].replace("Cough and fever.", f"Cough and fever. {F.SENTINEL_LABEL}")
+    status, v = post(app, v, "part_a", "edit", {"text": text})
+    assert status == 201
     _, v = post(app, v, "part_b", "reject")
     status, v = post(app, v, "part_c", "accept")
     assert status == 201 and v["finalised"] is True
@@ -1376,55 +1375,101 @@ def test_an_unexpected_method_is_logged_as_other_never_as_sent(gate, fake_ddb, c
 # the banner is removed.
 
 def _all_blocks(gate):
-    app, _ = gate(contradiction=CONFLICT, language=True, advice=True)
+    """A generation that renders every block in the class, with both step units decided."""
+    app, _ = gate(contradiction=CONFLICT, language=True, advice=True, held=True, resus_documented=True)
     return app, through_steps(app)
 
 
-def _block_text(v, doc, block):
-    text = v["units"][doc]["text"]
-    if block == "pinned_line":
-        return SN.ADULT_LINE
-    if block == "translation_header":
-        from pipeline import render as RN
-        return RN.TRANSLATION_HEADER["adult"]
-    if block == "contradictions":
-        start = text.index(AS.CONFLICT_HEAD)
-        return text[start:text.index("\n\n", start)]
-    return "RESUSCITATION STATUS\nNot documented."
+ALL_BLOCKS = {
+    "part_a": ["identifiers_line", "language_line", "contradictions", "resuscitation_status", "medications",
+               "safety_net", "held_back"],
+    "part_b": ["re_line", "contradictions", "resuscitation_status", "medications", "safety_net", "sign_off",
+               "held_back"],
+    "part_c": ["translation_header", "medications", "pinned_line", "safety_net"],
+}
+REQUIRED = [(doc, block) for doc, blocks in ALL_BLOCKS.items() for block in blocks]
 
 
-REQUIRED = [("part_c", "pinned_line"), ("part_c", "translation_header"), ("part_a", "contradictions"),
-            ("part_b", "contradictions"), ("part_a", "resuscitation_status")]
+def _block_lines(app, doc, block):
+    """The lines the gate requires for one block, read from the gate itself. What those
+    lines ARE is pinned separately, by test_each_required_block_is_the_text_code_rendered."""
+    st = app._load(F.USER, F.JOB, {})
+    return next(b["lines"] for b in st.render["required"][doc] if b["block"] == block)
 
 
 def test_the_view_names_the_blocks_each_document_must_keep(gate):
     app, v = _all_blocks(gate)
-    assert v["units"]["part_a"]["required_blocks"] == ["resuscitation_status", "contradictions"]
-    assert v["units"]["part_b"]["required_blocks"] == ["contradictions"]
-    assert v["units"]["part_c"]["required_blocks"] == ["pinned_line", "translation_header"]
+    assert {d: v["units"][d]["required_blocks"] for d in RR.DOCS} == ALL_BLOCKS
+    assert set(b for blocks in ALL_BLOCKS.values() for b in blocks) == set(RR.BLOCK_NAMES)
+
+
+def test_each_required_block_is_the_text_code_rendered(gate):
+    """Written out by hand for the invented generation, so the list is not only what the
+    code says it is. After both step units are decided: no mark is left on a medicine."""
+    from pipeline import render as RN
+    app, v = _all_blocks(gate)
+    meds_a = ["MEDICATIONS:", "- Amoxicillin 500mg TDS — NEW", "- Ramipril 2.5mg OD — DECREASED (was 5mg)",
+              "- Zyxoprine 10mg ON — CONTINUED", "- Paracetamol 1g QDS — CONTINUED"]
+    advice_ab = ["SAFETY NET:", '- "return to A&E if breathing gets worse" [L007]', "", SN.AB_PINNED_LABEL,
+                 SN.ADULT_LINE]
+    conflict = [AS.CONFLICT_HEAD, '- [L004] "ramipril 5mg OD" / [L005] "ramipril 2.5mg OD"']
+    resus = ["RESUSCITATION STATUS", "For resuscitation (documented)."]
+    expected = {
+        ("part_a", "identifiers_line"): ["PATIENT IDENTIFIERS: not extracted — confirm from the patient record"],
+        ("part_a", "language_line"): [AS.LANGUAGE_LINE.format(ids="L008")],
+        ("part_a", "contradictions"): conflict, ("part_b", "contradictions"): conflict,
+        ("part_a", "resuscitation_status"): resus, ("part_b", "resuscitation_status"): resus,
+        ("part_a", "medications"): meds_a,
+        ("part_b", "medications"): ["MEDICATIONS:", "- Amoxicillin 500mg TDS — NEW",
+                                    "- Ramipril 2.5mg OD — DECREASED (was 5mg)",
+                                    "Continued unchanged: 2 medicines — full list in the discharge summary."],
+        ("part_c", "medications"): ["Your medicines", "- Amoxicillin 500mg three times a day — new medicine",
+                                    "- Ramipril 2.5mg once a day — dose lowered (was 5mg)",
+                                    "- Zyxoprine 10mg at night — keep taking as before",
+                                    "- Paracetamol 1g four times a day — keep taking as before"],
+        ("part_a", "safety_net"): advice_ab, ("part_b", "safety_net"): advice_ab,
+        ("part_c", "safety_net"): ["Advice and getting help", "return to A&E if breathing gets worse", "",
+                                   SN.ADULT_LINE],
+        ("part_c", "pinned_line"): [SN.ADULT_LINE],
+        ("part_c", "translation_header"): [RN.TRANSLATION_HEADER["adult"]],
+        ("part_a", "held_back"): ["TREATMENT:", AS.HELD_BACK_LINE],
+        ("part_b", "held_back"): ["GP ACTIONS:", AS.HELD_BACK_LINE],
+        ("part_b", "re_line"): ["Re: patient identifiers not extracted — confirm from the patient record"],
+        ("part_b", "sign_off"): ["Yours sincerely,", "[Responsible clinician — name, grade, contact — to be completed]"],
+    }
+    assert set(expected) == set(REQUIRED)
+    for (doc, block), lines in expected.items():
+        assert _block_lines(app, doc, block) == lines, (doc, block)
+        assert "\n".join(lines) in v["units"][doc]["text"]
 
 
 def test_a_block_the_generated_document_does_not_have_is_not_required(gate, fake_ddb):
-    app, _ = gate()                              # no conflict, no language need
+    app, _ = gate()                              # no conflict, no language need, nothing held, no box in B
     v = through_steps(app)
-    assert [v["units"][d]["required_blocks"] for d in RR.DOCS] == [["resuscitation_status"], [], ["pinned_line"]]
+    assert {d: v["units"][d]["required_blocks"] for d in RR.DOCS} == {
+        "part_a": ["identifiers_line", "resuscitation_status", "medications", "safety_net"],
+        "part_b": ["re_line", "medications", "safety_net", "sign_off"],
+        "part_c": ["medications", "pinned_line", "safety_net"]}
     status, v = post(app, v, "part_c", "edit", {"text": v["units"]["part_c"]["text"].replace("1 week", "7 days")})
     assert status == 201                         # no translation header was there to keep
 
 
 @pytest.mark.parametrize("doc,block", REQUIRED)
-@pytest.mark.parametrize("damage", ["deleted", "a_word_changed", "text_added_to_its_last_line",
+@pytest.mark.parametrize("damage", ["deleted", "a_word_changed", "text_added_to_a_line",
                                     "text_added_before_its_first_line"])
 def test_a_document_edit_that_removes_or_alters_a_required_block_is_refused(gate, fake_ddb, doc, block, damage):
     app, v = _all_blocks(gate)
-    text, fixed = v["units"][doc]["text"], _block_text(v, doc, block)
+    text, lines = v["units"][doc]["text"], _block_lines(app, doc, block)
+    if (doc, block) == ("part_c", "safety_net"):
+        lines = lines[:2]            # its heading and the advice; its last line is the pinned line,
+    fixed = "\n".join(lines)        # which has its own name and is damaged in its own case
     assert text.count(fixed) == 1
     if damage == "deleted":
         edited = text.replace(fixed, "Removed by the editor.")
     elif damage == "a_word_changed":
         word = fixed.split()[-1]
         edited = text.replace(fixed, fixed[:fixed.rindex(word)] + "otherwise")
-    elif damage == "text_added_to_its_last_line":
+    elif damage == "text_added_to_a_line":
         edited = text.replace(fixed, fixed + " Unless told otherwise.")
     else:
         edited = text.replace(fixed, "Note: " + fixed)
@@ -1432,6 +1477,65 @@ def test_a_document_edit_that_removes_or_alters_a_required_block_is_refused(gate
     status, body = post(app, v, doc, "edit", {"text": edited})
     assert (status, body) == (422, {"ok": False, "error": "required_block_missing", "detail": {"block": block}})
     assert fake_ddb.items == before
+
+
+def test_nothing_can_be_typed_into_the_lines_that_are_completed_in_the_record(gate, fake_ddb):
+    """Plan decision j: the identifiers line and PART B's "Re:" line and sign-off are
+    completed in the patient record. Refusing an edit here also keeps a patient
+    identifier out of the text this system stores."""
+    app, _ = gate()
+    v = through_steps(app)
+    a, b = v["units"]["part_a"]["text"], v["units"]["part_b"]["text"]
+    typed = f"{F.SENTINEL_LABEL} Zyxa Quvalim 01-02-1950"
+    for doc, edited, block in (
+            ("part_a", a.replace("not extracted — confirm from the patient record", typed), "identifiers_line"),
+            ("part_b", b.replace("Re: patient identifiers not extracted — confirm from the patient record",
+                                 "Re: " + typed), "re_line"),
+            ("part_b", b.replace("[Responsible clinician — name, grade, contact — to be completed]",
+                                 "Dr Zyxa Quvalim, FY1, bleep 0000"), "sign_off")):
+        status, body = post(app, v, doc, "edit", {"text": edited})
+        assert (status, body["detail"]) == (422, {"block": block})
+    assert F.SENTINEL_LABEL not in json.dumps(F.res_row(fake_ddb)) and "Quvalim" not in json.dumps(F.res_row(fake_ddb))
+
+
+def test_the_marks_and_not_documented_in_prose_and_header_fields_can_be_edited(gate, fake_ddb):
+    """Not in the class: these are what the review exists to resolve."""
+    app, _ = gate(unverified_treatment=True)
+    v = through_steps(app)
+    a = v["units"]["part_a"]["text"]
+    assert "Treated with an oral antibiotic.\n" + AS.UNVERIFIED_MARK in a
+    edited = (a.replace("Treated with an oral antibiotic.\n" + AS.UNVERIFIED_MARK, "Treated with oral amoxicillin.")
+              .replace("SPECIALTY: Not documented", "SPECIALTY: Respiratory medicine")
+              .replace("ALLERGIES:\nNot documented", "ALLERGIES:\nNone known")
+              .replace("AGE / SEX: 58-year-old woman", "AGE / SEX: 58F"))
+    status, v2 = post(app, v, "part_a", "edit", {"text": edited})
+    assert status == 201 and v2["units"]["part_a"]["final_text"] == edited
+    assert changed(fake_ddb, "part_a", 1)["sections_changed"] == ["header", "treatment", "allergies"]
+
+
+@pytest.mark.parametrize("status_word", ["not_documented", "referenced_not_listed"])
+def test_part_c_cannot_be_final_while_5a_says_the_medicines_are_not_listed(gate, fake_ddb, status_word):
+    """A consequence of the class: PART C's medicines box is rendered from 5a, and for
+    these two statuses it is a note to the clinician ("add them before this leaflet is
+    given"). It cannot be deleted from PART C and it cannot be released in it. The way
+    through is 5a: list the medicines, or say none are required."""
+    recon = F.reconciliation(status_word)
+    recon["reconciliation"] = []
+    app, _ = gate(recon=recon)
+    v = view(app)
+    _, v = post(app, v, U5A, "accept")
+    status, v = post(app, v, U5B, "accept")
+    assert status == 201 and v["documents_open"] is True
+    c = v["units"]["part_c"]["text"]
+    from pipeline import render as RN
+    assert RN.STATUS_LINES[status_word] in c
+    assert post(app, v, "part_c", "accept")[1]["error"] == "clinician_note_in_part_c"
+    status, body = post(app, v, "part_c", "edit", {"text": c.replace(RN.STATUS_LINES[status_word], "None.")})
+    assert (status, body["detail"]) == (422, {"block": "medications"})
+    status, v = post(app, v, U5A, "edit", {"discharge_status": "none_required", "entries": []})
+    assert status == 201
+    status, v = post(app, v, "part_c", "accept")
+    assert status == 201 and RN.STATUS_LINES["none_required"] in v["units"]["part_c"]["final_text"]
 
 
 @pytest.mark.parametrize("doc", RR.DOCS)
@@ -1444,7 +1548,7 @@ def test_the_prose_around_the_required_blocks_can_still_be_edited(gate, fake_ddb
     assert status == 201 and v2["units"][doc]["state"]["action"] == "edited"
     for d, block in REQUIRED:
         if d == doc:
-            assert _block_text(v, doc, block) in v2["units"][doc]["final_text"]
+            assert "\n".join(_block_lines(app, doc, block)) in v2["units"][doc]["final_text"]
 
 
 @pytest.mark.parametrize("text", ["{banner}", "{banner}\n", "{banner}\n\n   \n", "{banner}\n\n\t\n"])
@@ -1518,19 +1622,28 @@ def _entries(kind, v):
     return rows
 
 
+REFUSED_CELLS = {       # status -> the kinds of list it cannot stand with, and why (CSO, 4 Dec 2026)
+    ("none_required", "one_active"): ("active_entry_under_no_list", [1]),
+    ("none_required", "all_four"): ("active_entry_under_no_list", [0, 1, 2, 3]),
+    ("not_documented", "one_active"): ("active_entry_under_no_list", [1]),
+    ("not_documented", "all_four"): ("active_entry_under_no_list", [0, 1, 2, 3]),
+    ("listed", "none"): ("listed_without_entries", []),       # an empty list under "listed" is ambiguous
+}
+
+
 @pytest.mark.parametrize("status_word", ["listed", "referenced_not_listed", "none_required", "not_documented"])
 @pytest.mark.parametrize("kind", ["none", "not_active", "one_active", "all_four"])
-def test_a_discharge_status_that_contradicts_an_active_entry_is_refused(gate, fake_ddb, status_word, kind):
+def test_a_discharge_status_that_contradicts_its_list_is_refused(gate, fake_ddb, status_word, kind):
+    """All sixteen cells. referenced_not_listed contradicts nothing, with entries or without."""
     app, _ = gate()
     v = view(app)
     rows = _entries(kind, v)
-    contradicts = status_word in ("none_required", "not_documented") and kind in ("one_active", "all_four")
     before = snapshot(fake_ddb)
     status, body = post(app, v, U5A, "edit", {"discharge_status": status_word, "entries": rows})
-    if contradicts:
-        active = [1] if kind == "one_active" else [0, 1, 2, 3]
+    if (status_word, kind) in REFUSED_CELLS:
+        reason, entries = REFUSED_CELLS[(status_word, kind)]
         assert (status, body) == (409, {"ok": False, "error": "status_contradicts_entries",
-                                        "detail": {"entries": active}})
+                                        "detail": {"reason": reason, "entries": entries}})
         assert fake_ddb.items == before
     else:
         assert status == 201, body
@@ -1540,22 +1653,38 @@ def test_a_discharge_status_that_contradicts_an_active_entry_is_refused(gate, fa
         assert not any(w in raw for w in ("none_required", "not_documented", "not_listed", '"listed"'))
 
 
-@pytest.mark.parametrize("status_word", ["none_required", "not_documented"])
-def test_a_generated_contradiction_cannot_be_accepted_as_it_stands(gate, fake_ddb, status_word):
+@pytest.mark.parametrize("status_word,entries,detail", [
+    ("none_required", 1, {"reason": "active_entry_under_no_list", "entries": [0]}),
+    ("not_documented", 1, {"reason": "active_entry_under_no_list", "entries": [0]}),
+    ("listed", 0, {"reason": "listed_without_entries", "entries": []}),
+])
+def test_a_generated_contradiction_cannot_be_accepted_as_it_stands(gate, fake_ddb, status_word, entries, detail):
     """The same class by the other door: nothing is marked, so only this rule stops the accept."""
     recon = F.reconciliation(status_word)
-    recon["reconciliation"] = recon["reconciliation"][:1]            # one clean, active entry
+    recon["reconciliation"] = recon["reconciliation"][:entries]      # clean entries only (or none)
     app, outcome = gate(recon=recon)
     v = view(app)
     assert v["units"][U5A]["unresolved"] == []
-    assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "status_contradicts_entries",
-                                                 "detail": {"entries": [0]}})
-    assert post(app, v, U5A, "edit", confirm_all(v))[0] == 409       # sent back unchanged: still refused
+    refused = (409, {"ok": False, "error": "status_contradicts_entries", "detail": detail})
+    assert post(app, v, U5A, "accept") == refused
+    assert post(app, v, U5A, "edit", confirm_all(v)) == refused      # sent back unchanged: still refused
     assert not F.rev_rows(fake_ddb)
-    status, v2 = post(app, v, U5A, "edit", dict(confirm_all(v), discharge_status="listed"))
+    fixed = "listed" if entries else "none_required"
+    status, v2 = post(app, v, U5A, "edit", dict(confirm_all(v), discharge_status=fixed))
     assert status == 201 and v2["units"][U5A]["state"] == {"action": "edited", "seq": 1}
     from pipeline import render as RN
-    assert RN.STATUS_LINES[status_word] not in v2["units"]["part_c"]["text"]
+    if entries:
+        assert RN.STATUS_LINES[status_word] not in v2["units"]["part_c"]["text"]
+    else:
+        assert RN.STATUS_LINES["none_required"] in v2["units"]["part_c"]["text"]
+
+
+def test_referenced_not_listed_with_entries_is_allowed_by_accept_too(gate, fake_ddb):
+    recon = F.reconciliation("referenced_not_listed")
+    recon["reconciliation"] = recon["reconciliation"][:1]
+    app, _ = gate(recon=recon)
+    status, v = post(app, view(app), U5A, "accept")
+    assert status == 201 and v["units"][U5A]["state"]["action"] == "accepted_unchanged"
 
 
 # --- finding 6 ----------------------------------------------------------------------------------

@@ -57,7 +57,8 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   1. a `REV#<generation_id>#<unit>#<seq>` item in the audit table, created once and never
      changed (hashes, fixed words and counts only);
   2. the review state on the generation's `RES#` item (`review_json`, `review_rev`), only if the
-     item exists, has not expired and is at the revision that was read;
+     item exists and is at the revision that was read (`ttl` is checked when the row is read;
+     no write names it, and it is not on the role's whitelist);
   3. for the last document decision, `draft = false` and `reviewed_at` on the `GEN#` row.
 - `review_render.py` — the rules and the re-render. An edit to 5a or 5b is rendered into PART
   A, B and C by the pipeline's own code (`assemble.assemble_clinical`,

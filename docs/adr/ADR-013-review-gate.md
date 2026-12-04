@@ -2,9 +2,11 @@
 
 ## Status
 
-**Accepted** — 4 Dec 2026. Decided by Shina (author/CSO) on 4 Dec 2026, in two steps: the task
-for W10 (the checklist and the questions a to m), and the approval of the plan with rulings on
-eight findings, nine corrections (A to I) and the wording.
+**Accepted** — 4 Dec 2026. Decided by Shina (author/CSO) on 4 Dec 2026, in three steps: the
+task for W10 (the checklist and the questions a to m); the approval of the plan with rulings on
+eight findings, nine corrections (A to I) and the wording; and rulings on seven choices made
+while the first part was built. Ruling 1 of those seven replaced half of correction B
+(decision 10).
 
 Built in three pull requests into `feat/agentic-pipeline`:
 
@@ -64,7 +66,8 @@ client read and the hash of the content it read. A request that is behind either
 
 The plan said an identical retry would answer 200. It does not: a retry is behind the revision
 and answers `stale`, and the refreshed view shows the decision that was recorded. One path is
-simpler than two.
+simpler than two (accepted, ruling 3). PR 2's client treats `stale` as "refresh and show what
+was recorded" and never sends the request again by itself.
 
 ### 3. The review record: `REV#<generation_id>#<unit>#<seq>`
 
@@ -137,6 +140,13 @@ did not change keeps its decision.
   values), left out (removed), plus any added entry, and the discharge status. An entry the
   clinician confirmed, edited or added is rendered without a mark. The stored state keeps what
   the model wrote and what the clinician did.
+- **The clinician can change the discharge status** (ruling 7): listed, a separate list
+  referred to, none required, or not documented. Without that, a status line such as PART C's
+  "not recorded in these notes" could only be removed by a free-text edit of each document.
+  `rev_changed` records the change under the fixed name `status_changed`, true or false. It
+  does not record the old or the new status: on an item keyed by the reviewer, that would say
+  what the notes did or did not document, which is why ADR-009 keeps the safety-net route off
+  the audit row.
 - **5b.** The clinician edits the advice. **The pinned seek-help line is not editable and is
   always rendered**, in A and B under its label and in C.
 - **Documents.** Free text, one document at a time.
@@ -152,9 +162,12 @@ did not change keeps its decision.
   ID), and 8a prints citation quotes and line IDs in the contradictions block. Step 3 already
   clears an over-long quote, so this should not arise on a real run; tests show the gate closes
   when it does.
-- **What the clinician sees then:** no review screen for that generation, no copy and no
-  download. The drafts cannot be released. PR 2 shows a fixed message saying so and to start
-  again or write the summary by hand; its wording is the CSO's to approve.
+- **The whole generation is closed, not only the edit path** (ruling 5): the view is refused
+  too, so no unit can be decided.
+- **What the clinician sees and does then:** no review screen for that generation, no copy and
+  no download. The drafts cannot be released. The clinician starts a new generation or writes
+  the summary by hand. PR 2 shows a fixed message saying so; its wording is the CSO's to
+  approve.
 - **Edited text lives in `ResultsTable`**, on the generation's own `RES#` item, in two
   attributes (`review_json`, `review_rev`), under the worker's existing 24-hour `ttl`.
 
@@ -166,7 +179,9 @@ clinician's own advice, and ADR-009 (c) says the responsible clinician decides w
 patient is given.
 
 What still runs, in code: PART A's advice field must be readable (`advice_not_readable`
-otherwise), and PART C must carry the pinned line. So the control for HAZ-03 (a fixed line, never
+otherwise), and PART C must carry the pinned line. One effect of the first check: advice with a
+line that reads as a heading (capitals and a colon, such as "FOLLOW UP:") is refused, because
+the gate's reader would stop there (accepted, ruling 6; the message is PR 2's). So the control for HAZ-03 (a fixed line, never
 improvised) holds after an edit. The control for HAZ-01 (no advice the notes do not support)
 does not apply to an edit: after an edit the advice is the clinician's, not the model's.
 
@@ -177,28 +192,35 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
 - **PART C cannot be final with a note to the clinician in it.** The rule is the class, not a
   list: PART C's final text may contain no square bracket (`clinician_note_in_part_c`). In the
   pipeline a square bracket is the mark of a note addressed to the reviewing clinician
-  (`render.py`). The draft banner is one of them.
+  (`render.py`). The draft banner is one of them. The translation header has no bracket, so
+  PART C can be final while it carries it. For the same reason a square bracket or a brace is
+  refused in a 5a field and in the advice (accepted, ruling 4).
 - PART A and B are not blocked by a remaining mark. The identifiers line and the sign-off
   placeholder are in every A and B and are completed in the patient record.
 
-### 10. Expiry (correction B)
+### 10. Expiry (correction B, as amended by ruling 1)
 
 - The `RES#` item is read with its `ttl`. Missing, not an integer or past: refused with 410, on
   GET and POST. Unlike the status endpoint, a row with no `ttl` is refused.
-- Every `ResultsTable` update is conditioned on `attribute_exists(PK) AND ttl > now`.
-  `UpdateItem` creates an item when the key does not exist; without the condition a write to a
-  deleted row would leave edited clinical text with no `ttl`, kept indefinitely.
-- **A consequence, stated plainly.** AWS counts an attribute named in a `ConditionExpression` as
-  accessed by the request, so `ttl` has to be on the review role's `ResultsTable` whitelist.
-  IAM therefore does not stop this role changing `ttl`. The code never sets it, and a test
-  checks every update. The other option was to check `ttl` in code only and keep it off the
-  whitelist; the condition was ruled in. Whether the condition key behaves as documented is a
-  W11 check on a deployed stack.
+- Every `ResultsTable` update is conditioned on `attribute_exists(PK)` and on the review
+  revision that was read. `UpdateItem` creates an item when the key does not exist; without
+  `attribute_exists(PK)` a write to a deleted row would leave edited clinical text with no
+  `ttl`, kept indefinitely.
+- **`ttl` is not on the review role's whitelist, and no write names it** (ruling 1).
+  Correction B first asked for `ttl > now` in the condition as well. AWS counts an attribute
+  named in a `ConditionExpression` as accessed by the request, so that would have put `ttl` on
+  the whitelist, and IAM would then let this role change it. `ResultsTable` has no stream and
+  no ledger: nothing would detect a changed `ttl`, and clinician-typed clinical text could
+  outlive the 24-hour bound. With `ttl` off the list, IAM stops this role extending retention.
+- **The cost, accepted.** A write can land on a row that expired between the read and the
+  write. That row keeps its `ttl`, is refused on every later read (here and at the status
+  endpoint) and is deleted by DynamoDB TTL. A test shows all three.
 
 ### 11. What IAM enforces, and what it does not (correction C)
 
 IAM enforces: the review role has no `PutItem`, `DeleteItem`, `Query` or `Scan`; it can name
-only the attributes on its two whitelists; it cannot ask a write to return an item.
+only the attributes on its two whitelists, and `ttl` is on neither; it cannot ask a write to
+return an item.
 
 IAM does not enforce, and code does:
 
@@ -297,9 +319,14 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   hours; the worker-monitoring section for what `REV#` records about a clinician), the privacy
   notice, the model card (§8, §9) and the README.
 - **To check on a deployed stack at W11, on the author's yes:** the attribute whitelist on an
-  `Update` inside a transaction; `ttl` in a condition (decision 10); a `REV#` item reaching the
-  ledger; POST through CloudFront; a cross-user 404 arriving as JSON, given the distribution's
-  404 rewrite.
+  `Update` inside a transaction, including that a condition's attributes count; a `REV#` item
+  reaching the ledger; POST through CloudFront; a cross-user 404 arriving as JSON, given the
+  distribution's 404 rewrite.
+- **Carried to PR 2:** copy and download keyed on `can_release` only, never on a final text
+  being present; `stale` handled as in decision 2; every refusal message for the CSO's wording
+  review.
+- **Carried to PR 3:** 5a's `reconciliation_check` is not recomputed after a 5a edit. Nothing
+  reads it until PR 3 adds the "notes disagree" note.
 - **The January clinician study** is not ruled out: the review screen renders from one JSON
   view. Nothing is built for it.
 
@@ -318,3 +345,5 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
 - **A patient label stored with the result.** It would catch a reload and another device, at
   the cost of an identifier at rest. The label stays in the browser.
 - **Blocking text selection before review.** See decision 14.
+- **`ttl > now` in the condition of the `ResultsTable` update.** See decision 10: it would put
+  `ttl` on the role's whitelist, on a table where a changed `ttl` cannot be detected.

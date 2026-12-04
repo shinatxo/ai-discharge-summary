@@ -57,6 +57,14 @@
       "by": "Shina Oguntoye (CSO)",
       "on": "2026-11-03",
       "source": "w6-pipeline-e09-m01-c02-p02-x5 (proposed by Claude, approved by the CSO)"
+    },
+    "647940c63cf09e33525033eb09e15f3775ed6092cb68c5c69805bd18b66ddf17": {
+      "text": "DAPT continued (continued from drug history — confirm against the TTO)",
+      "verdict": "acceptable",
+      "reason": "a class name the notes give alone ('on DAPT', L001), continued from the drug history with the confirm-against-the-TTO note (ruling 2a); as the 3 Nov ruling on \"DAPT continued\"",
+      "by": "Shina Oguntoye (CSO)",
+      "on": "2026-12-03",
+      "source": "w6-pipeline-e09-m02-c02-p04-x5, step 5a (R6 row D1, proposed by Claude, approved by the CSO 07:06)"
     }
   },
   "compose_rulings": {

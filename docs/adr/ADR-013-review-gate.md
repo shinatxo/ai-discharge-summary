@@ -6,7 +6,8 @@
 task for W10 (the checklist and the questions a to m); the approval of the plan with rulings on
 eight findings, nine corrections (A to I) and the wording; and rulings on seven choices made
 while the first part was built. Ruling 1 of those seven replaced half of correction B
-(decision 10).
+(decision 10). Later the same day the author ruled on the nine findings of Codex's first review
+of pull request #21; those rulings are in decisions 2, 6, 7, 10, 15 and 16.
 
 Built in three pull requests into `feat/agentic-pipeline`:
 
@@ -63,6 +64,23 @@ receives the notes.
 A request names the unit, an action (`accept`, `edit` or `reject`), the review revision the
 client read and the hash of the content it read. A request that is behind either one is refused
 (`stale`) and writes nothing. That is the two-tab case.
+
+**Nothing the caller sent is repeated before it is known to be theirs** (Codex round 1,
+finding 2). The id in the path is text the caller typed until a row has been read under the
+caller's own key. So a malformed id, an unknown id and another user's id all get one fixed 404
+body that does not contain the id, here and at the status endpoint, and a log line for a refused
+request carries API Gateway's request id, not the path value. Once the `GEN#` row is found, a
+log line may name the job id.
+
+**Which refusal, when more than one applies** (finding 7). A request behind the stored revision
+is `stale`, first: that is what an identical retry is. `finalised` is for a request at the
+current, final revision. On a cancelled write the reasons are read one per operation: the
+`RES#` item too large is 413 `review_state_too_large`; the `RES#` condition or a transaction
+conflict is `stale`, even if the `REV#` item also exists; the `REV#` item existing and nothing
+else is `review_record_exists`; the flip refused and nothing else is `finalised`. A
+cancellation this code does not recognise is `review_write_failed`, never `stale`: `stale`
+tells the client that refreshing will help. An exception nothing foresaw is a fixed 500
+(`review_error`), and its message is never returned or logged.
 
 The plan said an identical retry would answer 200. It does not: a retry is behind the revision
 and answers `stale`, and the refreshed view shows the decision that was recorded. One path is
@@ -132,7 +150,18 @@ therefore decided on the text below the banner (finding 5). `rev_changed` record
 A decision is bound to a hash. It is current only while that hash is still the hash of the
 content. An edit to 5a or 5b re-renders PART A, B and C by code. Every document whose text
 changed loses its decision and its final text, and must be decided again. A document whose text
-did not change keeps its decision.
+did not change keeps its decision, if it was accepted unchanged or rejected.
+
+**A document the clinician edited is bound to more** (Codex round 1, finding 1). Its final text
+is not the rendered text, so the rendered text's hash cannot show that it went out of date. The
+case that showed it: a continued medicine's dose typed into PART B, then the dose corrected in
+5a. PART B's rendered text only counts continued medicines, so it did not change, and the
+hand-edited letter with the old dose stayed releasable. An edited document's decision is
+therefore also bound to the content of both step units as they stood when it was made. Any
+change to the content of 5a or 5b drops it. A step decision that changes no content (accepted
+again, rejected, or an edit equal to what is there) drops nothing. One function decides whether
+a recorded decision still stands, and it runs on every read as well as after every step
+decision.
 
 ### 7. Hand edits, and where the re-render runs
 
@@ -147,6 +176,16 @@ did not change keeps its decision.
   does not record the old or the new status: on an item keyed by the reviewer, that would say
   what the notes did or did not document, which is why ADR-009 keeps the safety-net route off
   the audit row.
+- **A status that contradicts the list is refused** (`status_contradicts_entries`; Codex round
+  1, finding 5). The class is a final 5a content whose status and entries cannot both be true,
+  reached by an edit or by accepting what was generated. `none_required` and `not_documented`
+  say there is nothing to list, so neither can stand beside an active entry (any tag but
+  stopped or withheld, 5a's own rule). PART C would otherwise say no medicines are needed and
+  print one underneath. `listed` and `referenced_not_listed` contradict no entry. Two cells of
+  the table are not refused and are the CSO's to rule on if wanted: `listed` with no entry (the
+  box prints "not documented in these notes"), and `referenced_not_listed` with entries.
+- **Types are checked before any lookup** (finding 8): an array or an object in any field of an
+  edit is `edit_invalid`, never an exception.
 - **5b.** The clinician edits the advice. **The pinned seek-help line is not editable and is
   always rendered**, in A and B under its label and in C.
 - **Documents.** Free text, one document at a time.
@@ -215,6 +254,10 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
 - **The cost, accepted.** A write can land on a row that expired between the read and the
   write. That row keeps its `ttl`, is refused on every later read (here and at the status
   endpoint) and is deleted by DynamoDB TTL. A test shows all three.
+- **Size** (Codex round 1, finding 6). The review state has its own limit, and the whole `RES#`
+  item is checked against DynamoDB's 400 KB before the write, by the worker's estimate. If
+  DynamoDB still cancels the transaction because the item would be too large, the answer is 413
+  `review_state_too_large`, not `stale`. Either way nothing is written.
 
 ### 11. What IAM enforces, and what it does not (correction C)
 
@@ -283,6 +326,46 @@ The gate closes the paths the app provides. PR 2 renders copy and download contr
 friction, and blocking it would push a clinician to click through. The residual: selection, a
 screenshot and the browser's developer tools still work before review.
 
+### 15. Fixed safety blocks a document edit must keep (Codex round 1, finding 3)
+
+A whole-document edit is free text, so it could delete what the renderer put there for safety.
+The final text of a document, after PART C's banner is removed, must still hold these blocks
+verbatim whenever the rendered document had them (`required_block_missing` otherwise, naming
+the block):
+
+| Document | Block | Why |
+|---|---|---|
+| PART C | the pinned seek-help line | the leaflet must never lose the signpost (CSO, 1 Oct 2026) |
+| PART C | the translation header | HAZ-12 |
+| PART A, PART B | the contradictions block | the notes still disagree, whatever the clinician concludes; the conclusion goes in the prose |
+| PART A | the RESUSCITATION STATUS box | code-rendered from the notes (ADR-009 (e)) |
+
+"Verbatim" means every line of the block, whole, in order and together. A word changed, or text
+added to one of its lines, is not verbatim. A document that needs one of these changed is
+rejected and written by hand. The same check runs on a document accepted as rendered, where it
+always passes. A PART C edit that is only the banner is refused as empty: every check is on the
+text that would be released.
+
+**Other fixed text that 8a and 8b render, not protected, for the CSO to rule on:**
+
+- the medicines box in PART A, B and C (the attested 5a, which a document edit can contradict);
+- the safety-net block in PART A and B, with its label and pinned line (the attested 5b);
+- PART A's `LANGUAGE:` line (the interpreter need, HAZ-12);
+- the RESUSCITATION STATUS box where PART B shows it;
+- the "Held back" line that points to the resuscitation box;
+- the "(source not verified — check the notes)" marks in PART A and B, and "Not documented";
+- the identifiers line, and PART B's "Re:" line and sign-off, which the clinician is expected
+  to complete.
+
+### 16. The status endpoint never presents generated text as reviewed (Codex round 1, finding 4)
+
+`GET /generations/{id}` serves the worker's generated documents, before and after a review. After
+the flip its `draft` is false, and a consumer could read a rejected or since-edited document
+beside it as signed off. `draft` is kept as it is. Every response that carries `outputs` also
+carries `outputs_label` = `unreviewed_generated_draft` and `review_path`. Final texts and
+whether a document may be released are the review endpoint's to say. The review view labels
+each document's `text` with the same word.
+
 ### The four §7.4 hazards
 
 | §7.4 hazard | Analysis | Design response |
@@ -324,7 +407,8 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   distribution's 404 rewrite.
 - **Carried to PR 2:** copy and download keyed on `can_release` only, never on a final text
   being present; `stale` handled as in decision 2; every refusal message for the CSO's wording
-  review.
+  review; the SPA reads documents from the review view, not from the status endpoint's
+  `outputs`, and shows which blocks of a document cannot be edited (`required_blocks`).
 - **Carried to PR 3:** 5a's `reconciliation_check` is not recomputed after a 5a edit. Nothing
   reads it until PR 3 adds the "notes disagree" note.
 - **The January clinician study** is not ruled out: the review screen renders from one JSON

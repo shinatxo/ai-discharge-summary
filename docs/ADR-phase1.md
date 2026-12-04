@@ -497,6 +497,16 @@ the audit trail); NO PITR (transient by design); 24 h TTL.
 > `idempotency_key_reused`, returns no job id and starts nothing. Decided by Shina (author/CSO),
 > 4 Dec 2026; `docs/adr/ADR-013-review-gate.md`, decision 13.
 
+> **Note, 4 Dec 2026 (W10; `feat/agentic-pipeline` only, live from the W11 cut-over) — the
+> status response.** Two changes to what `GET /generations/{id}` answers
+> (`docs/adr/ADR-013-review-gate.md`, decisions 2 and 16; decided by Shina (author/CSO) on
+> Codex's first review of pull request #21). (1) The 404 is one fixed body,
+> `{"ok": false, "error": "not_found", "message": "no such generation for this user"}`: it no
+> longer repeats the id from the path. (2) `outputs` are always the generated drafts, also after
+> a review has set `draft` to false. Every response with `outputs` carries `outputs_label` =
+> `unreviewed_generated_draft` and `review_path`; reviewed text and release are the review
+> endpoint's.
+
 ### Status state machine
 
 ```

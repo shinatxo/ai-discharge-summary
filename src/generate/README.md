@@ -68,10 +68,18 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
 - `review_record.py` — the `REV#` item and `check_clean`, the last check before a write: a
   string outside the fixed vocabulary is refused.
 - **Rules a caller meets:** both step units before any document (`unit_order`); 5a cannot be
-  accepted while an entry is marked (`marks_unresolved`); PART C's final text has no draft
-  banner and no square bracket (`clinician_note_in_part_c`); a request behind the stored
-  revision or hash is refused (`stale`); after the flip every decision is refused
-  (`finalised`); a missing, expired or `ttl`-less `RES#` item is 410.
+  accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts an
+  active entry (`status_contradicts_entries`); PART C's final text has no draft banner and no
+  square bracket (`clinician_note_in_part_c`); a document's final text keeps its fixed safety
+  blocks verbatim (`required_block_missing`); a request behind the stored revision or hash is
+  refused (`stale`); after the flip every decision is refused (`finalised`); a missing, expired
+  or `ttl`-less `RES#` item is 410.
+- **A hand-edited document is dropped by any change to 5a's or 5b's content**, even when its
+  rendered text did not change: its final text was typed against the earlier content.
+- **Nothing the caller typed is repeated before it is known to be theirs:** the 404 is one
+  fixed body without the id, and a refusal is logged with API Gateway's request id.
+- **The status endpoint** still serves the generated documents after a review. It labels them
+  `outputs_label: unreviewed_generated_draft` and gives `review_path`.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

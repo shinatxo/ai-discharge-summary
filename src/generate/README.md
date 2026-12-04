@@ -68,10 +68,12 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
 - `review_record.py` — the `REV#` item and `check_clean`, the last check before a write: a
   string outside the fixed vocabulary is refused.
 - **Rules a caller meets:** both step units before any document (`unit_order`); 5a cannot be
-  accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts an
-  active entry (`status_contradicts_entries`); PART C's final text has no draft banner and no
-  square bracket (`clinician_note_in_part_c`); a document's final text keeps its fixed safety
-  blocks verbatim (`required_block_missing`); a request behind the stored revision or hash is
+  accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts its
+  list (`status_contradicts_entries`: nothing-to-list beside an active entry, or `listed` over
+  no entry); PART C's final text has no draft banner and no
+  square bracket (`clinician_note_in_part_c`); a document's final text keeps, verbatim, every
+  block code rendered from 5a, 5b or the notes' facts, and the lines completed in the record
+  (`required_block_missing`; ADR-013, decision 15); a request behind the stored revision or hash is
   refused (`stale`); after the flip every decision is refused (`finalised`); a missing, expired
   or `ttl`-less `RES#` item is 410.
 - **A hand-edited document is dropped by any change to 5a's or 5b's content**, even when its

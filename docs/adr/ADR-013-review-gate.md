@@ -7,7 +7,8 @@ task for W10 (the checklist and the questions a to m); the approval of the plan 
 eight findings, nine corrections (A to I) and the wording; and rulings on seven choices made
 while the first part was built. Ruling 1 of those seven replaced half of correction B
 (decision 10). Later the same day the author ruled on the nine findings of Codex's first review
-of pull request #21; those rulings are in decisions 2, 6, 7, 10, 15 and 16.
+of pull request #21, and then on the items that fix left open; those rulings are in decisions 2,
+6, 7, 10, 15 and 16.
 
 Built in three pull requests into `feat/agentic-pipeline`:
 
@@ -181,9 +182,10 @@ decision.
   reached by an edit or by accepting what was generated. `none_required` and `not_documented`
   say there is nothing to list, so neither can stand beside an active entry (any tag but
   stopped or withheld, 5a's own rule). PART C would otherwise say no medicines are needed and
-  print one underneath. `listed` and `referenced_not_listed` contradict no entry. Two cells of
-  the table are not refused and are the CSO's to rule on if wanted: `listed` with no entry (the
-  box prints "not documented in these notes"), and `referenced_not_listed` with entries.
+  print one underneath. `listed` says there is a list, so it is refused over no entry at all:
+  an empty list under "listed" is ambiguous, and the clinician chooses `none_required` or
+  `not_documented`. `referenced_not_listed` contradicts nothing, with entries or without: a
+  pointer to a separate list can stand beside a partial one.
 - **Types are checked before any lookup** (finding 8): an array or an object in any field of an
   edit is `edit_invalid`, never an exception.
 - **5b.** The clinician edits the advice. **The pinned seek-help line is not editable and is
@@ -235,7 +237,8 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
   PART C can be final while it carries it. For the same reason a square bracket or a brace is
   refused in a 5a field and in the advice (accepted, ruling 4).
 - PART A and B are not blocked by a remaining mark. The identifiers line and the sign-off
-  placeholder are in every A and B and are completed in the patient record.
+  placeholder are in every A and B and are completed in the patient record; they cannot be
+  edited here (decision 15).
 
 ### 10. Expiry (correction B, as amended by ruling 1)
 
@@ -326,36 +329,44 @@ The gate closes the paths the app provides. PR 2 renders copy and download contr
 friction, and blocking it would push a clinician to click through. The residual: selection, a
 screenshot and the browser's developer tools still work before review.
 
-### 15. Fixed safety blocks a document edit must keep (Codex round 1, finding 3)
+### 15. What a document edit may not change (Codex round 1, finding 3)
 
-A whole-document edit is free text, so it could delete what the renderer put there for safety.
-The final text of a document, after PART C's banner is removed, must still hold these blocks
-verbatim whenever the rendered document had them (`required_block_missing` otherwise, naming
-the block):
+A whole-document edit is free text, so it could delete or contradict what code put there. One
+class is protected: **any block that code renders from an attested step unit or from the notes'
+structured facts, and any fixed line that is completed in the patient record.** The final text
+of a document, after PART C's banner is removed, must still hold each of these verbatim
+whenever the rendered document has it (`required_block_missing` otherwise, naming the block):
 
-| Document | Block | Why |
+| Block | In | Why |
 |---|---|---|
-| PART C | the pinned seek-help line | the leaflet must never lose the signpost (CSO, 1 Oct 2026) |
-| PART C | the translation header | HAZ-12 |
-| PART A, PART B | the contradictions block | the notes still disagree, whatever the clinician concludes; the conclusion goes in the prose |
-| PART A | the RESUSCITATION STATUS box | code-rendered from the notes (ADR-009 (e)) |
+| the medicines box, with its heading | A, B, C | rendered from the attested 5a; a medicine change goes through 5a, which re-renders all three |
+| the safety-net block, with its heading, label and pinned line | A, B | rendered from the attested 5b; an advice change goes through 5b |
+| the advice section, and the pinned seek-help line | C | rendered from 5b; the leaflet must never lose the signpost (CSO, 1 Oct 2026) |
+| the contradictions block | A, B | the notes still disagree, whatever the clinician concludes; the conclusion goes in the prose |
+| the RESUSCITATION STATUS box | A, and B where it is shown | code-rendered from the notes (ADR-009 (e)) |
+| the "Held back" line that points to that box, with its heading | A, B | |
+| the `LANGUAGE:` line | A | HAZ-12; it goes with PART C's translation header |
+| the translation header | C | HAZ-12 |
+| the identifiers line | A | completed in the patient record; refusing an edit here also keeps patient identifiers out of text the system stores |
+| the "Re:" line and the sign-off | B | completed in the patient record |
 
-"Verbatim" means every line of the block, whole, in order and together. A word changed, or text
-added to one of its lines, is not verbatim. A document that needs one of these changed is
-rejected and written by hand. The same check runs on a document accepted as rendered, where it
-always passes. A PART C edit that is only the banner is refused as empty: every check is on the
-text that would be released.
-
-**Other fixed text that 8a and 8b render, not protected, for the CSO to rule on:**
-
-- the medicines box in PART A, B and C (the attested 5a, which a document edit can contradict);
-- the safety-net block in PART A and B, with its label and pinned line (the attested 5b);
-- PART A's `LANGUAGE:` line (the interpreter need, HAZ-12);
-- the RESUSCITATION STATUS box where PART B shows it;
-- the "Held back" line that points to the resuscitation box;
-- the "(source not verified — check the notes)" marks in PART A and B, and "Not documented";
-- the identifiers line, and PART B's "Re:" line and sign-off, which the clinician is expected
-  to complete.
+- "Verbatim" means every line of the block, whole, in order and together. A word changed, or
+  text added to one of its lines, is not verbatim.
+- A document that needs one of these changed is rejected and written by hand, unless the change
+  belongs to 5a or 5b, where it is made and re-rendered.
+- **Not protected:** the "(source not verified — check the notes)" marks and "Not documented"
+  in prose and header fields. The review exists to resolve those. A mark on a medicine line is
+  inside the medicines box and is cleared through 5a.
+- A block that code should have rendered and that cannot be found in the rendered document
+  closes the generation (`rerender_mismatch`); it is never left unprotected.
+- The same check runs on a document accepted as rendered, where it always passes. A PART C
+  edit that is only the banner is refused as empty: every check is on the text that would be
+  released.
+- **A consequence for PART C.** For two discharge statuses the medicines box in PART C is a note
+  to the clinician ("add them before this leaflet is given"): `not_documented` and
+  `referenced_not_listed`. That note cannot be deleted from PART C (it is the medicines box)
+  and cannot be released in it (it is in square brackets). So PART C cannot become final while
+  5a holds either status. The way through is 5a: list the medicines, or say none are required.
 
 ### 16. The status endpoint never presents generated text as reviewed (Codex round 1, finding 4)
 

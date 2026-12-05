@@ -1,24 +1,21 @@
 import { useState } from 'react';
 
+import { normalAdvice } from './drafts';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
 import { UNIT_5B } from './types';
-import type { AdviceUnit as Unit, JobDrafts } from './types';
+import type { JobDrafts, ReviewView } from './types';
+import { UnsentText } from './UnsentText';
 
 interface Props {
-  unit: Unit;
+  view: ReviewView;
   blockLines: string[];
   drafts: JobDrafts;
   locked: boolean;
   busy: boolean;
   notice: string | null;
+  onTouch: () => void;
   onDecide: (out: Outgoing) => void;
-}
-
-/** As the server cleans advice (review_render.clean_advice): the ends stripped, and the
- *  space at the end of each line. Used only to tell "nothing changed" from an edit. */
-function cleaned(text: string): string {
-  return text.trim().split('\n').map((line) => line.trimEnd()).join('\n');
 }
 
 /**
@@ -26,29 +23,54 @@ function cleaned(text: string): string {
  * and cannot be edited: it is always rendered (ADR-013 decision 7). Advice typed here is
  * the clinician's own: the notes-anchored gate does not run on it (decision 8), and the
  * screen says so.
+ *
+ * WHAT IS ATTESTED IS WHAT IS SENT (Codex round 1, finding 2). Typed advice exists only in
+ * the open editor. Closing the editor sets it aside, read-only: Confirm then sends an
+ * accept of the advice on screen, never the text that was typed and hidden.
  */
-export function AdviceUnit({ unit, blockLines, drafts, locked, busy, notice, onDecide }: Props) {
-  const [text, setTextState] = useState(() => drafts.advice ?? unit.advice_text);
-  const [editing, setEditing] = useState(() => drafts.advice !== undefined);
+export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
+  const unit = view.units[UNIT_5B];
+  const [text, setTextState] = useState<string | null>(() => drafts.advice?.text ?? null);
   const [attested, setAttested] = useState(false);
+  const [, redraw] = useState(0);
+  const editing = text !== null;
 
+  const touched = () => {
+    setAttested(false);
+    onTouch();
+  };
   const setText = (next: string) => {
-    drafts.advice = next;
+    drafts.advice = { text: next, base: unit.sha256 };
     setTextState(next);
+    touched();
+  };
+  const toggleEditor = () => {
+    if (text === null) {
+      setText(unit.advice_text);
+      return;
+    }
+    // Closing: what was typed is set aside where it can be read. It is not sent.
+    if (normalAdvice(text) !== unit.advice_text) drafts.unsent[UNIT_5B] = { text, saved: 'no' };
+    delete drafts.advice;
+    setTextState(null);
+    redraw((n) => n + 1);
+    touched();
   };
 
   const confirm = () => {
-    if (editing && cleaned(text) !== unit.advice_text) {
-      onDecide({ unit: UNIT_5B, action: 'edit', edit: { advice: text }, unsent: text });
+    if (text !== null && normalAdvice(text) !== unit.advice_text) {
+      onDecide({
+        unit: UNIT_5B, action: 'edit', edit: { advice: text },
+        sent: { unit: UNIT_5B, action: 'edit', base: unit.sha256, text },
+      });
     } else {
-      onDecide({ unit: UNIT_5B, action: 'accept' });
+      onDecide({ unit: UNIT_5B, action: 'accept', sent: { unit: UNIT_5B, action: 'accept', base: unit.sha256 } });
     }
   };
 
   const stateWord = unit.state && {
     accepted_unchanged: M.screen.step_confirmed, edited: M.screen.step_edited, rejected: M.screen.step_rejected,
   }[unit.state.action];
-  const unsent = drafts.unsent[UNIT_5B];
 
   return (
     <section className="unit" aria-label={M.advice.heading} data-unit={UNIT_5B}>
@@ -71,19 +93,14 @@ export function AdviceUnit({ unit, blockLines, drafts, locked, busy, notice, onD
         <strong>{M.advice.pinned_label}</strong>: {unit.pinned_line} <span className="muted">{M.advice.pinned_fixed}</span>
       </p>
 
-      {unsent !== undefined && (
-        <div className="unsent">
-          <p>{M.screen.unsent}</p>
-          <pre className="doc-text">{unsent}</pre>
-        </div>
-      )}
+      <UnsentText unsent={drafts.unsent[UNIT_5B]} />
 
       {notice && <p className="error" role="alert">{notice}</p>}
 
       {!locked && (
         <div className="controls">
           <button type="button" className="secondary" aria-pressed={editing} disabled={busy}
-            onClick={() => setEditing(!editing)}>{M.buttons.edit_advice}</button>
+            onClick={toggleEditor}>{M.buttons.edit_advice}</button>
           <label className="attest">
             <input type="checkbox" checked={attested} disabled={busy} onChange={(e) => setAttested(e.target.checked)} />
             {' '}{M.screen.attest_advice}
@@ -92,7 +109,9 @@ export function AdviceUnit({ unit, blockLines, drafts, locked, busy, notice, onD
             {M.buttons.confirm_advice}
           </button>
           <button type="button" className="danger" disabled={busy}
-            onClick={() => onDecide({ unit: UNIT_5B, action: 'reject' })}>{M.buttons.reject}</button>
+            onClick={() => onDecide({
+              unit: UNIT_5B, action: 'reject', sent: { unit: UNIT_5B, action: 'reject', base: unit.sha256 },
+            })}>{M.buttons.reject}</button>
         </div>
       )}
     </section>

@@ -1,4 +1,4 @@
-import { M, fmt, warningHeading } from './text';
+import { M, fmt, warningHeading, warningText } from './text';
 import type { DocKey, Warning } from './types';
 
 interface Props {
@@ -14,10 +14,13 @@ const PART: Record<DocKey, string> = { part_a: 'A', part_b: 'B', part_c: 'C' };
  * clinician "{n} review warnings", so the screen shows where they are: the heading as the
  * document prints it, the sentence number where there is one, and the kind in plain
  * words. They are screening checks, and the screen says so whether or not there are any.
+ *
+ * A kind or a heading this app does not know is never shown as the server sent it: the
+ * kind gets one fixed sentence and the heading reads "this document" (Codex round 1,
+ * finding 9).
  */
 export function Warnings({ doc, docText, warnings }: Props) {
   const mine = warnings.filter((w) => w.part === PART[doc]);
-  const kinds = M.warnings.kinds as Record<string, string>;
   return (
     <aside className="warnings" aria-label="review warnings">
       <p>
@@ -28,7 +31,7 @@ export function Warnings({ doc, docText, warnings }: Props) {
         <ul>
           {mine.map((w, i) => {
             const heading = warningHeading(w.part, w.heading, docText);
-            const text = kinds[w.kind] ?? w.kind;
+            const text = warningText(w.kind);
             return (
               <li key={i}>
                 {typeof w.sentence === 'number'

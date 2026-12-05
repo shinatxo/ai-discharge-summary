@@ -1,6 +1,7 @@
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { apiBase } from './amplify-config';
 import type { ReviewView, UnitKey } from './review/types';
+import { isUlid, readView, token } from './review/validate';
 
 /**
  * The SPA's client for the HTTP API. Four calls:
@@ -14,8 +15,16 @@ import type { ReviewView, UnitKey } from './review/types';
  * the server's fixed code: the messages are keyed on both (ADR-013; CSO ruling a4). The
  * server's own `message` string is never passed on, so it cannot reach the screen.
  *
- * Nothing here retries. A decision that is sent twice answers `stale` the second time
- * (ADR-013 decision 2), so the caller reads the view again instead.
+ * Nothing here retries, and the browser is not allowed to either: every request sets
+ * `redirect: 'error'`. A 307 or 308 would otherwise make the browser send the same
+ * authenticated POST again, to wherever the redirect points; a redirect is treated as no
+ * answer (Codex round 1, finding 6). A decision that is sent twice answers `stale` the
+ * second time (ADR-013 decision 2), so the caller reads the view again instead.
+ *
+ * AN ANSWER BELONGS TO ITS REQUEST (finding 1). A status answer, a review view and a
+ * decision's answer are used only if their `job_id` is the id that was asked for. A job
+ * id is a ULID or it is not a job id (finding 5). Anything else is an answer that cannot
+ * be read: `refused` with `code: null`.
  *
  * Identity is the user's Cognito IdToken (NOT the access token — Cognito puts
  * the App Client id in `aud` only on the IdToken, and the API Gateway JWT
@@ -104,6 +113,7 @@ async function request(
   try {
     res = await fetch(`${apiBase}${path}`, {
       method,
+      redirect: 'error',
       headers: {
         authorization,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -135,9 +145,10 @@ async function request(
 export async function postGenerate(notes: string, idempotencyKey: string): Promise<Answer<DispatchBody>> {
   const answer = await request('POST', '/generate', { notes }, { 'idempotency-key': idempotencyKey });
   if (answer.kind !== 'ok') return answer;
-  const jobId = text(answer.body.job_id);
-  if (!jobId) {
-    // A 2xx with no job id is an answer nobody can act on.
+  const jobId = answer.body.job_id;
+  if (!isUlid(jobId)) {
+    // A 2xx with no usable job id is an answer nobody can act on. Whatever it holds in
+    // place of an id is never shown, put in a URL or told to another tab.
     return { kind: 'refused', status: answer.status, code: null, detail: {} };
   }
   return { kind: 'ok', status: answer.status, body: { job_id: jobId, started_at: text(answer.body.started_at) } };
@@ -149,7 +160,7 @@ export async function getStatus(jobId: string): Promise<Answer<StatusBody>> {
   const answer = await request('GET', `/generations/${encodeURIComponent(jobId)}`);
   if (answer.kind !== 'ok') return answer;
   const state = text(answer.body.status);
-  if (!state || !JOB_STATES.includes(state)) {
+  if (answer.body.job_id !== jobId || !state || !JOB_STATES.includes(state)) {
     return { kind: 'refused', status: answer.status, code: null, detail: {} };
   }
   return {
@@ -158,23 +169,22 @@ export async function getStatus(jobId: string): Promise<Answer<StatusBody>> {
     body: {
       status: state as JobState,
       input_sha256: text(answer.body.input_sha256),
-      error_code: text(answer.body.error_code),
-      model_version: text(answer.body.model_version),
+      // Shown as a reference only, and only if it is a plain token (finding 9).
+      error_code: token(answer.body.error_code),
+      model_version: token(answer.body.model_version),
     },
   };
 }
 
-function asView(answer: Answer<Record<string, unknown>>): Answer<ReviewView> {
+function asView(answer: Answer<Record<string, unknown>>, jobId: string): Answer<ReviewView> {
   if (answer.kind !== 'ok') return answer;
-  const body = answer.body;
-  if (!isObject(body.units) || typeof body.review_rev !== 'number' || !text(body.job_id)) {
-    return { kind: 'refused', status: answer.status, code: null, detail: {} };
-  }
-  return { kind: 'ok', status: answer.status, body: body as unknown as ReviewView };
+  const view = readView(answer.body, jobId);
+  if (!view) return { kind: 'refused', status: answer.status, code: null, detail: {} };
+  return { kind: 'ok', status: answer.status, body: view };
 }
 
 export async function getReview(jobId: string): Promise<Answer<ReviewView>> {
-  return asView(await request('GET', `/generations/${encodeURIComponent(jobId)}/review`));
+  return asView(await request('GET', `/generations/${encodeURIComponent(jobId)}/review`), jobId);
 }
 
 /** ONE decision on ONE unit. The body is exactly what the server accepts: an extra key
@@ -187,5 +197,5 @@ export async function postReview(jobId: string, decision: Decision): Promise<Ans
     base_sha256: decision.base_sha256,
   };
   if (decision.action === 'edit') body.edit = decision.edit;
-  return asView(await request('POST', `/generations/${encodeURIComponent(jobId)}/review`, body));
+  return asView(await request('POST', `/generations/${encodeURIComponent(jobId)}/review`, body), jobId);
 }

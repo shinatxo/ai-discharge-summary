@@ -171,7 +171,7 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
     const typed = await editDocument('part_b', (t) => t.replace('Dear Colleague,', 'Dear Colleague, UNSENT-WORDS-41'));
     api.onPostReview = () => 'network';                                   // api.views is unchanged
     fireEvent.click(button(panel('part_b'), M.buttons.confirm_document));
-    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.network.text));
+    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.lost.not_recorded));
     expect(within(panel('part_b')).queryByRole('textbox')).toBeNull();
     expect(panel('part_b').querySelector('.unsent pre')?.textContent).toBe(typed);
     expect(tick(panel('part_b'), M.screen.attest_document).checked).toBe(false);
@@ -197,7 +197,7 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
   });
 
   it.each([
-    ['no answer at all', 'network' as const, M.review.network.text],
+    ['no answer at all (something else was recorded meanwhile)', 'network' as const, M.review.lost.unknown],
     ['a 500 with a fixed code', { status: 500, body: { ok: false, error: 'review_write_failed' } }, M.review.fallback.text],
     ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }, M.review.fallback.text],
     ['a code this app does not know', { status: 409, body: { ok: false, error: 'brand_new_code' } }, M.review.fallback.text],
@@ -336,7 +336,9 @@ describe('the first read of the view gets no answer (ruling 8)', () => {
     api.jobs.push(view.job_id);
     api.onGetReview = () => ({ status: 500, body: { ok: false, error: 'lookup_failed' } });
     await generate('BED-1');
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(M.review.fallback.text));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(
+      'The drafts could not be loaded because the server failed. Press Try again. If it keeps happening, start a new generation.'));
+    expect(screen.getByRole('alert').textContent).not.toContain('The screen shows what is recorded');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     cleanup();
     const other = startApp();
@@ -670,7 +672,8 @@ describe('before a step change that drops a hand-edited document (carried 5)', (
     const { api } = await changeAdvice();
     const dialog = screen.getByRole('alertdialog');
     expect(dialog.textContent).toContain('This change will remove your decision on the GP letter. These edits will be lost:');
-    expect(dialog.querySelector('pre')?.textContent).toBe('Right lower lobe pneumonia, improving on treatment.');
+    expect(Array.from(dialog.querySelectorAll('ins'), (el) => el.textContent)).toEqual(['Right lower lobe pneumonia, improving on treatment.']);
+    expect(Array.from(dialog.querySelectorAll('del'), (el) => el.textContent)).toEqual(['Right lower lobe pneumonia.']);
     expect(dialog.textContent).toContain('You will need to make them again.');
     expect(dialog.textContent).toContain('Any other document whose text changes will need to be decided again.');
     await settle();
@@ -777,7 +780,7 @@ describe('order: the step units first', () => {
 
   it('a rejected step does not open the documents, and the screen says how to go on', async () => {
     await openReview(viewOf('step_rejected'));
-    expect(document.body.textContent).toContain('The medicines list was rejected, so the documents cannot be decided. Correct it with Edit, or start a new generation.');
+    expect(document.body.textContent).toContain('The medicines list was rejected, so the documents cannot be decided. Correct it with Edit medicines, or start a new generation.');
     expect(document.body.textContent).not.toContain(M.screen.steps_first);
     expect(screen.queryByRole('button', { name: M.buttons.confirm_document })).toBeNull();
     expect(medicines().textContent).toContain('Rejected');
@@ -787,7 +790,7 @@ describe('order: the step units first', () => {
     const view = viewOf('fresh');
     view.units[UNIT_5B].state = { action: 'rejected', seq: 1 };
     await openReview(view);
-    expect(document.body.textContent).toContain('The safety-net advice was rejected, so the documents cannot be decided. Correct it with Edit, or start a new generation.');
+    expect(document.body.textContent).toContain('The safety-net advice was rejected, so the documents cannot be decided. Correct it with Edit advice, or start a new generation.');
   });
 
   it('PART C under "not documented": the way through is the medicines list, and it cannot be confirmed or edited', async () => {
@@ -963,7 +966,7 @@ describe('editor state belongs to one generation (ruling a5, HAZ-15)', () => {
     const readsOfOne = () => api.calls.filter((c) => c.path === `/generations/${one.job_id}/review`).length;
     expect(readsOfOne()).toBe(1);
     api.onStatus = (jobId) => ({
-      status: 200, body: { ok: true, status: 'complete', input_sha256: jobId === one.job_id ? 'f'.repeat(64) : NOTES_SHA },
+      status: 200, body: { ok: true, job_id: jobId, status: 'complete', input_sha256: jobId === one.job_id ? 'f'.repeat(64) : NOTES_SHA },
     });
     fireEvent.click(screen.getByRole('button', { name: /LABEL-ONE-AA/ }));          // from TWO straight to ONE
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(M.screen.hash_mismatch));
@@ -1024,7 +1027,7 @@ describe('editor state belongs to one generation (ruling a5, HAZ-15)', () => {
     await generate('LABEL-ONE-AA');
     await screen.findByRole('tablist');
     api.onStatus = (jobId) => ({
-      status: 200, body: { ok: true, status: 'complete', input_sha256: jobId === other.job_id ? 'f'.repeat(64) : NOTES_SHA },
+      status: 200, body: { ok: true, job_id: jobId, status: 'complete', input_sha256: jobId === other.job_id ? 'f'.repeat(64) : NOTES_SHA },
     });
     fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
     await generate('LABEL-TWO-BB');

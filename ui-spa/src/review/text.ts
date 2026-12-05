@@ -1,5 +1,5 @@
 import raw from './messages.json';
-import type { DocKey, Entry, ReviewView } from './types';
+import type { DocKey, Entry } from './types';
 
 /**
  * Every clinician-facing sentence comes from messages.json (wording: the CSO, 4 and 5 Dec
@@ -33,10 +33,18 @@ export const LIMIT_VARS: Vars = {
   notes_chars: count(M.limits.notes_chars),
 };
 
+const has = (table: object, key: string) => Object.prototype.hasOwnProperty.call(table, key);
+
+/** The entry for a status and a code. A refusal is read by its STATUS first (Codex round 1,
+ *  finding 11): where the code is missing or not one this app knows, and that status has
+ *  exactly one known meaning (401 signed out, 404 not found, 410 expired ...), that meaning
+ *  is used. A status with several meanings and no known code has none here. */
 function lookup<T>(table: Record<string, Record<string, T>>, status: number, code: string | null): T | undefined {
-  if (code === null) return undefined;
-  const byCode = table[String(status)];
-  return byCode && Object.prototype.hasOwnProperty.call(byCode, code) ? byCode[code] : undefined;
+  const byCode = has(table, String(status)) ? table[String(status)] : undefined;
+  if (!byCode) return undefined;
+  if (code !== null && has(byCode, code)) return byCode[code];
+  const known = Object.keys(byCode);
+  return known.length === 1 ? byCode[known[0]] : undefined;
 }
 
 function joinNames(names: string[]): string {
@@ -54,8 +62,8 @@ export interface RefusalContext {
 
 export function blockName(block: string, doc: DocKey, docText: string): string {
   const names = M.blocks.names as Record<string, Partial<Record<DocKey, { find: string[]; name: string }>>>;
-  const entry = names[block]?.[doc];
-  if (!entry) return block;
+  const entry = has(names, block) ? names[block][doc] : undefined;
+  if (!entry) return '';              // never the server's own string (a view with an unknown block is not read at all)
   const lines = docText.split('\n');
   const found = entry.find.find((f) => lines.some((line) => line.startsWith(f))) ?? entry.find[0];
   return fmt(entry.name, { found });
@@ -119,7 +127,10 @@ export function dispatchMessage(status: number, code: string | null): string {
   return fmt(text ?? M.dispatch.fallback, LIMIT_VARS);
 }
 
+/** The status endpoint's refusals that end the wait (signed out, not found). Anything else
+ *  (a server failure, an answer nobody can read) is tried again by the poll. */
 export function statusMessage(status: number, code: string | null): string | undefined {
+  if (status >= 500) return undefined;
   return lookup(M.status.by_status as Record<string, Record<string, string>>, status, code);
 }
 
@@ -136,12 +147,20 @@ export function listOfDocs(docs: DocKey[]): string {
 /** A warning's heading as the document itself prints it, so the clinician can find it. */
 export function warningHeading(part: string, heading: string, docText: string): string {
   if (part === 'C') {
-    const variants = (M.warnings.headings.c as Record<string, string[]>)[heading];
-    if (!variants) return heading;
+    const c = M.warnings.headings.c as Record<string, string[]>;
+    if (!has(c, heading)) return M.warnings.unknown_heading;
     const lines = docText.split('\n');
-    return variants.find((v) => lines.includes(v)) ?? variants[0];
+    return c[heading].find((v) => lines.includes(v)) ?? c[heading][0];
   }
-  return (M.warnings.headings.ab as Record<string, string>)[heading] ?? heading;
+  const ab = M.warnings.headings.ab as Record<string, string>;
+  return has(ab, heading) ? ab[heading] : M.warnings.unknown_heading;
+}
+
+/** A warning's kind in plain words. A kind this app does not know is never shown as text:
+ *  it gets one fixed sentence (Codex round 1, finding 9). */
+export function warningText(kind: string): string {
+  const kinds = M.warnings.kinds as Record<string, string>;
+  return has(kinds, kind) ? kinds[kind] : M.warnings.unknown_kind;
 }
 
 export function localDateTime(epochSeconds: number): string {
@@ -163,16 +182,18 @@ export function ageText(minutes: number): string {
 
 /** Why an entry is marked, as sentences. A fail-safe mark sets the entry "unverified"
  *  even where its citation did verify, so on an entry with fail-safe reasons the reason
- *  sentences are shown INSTEAD of the unverified sentence (CSO ruling T2, 5 Dec 2026). */
+ *  sentences are shown INSTEAD of the unverified sentence (CSO ruling T2, 5 Dec 2026).
+ *  A mark or a reason this app does not know is left out here and never shown as text:
+ *  `hasUnknownReason` says so, and the entry gets one fixed sentence for it. */
 export function markSentences(entry: Entry): string[] {
   const marks = M.medicines.marks as Record<string, string>;
   const failsafe = M.medicines.failsafe as Record<string, string>;
   const out: string[] = [];
   for (const mark of entry.marks) {
     if (mark === 'unverified' && entry.failsafe_reasons.length > 0) {
-      for (const reason of entry.failsafe_reasons) out.push(failsafe[reason] ?? reason);
-    } else {
-      out.push(marks[mark] ?? mark);
+      for (const reason of entry.failsafe_reasons) if (has(failsafe, reason)) out.push(failsafe[reason]);
+    } else if (has(marks, mark)) {
+      out.push(marks[mark]);
     }
   }
   return out;
@@ -185,7 +206,7 @@ export function markSentences(entry: Entry): string[] {
 export function checkSentences(entry: Entry): string[] {
   if (entry.clinician === 'edited' || entry.clinician === 'added') return [];
   const checks = M.medicines.checks as Record<string, string>;
-  return entry.checks.map((c) => checks[c] ?? c);
+  return entry.checks.filter((c) => has(checks, c)).map((c) => checks[c]);
 }
 
 /** Why a CONFIRMED entry was marked, as far as the view still says: its fail-safe
@@ -194,9 +215,16 @@ export function checkSentences(entry: Entry): string[] {
 export function confirmedReasonSentences(entry: Entry): string[] {
   if (entry.clinician !== 'confirmed') return [];
   const failsafe = M.medicines.failsafe as Record<string, string>;
-  return entry.failsafe_reasons.map((r) => failsafe[r] ?? r);
+  return entry.failsafe_reasons.filter((r) => has(failsafe, r)).map((r) => failsafe[r]);
 }
 
-export function partCBlocked(view: ReviewView): boolean {
-  return M.rules.part_c_blocked_statuses.includes(view.units.reconcile_medications.discharge_status);
+/** True when the entry carries a mark, a check or a fail-safe reason this app has no
+ *  sentence for, in a place where it would have been shown. */
+export function hasUnknownReason(entry: Entry): boolean {
+  if (entry.clinician === 'edited' || entry.clinician === 'added') return false;
+  const unknown = (values: string[], table: object) => values.some((v) => !has(table, v));
+  const reasonsShown = entry.clinician === 'confirmed' || entry.marks.includes('unverified');
+  return unknown(entry.marks, M.medicines.marks)
+    || unknown(entry.checks, M.medicines.checks)
+    || (reasonsShown && unknown(entry.failsafe_reasons, M.medicines.failsafe));
 }

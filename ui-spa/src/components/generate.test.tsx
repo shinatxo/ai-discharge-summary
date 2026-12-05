@@ -74,7 +74,7 @@ describe('the patient label stays in the browser (HAZ-15)', () => {
     expect(document.querySelector('footer')).toBeNull();
     expect(document.body.textContent).not.toMatch(/Slice 4b|async 202|ADR-003/);
     api.jobs.push(JOB);
-    api.onStatus = () => ({ status: 200, body: { ok: true, status: 'pending' } });
+    api.onStatus = () => ({ status: 200, body: { ok: true, job_id: JOB, status: 'pending' } });
     expect(document.body.textContent).not.toMatch(/Idempotency-Key|new key/);
     await generate('BED 4');
     await waitFor(() => expect(document.body.textContent).toContain('The drafts are being generated. Keep this page open; it updates by itself.'));
@@ -91,7 +91,7 @@ describe('the notes-hash check (HAZ-15, correction E)', () => {
     const api = startApp();
     api.jobs.push(JOB);
     api.views[JOB] = Object.assign(viewOf('fresh'), { job_id: JOB });
-    api.onStatus = () => ({ status: 200, body: { ok: true, status: 'complete', ...body } });
+    api.onStatus = () => ({ status: 200, body: { ok: true, job_id: JOB, status: 'complete', ...body } });
     await generate('BED 4', notes);
     return api;
   }
@@ -233,8 +233,6 @@ describe('the Idempotency-Key is bound to the notes (ADR-013 decision 13)', () =
       'The generation could not be started. Press Generate drafts again.'],
     ['a 504 from the gateway', { status: 504, body: { message: 'Endpoint request timed out' } },
       'The generation could not be started. Press Generate drafts again.'],
-    ['a 202 with no job id', { status: 202, body: { ok: true } },
-      'The generation could not be started. Press Generate drafts again.'],
   ] as [string, Reply, string][])('%s: the message, and the next attempt has a NEW key', async (_name, reply, text) => {
     const { a, b, message } = await twoAttempts(reply);
     expect(message).toBe(text);
@@ -278,7 +276,7 @@ describe('the status of a generation', () => {
   }
 
   it('failed: no drafts are available, with the reference', async () => {
-    const api = await withStatus({ status: 200, body: { ok: true, status: 'failed', error_code: 'gate_failed', error_message: 'server words' } });
+    const api = await withStatus({ status: 200, body: { ok: true, job_id: JOB, status: 'failed', error_code: 'gate_failed', error_message: 'server words' } });
     await waitFor(() => expect(alertText()).toBe('The generation failed. No drafts are available. Start a new generation. Reference: gate_failed'));
     expect(document.body.textContent).not.toContain('server words');
     expect(api.gets('/review')).toHaveLength(0);
@@ -286,7 +284,7 @@ describe('the status of a generation', () => {
   });
 
   it('expired: can no longer be opened', async () => {
-    await withStatus({ status: 200, body: { ok: true, status: 'expired', error: 'outputs_unavailable' } });
+    await withStatus({ status: 200, body: { ok: true, job_id: JOB, status: 'expired', error: 'outputs_unavailable' } });
     await waitFor(() => expect(alertText()).toBe('These drafts have expired and can no longer be opened. Start a new generation.'));
     expect(screen.getByRole('navigation').textContent).toContain('Expired');
   });

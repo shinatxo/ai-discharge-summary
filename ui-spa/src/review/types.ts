@@ -105,16 +105,32 @@ export interface Row {
   removed: boolean;
 }
 
-export interface MedicinesDraft { status: string; rows: Row[] }
+/** A pending medicines edit. `editing`: the editor is open. A CLOSED editor holds no field
+ *  edit: closing discards them, and only the confirm ticks, which stay on screen, are kept
+ *  (Codex round 1, finding 2). `base`: the hash of the list it was made against. */
+export interface MedicinesDraft { status: string; rows: Row[]; editing: boolean; base: string }
+
+/** Advice being typed in an OPEN editor, and the hash of the advice it was typed against. */
+export interface AdviceDraft { text: string; base: string }
+
+/** A document being typed in an OPEN editor, and the hashes it was typed against: its own
+ *  and both step units'. A step change can leave a document's rendered hash as it was
+ *  (finding 12), so all three are kept. */
+export interface DocDraft { text: string; base: { doc: string; s5a: string; s5b: string } }
+
+/** Text the clinician typed that is no longer in an editor: set aside, read-only, never
+ *  sent. `saved`: 'no' when it is known not to be recorded; 'unknown' when a lost answer
+ *  left that open, in which case the screen makes no claim about it (finding 8). */
+export interface Unsent { text: string; saved: 'no' | 'unknown' }
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
- *  job id, never shown or sent under another). */
+ *  job id, never shown or sent under another). There is no draft that is not on screen:
+ *  a draft is in an open editor, or it has been set aside into `unsent`, or it is gone. */
 export interface JobDrafts {
   medicines?: MedicinesDraft;
-  advice?: string;
-  documents: Partial<Record<DocKey, string>>;
-  /** Text a refused or overtaken request left behind: shown read-only, never sent. */
-  unsent: Partial<Record<UnitKey, string>>;
+  advice?: AdviceDraft;
+  documents: Partial<Record<DocKey, DocDraft>>;
+  unsent: Partial<Record<UnitKey, Unsent>>;
 }
 
 export function emptyDrafts(): JobDrafts {

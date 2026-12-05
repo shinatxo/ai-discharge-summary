@@ -30,6 +30,13 @@ export function pyStrip(text: string): string {
   return text.slice(start, end);
 }
 
+/** Python's `str.rstrip()` with no argument (the review function ends a final text with it). */
+export function pyRstrip(text: string): string {
+  let end = text.length;
+  while (end > 0 && STRIPPED.has(text.charCodeAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
 /** False when the text holds a lone surrogate. Such notes cannot be sent: JSON carries
  *  the surrogate as an escape, Python decodes it, and its UTF-8 encoding then fails; and
  *  TextEncoder would hash U+FFFD in its place, so the check could never agree. */

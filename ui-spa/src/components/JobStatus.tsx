@@ -31,7 +31,7 @@ interface Props {
 type Phase =
   | { kind: 'pending' }
   | { kind: 'review' }
-  | { kind: 'failed'; errorCode: string }
+  | { kind: 'failed'; errorCode: string | null }
   | { kind: 'message'; text: string };
 
 /**
@@ -43,7 +43,8 @@ type Phase =
  * is the hash this browser computed for the notes it sent. A mismatch, a missing hash or
  * a hash that could not be computed all mean the drafts are not shown.
  *
- * The status endpoint's `outputs` are never read (api.ts does not keep them).
+ * The status endpoint's `outputs` are never read (api.ts does not keep them). A status
+ * answer is used only if its `job_id` is this generation's (api.ts).
  *
  * Polling ramps from 1s to 4s. A hard ceiling of 5 minutes is enforced.
  */
@@ -75,7 +76,7 @@ export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Pro
         }
       } else if (state === 'failed') {
         report.current(jobId, 'failed');
-        setPhase({ kind: 'failed', errorCode: errorCode ?? '' });
+        setPhase({ kind: 'failed', errorCode });
       } else {
         report.current(jobId, 'expired');
         setPhase({ kind: 'message', text: M.review.by_status['410'].outputs_unavailable.text });
@@ -94,9 +95,11 @@ export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Pro
           settle(answer.body.status, answer.body.input_sha256, answer.body.error_code);
           return;                                  // terminal; stop polling
         }
-      } else if (answer.kind === 'refused' && (answer.status === 401 || answer.status === 404)) {
+      } else if (answer.kind === 'refused' && statusMessage(answer.status, answer.code) !== undefined) {
+        // A refusal that ends the wait, read by its status first: a 401 is "signed out"
+        // with or without a code this app knows (Codex round 1, finding 11).
         report.current(jobId, 'failed');
-        setPhase({ kind: 'message', text: statusMessage(answer.status, answer.code) ?? M.status.by_status['404'].not_found });
+        setPhase({ kind: 'message', text: statusMessage(answer.status, answer.code) as string });
         return;
       } else {
         setRetrying(true);                         // a server failure or no answer: keep polling
@@ -138,7 +141,10 @@ export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Pro
       )}
 
       {phase.kind === 'failed' && (
-        <p className="error-box" role="alert">{fmt(M.screen.job_failed, { error_code: phase.errorCode })}</p>
+        <p className="error-box" role="alert">
+          {/* The code is a reference, shown only if it is a plain token (api.ts). */}
+          {phase.errorCode === null ? M.screen.job_failed_no_code : fmt(M.screen.job_failed, { error_code: phase.errorCode })}
+        </p>
       )}
 
       {phase.kind === 'message' && <p className="error-box" role="alert">{phase.text}</p>}

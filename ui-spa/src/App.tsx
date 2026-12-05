@@ -42,14 +42,23 @@ export function App({ signOut, user }: AppProps) {
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState<{ job_id: string; started_at: number }[]>([]);
+  // True while POST /generate is in flight. The list cannot be used then, so that request
+  // cannot be superseded by a switch (Codex round 1, finding 7).
+  const [starting, setStarting] = useState(false);
   const drafts = useRef(new Map<string, JobDrafts>());
+  const known = useRef(new Set<string>());
 
   useEffect(() => listenForStarted((started) => setElsewhere((all) => [...all, started])), []);
 
-  const accept = ({ jobId, label, notesSha }: Accepted) => {
-    const startedAt = Date.now();
+  const accept = ({ jobId, label, notesSha, startedAt }: Accepted) => {
+    // A job id is never added twice: the second row would open the first generation under
+    // another label (finding 5). The form has already refused it; this is the same rule here.
+    if (known.current.has(jobId)) return;
+    known.current.add(jobId);
     drafts.current.set(jobId, emptyDrafts());
-    setGenerations((all) => [...all, { jobId, label, notesSha, startedAt, state: 'generating' }]);
+    // In the order the generations were STARTED, whatever order their answers came in.
+    setGenerations((all) => [...all, { jobId, label, notesSha, startedAt, state: 'generating' as const }]
+      .sort((a, b) => a.startedAt - b.startedAt));
     setActiveId(jobId);
     announceStarted(jobId, startedAt);
   };
@@ -96,7 +105,7 @@ export function App({ signOut, user }: AppProps) {
           <ul>
             {generations.map((g) => (
               <li key={g.jobId}>
-                <button type="button" className="link" aria-current={g.jobId === activeId}
+                <button type="button" className="link" aria-current={g.jobId === activeId} disabled={starting}
                   onClick={() => setActiveId(g.jobId)}>
                   {fmt(M.screen.session_row, { label: g.label, time: localTime(g.startedAt), state: STATE_WORD[g.state] })}
                 </button>
@@ -108,7 +117,7 @@ export function App({ signOut, user }: AppProps) {
       )}
 
       {active === null ? (
-        <GenerateForm onJobAccepted={accept} />
+        <GenerateForm isKnown={(jobId) => known.current.has(jobId)} onBusy={setStarting} onJobAccepted={accept} />
       ) : (
         <JobStatus key={active.jobId} generation={active} drafts={draftsOf(active.jobId)} newerAt={newerAt}
           onState={onState} onReset={() => setActiveId(null)} />

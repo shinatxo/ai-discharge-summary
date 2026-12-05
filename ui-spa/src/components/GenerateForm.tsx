@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { postGenerate, newIdempotencyKey } from '../api';
 import { isWellFormed, notesSha256, pyStrip } from '../review/notesHash';
@@ -9,11 +9,21 @@ export interface Accepted {
   label: string;
   /** The hash this browser computed for the notes it sent. */
   notesSha: string;
+  /** When the clinician pressed Generate: the order generations were STARTED in. */
+  startedAt: number;
 }
 
 interface Props {
+  /** Is this job id already in this tab's list? */
+  isKnown: (jobId: string) => boolean;
+  /** True while POST /generate is in flight. */
+  onBusy: (busy: boolean) => void;
   onJobAccepted: (accepted: Accepted) => void;
 }
+
+/** What the Idempotency-Key was made for: the hash of the notes and the label. Never the
+ *  notes themselves (Codex round 1, finding 10). */
+interface KeyFor { value: string; notesSha: string; label: string }
 
 /**
  * The patient label, the notes and submit.
@@ -24,21 +34,43 @@ interface Props {
  *  - THE NOTES are hashed here, exactly as the dispatcher will hash them, before they are
  *    sent. Only the hash is kept; the drafts are shown only if the generation's own
  *    `input_sha256` matches it. If the hash cannot be computed, nothing is sent.
- *  - THE IDEMPOTENCY KEY is bound to the notes it was first used with (ADR-013 decision
- *    13). It is kept for ONE case: no answer came back (a network failure), where a retry
- *    with the same key and the same notes cannot start a second generation. After any
- *    answered refusal the next attempt gets a new key: a 409 `idempotency_key_reused`, a
- *    503 whose receipt would replay the failure, and a 5xx nobody can read, after which
- *    the receipt may exist with no worker started (CSO ruling, 5 Dec 2026). The key also
- *    changes whenever the notes do.
+ *  - THE IDEMPOTENCY KEY is bound to the notes AND the label (ADR-013 decision 13; CSO
+ *    ruling of 5 Dec 2026). It is kept only where the SPA does not know whether the
+ *    request reached the server: no answer came back, or a 2xx came back that cannot be
+ *    used. A retry with the same key, the same notes and the same label then opens the
+ *    same generation, and the screen says so. Any change to the notes or the label gives
+ *    a new key and takes that sentence down: under a new label the same key would open
+ *    the first generation as another patient's. After any answered refusal the next
+ *    attempt gets a new key.
+ *  - A JOB ID from the server is used only if it is a ULID and is not already in this
+ *    tab's list (finding 5). Anything else is an answer that cannot be used.
  *  - The submit button DISABLES on click and stays disabled while the POST is in flight.
  */
-export function GenerateForm({ onJobAccepted }: Props) {
-  const [label, setLabel] = useState('');
-  const [notes, setNotes] = useState('');
+export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
+  const [label, setLabelState] = useState('');
+  const [notes, setNotesState] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const key = useRef<{ value: string; notes: string } | null>(null);
+  const key = useRef<KeyFor | null>(null);
+  const alive = useRef(true);
+  const busy = useRef(onBusy);
+  busy.current = onBusy;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;           // an answer that arrives after this changes nothing
+      busy.current(false);
+    };
+  }, []);
+
+  /** Any change to the notes or the label: a new request. */
+  const changed = () => {
+    key.current = null;
+    setError(null);
+  };
+  const setLabel = (value: string) => { setLabelState(value); changed(); };
+  const setNotes = (value: string) => { setNotesState(value); changed(); };
 
   const ready = label.trim().length > 0 && pyStrip(notes).length > 0;
 
@@ -50,33 +82,46 @@ export function GenerateForm({ onJobAccepted }: Props) {
       setError(M.screen.notes_malformed);
       return;
     }
+    const finish = (message: string) => {
+      setError(message);
+      setSubmitting(false);
+      busy.current(false);
+    };
     setSubmitting(true);
+    busy.current(true);
+    const startedAt = Date.now();
+    const sentLabel = label.trim();
     // A generation whose drafts could never be shown is spend for nothing: without the
     // hash there is no check, so nothing is sent (CSO ruling 12, 5 Dec 2026).
     const notesSha = await notesSha256(notes);
+    if (!alive.current) return;
     if (notesSha === null) {
-      setError(M.screen.no_hash);
-      setSubmitting(false);
+      finish(M.screen.no_hash);
       return;
     }
-    if (!key.current || key.current.notes !== notes) {
-      key.current = { value: newIdempotencyKey(), notes };
+    if (!key.current || key.current.notesSha !== notesSha || key.current.label !== sentLabel) {
+      key.current = { value: newIdempotencyKey(), notesSha, label: sentLabel };
     }
     const answer = await postGenerate(notes, key.current.value);
-    if (answer.kind === 'ok') {
+    if (!alive.current) return;
+    if (answer.kind === 'ok' && !isKnown(answer.body.job_id)) {
       key.current = null;
-      onJobAccepted({ jobId: answer.body.job_id, label: label.trim(), notesSha });
+      busy.current(false);
+      onJobAccepted({ jobId: answer.body.job_id, label: sentLabel, notesSha, startedAt });
       return;
     }
     if (answer.kind === 'network') {
       // No answer: the first attempt may have reached the server, so keep the key. A retry
-      // with the same key and the same notes opens the same generation.
-      setError(M.dispatch.no_answer);
+      // with the same key, notes and label opens the same generation.
+      finish(M.dispatch.no_answer);
+    } else if (answer.kind === 'ok' || (answer.status >= 200 && answer.status < 300)) {
+      // A 2xx that cannot be used (cut short, not JSON, no usable job id, or an id this
+      // tab already holds). The worker may have started: nothing is claimed, the key is kept.
+      finish(M.dispatch.unreadable);
     } else {
       key.current = null;                  // any answered refusal: the next attempt is a new request
-      setError(dispatchMessage(answer.status, answer.code));
+      finish(dispatchMessage(answer.status, answer.code));
     }
-    setSubmitting(false);
   };
 
   return (

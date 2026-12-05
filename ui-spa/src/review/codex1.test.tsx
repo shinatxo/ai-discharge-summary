@@ -367,7 +367,16 @@ describe('A4 (finding 4): nothing changes between a decision being built and bei
     for (const p of api.posts().filter((x) => (x.body as { unit: string }).unit === UNIT_5B)) {
       expect((p.body as { review_rev: number }).review_rev).toBe(view.review_rev);
     }
-    expect(api.posts().filter((x) => (x.body as { unit: string }).unit === UNIT_5A)).toHaveLength(0);
+  });
+
+  it('A4.2d while the dialog waits no other unit can be decided', async () => {
+    const { api } = await dialogOpen();
+    fireEvent.click(tick(medicines(), M.screen.attest_medicines));
+    fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
+    fireEvent.click(button(medicines(), M.buttons.reject));
+    await settle();
+    expect(api.posts()).toHaveLength(0);
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
   });
 
   it('A4.3 "Make the change" sends once, what was on screen, at the revision it was built on', async () => {

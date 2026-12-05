@@ -256,6 +256,74 @@
     "final": "Your discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
     "sent": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency. \u0085\n"
    }
+  ],
+  "fields": [
+   {
+    "clean": "500mg",
+    "sent": "500mg"
+   },
+   {
+    "clean": "500mg",
+    "sent": " 500mg"
+   },
+   {
+    "clean": "500mg",
+    "sent": "500mg "
+   },
+   {
+    "clean": "500mg",
+    "sent": "  500mg  "
+   },
+   {
+    "clean": "500mg",
+    "sent": "\u0085500mg\u0085"
+   },
+   {
+    "clean": "500mg",
+    "sent": "\u00a0500mg\u00a0"
+   },
+   {
+    "clean": "500mg",
+    "sent": "\u3000500mg"
+   },
+   {
+    "clean": "500mg",
+    "sent": "500mg\u2028"
+   },
+   {
+    "clean": "500 mg  twice",
+    "sent": "500 mg  twice"
+   },
+   {
+    "clean": null,
+    "sent": ""
+   },
+   {
+    "clean": null,
+    "sent": "   "
+   },
+   {
+    "clean": null,
+    "sent": " \u00a0\u3000 "
+   },
+   {
+    "clean": null,
+    "sent": null
+   },
+   {
+    "clean": "\ufeff500mg\ufeff",
+    "sent": "\ufeff500mg\ufeff"
+   },
+   {
+    "clean": "\u200b500mg",
+    "sent": "\u200b500mg"
+   }
+  ],
+  "fields_refused": [
+   "\u001c500mg",
+   "500mg\t",
+   "[500mg]",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   ]
  },
  "notes_hash_cases": [

@@ -164,13 +164,13 @@ def test_every_review_message_has_text_and_a_known_after(messages):
             assert bool(entry["text"]) != ((status, code) in composed), (status, code)
     assert messages["review"]["fallback"]["text"] and messages["review"]["fallback"]["after"] == "refresh"
     # A decision whose answer was lost has three sentences, by what the refreshed view shows.
-    # A decision whose answer was lost, and one the server failed, each have four sentences, by
-    # what the refreshed view shows and whether anything was typed.
+    # A decision whose answer was lost, and one the server failed, each have two sentences:
+    # the view shows it recorded, or it cannot be told. There is no "not recorded": a read can
+    # be answered before the write it follows has committed (Codex re-check 1, findings 3, 4).
     for group in ("lost", "failed"):
-        assert set(messages["review"][group]) == {"recorded", "not_recorded", "not_recorded_no_text", "unknown"}
+        assert set(messages["review"][group]) == {"recorded", "unknown"}
         assert all(messages["review"][group].values())
-        assert "Your text is below" in messages["review"][group]["not_recorded"]
-        assert "Your text is below" not in messages["review"][group]["not_recorded_no_text"]
+    assert "was not recorded" not in MESSAGES.read_text(encoding="utf-8")
 
 
 def test_a_409_with_a_decision_code_is_the_cannot_be_reviewed_message_never_the_edit_message(messages):
@@ -379,6 +379,9 @@ def test_every_refusal_the_dispatcher_can_send_has_a_message(messages):
     assert codes == {c for _s, c in pairs}
     assert by_status_pairs(messages["dispatch"]) == pairs
     assert messages["dispatch"]["fallback"]
+    # A 5xx with none of these codes says only what is known: the generation may have started.
+    assert "may have started" in messages["dispatch"]["uncertain"]
+    assert {c for s, c in pairs if s >= 500} == {"dispatch_failed", "worker_invoke_failed"}
 
 
 def test_every_refusal_the_status_endpoint_can_send_has_a_message(messages):

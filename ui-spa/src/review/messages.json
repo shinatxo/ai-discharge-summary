@@ -287,14 +287,10 @@
     "fallback": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" },
     "lost": {
       "recorded": "The connection failed, but your decision was recorded. The screen shows it.",
-      "not_recorded": "The connection failed and your decision was not recorded. Your text is below. Make the change again if it is still needed.",
-      "not_recorded_no_text": "The connection failed and your decision was not recorded. Make it again if it is still needed.",
       "unknown": "The connection failed. The screen shows what is recorded. Check it before you make the change again."
     },
     "failed": {
       "recorded": "The server did not answer clearly, but your decision was recorded. The screen shows it.",
-      "not_recorded": "The server did not answer clearly and your decision was not recorded. Your text is below. Make the change again if it is still needed.",
-      "not_recorded_no_text": "The server did not answer clearly and your decision was not recorded. Make it again if it is still needed.",
       "unknown": "The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again."
     },
     "marks_unresolved_one": "1 entry is still marked: {names}. Confirm, change or remove it.",
@@ -369,6 +365,7 @@
   "dispatch": {
     "_about": "POST /generate, keyed on HTTP status then code. new_key: the SPA makes a new Idempotency-Key after every answered refusal; it keeps the key only when no answer came back (a network failure).",
     "fallback": "The generation could not be started. Press Generate drafts again.",
+    "uncertain": "The server did not answer clearly, so the generation may have started. It will not appear in this list. Press Generate drafts again to start a new one.",
     "unreadable": "The answer could not be read. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.",
     "no_answer": "No answer came back. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.",
     "by_status": {

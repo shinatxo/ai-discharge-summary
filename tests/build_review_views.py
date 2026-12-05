@@ -297,12 +297,30 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         "One.  \nTwo.\xa0\n\nThree.", "\ufeffKept.\ufeff", "Line.\xa0\nNext.\u3000", "", "   \n ")]
     assert sum(1 for c in documents if c["final"] is not None) >= 15 and any(c["final"] is None for c in documents)
 
+    # One medicines field, as the review function cleans it (apply_5a_edit -> _text_field). The
+    # SPA decides between an accept and an edit, and whether to warn of lost edits, on fields
+    # normalised the same way (Codex re-check 1, finding 9).
+    def field(raw):
+        return RR._text_field(raw, 0, "dose", False)
+
+    typed = ["500mg", " 500mg", "500mg ", "  500mg  ", "\x85500mg\x85", "\xa0500mg\xa0", "\u3000500mg", "500mg\u2028",
+             "500 mg  twice", "", "   ", " \xa0\u3000 ", None, "\ufeff500mg\ufeff", "\u200b500mg", "\x1c500mg", "500mg\t",
+             "[500mg]", "x" * 121]
+    fields, fields_refused = [], []
+    for raw in typed:
+        try:
+            fields.append({"sent": raw, "clean": field(raw)})
+        except RR.ReviewError as exc:
+            assert exc.code == "edit_invalid", exc.code
+            fields_refused.append(raw)
+    assert len(fields) >= 12 and len(fields_refused) >= 3
+
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "
                  "generation. Do not edit by hand.",
         "views": views, "refusals": refusals, "released_final_sha256": released, "inputs": inputs,
         "notes_hash_cases": notes_hash_cases(), "strip_code_points": strip_code_points(),
-        "normal_cases": {"documents": documents, "advice": advice},
+        "normal_cases": {"documents": documents, "advice": advice, "fields": fields, "fields_refused": fields_refused},
     })
 
 

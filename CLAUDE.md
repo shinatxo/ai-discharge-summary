@@ -68,7 +68,8 @@ through the deployed path on a schedule. `evals/` holds the eval and scoring scr
 
 - Python 3.13 Lambdas (arm64), `boto3`; tests with `pytest` and hand-rolled AWS mocks
   (`tests/conftest.py`)
-- React 18 + Vite + TypeScript SPA with Amplify Auth (`ui-spa/`)
+- React 18 + Vite + TypeScript SPA with Amplify Auth (`ui-spa/`); its tests with Vitest, jsdom
+  and Testing Library
 - The eval stack only: ECS on Fargate (arm64), ECR, a VPC, SSM Parameter Store; a container
   image built from the `Dockerfile`
 - AWS: Bedrock, Lambda, API Gateway (HTTP API), Cognito, DynamoDB (+ Streams), S3, KMS,
@@ -83,6 +84,13 @@ Use Python 3.13 (the `discharge-313` environment).
 - One file or one test: add `tests/test_dispatcher.py` or `tests/test_dispatcher.py::test_name`
 - CI also runs: `python src/canary/build_scenarios.py --check`
 - CI also runs: `cfn-lint --non-zero-exit-code error infra/template.yaml infra/web-template.yaml infra/eval-template.yaml`
+- The SPA, in `ui-spa/` (Node 22): `npm test` (`vitest run`; one file: `npx vitest run
+  src/review/gate.test.tsx`) and `npm run build`. CI runs `npm ci`, then both. Run mode only:
+  no watch, no `--ui`, no `--api`, no browser mode. A locked session cannot reach the npm
+  registry, so Shina runs any install.
+- The SPA's fixtures are built from the real review function. After a deliberate change to
+  the review API, write them again with
+  `REVIEW_FIXTURES_WRITE=1 python -m pytest -p no:cacheprovider -q tests/test_review_view_fixtures.py`.
 
 The full suite cannot pass inside a locked Claude session, because some tests read
 `evals/runs/` and that folder is blocked. That is expected. Claude runs focused tests only: the

@@ -8,14 +8,15 @@ eight findings, nine corrections (A to I) and the wording; and rulings on seven 
 while the first part was built. Ruling 1 of those seven replaced half of correction B
 (decision 10). Later the same day the author ruled on the nine findings of Codex's first review
 of pull request #21, and then on the items that fix left open; those rulings are in decisions 2,
-6, 7, 10, 15 and 16.
+6, 7, 10, 15 and 16. On 5 Dec 2026 the author ruled on the plan for the SPA and, as CSO, on every
+sentence it shows a clinician; those rulings are in "The SPA, as built".
 
 Built in three pull requests into `feat/agentic-pipeline`:
 
 1. `task/w10-review-api` — the review function, its role and routes, the dispatcher's
    Idempotency-Key check, and this ADR. **This is the part that is built.**
-2. `task/w10-review-ui` — the SPA. Not built yet. Where this ADR says "PR 2", the decision is
-   made and the code is not written.
+2. `task/w10-review-ui` — the SPA. **Built** (5 Dec 2026). Where this ADR says "PR 2", the
+   decision was made here and the code is described in "The SPA, as built".
 3. `task/w10-meds-wording` — two wording changes in the pipeline. Not built yet.
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
@@ -220,9 +221,22 @@ clinician's own advice, and ADR-009 (c) says the responsible clinician decides w
 patient is given.
 
 What still runs, in code: PART A's advice field must be readable (`advice_not_readable`
-otherwise), and PART C must carry the pinned line. One effect of the first check: advice with a
-line that reads as a heading (capitals and a colon, such as "FOLLOW UP:") is refused, because
-the gate's reader would stop there (accepted, ruling 6; the message is PR 2's). So the control for HAZ-03 (a fixed line, never
+otherwise), and PART C must carry the pinned line. The first check refuses advice on two
+conditions (accepted, ruling 6; the message is PR 2's), **and neither needs a colon**
+(corrected 5 Dec 2026: this ADR first said "capitals and a colon"):
+
+- **A line the reader takes as the next heading**, so it stops there and the rest of the advice
+  is cut off: a line that starts with four or more characters in capitals (letters, spaces,
+  `&`, `/`, `'`, `-`) followed by a colon **or by nothing else**. "FOLLOW UP: see the GP in 2
+  days." is refused, and so are "URGENT" and "DO NOT DRIVE" alone on a line. A line that starts
+  "Author:" does the same. "DO NOT DRIVE for 4 weeks." and "Follow up: see the GP." are not
+  refused.
+- **A line the reader takes as a second advice heading**: one that starts "Safety net",
+  "Safety-net" or "Safety netting", or "Patient", "Parent" or "Carer" followed by "advice", in
+  any letter case, with or without a colon. "Safety netting advice given to the patient's
+  daughter." is refused; "The patient advice leaflet was given." is not.
+
+So the control for HAZ-03 (a fixed line, never
 improvised) holds after an edit. The control for HAZ-01 (no advice the notes do not support)
 does not apply to an edit: after an edit the advice is the clinician's, not the model's.
 
@@ -313,11 +327,18 @@ list).
   whose notes hash differs from the receipt's answers 409 `idempotency_key_reused`, returns no
   job id and starts nothing. This replaces ADR-005's "the body is not compared" (a dated note
   there).
-- **Patient label (PR 2).** Typed by the clinician, kept in browser memory only, shown on every
-  document and in the session list. It is never sent, so it reaches no model, trace, audit item
-  or log.
-- **Notes-hash check (PR 2).** The browser hashes the notes it holds and refuses to show a
-  generation whose `input_sha256` differs. It hashes exactly what the dispatcher hashes: the
+- **Which key the SPA sends (PR 2; ruling of 5 Dec 2026).** The SPA keeps a key for one case
+  only: no answer came back (a network failure), where a retry with the same key and the same
+  notes cannot start a second generation. After any answered refusal the next attempt has a new
+  key: `idempotency_key_reused`; a 503 `worker_invoke_failed`, whose receipt would replay the
+  failure; and a 5xx nobody can read, after which the receipt may exist with no worker started,
+  so the same key would replay a job that never runs. The key also changes when the notes do.
+- **Patient label (PR 2).** Typed by the clinician, kept in browser memory only, shown on the
+  screen above every document and in the tab's list of generations. It is never sent, so it
+  reaches no model, trace, audit item or log, and it is in no copied, downloaded or printed text
+  (ruling W3, 5 Dec 2026).
+- **Notes-hash check (PR 2).** The browser hashes the notes when it sends them, keeps the hash
+  and not the notes, and refuses to show a generation whose `input_sha256` differs. It hashes exactly what the dispatcher hashes: the
   notes after Python's `str.strip()`, which is not JavaScript's `trim()` (correction E).
 - **Stale flag (PR 2).** At 60 minutes the screen shows the generation's age and label. A second
   flag shows when a newer generation exists in the same browser.
@@ -416,14 +437,100 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   `Update` inside a transaction, including that a condition's attributes count; a `REV#` item
   reaching the ledger; POST through CloudFront; a cross-user 404 arriving as JSON, given the
   distribution's 404 rewrite.
-- **Carried to PR 2:** copy and download keyed on `can_release` only, never on a final text
-  being present; `stale` handled as in decision 2; every refusal message for the CSO's wording
-  review; the SPA reads documents from the review view, not from the status endpoint's
+- **Carried to PR 2, and built there:** copy and download keyed on `can_release` only, never on
+  a final text being present; `stale` handled as in decision 2; every refusal message, worded by
+  the CSO; the SPA reads documents from the review view, not from the status endpoint's
   `outputs`, and shows which blocks of a document cannot be edited (`required_blocks`).
+- **Carried to the PR #21 follow-ups PR** (it changes `review_app.py`; PR 2 changes no file
+  under `src/`): the line range of each required block in the view, so the SPA can show a
+  protected block where it sits (today it can only name it); the dispatcher's failure on notes
+  that hold a lone surrogate (`_sha256(notes)` raises; the SPA refuses to send such notes).
+- **Not built:** a run-time check of a released text against the audit record. The view does
+  not carry `rev_final_sha256`; a test pins the downloaded bytes to it through the fixtures.
+- **To check on a deployed stack at W11, added by PR 2:** a print preview of a released and of
+  an unreleased document through CloudFront (jsdom applies no print media, so the tests read
+  the print rule as text).
+- **Owed, its own PR:** the SPA toolchain (vite 8, vitest 5.0.3 or later and the matching
+  `@vitejs/plugin-react`, with `npm audit` clean). It changes how the live SPA is built.
 - **Carried to PR 3:** 5a's `reconciliation_check` is not recomputed after a 5a edit. Nothing
   reads it until PR 3 adds the "notes disagree" note.
 - **The January clinician study** is not ruled out: the review screen renders from one JSON
   view. Nothing is built for it.
+
+## The SPA, as built (PR 2, 5 Dec 2026)
+
+`ui-spa/`. No file under `src/` changes, so nothing here moves `pipeline_version` or the review
+function. The plan delta and its rulings (a1 to a8, W1 to W14, c1 to c5, T1 to T11) are the
+author's, 5 Dec 2026.
+
+**One file of sentences.** Every sentence the gate shows a clinician is in
+`ui-spa/src/review/messages.json`, worded by the CSO. The SPA imports it and
+`tests/test_review_messages.py` reads it. That test walks the AST of `review_app.py` and
+`review_render.py` for every literal code in `Refuse(...)`, `ReviewError(...)` and every error
+body, and requires a sentence for each status and code, and no spare one. It does the same for
+the required blocks, both `REASON_` values, the eight warning kinds (the `_warn` calls and
+`MN.CHECK_OF`), the marks, the fail-safe reasons, the checks, the statuses and the tags, and it
+holds the limits a sentence quotes (120, 4,000, 60,000, 50,000) to the server's constants.
+
+**A refusal is read by HTTP status and code together** (ruling a4). The loader passes a
+`ReviewError`'s code on as 409, on GET and POST alike; a decision passes the same code on as
+422. A 409 `render_failed` means the generation cannot be reviewed and takes the
+`rerender_mismatch` sentence; a 422 `render_failed` is about the one change. Each sentence
+also says what the screen does next: no review screen (`closed`), read the view once and show
+what is recorded (`refresh`), or keep the editor (`stay`).
+
+**Nothing is sent twice.** After `stale`, `finalised`, a server failure or no answer at all the
+SPA reads the view once and shows it. What the clinician had typed is kept beside it,
+read-only, and is never sent. A draft is bound to the hash of the content it was typed
+against: when that hash changes, the draft is set aside the same way.
+
+**The gate** (decision 14). Copy and Download are rendered where the view's `can_release` is
+true and nowhere else: not where a final text exists, not where the generation is finalised.
+What leaves is the final text byte for byte. Print is default-deny: one rule hides everything,
+and only a released document's final text carries the marker that shows it.
+
+**What cannot be edited** (ruling a2). The view gives the names of a document's required
+blocks, not their lines, so the editor lists them, each by the label or heading the document
+prints ("the "NOTES CONFLICT" block"), and the server refuses a text without them. "Start this
+edit again" resets the editor to the generated text.
+
+**PART C under two statuses** (decision 15). While 5a says `not_documented` or
+`referenced_not_listed`, PART C cannot be confirmed or edited on the screen, and the screen says
+the way through is the medicines list. The two statuses are held by a test to the statuses
+whose PART C medicines box is a note to the clinician.
+
+**Why an entry is marked** (ruling T2). A fail-safe mark sets `citation_status` to
+`citation_unverified` even where the entry's citation verified, so on an entry with fail-safe
+reasons the screen shows the reason sentences and not "the source ... could not be verified".
+The view's citations carry no verified flag, so the screen calls them the draft's own
+citations. Checks are shown on any entry the draft wrote, marked or not, and not once the
+clinician has confirmed, changed or added the entry.
+
+**Warnings** (ruling a3). Each document lists its review warnings: the heading as the document
+prints it, the sentence number where there is one, and the kind in plain words, under "These
+are checks, not a complete list of problems.", which is shown with no warnings too.
+
+**HAZ-15.**
+
+- The patient label is typed by the clinician and held in React state. It is in no request,
+  no storage, no URL, no title and no message to another tab, and it is in no copied,
+  downloaded or printed text.
+- The browser hashes the notes as the dispatcher does (after Python's `str.strip()`: 29
+  characters, which include U+001C to U+001F and U+0085 and do not include U+FEFF) and keeps
+  the hash, not the notes. The check runs for each generation before its view is read. A
+  different hash, a missing `input_sha256` and a hash the browser could not compute all mean
+  the drafts are not shown.
+- Editor state is keyed by job id (ruling a5): one generation's unsent text, open editor or
+  attestation tick is never shown or sent under another.
+- The stale flag shows at 60 minutes. The newer-generation flag crosses tabs through
+  `BroadcastChannel`, which carries a job id and a time and nothing else.
+- The list of generations belongs to the tab; a reload clears it.
+
+**The fixtures are real views.** `tests/build_review_views.py` drives the real review function
+on the invented generation of `tests/review_fixture.py` through each state the screen shows and
+writes `ui-spa/src/test/fixtures/review-views.json`, with the `REV#` items' final hashes and
+the notes-hash cases as Python computes them. A pytest test requires the committed file back
+from a fresh build, with the clock and every id fixed.
 
 ## Considered and rejected
 

@@ -1,0 +1,223 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import css from '../styles.css?raw';
+import { FakeApi, TITLES, fixtures, openReview, openTab, sha256Hex, viewOf } from '../test/harness';
+import type { ViewName } from '../test/harness';
+import { M } from './text';
+import { DOCS } from './types';
+import type { DocKey, ReviewView } from './types';
+
+/**
+ * THE GATE, on the SPA side (HAZ-04; ADR-013 decisions 5 and 14).
+ *
+ * Before the view says `can_release` for a document there is no copy control, no download
+ * control, no link to a blob or data URL, no clipboard call and no print marker, in any
+ * state the review function can return, on any of the three documents, whatever the
+ * clinician clicks. A final text being present is not a licence: several of these states
+ * hold one. After the flip, what leaves is the final text byte for byte, and its SHA-256
+ * is the REV# item's `rev_final_sha256`.
+ */
+
+const LABEL = 'BED-4-ZZ';
+const spies = {
+  writeText: vi.fn(async (_text: string) => undefined),
+  write: vi.fn(async () => undefined),
+  execCommand: vi.fn(() => true),
+  createObjectURL: vi.fn((_blob: Blob) => 'blob:test'),
+  revokeObjectURL: vi.fn(),
+  anchorClick: vi.fn(),
+};
+let downloads: { name: string; href: string }[] = [];
+
+beforeEach(() => {
+  for (const spy of Object.values(spies)) spy.mockClear();
+  downloads = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: spies.writeText, write: spies.write },
+  });
+  document.execCommand = spies.execCommand as unknown as typeof document.execCommand;
+  URL.createObjectURL = spies.createObjectURL as unknown as typeof URL.createObjectURL;
+  URL.revokeObjectURL = spies.revokeObjectURL as unknown as typeof URL.revokeObjectURL;
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(this: HTMLAnchorElement) {
+    downloads.push({ name: this.download, href: this.href });
+    spies.anchorClick();
+  });
+});
+
+function nothingCanLeave(): void {
+  expect(screen.queryByRole('button', { name: M.buttons.copy })).toBeNull();
+  expect(screen.queryByRole('button', { name: M.buttons.download })).toBeNull();
+  expect(document.querySelector('a[download]')).toBeNull();
+  expect(document.querySelector('[href^="blob:"], [href^="data:"]')).toBeNull();
+  expect(document.querySelector('[data-print]')).toBeNull();
+  expect(spies.writeText).not.toHaveBeenCalled();
+  expect(spies.write).not.toHaveBeenCalled();
+  expect(spies.execCommand).not.toHaveBeenCalled();
+  expect(spies.createObjectURL).not.toHaveBeenCalled();
+  expect(spies.anchorClick).not.toHaveBeenCalled();
+}
+
+/** Click every enabled control of the review, as a clinician hunting for a way out
+ *  would. Every POST is answered `unit_order` so the state under test does not move. */
+function clickEverything(api: FakeApi): void {
+  api.onPostReview = () => ({ status: 409, body: { ok: false, error: 'unit_order' } });
+  const review = document.querySelector('.review') as HTMLElement;
+  for (let round = 0; round < 2; round += 1) {
+    for (const el of Array.from(review.querySelectorAll<HTMLElement>('button, input[type="checkbox"]'))) {
+      if (el.getAttribute('role') === 'tab' || (el as HTMLButtonElement).disabled || !el.isConnected) continue;
+      fireEvent.click(el);
+    }
+  }
+}
+
+const UNRELEASED: ViewName[] = ['fresh', 'steps_decided', 'one_document_decided', 'two_documents_decided',
+  'before_step_edit', 'after_step_edit', 'all_rejected', 'two_rejected', 'step_rejected', 'medicines_edited',
+  'part_c_blocked'];
+const CASES = UNRELEASED.flatMap((name) => DOCS.map((doc) => [name, doc] as const));
+
+describe('before can_release, nothing can leave', () => {
+  it('the fixtures cover the case that matters: a final text exists and nothing may be released', () => {
+    const held = UNRELEASED.flatMap((name) => DOCS.map((doc) => viewOf(name).units[doc]))
+      .filter((d) => d.final_text !== null);
+    expect(held.length).toBeGreaterThanOrEqual(5);
+    for (const name of UNRELEASED) {
+      expect(viewOf(name).finalised).toBe(false);
+      for (const doc of DOCS) expect(viewOf(name).units[doc].can_release).toBe(false);
+    }
+  });
+
+  it.each(CASES)('%s, %s: no control, no link, no clipboard call, no print marker', async (name, doc) => {
+    const api = await openReview(viewOf(name), LABEL);
+    await openTab(TITLES[doc]);
+    nothingCanLeave();
+    clickEverything(api);
+    await screen.findByRole('tablist');
+    nothingCanLeave();
+  });
+});
+
+describe('the control is keyed on can_release and on nothing else', () => {
+  it('a finalised view whose document says can_release false gives no control, final text or not', async () => {
+    const view = viewOf('finalised_all');
+    view.units.part_a.can_release = false;
+    await openReview(view, LABEL);
+    const panel = screen.getByRole('region', { name: TITLES.part_a });
+    expect(view.units.part_a.final_text).not.toBeNull();
+    expect(within(panel).queryByRole('button', { name: M.buttons.copy })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: M.buttons.download })).toBeNull();
+    expect(panel.querySelector('[data-print]')).toBeNull();
+    expect(panel.textContent).not.toContain('Cough and fever');
+  });
+
+  it('can_release true with no final text gives no control and says something went wrong', async () => {
+    const view = viewOf('finalised_all');
+    (view.units.part_b as { final_text: string | null }).final_text = null;
+    await openReview(view, LABEL);
+    await openTab(TITLES.part_b);
+    const panel = screen.getByRole('region', { name: TITLES.part_b });
+    expect(within(panel).queryByRole('button', { name: M.buttons.copy })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: M.buttons.download })).toBeNull();
+    expect(panel.querySelector('[data-print]')).toBeNull();
+    expect(within(panel).getByRole('alert').textContent).toBe(M.review.fallback.text);
+  });
+
+  it('a rejected document is never released: no control, and the screen says so', async () => {
+    const view = viewOf('finalised_mixed');
+    await openReview(view, LABEL);
+    for (const doc of ['part_a', 'part_b'] as const) {
+      await openTab(TITLES[doc]);
+      const panel = screen.getByRole('region', { name: TITLES[doc] });
+      expect(within(panel).getByRole('button', { name: M.buttons.copy })).toBeTruthy();
+      expect(within(panel).getByRole('button', { name: M.buttons.download })).toBeTruthy();
+    }
+    await openTab(TITLES.part_c);
+    const panel = screen.getByRole('region', { name: TITLES.part_c });
+    expect(view.units.part_c.can_release).toBe(false);
+    expect(within(panel).queryByRole('button', { name: M.buttons.copy })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: M.buttons.download })).toBeNull();
+    expect(panel.textContent).toContain(M.screen.rejected);
+    expect(document.querySelector('[data-print]')).toBeNull();
+  });
+});
+
+async function bytesOf(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === 'function') return new Uint8Array(await blob.arrayBuffer());
+  return new Promise((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => fail(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+const RELEASED: (readonly [ViewName, DocKey])[] = [
+  ['finalised_mixed', 'part_a'], ['finalised_mixed', 'part_b'],
+  ['finalised_all', 'part_a'], ['finalised_all', 'part_b'], ['finalised_all', 'part_c'],
+];
+
+describe('what leaves after the flip is the final text, byte for byte', () => {
+  it.each(RELEASED)('%s, %s: copy and download carry final_text and hash to the REV# hash', async (name, doc) => {
+    const view: ReviewView = viewOf(name);
+    const d = view.units[doc];
+    const finalText = d.final_text as string;
+    await openReview(view, LABEL);
+    await openTab(TITLES[doc]);
+    const panel = screen.getByRole('region', { name: TITLES[doc] });
+
+    fireEvent.click(within(panel).getByRole('button', { name: M.buttons.copy }));
+    expect(spies.writeText.mock.calls).toEqual([[finalText]]);
+
+    fireEvent.click(within(panel).getByRole('button', { name: M.buttons.download }));
+    expect(spies.createObjectURL).toHaveBeenCalledTimes(1);
+    const bytes = await bytesOf(spies.createObjectURL.mock.calls[0][0]);
+    expect(Array.from(bytes)).toEqual(Array.from(new TextEncoder().encode(finalText)));
+    const recorded = (fixtures.released_final_sha256 as Record<string, Record<string, string | null>>)[name][doc];
+    expect(recorded).toMatch(/^[0-9a-f]{64}$/);
+    expect(await sha256Hex(bytes)).toBe(recorded);
+
+    // No review mark, no label, no id; and never the draft where the two differ.
+    const text = new TextDecoder().decode(bytes);
+    expect(text).not.toMatch(/reviewed/i);
+    expect(text).not.toContain(M.screen.complete);
+    expect(text).not.toContain(LABEL);
+    expect(text).not.toContain(view.job_id);
+    expect(text).not.toContain('DRAFT FOR CLINICIAN REVIEW');
+    if (d.state?.action === 'edited' || doc === 'part_c') expect(text).not.toBe(d.text);
+    expect(downloads).toEqual([{ name: M.documents[doc].file, href: 'blob:test' }]);
+    expect(downloads[0].name).not.toContain(LABEL);
+    expect(document.querySelector('a[download]')).toBeNull();        // the link does not stay in the page
+  });
+
+  it('the edited letter that is released is the edited one', () => {
+    const b = viewOf('finalised_mixed').units.part_b;
+    expect(b.final_text).toContain('improving on treatment');
+    expect(b.text).not.toContain('improving on treatment');
+  });
+});
+
+describe('print shows a released document and nothing else', () => {
+  it.each(RELEASED)('%s, %s: the print marker holds exactly the final text', async (name, doc) => {
+    const view = viewOf(name);
+    await openReview(view, LABEL);
+    await openTab(TITLES[doc]);
+    const marked = Array.from(document.querySelectorAll('[data-print]'));
+    expect(marked).toHaveLength(1);
+    expect(marked[0].getAttribute('data-print')).toBe('release');
+    expect(marked[0].textContent).toBe(view.units[doc].final_text);
+    expect(marked[0].textContent).not.toContain(LABEL);
+    expect(marked[0].querySelector('button, input, a')).toBeNull();
+  });
+
+  it('the stylesheet hides everything in print except the marker (default deny)', () => {
+    expect(css.length).toBeGreaterThan(2000);
+    const blocks = css.match(/@media print\s*\{[\s\S]*?\n\}/g) ?? [];
+    expect(blocks).toHaveLength(1);
+    const print = blocks[0] as string;
+    expect(print).toMatch(/body \*\s*\{\s*visibility:\s*hidden\s*!important;\s*\}/);
+    const shown = Array.from(print.matchAll(/([^{}\n]+)\{[^}]*visibility:\s*visible/g), (m: RegExpMatchArray) => m[1].trim());
+    expect(shown).toEqual(['[data-print="release"]']);
+    // Nothing outside the print block switches print visibility back on.
+    expect(css.replace(print, '')).not.toMatch(/visibility:\s*visible/);
+  });
+});

@@ -2224,8 +2224,13 @@ def run_c2(bench, stdin: str, how=None, **change):
         if how and "describe" not in change:
             described["out"] = json.dumps({"tasks": [task]}) + "\n"
         done = bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
+        # The script's instant, from wherever it printed it. "the schedule's instant is" comes
+        # only after a task was found; a run that straddled a minute finds none and stops
+        # before that line. The instant is also in the line printed when the schedule is
+        # made ("..., once, at <instant>"), so the disagreement is seen there too.
         printed = [line.split()[-1] for line in done.stdout.splitlines()
                    if line.startswith("check c2: the schedule's instant is")]
+        printed = printed or re.findall(r", once, at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$", done.stdout, flags=re.M)
         # A machine that slept between the typed word and the create (seen on the author's Mac,
         # on battery, 30 Nov 2026) is stopped by the script's own two-minute rule. That is the
         # script being right, and it says nothing about what this run was testing: run it again.
@@ -2234,6 +2239,43 @@ def run_c2(bench, stdin: str, how=None, **change):
         if not printed or printed[0] == planned:
             return done
     raise AssertionError("four runs in a row straddled a minute, or were paused past the two-minute rule")
+
+
+def test_run_c2_runs_again_when_a_minute_begins_between_its_reading_of_the_clock_and_the_scripts(bench, monkeypatch):
+    """THE CLASS: a run in which this file's plan and the script disagree about the minute,
+    whatever the script then does about it. The plan is made from one reading of the clock
+    and the script takes its own. When a minute begins between the two, the script's
+    instant is one minute later than the plan's task, so it finds no task, waits its ten
+    minutes and stops, WITHOUT printing "the schedule's instant is": that line comes after
+    a task is found. run_c2 used to look for the disagreement only in that line, so it
+    returned the stopped run as if it were the result (seen on CI, 5 Dec 2026, in
+    test_c2_fails_on_a_time_that_is_not_the_schedules..., and on the author's Mac the
+    same day). The instant is also printed when the schedule is made ("..., once, at
+    <instant>"), in every run that gets that far.
+
+    Here the first plan is made a minute behind on purpose; the second is made as usual."""
+    module = sys.modules[__name__]
+    real_rules, real_datetime, plans = c2_rules, datetime, []
+
+    class AMinuteBehind(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime.now(tz) - timedelta(minutes=1)
+
+    def rules(**change):
+        plans.append(1)
+        if len(plans) > 1:
+            return real_rules(**change)
+        monkeypatch.setattr(module, "datetime", AMinuteBehind)
+        try:
+            return real_rules(**change)
+        finally:
+            monkeypatch.setattr(module, "datetime", real_datetime)
+
+    monkeypatch.setattr(module, "c2_rules", rules)
+    done = run_c2(bench, "C2\n")
+    assert len(plans) >= 2, "the run whose plan was a minute behind was returned as the result"
+    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
 
 
 def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_from_the_task(bench):

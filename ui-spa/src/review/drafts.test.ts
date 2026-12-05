@@ -94,6 +94,17 @@ describe('after a lost answer: is the decision in the refreshed view? (finding 8
     }
   });
 
+  it('a view at the same or an older revision settles nothing, even one that seems to hold the decision', () => {
+    // No real view is like this: a recorded decision always moves the revision. A view that
+    // claims the decision without it is not believed.
+    for (const rev of [before.review_rev, before.review_rev - 1]) {
+      const claims = structuredClone(after);
+      claims.review_rev = rev;
+      expect(outcomeOf(before, claims, edit(bFinal))).toBe('unknown');
+    }
+    expect(outcomeOf(before, after, edit(bFinal))).toBe('recorded');          // the control
+  });
+
   it('it moved and the unit holds the text that was sent: recorded', () => {
     expect(outcomeOf(before, after, edit(bFinal))).toBe('recorded');
     expect(outcomeOf(before, after, edit(`${bFinal.trimEnd()}   \n\n`))).toBe('recorded');

@@ -402,6 +402,10 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
     nothingSaysNotRecorded();
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
+    // An ignored view still ends the attempt: the editor starts again, with what was typed set
+    // aside and not left in an open box beside it.
+    expect(within(panel('part_b')).queryByRole('textbox', { name: TITLES.part_b })).toBeNull();
+    expect(tick(own('part_b'), M.screen.attest_document).checked).toBe(false);
     await openTab(TITLES.part_a);
     expect(panel('part_a').textContent).toContain(M.screen.held);            // the newer view is still the one on screen
   });

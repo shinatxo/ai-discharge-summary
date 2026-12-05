@@ -777,6 +777,67 @@ describe('editor state belongs to one generation (ruling a5, HAZ-15)', () => {
     }
   });
 
+  // The class: anything one generation's panel holds (its hash-check result, a refusal's
+  // message, an open dialog, a request about to be sent) carried to another generation when
+  // the clinician switches STRAIGHT from one to the other in the list. The panel is keyed
+  // by job id, so a switch builds a new one.
+  it('a straight switch runs the hash check again: the other generation is not shown on the first one\'s result', async () => {
+    const { api, one, other } = await two();
+    const readsOfOne = () => api.calls.filter((c) => c.path === `/generations/${one.job_id}/review`).length;
+    expect(readsOfOne()).toBe(1);
+    api.onStatus = (jobId) => ({
+      status: 200, body: { ok: true, status: 'complete', input_sha256: jobId === one.job_id ? 'f'.repeat(64) : NOTES_SHA },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /LABEL-ONE-AA/ }));          // from TWO straight to ONE
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(M.screen.hash_mismatch));
+    await settle();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(readsOfOne()).toBe(1);                                                // its view was not read again
+    expect(other.job_id).not.toBe(one.job_id);
+  });
+
+  it('a straight switch drops the other generation\'s refusal message', async () => {
+    const { api } = await two();
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.unit_order });
+    await openTab(TITLES.part_b);
+    fireEvent.click(button(panel('part_b'), M.buttons.reject));
+    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.by_status['409'].unit_order.text));
+    fireEvent.click(screen.getByRole('button', { name: /LABEL-ONE-AA/ }));
+    await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-ONE-AA'));
+    await screen.findByRole('tablist');
+    for (const doc of DOCS) {
+      await openTab(TITLES[doc]);
+      expect(document.body.textContent).not.toContain(M.review.by_status['409'].unit_order.text);
+    }
+  });
+
+  it('a straight switch closes an open lost-edits dialog: its change can never be sent to another generation', async () => {
+    const first = viewOf('steps_decided');
+    const second = viewOf('before_step_edit');
+    const api = startApp();
+    api.queue(first);
+    api.queue(second);
+    await generate('LABEL-ONE-AA');
+    await screen.findByRole('tablist');
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+    await generate('LABEL-TWO-BB');
+    await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-TWO-BB'));
+    await screen.findByRole('tablist');
+    fireEvent.click(button(advice(), M.buttons.edit));
+    fireEvent.change(within(advice()).getByLabelText('Advice for this patient'), { target: { value: 'ADVICE-FOR-TWO-ONLY' } });
+    fireEvent.click(tick(advice(), M.screen.attest_advice));
+    fireEvent.click(button(advice(), M.buttons.confirm_advice));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /LABEL-ONE-AA/ }));          // from TWO straight to ONE
+    await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-ONE-AA'));
+    await screen.findByRole('tablist');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: M.buttons.lost_go })).toBeNull();
+    expect(document.body.innerHTML).not.toContain('ADVICE-FOR-TWO-ONLY');
+    await settle();
+    expect(api.posts()).toHaveLength(0);
+  });
+
   it('a second generation whose hash does not match is not shown and its view is never read', async () => {
     const one = viewOf('steps_decided');
     const other = viewOf('one_document_decided');

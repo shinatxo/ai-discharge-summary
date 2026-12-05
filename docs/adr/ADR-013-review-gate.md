@@ -562,6 +562,8 @@ classes; each is a rule the SPA now keeps.
   is not on screen: typed text lives in an open editor. Closing the advice or a document editor
   sets the text aside, read-only ("Your unsent text is below. It was not saved."); closing the
   medicines editor discards its field edits and keeps the confirm ticks, which are always shown.
+  While an editor is open its button says what pressing it does: "Discard changes" on the
+  medicines list, "Close editor" on the advice and on a document.
 - Confirm sends the text shown. A document showing the clinician's edited final text is
   confirmed again as an edit with exactly that text: an accept would put the generated draft
   back. A document showing the generated text is an accept.
@@ -582,7 +584,9 @@ classes; each is a rule the SPA now keeps.
 
 - A status answer, a review view and a decision's answer are used only if their `job_id` is the
   id that was asked for. A job id from the dispatcher is a ULID, and is never added to the
-  tab's list twice. Anything else is an answer that cannot be read.
+  tab's list twice. Something that is not a ULID is an answer that cannot be read. An id the
+  list already holds cannot be a lost first attempt's generation (that one was never added), so
+  it is an answered anomaly: the next attempt has a new key.
 - An answer that arrives after its request was superseded (a switch to another generation, an
   unmount, a newer request, a StrictMode re-run) changes no state, no draft, no list order and
   no flag. A view never replaces one with a higher `review_rev`. The list of generations cannot
@@ -594,17 +598,23 @@ classes; each is a rule the SPA now keeps.
 
 - A view is read strictly. A value that decides what is sent or what is protected (a discharge
   status, a tag, a recorded action, a clinician state, a required block name, a citation role)
-  must be one the SPA knows, or the view is unreadable and there is no review screen. A value
+  must be one the SPA knows, or the view is unreadable and there is no review screen: the
+  screen says that it and the server are at different versions, and offers no "Try again",
+  because reading again cannot mend that. A value
   that is only explained to the clinician (a warning kind or heading, a mark, a check, a
   fail-safe reason) may be unknown: it is never shown as text and gets a fixed sentence. A line
   id that is not well formed, and a model version or error code that is not a plain token, are
   not shown. A test holds each of these sets and patterns to the server's own.
-- After a decision whose answer was lost, the refreshed view is compared with what was sent.
+- After a decision whose answer was lost, or that the server failed (a 5xx, or an answer nobody
+  can read: the server can fail after the write), the refreshed view is compared with what was
+  sent. Each case has its own four sentences ("The connection failed…", "The server did not
+  answer clearly…").
   The revision did not move: not recorded. It moved and the unit shows a newer decision with
   the action and the content that were sent (compared as the review function normalises text):
   recorded. Anything else: the screen says it cannot tell. "It was not saved" is said only where
-  that is known, and what a lost or refused decision left behind stays on screen if the refresh
-  shows the review finalised.
+  that is known; otherwise typed text is captioned as what was typed, with a pointer to the
+  screen. What a lost or refused decision left behind stays on screen if the refresh shows the
+  review finalised.
 - A 2xx from POST /generate that cannot be used is treated as no answer: the worker may have
   started, nothing is claimed, and the key is kept.
 - A refusal with no code the SPA knows is read by its status: a 401 is "signed out", whatever
@@ -615,7 +625,8 @@ classes; each is a rule the SPA now keeps.
 redirect is treated as no answer.
 
 **E. The lost-edits warning lists what would be lost.** It is a line diff in order: removed
-lines and moved lines as well as added ones.
+lines and moved lines as well as added ones, each said in words ("Removed:", "Added:") as well
+as shown struck through or underlined.
 
 ## Considered and rejected
 

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { vi } from 'vitest';
 
 import { App } from '../App';
@@ -24,7 +25,21 @@ export const NOTES_SHA = raw.inputs.fresh.input_sha256;
 /** Text that must never reach the screen: the status endpoint's `outputs`. */
 export const STATUS_OUTPUT_SENTINEL = 'STATUS-ENDPOINT-DRAFT-QQ7';
 
-export type Reply = { status: number; body?: unknown; raw?: string } | 'network';
+/** `redirect`: the server answers 30x with this Location. What the browser then does is the
+ *  Fetch standard's: with `redirect: 'error'` the call fails; otherwise a 307 or 308 sends
+ *  the SAME method and body again to the new place, and the others send a GET. */
+export type Reply =
+  | { status: number; body?: unknown; raw?: string }
+  | { redirect: 301 | 302 | 303 | 307 | 308; location: string }
+  | 'network';
+type Handled = Reply | Promise<Reply>;
+
+/** A reply the test gives later: `const d = deferred(); api.onPostReview = () => d.promise; ... d.resolve(reply)`. */
+export function deferred(): { promise: Promise<Reply>; resolve: (reply: Reply) => void } {
+  let resolve!: (reply: Reply) => void;
+  const promise = new Promise<Reply>((r) => { resolve = r; });
+  return { promise, resolve };
+}
 
 export interface Call {
   method: string;
@@ -32,50 +47,61 @@ export interface Call {
   headers: Record<string, string>;
   body: unknown;
   rawBody: string | null;
+  /** The request's `redirect` mode, as passed to fetch. */
+  redirect: string | undefined;
 }
 
 export class FakeApi {
   calls: Call[] = [];
   views: Record<string, ReviewView> = {};
   jobs: string[] = [];
-  onGenerate: (call: Call) => Reply = () => {
+  onGenerate: (call: Call) => Handled = () => {
     const jobId = this.jobs.shift();
     if (!jobId) throw new Error('FakeApi: POST /generate with no job queued');
     return { status: 202, body: { ok: true, job_id: jobId, status: 'pending', input_sha256: NOTES_SHA } };
   };
-  onStatus: (jobId: string) => Reply = () => ({
+  onStatus: (jobId: string) => Handled = (jobId) => ({
     status: 200,
     body: {
-      ok: true, status: 'complete', draft: true, input_sha256: NOTES_SHA, model_version: 'invented-model',
+      ok: true, job_id: jobId, status: 'complete', draft: true, input_sha256: NOTES_SHA, model_version: 'invented-model',
       outputs: { summary: STATUS_OUTPUT_SENTINEL, gp_letter: STATUS_OUTPUT_SENTINEL, patient: STATUS_OUTPUT_SENTINEL },
       outputs_label: 'unreviewed_generated_draft',
     },
   });
-  onGetReview: (jobId: string) => Reply = (jobId) => {
+  onGetReview: (jobId: string) => Handled = (jobId) => {
     const view = this.views[jobId];
     return view ? { status: 200, body: view } : { status: 404, body: { ok: false, error: 'not_found' } };
   };
-  onPostReview: (jobId: string, body: Record<string, unknown>) => Reply = () => {
+  onPostReview: (jobId: string, body: Record<string, unknown>) => Handled = () => {
     throw new Error('FakeApi: an unexpected POST to the review endpoint');
   };
 
+  private async route(url: string, init: RequestInit): Promise<Reply> {
+    const method = (init.method ?? 'GET').toUpperCase();
+    const rawBody = typeof init.body === 'string' ? init.body : null;
+    const call: Call = {
+      method, path: url, headers: { ...(init.headers as Record<string, string>) },
+      body: rawBody === null ? null : JSON.parse(rawBody), rawBody, redirect: init.redirect,
+    };
+    this.calls.push(call);
+    const review = /^\/generations\/([^/]+)\/review$/.exec(url);
+    const status = /^\/generations\/([^/]+)$/.exec(url);
+    if (url === '/generate' && method === 'POST') return this.onGenerate(call);
+    if (review && method === 'GET') return this.onGetReview(review[1]);
+    if (review && method === 'POST') return this.onPostReview(review[1], call.body as Record<string, unknown>);
+    if (status && method === 'GET') return this.onStatus(status[1]);
+    throw new Error(`FakeApi: unknown route ${method} ${url}`);
+  }
+
   install(): this {
     vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
-      const method = (init.method ?? 'GET').toUpperCase();
-      const rawBody = typeof init.body === 'string' ? init.body : null;
-      const call: Call = {
-        method, path: url, headers: { ...(init.headers as Record<string, string>) },
-        body: rawBody === null ? null : JSON.parse(rawBody), rawBody,
-      };
-      this.calls.push(call);
-      const review = /^\/generations\/([^/]+)\/review$/.exec(url);
-      const status = /^\/generations\/([^/]+)$/.exec(url);
-      let reply: Reply;
-      if (url === '/generate' && method === 'POST') reply = this.onGenerate(call);
-      else if (review && method === 'GET') reply = this.onGetReview(review[1]);
-      else if (review && method === 'POST') reply = this.onPostReview(review[1], call.body as Record<string, unknown>);
-      else if (status && method === 'GET') reply = this.onStatus(status[1]);
-      else throw new Error(`FakeApi: unknown route ${method} ${url}`);
+      let reply = await this.route(url, init);
+      for (let hops = 0; reply !== 'network' && 'redirect' in reply; hops += 1) {
+        if (init.redirect === 'error' || hops > 3) throw new TypeError('Failed to fetch');
+        const keep = reply.redirect === 307 || reply.redirect === 308;
+        const next: RequestInit = keep ? init : { ...init, method: 'GET', body: undefined };
+        reply = await this.route(reply.location, next);
+      }
       if (reply === 'network') throw new TypeError('Failed to fetch');
       const text = reply.raw ?? JSON.stringify(reply.body ?? {});
       return new Response(text, { status: reply.status, headers: { 'content-type': 'application/json' } });
@@ -101,9 +127,10 @@ export class FakeApi {
 
 /** Web Crypto is the test runtime's own (Node implements the browser's SubtleCrypto), so
  *  the hash the SPA computes here is computed by the same API a browser gives it. */
-export function startApp(): FakeApi {
+export function startApp(options: { strict?: boolean } = {}): FakeApi {
   const api = new FakeApi().install();
-  render(<App />);
+  // StrictMode runs every effect twice, as React does in development: two reads in flight.
+  render(options.strict ? <StrictMode><App /></StrictMode> : <App />);
   return api;
 }
 

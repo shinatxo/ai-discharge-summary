@@ -607,14 +607,13 @@ classes; each is a rule the SPA now keeps.
   not shown. A test holds each of these sets and patterns to the server's own.
 - After a decision whose answer was lost, or that the server failed (a 5xx, or an answer nobody
   can read: the server can fail after the write), the refreshed view is compared with what was
-  sent. Each case has its own four sentences ("The connection failed…", "The server did not
-  answer clearly…").
-  The revision did not move: not recorded. It moved and the unit shows a newer decision with
-  the action and the content that were sent (compared as the review function normalises text):
-  recorded. Anything else: the screen says it cannot tell. "It was not saved" is said only where
-  that is known; otherwise typed text is captioned as what was typed, with a pointer to the
-  screen. What a lost or refused decision left behind stays on screen if the refresh shows the
-  review finalised.
+  sent. Each case has its own two sentences ("The connection failed…", "The server did not
+  answer clearly…"): the view shows the decision **recorded**, or the screen **cannot tell**.
+  There is no "not recorded" (corrected by Codex re-check 1, below: this ADR first read an
+  unchanged revision as "not recorded"). "It was not saved" is said only where the server
+  refused with a code that wrote nothing, or the text was never sent; otherwise typed text is
+  captioned as what was typed, with a pointer to the screen. What a lost or refused decision
+  left behind stays on screen if the refresh shows the review finalised.
 - A 2xx from POST /generate that cannot be used is treated as no answer: the worker may have
   started, nothing is claimed, and the key is kept.
 - A refusal with no code the SPA knows is read by its status: a 401 is "signed out", whatever
@@ -627,6 +626,50 @@ redirect is treated as no answer.
 **E. The lost-edits warning lists what would be lost.** It is a line diff in order: removed
 lines and moved lines as well as added ones, each said in words ("Removed:", "Added:") as well
 as shown struck through or underlined.
+
+### After Codex re-check 1 on PR #22 (5 Dec 2026)
+
+Codex's re-check at `1877bf9` found seven P1 and two P2, and CI was red. The author ruled them
+as eight rules (and the CI failure as its own). Each is a rule the SPA now keeps.
+
+1. **A tick is bound to what it was given against.** An entry's confirm tick is kept only while
+   the entry has the values that were on screen when it was ticked. Any change to the entry
+   clears it, removing the entry clears it, and closing the editor keeps it only if the restored
+   entry is the one that was ticked: a tick given against a changed dose never moves to the dose
+   that was discarded.
+2. **A view is taken only as the answer it claims to be, and it resets every tick.** A 201 is
+   taken only if it carries this generation's id and a revision greater than the one that was
+   sent; otherwise it is an answer nobody can read. Every view that is taken rebuilds every
+   unit, so the three attestation ticks are cleared, and it clears every entry tick it does not
+   itself record.
+3. **After a lost or failed answer the screen never says "not recorded".** A read can be
+   answered before the write it follows has committed, so a view that does not show a decision
+   shows nothing about it. "Recorded" is said only when the unit shows a newer decision and
+   every part of it is as sent: the action; the base it was built on; for the medicines list
+   every entry with its confirmation, and the status; for an edit the text, normalised as the
+   server does. Anything else is "cannot tell". A read that was ignored (an older revision) or
+   superseded settles nothing. The decision that was sent is kept with the generation BEFORE the
+   view is read, so leaving cannot lose it, and every later view of that generation is compared
+   with it: once one shows it recorded, the sentence says so and the typed text goes.
+4. **Only the two step blocks exist.** PART A's `blocks` must have exactly the two step keys,
+   each range two integers with `0 <= start_line < end_line <=` the number of lines in the text,
+   and the two ranges must not overlap; otherwise the view is at another version. The units are
+   drawn from the two known keys, never from the entries of the server's object.
+5. **Nothing changes while POST /generate is in flight.** The label and the notes are disabled,
+   and a change that still reaches them is ignored. A 5xx with none of the dispatcher's codes
+   (a gateway timeout) gets a new key, as ruled, and says what is known: the generation may
+   have started and will not appear in the list.
+6. **A replay keeps its first start time.** The time Generate was first pressed is kept with
+   the key; a retry that replays the same generation uses it for the list, the
+   newer-generation flag and what other tabs are told.
+7. **A draft is also bound to the unit's recorded decision.** A newer saved edit can leave all
+   three hashes as they were, so the decision (its seq and action) is stored with the draft, and
+   a newer one sets the draft aside. After a refusal or a lost answer EVERY open editor starts
+   again from the refreshed view, not only the decided unit's.
+8. **Fields are normalised before they are compared.** Whether a medicines change differs from
+   what is recorded (an accept or an edit, and whether the lost-edits warning is needed) is
+   decided on fields cleaned as the review function cleans them, so space typed at the ends of a
+   field is not a change. The fixtures carry the server's own cleaning of nineteen inputs.
 
 ## Considered and rejected
 

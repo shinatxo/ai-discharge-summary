@@ -63,8 +63,14 @@ In short:
   lives in an open editor; closing the editor sets it aside, read-only (a medicines edit is
   discarded). A document that shows the clinician's edited text is confirmed again as that text.
 - **Every answer belongs to its request.** A status answer, a view and a decision's answer are
-  used only if they carry the job id that was asked for, and an answer that arrives after its
-  request was superseded changes nothing. No request follows a redirect.
+  used only if they carry the job id that was asked for (and a decision's answer only if its
+  revision is beyond the one sent), and an answer that arrives after its request was superseded
+  changes nothing. No request follows a redirect.
+- **After a lost or failed answer the screen says "recorded" or "cannot tell", never "not
+  recorded".** The decision that was sent is kept with the generation, and every later view is
+  compared with it.
+- **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
+  changes: it was given against the values on screen.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.
 - **Nothing is sent twice.** After a refusal that a refresh could explain, the app reads the
   view once and shows what is recorded; what was typed is kept beside it, read-only. If a read

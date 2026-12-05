@@ -1,51 +1,149 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { postGenerate, newIdempotencyKey } from '../api';
+import { isWellFormed, notesSha256, pyStrip } from '../review/notesHash';
+import { M, dispatchMessage } from '../review/text';
 
-interface Props {
-  onJobAccepted: (jobId: string) => void;
+export interface Accepted {
+  jobId: string;
+  label: string;
+  /** The hash this browser computed for the notes it sent. */
+  notesSha: string;
+  /** When the clinician pressed Generate: the order generations were STARTED in. */
+  startedAt: number;
 }
 
+interface Props {
+  /** Is this job id already in this tab's list? */
+  isKnown: (jobId: string) => boolean;
+  /** True while POST /generate is in flight. */
+  onBusy: (busy: boolean) => void;
+  onJobAccepted: (accepted: Accepted) => void;
+}
+
+/** What the Idempotency-Key was made for: the hash of the notes and the label. Never the
+ *  notes themselves (Codex round 1, finding 10). */
+interface KeyFor { value: string; notesSha: string; label: string }
+
 /**
- * The notes textarea + submit. Notable behaviours:
+ * The patient label, the notes and submit.
  *
- *  - The submit button DISABLES on click and stays disabled while the POST is
- *    in flight. This is the slice-4a "ghost record" mitigation at the UI
- *    layer — even with an idempotency key, we still don't want the user to
- *    spam-click and fire three POSTs in 100ms.
- *  - A single Idempotency-Key is generated PER SUBMISSION. If the user gets
- *    a network error and clicks again, the SAME key is reused (so the retry
- *    is idempotent at the dispatcher). On "Generate another" the key is
- *    regenerated so it isn't deduped against the previous job.
+ *  - THE LABEL is typed by the clinician and stays in this tab's memory. It is never
+ *    sent, stored or put in a URL, so it reaches no model, trace, audit item or log
+ *    (HAZ-15; ADR-013 decision 13).
+ *  - THE NOTES are hashed here, exactly as the dispatcher will hash them, before they are
+ *    sent. Only the hash is kept; the drafts are shown only if the generation's own
+ *    `input_sha256` matches it. If the hash cannot be computed, nothing is sent.
+ *  - THE IDEMPOTENCY KEY is bound to the notes AND the label (ADR-013 decision 13; CSO
+ *    ruling of 5 Dec 2026). It is kept only where the SPA does not know whether the
+ *    request reached the server: no answer came back, or a 2xx came back that cannot be
+ *    used. A retry with the same key, the same notes and the same label then opens the
+ *    same generation, and the screen says so. Any change to the notes or the label gives
+ *    a new key and takes that sentence down: under a new label the same key would open
+ *    the first generation as another patient's. After any answered refusal the next
+ *    attempt gets a new key.
+ *  - A JOB ID from the server is used only if it is a ULID and is not already in this
+ *    tab's list (finding 5). Something that is not a ULID is an answer that cannot be
+ *    used; an id the list already holds is an answered anomaly.
+ *  - The submit button DISABLES on click and stays disabled while the POST is in flight.
  */
-export function GenerateForm({ onJobAccepted }: Props) {
-  const [notes, setNotes] = useState('');
-  const [idemKey, setIdemKey] = useState<string>(() => newIdempotencyKey());
+export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
+  const [label, setLabelState] = useState('');
+  const [notes, setNotesState] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const key = useRef<KeyFor | null>(null);
+  const alive = useRef(true);
+  const busy = useRef(onBusy);
+  busy.current = onBusy;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;           // an answer that arrives after this changes nothing
+      busy.current(false);
+    };
+  }, []);
+
+  /** Any change to the notes or the label: a new request. */
+  const changed = () => {
+    key.current = null;
+    setError(null);
+  };
+  const setLabel = (value: string) => { setLabelState(value); changed(); };
+  const setNotes = (value: string) => { setNotesState(value); changed(); };
+
+  const ready = label.trim().length > 0 && pyStrip(notes).length > 0;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (submitting) return;
-    setSubmitting(true);
+    if (submitting || !ready) return;
     setError(null);
-    try {
-      const result = await postGenerate(notes, idemKey);
-      if (!result.job_id) {
-        throw new Error(result.message || result.error || 'no job_id in response');
-      }
-      onJobAccepted(result.job_id);
-    } catch (e) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const err = e as any;
-      // Keep the message short and PHI-free.
-      setError(err?.body?.message || err?.message || 'failed to submit');
+    if (!isWellFormed(notes)) {
+      setError(M.screen.notes_malformed);
+      return;
+    }
+    const finish = (message: string) => {
+      setError(message);
       setSubmitting(false);
+      busy.current(false);
+    };
+    setSubmitting(true);
+    busy.current(true);
+    const startedAt = Date.now();
+    const sentLabel = label.trim();
+    // A generation whose drafts could never be shown is spend for nothing: without the
+    // hash there is no check, so nothing is sent (CSO ruling 12, 5 Dec 2026).
+    const notesSha = await notesSha256(notes);
+    if (!alive.current) return;
+    if (notesSha === null) {
+      finish(M.screen.no_hash);
+      return;
+    }
+    if (!key.current || key.current.notesSha !== notesSha || key.current.label !== sentLabel) {
+      key.current = { value: newIdempotencyKey(), notesSha, label: sentLabel };
+    }
+    const answer = await postGenerate(notes, key.current.value);
+    if (!alive.current) return;
+    if (answer.kind === 'ok' && !isKnown(answer.body.job_id)) {
+      key.current = null;
+      busy.current(false);
+      onJobAccepted({ jobId: answer.body.job_id, label: sentLabel, notesSha, startedAt });
+      return;
+    }
+    if (answer.kind === 'network') {
+      // No answer: the first attempt may have reached the server, so keep the key. A retry
+      // with the same key, notes and label opens the same generation.
+      finish(M.dispatch.no_answer);
+    } else if (answer.kind === 'ok') {
+      // A job id this tab already holds. It cannot be a lost first attempt's generation:
+      // that one was never added to the list. So it is an answered anomaly, and the next
+      // attempt is a new request (CSO ruling 11 of 5 Dec 2026).
+      key.current = null;
+      finish(M.dispatch.fallback);
+    } else if (answer.status >= 200 && answer.status < 300) {
+      // A 2xx that cannot be used (cut short, not JSON, no usable job id). The worker may
+      // have started: nothing is claimed, and the key is kept.
+      finish(M.dispatch.unreadable);
+    } else {
+      key.current = null;                  // any answered refusal: the next attempt is a new request
+      finish(dispatchMessage(answer.status, answer.code));
     }
   };
 
   return (
     <form className="card" onSubmit={submit}>
+      <label htmlFor="patient-label" className="label">{M.screen.label_field}</label>
+      <input
+        id="patient-label"
+        className="label-input"
+        type="text"
+        autoComplete="off"
+        maxLength={M.limits.label_chars}
+        value={label}
+        onChange={(e) => setLabel(e.target.value)}
+        required
+      />
       <label htmlFor="notes" className="label">
         Ward-round notes <span className="muted">(synthetic data only)</span>
       </label>
@@ -59,20 +157,12 @@ export function GenerateForm({ onJobAccepted }: Props) {
         required
       />
       <div className="row">
-        <div className="key">
-          <span className="muted">Idempotency-Key:</span>
-          <code title="A POST retry with the same key returns the same job_id and does NOT re-invoke Bedrock.">{idemKey}</code>
-          <button type="button" className="link"
-            onClick={() => setIdemKey(newIdempotencyKey())}
-            title="Generate a new key (treat the next submission as a fresh request).">
-            new key
-          </button>
-        </div>
-        <button type="submit" className="primary" disabled={submitting || !notes.trim()}>
-          {submitting ? 'Submitting…' : 'Generate drafts'}
+        <span />
+        <button type="submit" className="primary" disabled={submitting || !ready}>
+          {submitting ? M.buttons.submitting : M.buttons.generate}
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
 }

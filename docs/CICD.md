@@ -3,9 +3,14 @@
 `.github/workflows/ci-cd.yml` runs on every push to `main`, on every pull request into `main`
 or `feat/agentic-pipeline`, and on manual runs:
 
-- **`test` job** (always) — installs `pytest` + `boto3` + `cfn-lint`, runs the 68 unit
-  tests (they mock AWS, so no credentials needed), checks the canary scenario bundle is
-  current, and lints both CloudFormation templates. This is the gate.
+- **`test` job** (always) — installs `pytest` + `boto3` + `cfn-lint`, runs the Python tests
+  in `tests/` (they mock AWS, so no credentials are needed), checks the canary scenario bundle
+  is current, and lints the three CloudFormation templates. It then sets up Node 22
+  (`actions/setup-node`) and, in `ui-spa/`, runs `npm ci` (exactly what `package-lock.json`
+  pins), `npm test` (`vitest run`: run mode only, no watch, no UI, no API server) and
+  `npm run build` (the type-check of the app and its tests, then the bundle). This is the
+  gate. The SPA steps were added with the review gate (W10, ADR-013); the job builds the SPA
+  and does not deploy it (`discharge-web` is deployed by hand).
 - **`deploy` job** (only on a push to `main`, and only if `test` passed) — assumes an AWS
   role via **OIDC** (short-lived credentials, no stored keys) and `package` + `deploy`s the
   `discharge-audit` stack.

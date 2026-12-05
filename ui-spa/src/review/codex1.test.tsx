@@ -155,6 +155,42 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     expect(api.posts()[0].rawBody).not.toContain('HIDDEN');
   });
 
+  // A closed editor stays closed: the store holds nothing that could bring the text back
+  // into an editor when the screen is drawn again (another tab and back).
+  it('A2.6 advice: closed, then away and back: still closed, the text only set aside', async () => {
+    await openReview(viewOf('steps_decided'));
+    fireEvent.click(button(advice(), 'Edit advice'));
+    fireEvent.change(adviceBox(), { target: { value: 'HIDDEN-ADVICE go home' } });
+    fireEvent.click(button(advice(), 'Edit advice'));
+    await openTab(TITLES.part_b);
+    await openTab(TITLES.part_a);
+    expect(within(advice()).queryByLabelText('Advice for this patient')).toBeNull();
+    expect(advice().querySelector('.unsent pre')?.textContent).toBe('HIDDEN-ADVICE go home');
+    expect(button(advice(), 'Edit advice').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it.each(DOCS)('A2.6 %s: closed, then away and back: still closed, the text only set aside', async (doc) => {
+    await openReview(viewOf('steps_decided'));
+    const typed = await typeInDocument(doc, (t) => `${t}\nHIDDEN-LINE in ${doc}`);
+    fireEvent.click(button(own(doc), 'Edit document'));
+    await openTab(TITLES[doc === 'part_a' ? 'part_b' : 'part_a']);
+    await openTab(TITLES[doc]);
+    expect(within(panel(doc)).queryByRole('textbox', { name: TITLES[doc] })).toBeNull();
+    expect(panel(doc).querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
+    expect(button(own(doc), 'Edit document').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('A2.6 medicines: closed, then away and back: still closed, the discarded values nowhere', async () => {
+    await openReview(viewOf('steps_decided'));
+    fireEvent.click(button(medicines(), 'Edit medicines'));
+    fireEvent.change(within(firstEntry()).getByLabelText('Dose'), { target: { value: 'HIDDEN-9g' } });
+    fireEvent.click(button(medicines(), 'Edit medicines'));
+    await openTab(TITLES.part_b);
+    await openTab(TITLES.part_a);
+    expect(within(medicines()).queryByLabelText('Dose')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('HIDDEN-9g');
+  });
+
   it('A2.5 medicines: any change to what is shown clears the attestation tick', async () => {
     await openReview(viewOf('fresh'));
     const attest = () => tick(medicines(), M.screen.attest_medicines);
@@ -314,6 +350,24 @@ describe('A4 (finding 4): nothing changes between a decision being built and bei
     if (go) fireEvent.click(go);
     await settle();
     expect(api.posts().filter((p) => p.rawBody?.includes('OLD-ADVICE'))).toHaveLength(0);
+  });
+
+  // The same property with nothing typed in between: another unit is decided while the
+  // dialog waits. On the screen that cannot be done (A4.1). If it could, two more rules
+  // stand behind the disabled controls: a new view cancels the waiting decision, and it
+  // is sent only at the revision it was built on.
+  it('A4.2c decide another unit while the dialog waits, then proceed: the advice never goes out at a newer revision', async () => {
+    const { api, view } = await dialogOpen();
+    fireEvent.click(tick(medicines(), M.screen.attest_medicines));
+    fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
+    await settle();
+    const go = screen.queryByRole('button', { name: M.buttons.lost_go }) as HTMLButtonElement | null;
+    if (go) fireEvent.click(go);
+    await settle();
+    for (const p of api.posts().filter((x) => (x.body as { unit: string }).unit === UNIT_5B)) {
+      expect((p.body as { review_rev: number }).review_rev).toBe(view.review_rev);
+    }
+    expect(api.posts().filter((x) => (x.body as { unit: string }).unit === UNIT_5A)).toHaveLength(0);
   });
 
   it('A4.3 "Make the change" sends once, what was on screen, at the revision it was built on', async () => {
@@ -686,6 +740,38 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
     await screen.findByRole('tablist');
     await openTab(TITLES.part_b);
     expect(editor('part_b').value).toContain('FIRST-TEXT');                      // its draft is as it was left
+    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+  });
+
+  it('B7.8 a read answered after the clinician left and came back changes no draft typed since', async () => {
+    const one = viewOf('steps_decided');
+    const two = viewOf('one_document_decided');
+    const dead = deferred();
+    const api = startApp();
+    api.queue(one);
+    api.queue(two);
+    let reads = 0;
+    const answer = api.onGetReview;
+    api.onGetReview = (jobId) => {
+      if (jobId !== one.job_id) return answer(jobId);
+      reads += 1;
+      return reads === 1 ? dead.promise : answer(jobId);                    // the first read of ONE never comes back in time
+    };
+    await generate('LABEL-ONE-AA');
+    await waitFor(() => expect(reads).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+    await generate('LABEL-TWO-BB');
+    await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-TWO-BB'));
+    fireEvent.click(screen.getByRole('button', { name: /LABEL-ONE-AA/ }));
+    await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-ONE-AA'));
+    await screen.findByRole('tablist');
+    const typed = await typeInDocument('part_b', (t) => `${t}\nTYPED-AFTER-COMING-BACK`);
+    // The dead read is answered now, with a view of other content.
+    dead.resolve({ status: 200, body: bumped(one, (v) => { v.units[UNIT_5A].sha256 = 'd'.repeat(64); v.units.part_b.sha256 = 'e'.repeat(64); }) });
+    await settle(60);
+    await openTab(TITLES.part_a);
+    await openTab(TITLES.part_b);
+    expect(editor('part_b').value).toBe(typed);
     expect(panel('part_b').querySelector('.unsent')).toBeNull();
   });
 

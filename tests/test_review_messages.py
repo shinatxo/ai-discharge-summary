@@ -162,8 +162,10 @@ def test_every_review_message_has_text_and_a_known_after(messages):
         for code, entry in codes.items():
             assert entry["after"] in ("closed", "refresh", "stay"), (status, code)
             assert bool(entry["text"]) != ((status, code) in composed), (status, code)
-    for key in ("fallback", "network"):
-        assert messages["review"][key]["text"] and messages["review"][key]["after"] == "refresh"
+    assert messages["review"]["fallback"]["text"] and messages["review"]["fallback"]["after"] == "refresh"
+    # A decision whose answer was lost has three sentences, by what the refreshed view shows.
+    assert set(messages["review"]["lost"]) == {"recorded", "not_recorded", "unknown"}
+    assert all(messages["review"]["lost"].values())
 
 
 def test_a_409_with_a_decision_code_is_the_cannot_be_reviewed_message_never_the_edit_message(messages):
@@ -270,6 +272,43 @@ def test_part_c_is_blocked_under_exactly_the_statuses_whose_medicines_box_is_a_n
         if "[" in RN.medicines_box(recon):
             blocked.add(status)
     assert blocked == set(messages["rules"]["part_c_blocked_statuses"]) and len(blocked) == 2
+
+
+# --- what the SPA must know to read a view (Codex round 1, findings 1, 5 and 9) -------------------
+
+def test_the_values_the_spa_treats_as_known_are_the_servers_sets(messages, load_dispatcher, load_review):
+    """The SPA does not read a view that holds an unknown recorded action, clinician state,
+    tag, status, block name or citation role, and does not show a line id or use a job id that
+    is not well formed. Each of those sets and patterns is the server's own."""
+    import review_record as REC
+    rules = messages["rules"]
+    assert tuple(rules["recorded_actions"]) == REC.ACTIONS
+    assert tuple(rules["clinician_states"]) == RR.CLINICIAN_STATES
+    assert rules["line_id_pattern"] == RC._LINE_ID.pattern
+    review = load_review()
+    assert rules["job_id_pattern"] == review._ULID_RE.pattern
+    dispatcher = load_dispatcher()
+    for _ in range(50):                      # what the dispatcher makes is what the SPA accepts
+        assert re.fullmatch(rules["job_id_pattern"], dispatcher._ulid())
+
+
+def test_the_view_has_the_fields_the_spa_requires_of_it():
+    """validate.ts refuses a view without these. They are read from a real view (the fixtures
+    are built from the review function), so a renamed field fails here, not in a browser."""
+    views = json.loads(FIXTURES.read_text(encoding="utf-8"))["views"]
+    for name, view in views.items():
+        assert {"job_id", "review_rev", "finalised", "documents_open", "expires_at", "units", "warnings"} <= set(view)
+        for doc in RR.DOCS:
+            unit = view["units"][doc]
+            assert {"sha256", "state", "text", "final_text", "can_release", "required_blocks"} <= set(unit), (name, doc)
+        assert set(view["units"]["part_a"]["blocks"]) == set(RR.STEP_UNITS)
+        assert isinstance(view["units"]["part_c"]["banner"], str)
+        meds = view["units"][RR.UNIT_5A]
+        for entry in meds["entries"]:
+            assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks"} <= set(entry)
+            assert all(set(c) == {"role", "lines", "quote"} for c in entry["cites"])
+        assert {"advice_text", "pinned_line"} <= set(view["units"][RR.UNIT_5B])
+        assert all(set(w) == {"part", "heading", "kind", "sentence"} for w in view["warnings"])
 
 
 # --- the limits the messages quote (W13) ---------------------------------------------------------

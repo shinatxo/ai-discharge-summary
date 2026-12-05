@@ -269,11 +269,40 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     status, refusals["outputs_unavailable"] = call(job, "GET")
     assert status == 410
 
+    # How the review function itself normalises a document's final text and the advice. The
+    # SPA compares a text it sent with the text in a later view (a decision whose answer was
+    # lost), so its two normalising functions are held to these.
+    clock.now = COMPLETED + timedelta(minutes=30)       # the scenario above left the clock past expiry
+    st = app()._load(F.USER, jobs["steps_decided"], {})
+    banner = st.render["banner"]
+    b_text, c_body = st.render["part_b"], st.render["c_body"]
+    endings = ["", "\n", "\n\n\n", "  \t\n", "\x0b\x0c", "\x1c\x1d\x1e\x1f", "\x85", "\xa0", "\u2028\u2029",
+               "\u3000", "\ufeff", "\u200b"]
+    def or_refused(fn, *args):
+        """The server's result, or None where the server refuses the text: a control character,
+        or a character it does not strip left on the end of a protected last line."""
+        try:
+            return fn(*args)
+        except RR.ReviewError as exc:
+            assert exc.code in ("edit_invalid", "required_block_missing"), exc.code
+            return None
+
+    documents = [{"doc": "part_b", "banner": None, "sent": b_text.rstrip() + e,
+                  "final": or_refused(RR.final_document, "part_b", st.render, b_text.rstrip() + e)} for e in endings]
+    documents += [{"doc": "part_c", "banner": banner, "sent": lead + c_body.rstrip() + e,
+                   "final": or_refused(RR.final_document, "part_c", st.render, lead + c_body.rstrip() + e)}
+                  for lead in ("", banner, banner + "\n", banner + "\n\n\n") for e in ("", "\n", " \x85\n")]
+    advice = [{"sent": raw, "clean": or_refused(RR.clean_advice, raw)} for raw in (
+        "Come back if worse.", "  Come back if worse.  \n", "\x1c\x85Come back.\x85", "\x85Come back.\x85",
+        "One.  \nTwo.\xa0\n\nThree.", "\ufeffKept.\ufeff", "Line.\xa0\nNext.\u3000", "", "   \n ")]
+    assert sum(1 for c in documents if c["final"] is not None) >= 15 and any(c["final"] is None for c in documents)
+
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "
                  "generation. Do not edit by hand.",
         "views": views, "refusals": refusals, "released_final_sha256": released, "inputs": inputs,
         "notes_hash_cases": notes_hash_cases(), "strip_code_points": strip_code_points(),
+        "normal_cases": {"documents": documents, "advice": advice},
     })
 
 

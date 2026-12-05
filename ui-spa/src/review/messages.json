@@ -12,7 +12,11 @@
     "forbidden_in_fields_and_advice": "[]{}",
     "forbidden_in_documents": "{{}}",
     "part_c_blocked_statuses": ["not_documented", "referenced_not_listed"],
-    "text_fields": ["drug", "dose", "route", "frequency", "previous_dose", "previous_frequency"]
+    "text_fields": ["drug", "dose", "route", "frequency", "previous_dose", "previous_frequency"],
+    "recorded_actions": ["accepted_unchanged", "edited", "rejected"],
+    "clinician_states": ["confirmed", "edited", "added"],
+    "job_id_pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+    "line_id_pattern": "^L\\d{3}$"
   },
   "documents": {
     "part_a": { "title": "Discharge summary", "name": "the discharge summary", "file": "discharge-summary.txt" },
@@ -54,6 +58,7 @@
     "state_not_shown": "Not shown",
     "hash_mismatch": "These drafts were not generated from the notes you entered. They are not shown. Start again.",
     "no_hash": "This browser cannot check drafts against your notes, so no generation was started. Use an up-to-date browser.",
+    "load_server_failed": "The drafts could not be loaded because the server failed. Press Try again. If it keeps happening, start a new generation.",
     "load_no_answer": "The drafts could not be loaded, because no answer came back. Press Try again.",
     "release_missing": "This document cannot be released because its final text is missing. Write it by hand, or start a new generation.",
     "hash_unchecked": "These drafts cannot be checked against the notes you entered, so they are not shown. Start a new generation.",
@@ -63,8 +68,8 @@
     "expiry": "These drafts can be opened until {time}. After that they expire and are deleted.",
     "draft_tag": "Draft. Not reviewed.",
     "steps_first": "Confirm or correct the medicines list and the safety-net advice first. The three documents open after that.",
-    "step_rejected_medicines": "The medicines list was rejected, so the documents cannot be decided. Correct it with Edit, or start a new generation.",
-    "step_rejected_advice": "The safety-net advice was rejected, so the documents cannot be decided. Correct it with Edit, or start a new generation.",
+    "step_rejected_medicines": "The medicines list was rejected, so the documents cannot be decided. Correct it with Edit medicines, or start a new generation.",
+    "step_rejected_advice": "The safety-net advice was rejected, so the documents cannot be decided. Correct it with Edit advice, or start a new generation.",
     "part_c_blocked": "The patient version cannot be finished while the medicines list says \"not documented\" or \"see separate list\". Find out what the discharge medicines are and record them in the medicines list, or record that none are required if that is the case.",
     "editor_note": "You can change the wording of this document. You cannot change the parts listed below. Medicines change in the medicines list and advice changes in the safety-net advice; all three documents are then rebuilt. Do not add a second list of medicines or other advice anywhere in this document.",
     "restart_note": "This replaces what you have typed with the current draft.",
@@ -72,6 +77,7 @@
     "lost_edits_tail": "You will need to make them again.",
     "lost_edits_other": "Any other document whose text changes will need to be decided again.",
     "reset_notice": "The medicines or advice changed after you confirmed this document. Read it again and confirm it again.",
+    "reset_notice_rejected": "The medicines or advice changed after you rejected this document. Decide it again.",
     "attest_medicines": "I have checked these medicines against the patient record. They are correct as shown.",
     "attest_advice": "I have checked this advice. It is the advice this patient should be given.",
     "attest_document": "I have read this document in full and corrected anything that was wrong. I am responsible for what it says.",
@@ -90,7 +96,8 @@
     "job_pending": "The drafts are being generated. Keep this page open; it updates by itself.",
     "job_ceiling": "The drafts are not ready after 5 minutes. Something may have gone wrong. Start a new generation.",
     "job_status_retry": "The status could not be checked. Trying again.",
-    "job_failed": "The generation failed. No drafts are available. Start a new generation. Reference: {error_code}"
+    "job_failed": "The generation failed. No drafts are available. Start a new generation. Reference: {error_code}",
+    "job_failed_no_code": "The generation failed. No drafts are available. Start a new generation."
   },
   "medicines": {
     "heading": "Medicines list",
@@ -147,6 +154,7 @@
       "previous_on_unchanged_tag": "An earlier dose or frequency is given, but the medicine is not shown as increased, decreased or changed.",
       "duplicate_drug": "This medicine is in the list more than once."
     },
+    "unknown_reason": "This entry is marked for a reason this screen does not recognise. Check it against the notes.",
     "cites_heading": "What the draft cited from the notes",
     "cite_roles": { "dh": "Drug history", "discharge": "Discharge medicines" },
     "cite": "{role}, notes line {lines}: \"{quote}\"",
@@ -167,6 +175,8 @@
     "heading": "Review warnings for this document: {n}",
     "none": "No review warnings for this document.",
     "caveat": "These are checks, not a complete list of problems.",
+    "unknown_kind": "A check flagged this sentence. Read it carefully against the notes.",
+    "unknown_heading": "this document",
     "row": "{heading}, sentence {n}: {text}",
     "row_no_sentence": "{heading}: {text}",
     "kinds": {
@@ -269,7 +279,11 @@
   "review": {
     "_about": "Keyed on HTTP status, then code (ruling a4): the same code means different things at 409 and 422. after: closed = no review screen; refresh = read the view again and show what is recorded, never send again; stay = the editor keeps what was typed.",
     "fallback": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" },
-    "network": { "text": "The connection failed. The screen now shows what is recorded. Check whether your change was saved before you make it again.", "after": "refresh" },
+    "lost": {
+      "recorded": "The connection failed, but your decision was recorded. The screen shows it.",
+      "not_recorded": "The connection failed and your decision was not recorded. Your text is below. Make the change again if it is still needed.",
+      "unknown": "The connection failed. The screen shows what is recorded. Check it before you make the change again."
+    },
     "marks_unresolved_one": "1 entry is still marked: {names}. Confirm, change or remove it.",
     "reasons": {
       "active_entry_under_no_list": "The status says there are no discharge medicines to list, but the list has medicines that are not stopped or withheld: {names}. Change the status or the entries.",
@@ -342,6 +356,7 @@
   "dispatch": {
     "_about": "POST /generate, keyed on HTTP status then code. new_key: the SPA makes a new Idempotency-Key after every answered refusal; it keeps the key only when no answer came back (a network failure).",
     "fallback": "The generation could not be started. Press Generate drafts again.",
+    "unreadable": "The answer could not be read. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.",
     "no_answer": "No answer came back. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.",
     "by_status": {
       "400": { "bad_request": "The app sent something the server did not accept. Nothing was generated. Reload the page." },

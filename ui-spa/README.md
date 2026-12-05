@@ -57,11 +57,13 @@ In short:
   released is the clinician's final text, byte for byte, with no banner, label or review mark.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.
 - **Nothing is sent twice.** After a refusal that a refresh could explain, the app reads the
-  view once and shows what is recorded; what was typed is kept beside it, read-only.
+  view once and shows what is recorded; what was typed is kept beside it, read-only. If a read
+  of the view gets no answer, "Try again" sends one more read and nothing else.
 - **The patient label stays in the tab.** It is in no request, storage, URL or title.
 - **The notes-hash check.** The app hashes the notes as the dispatcher does (after Python's
   `str.strip()`, which is not `trim()`), keeps only the hash, and does not show a generation
-  whose `input_sha256` differs or is missing.
+  whose `input_sha256` differs or is missing. If the browser cannot compute the hash, no
+  generation is started.
 - **Flags.** At 60 minutes the screen says how old the drafts are and for which label. A newer
   generation in this browser is flagged; other tabs are told a job id and a time, nothing else.
 - **A reload clears the list of generations.** The label and the notes hash live in memory, so

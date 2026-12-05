@@ -460,8 +460,8 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
 ## The SPA, as built (PR 2, 5 Dec 2026)
 
 `ui-spa/`. No file under `src/` changes, so nothing here moves `pipeline_version` or the review
-function. The plan delta and its rulings (a1 to a8, W1 to W14, c1 to c5, T1 to T11) are the
-author's, 5 Dec 2026.
+function. The plan delta and its rulings (a1 to a8, W1 to W14, c1 to c5, T1 to T11) and the
+rulings on the sixteen choices made while it was built are the author's, 5 Dec 2026.
 
 **One file of sentences.** Every sentence the gate shows a clinician is in
 `ui-spa/src/review/messages.json`, worded by the CSO. The SPA imports it and
@@ -482,7 +482,14 @@ what is recorded (`refresh`), or keep the editor (`stay`).
 **Nothing is sent twice.** After `stale`, `finalised`, a server failure or no answer at all the
 SPA reads the view once and shows it. What the clinician had typed is kept beside it,
 read-only, and is never sent. A draft is bound to the hash of the content it was typed
-against: when that hash changes, the draft is set aside the same way.
+against: when that hash changes, the draft is set aside the same way. Every editor starts again
+from the view after such a refresh, even when the view that comes back is the one already on
+screen (a decision that never reached the server). An edited medicines list is dropped, not
+kept: it is a list, not text, and the screen does not promise "unsent text" for it.
+
+**The one thing that is read again on request.** If a read of the view gets no answer, or the
+server fails it, the screen says so and offers "Try again". That sends one GET of the view and
+nothing else; a GET is safe to repeat. Nothing is read again by itself.
 
 **The gate** (decision 14). Copy and Download are rendered where the view's `can_release` is
 true and nowhere else: not where a final text exists, not where the generation is finalised.
@@ -495,16 +502,18 @@ prints ("the "NOTES CONFLICT" block"), and the server refuses a text without the
 edit again" resets the editor to the generated text.
 
 **PART C under two statuses** (decision 15). While 5a says `not_documented` or
-`referenced_not_listed`, PART C cannot be confirmed or edited on the screen, and the screen says
-the way through is the medicines list. The two statuses are held by a test to the statuses
+`referenced_not_listed`, PART C cannot be confirmed or edited on the screen (it can still be
+rejected), and the screen says the way through is the medicines list. The two statuses are held by a test to the statuses
 whose PART C medicines box is a note to the clinician.
 
 **Why an entry is marked** (ruling T2). A fail-safe mark sets `citation_status` to
 `citation_unverified` even where the entry's citation verified, so on an entry with fail-safe
 reasons the screen shows the reason sentences and not "the source ... could not be verified".
 The view's citations carry no verified flag, so the screen calls them the draft's own
-citations. Checks are shown on any entry the draft wrote, marked or not, and not once the
-clinician has confirmed, changed or added the entry.
+citations. Checks are shown on any entry the draft wrote, marked or not. An entry the clinician
+confirmed unchanged keeps its checks and fail-safe reasons, under "Confirmed by you": the draft
+still says what it said, and they are why the entry was marked. An entry the clinician changed
+or added shows none: they describe values that are no longer there.
 
 **Warnings** (ruling a3). Each document lists its review warnings: the heading as the document
 prints it, the sentence number where there is one, and the kind in plain words, under "These
@@ -518,8 +527,10 @@ are checks, not a complete list of problems.", which is shown with no warnings t
 - The browser hashes the notes as the dispatcher does (after Python's `str.strip()`: 29
   characters, which include U+001C to U+001F and U+0085 and do not include U+FEFF) and keeps
   the hash, not the notes. The check runs for each generation before its view is read. A
-  different hash, a missing `input_sha256` and a hash the browser could not compute all mean
-  the drafts are not shown.
+  different hash and a missing `input_sha256` both mean the drafts are not shown; the list of
+  generations calls that "Not shown", not "Failed", because the generation did not fail.
+- If the browser cannot compute the hash, no generation is started: one that could never be
+  shown would be spend for nothing.
 - Editor state is keyed by job id (ruling a5): one generation's unsent text, open editor or
   attestation tick is never shown or sent under another.
 - The stale flag shows at 60 minutes. The newer-generation flag crosses tabs through

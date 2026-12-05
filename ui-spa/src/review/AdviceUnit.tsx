@@ -99,8 +99,8 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
 
       {!locked && (
         <div className="controls">
-          <button type="button" className="secondary" aria-pressed={editing} disabled={busy}
-            onClick={toggleEditor}>{M.buttons.edit_advice}</button>
+          <button type="button" className="secondary" disabled={busy}
+            onClick={toggleEditor}>{editing ? M.buttons.close_editor : M.buttons.edit_advice}</button>
           <label className="attest">
             <input type="checkbox" checked={attested} disabled={busy} onChange={(e) => setAttested(e.target.checked)} />
             {' '}{M.screen.attest_advice}

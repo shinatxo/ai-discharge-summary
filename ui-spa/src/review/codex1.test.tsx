@@ -44,6 +44,16 @@ const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const LOST_RECORDED = 'The connection failed, but your decision was recorded. The screen shows it.';
 const LOST_NOT_RECORDED = 'The connection failed and your decision was not recorded. Your text is below. Make the change again if it is still needed.';
 const LOST_UNKNOWN = 'The connection failed. The screen shows what is recorded. Check it before you make the change again.';
+const LOST_NOT_RECORDED_NO_TEXT = 'The connection failed and your decision was not recorded. Make it again if it is still needed.';
+const TYPED_UNKNOWN = 'This is what you typed. Check the screen above to see whether it was saved.';
+const VERSION = 'These drafts cannot be shown, because this screen and the server are at different versions. Reload the page and start a new generation, or write the documents by hand.';
+const DISPATCH_FALLBACK = 'The generation could not be started. Press Generate drafts again.';
+const FAILED = {
+  recorded: 'The server did not answer clearly, but your decision was recorded. The screen shows it.',
+  not_recorded: 'The server did not answer clearly and your decision was not recorded. Your text is below. Make the change again if it is still needed.',
+  not_recorded_no_text: 'The server did not answer clearly and your decision was not recorded. Make it again if it is still needed.',
+  unknown: 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.',
+};
 const UNREADABLE = 'The answer could not be read. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
 const NO_ANSWER = 'No answer came back. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
 const SIGNED_OUT = 'You are signed out. Sign in again.';
@@ -86,7 +96,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     api.onPostReview = () => ({ status: 201, body: bumped(view) });
     fireEvent.click(button(medicines(), 'Edit medicines'));
     change();
-    fireEvent.click(button(medicines(), 'Edit medicines'));                  // close
+    fireEvent.click(button(medicines(), 'Discard changes'));                  // close
     expect(within(medicines()).queryByLabelText('Dose')).toBeNull();
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
@@ -99,7 +109,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     await openReview(viewOf('steps_decided'));
     fireEvent.click(button(medicines(), 'Edit medicines'));
     fireEvent.change(within(firstEntry()).getByLabelText('Dose'), { target: { value: 'HIDDEN-9g' } });
-    fireEvent.click(button(medicines(), 'Edit medicines'));
+    fireEvent.click(button(medicines(), 'Discard changes'));
     fireEvent.click(button(medicines(), 'Edit medicines'));
     expect((within(firstEntry()).getByLabelText('Dose') as HTMLInputElement).value).toBe('500mg');
   });
@@ -111,7 +121,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     const ticks = () => within(medicines()).getAllByRole('checkbox', { name: M.medicines.confirm_tick }) as HTMLInputElement[];
     for (const box of ticks()) fireEvent.click(box);
     fireEvent.click(button(medicines(), 'Edit medicines'));
-    fireEvent.click(button(medicines(), 'Edit medicines'));
+    fireEvent.click(button(medicines(), 'Discard changes'));
     expect(ticks().map((b) => b.checked)).toEqual([true, true, true]);
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
@@ -127,7 +137,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     api.onPostReview = () => ({ status: 201, body: bumped(view) });
     fireEvent.click(button(advice(), 'Edit advice'));
     fireEvent.change(adviceBox(), { target: { value: 'HIDDEN-ADVICE go home' } });
-    fireEvent.click(button(advice(), 'Edit advice'));
+    fireEvent.click(button(advice(), 'Close editor'));
     expect(within(advice()).queryByLabelText('Advice for this patient')).toBeNull();
     const aside = advice().querySelector('.unsent') as HTMLElement;
     expect(aside.textContent).toContain(NOT_SAVED);
@@ -143,7 +153,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     const api = await openReview(view);
     api.onPostReview = () => ({ status: 201, body: bumped(view) });
     const typed = await typeInDocument(doc, (t) => `${t}\nHIDDEN-LINE in ${doc}`);
-    fireEvent.click(button(own(doc), 'Edit document'));
+    fireEvent.click(button(own(doc), 'Close editor'));
     expect(within(panel(doc)).queryByRole('textbox', { name: TITLES[doc] })).toBeNull();
     const aside = panel(doc).querySelector(':scope > .unsent') as HTMLElement;
     expect(aside.textContent).toContain(NOT_SAVED);
@@ -161,30 +171,32 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     await openReview(viewOf('steps_decided'));
     fireEvent.click(button(advice(), 'Edit advice'));
     fireEvent.change(adviceBox(), { target: { value: 'HIDDEN-ADVICE go home' } });
-    fireEvent.click(button(advice(), 'Edit advice'));
+    fireEvent.click(button(advice(), 'Close editor'));
     await openTab(TITLES.part_b);
     await openTab(TITLES.part_a);
     expect(within(advice()).queryByLabelText('Advice for this patient')).toBeNull();
     expect(advice().querySelector('.unsent pre')?.textContent).toBe('HIDDEN-ADVICE go home');
-    expect(button(advice(), 'Edit advice').getAttribute('aria-pressed')).toBe('false');
+    expect(button(advice(), 'Edit advice')).toBeTruthy();
+    expect(within(advice()).queryByRole('button', { name: 'Close editor' })).toBeNull();
   });
 
   it.each(DOCS)('A2.6 %s: closed, then away and back: still closed, the text only set aside', async (doc) => {
     await openReview(viewOf('steps_decided'));
     const typed = await typeInDocument(doc, (t) => `${t}\nHIDDEN-LINE in ${doc}`);
-    fireEvent.click(button(own(doc), 'Edit document'));
+    fireEvent.click(button(own(doc), 'Close editor'));
     await openTab(TITLES[doc === 'part_a' ? 'part_b' : 'part_a']);
     await openTab(TITLES[doc]);
     expect(within(panel(doc)).queryByRole('textbox', { name: TITLES[doc] })).toBeNull();
     expect(panel(doc).querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
-    expect(button(own(doc), 'Edit document').getAttribute('aria-pressed')).toBe('false');
+    expect(button(own(doc), 'Edit document')).toBeTruthy();
+    expect(within(own(doc)).queryByRole('button', { name: 'Close editor' })).toBeNull();
   });
 
   it('A2.6 medicines: closed, then away and back: still closed, the discarded values nowhere', async () => {
     await openReview(viewOf('steps_decided'));
     fireEvent.click(button(medicines(), 'Edit medicines'));
     fireEvent.change(within(firstEntry()).getByLabelText('Dose'), { target: { value: 'HIDDEN-9g' } });
-    fireEvent.click(button(medicines(), 'Edit medicines'));
+    fireEvent.click(button(medicines(), 'Discard changes'));
     await openTab(TITLES.part_b);
     await openTab(TITLES.part_a);
     expect(within(medicines()).queryByLabelText('Dose')).toBeNull();
@@ -203,7 +215,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
       () => fireEvent.click(button(medicines(), 'Add entry')),
       () => fireEvent.click(button(firstEntry(), 'Remove entry')),
       () => fireEvent.click(button(medicines(), 'Put back')),
-      () => fireEvent.click(button(medicines(), 'Edit medicines')),
+      () => fireEvent.click(button(medicines(), 'Discard changes')),
     ];
     for (const step of steps) {
       fireEvent.click(attest());
@@ -219,7 +231,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     for (const step of [
       () => fireEvent.click(button(advice(), 'Edit advice')),
       () => fireEvent.change(adviceBox(), { target: { value: 'New advice.' } }),
-      () => fireEvent.click(button(advice(), 'Edit advice')),
+      () => fireEvent.click(button(advice(), 'Close editor')),
     ]) {
       fireEvent.click(a());
       step();
@@ -231,7 +243,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
       () => fireEvent.click(button(own('part_b'), 'Edit document')),
       () => fireEvent.change(editor('part_b'), { target: { value: 'Something else.' } }),
       () => fireEvent.click(button(panel('part_b'), 'Start this edit again')),
-      () => fireEvent.click(button(own('part_b'), 'Edit document')),
+      () => fireEvent.click(button(own('part_b'), 'Close editor')),
     ]) {
       fireEvent.click(d());
       step();
@@ -493,7 +505,7 @@ describe('A13 (finding 13): a document editor exists only where the document can
     expect(button(medicines(), M.buttons.reject)).toBeTruthy();
     expect(button(advice(), M.buttons.confirm_advice)).toBeTruthy();
     expect(button(advice(), 'Edit advice')).toBeTruthy();
-    expect(button(own('part_a'), 'Edit document').getAttribute('aria-pressed')).toBe('true');
+    expect(button(own('part_a'), 'Close editor')).toBeTruthy();
   });
 
   it('A13.1 a draft in the discharge summary, then a step is rejected: no editor, the draft set aside, the units still there', async () => {
@@ -579,8 +591,8 @@ describe('B1 (finding 1): an answer about another generation is never used', () 
       noRelease();
     });
 
-  it.each([['another id', false], ['no id', true]])(
-    'B1.2 a review view with %s: no review screen, none of its text, no release control under this label', async (_name, strip) => {
+  it.each([['another id', false, SERVER_FAILED_LOAD, true], ['no id', true, VERSION, false]] as const)(
+    'B1.2 a review view with %s: no review screen, none of its text, no release control under this label', async (_name, strip, sentence, retry) => {
       const api = startApp();
       const mine = viewOf('steps_decided');
       const theirs = viewOf('finalised_all');
@@ -588,7 +600,10 @@ describe('B1 (finding 1): an answer about another generation is never used', () 
       api.jobs.push(mine.job_id);
       api.onGetReview = () => ({ status: 200, body: theirs });
       await generate('LABEL-A');
-      await waitFor(() => expect(alerts().join(' ')).toContain(SERVER_FAILED_LOAD));
+      await waitFor(() => expect(alerts().join(' ')).toContain(sentence));
+      // Another generation's view is an answer to another request: reading again may mend it.
+      // A view with no job id is one this app cannot use: it may not.
+      expect(screen.queryByRole('button', { name: 'Try again' }) !== null).toBe(retry);
       expect(screen.queryByRole('tablist')).toBeNull();
       expect(document.body.textContent).not.toContain('Cough and fever');
       noRelease();
@@ -655,12 +670,22 @@ describe('B5 (finding 5): a job id from the server is a new ULID or the answer i
     fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
     api.jobs.push(view.job_id);                                              // the server gives the same id again
     await generate('LABEL-TWO-BB');
-    await waitFor(() => expect(alerts()).toContain(UNREADABLE));
+    await waitFor(() => expect(alerts()).toContain(DISPATCH_FALLBACK));          // an answered anomaly (ruling 11)
+    expect(alerts()).not.toContain(UNREADABLE);
     const rows = within(screen.getByRole('navigation')).getAllByRole('button');
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('LABEL-ONE-AA');
     expect(document.body.textContent).not.toContain('Patient label: LABEL-TWO-BB');
     expect(FakeBroadcastChannel.sent).toHaveLength(1);
+    // The next attempt is a new request: a new key, and it opens as its own generation.
+    const second = viewOf('one_document_decided');
+    api.queue(second);
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.generate }));
+    await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-TWO-BB'));
+    const keys = api.posts('/generate').map((c) => c.headers['idempotency-key']);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).not.toBe(keys[1]);
+    expect(within(screen.getByRole('navigation')).getAllByRole('button')).toHaveLength(2);
   });
 });
 
@@ -939,6 +964,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
     expect(document.body.textContent).not.toContain('It was not saved');
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);      // ruling 3
   });
 
   it.each([
@@ -968,13 +994,13 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
   it.each([
     ['accept', 'part_a', (doc: DocKey) => { fireEvent.click(tick(own(doc), M.screen.attest_document)); fireEvent.click(button(own(doc), M.buttons.confirm_document)); }],
     ['reject', 'part_b', (doc: DocKey) => fireEvent.click(button(own(doc), M.buttons.reject))],
-  ] as const)('C8.5 a document %s, nothing recorded: no sentence says "Your text is below" when there is no text', async (_name, doc, act) => {
+  ] as const)('C8.5 a document %s, nothing recorded: "not recorded", without "Your text is below" (ruling 2)', async (_name, doc, act) => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     await openTab(TITLES[doc]);
     api.onPostReview = () => 'network';
     act(doc);
-    await waitFor(() => expect(within(panel(doc)).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
+    await waitFor(() => expect(within(panel(doc)).getByRole('alert').textContent).toBe(LOST_NOT_RECORDED_NO_TEXT));
     expect(document.body.textContent).not.toContain('Your text is below');
     expect(document.querySelector('.unsent')).toBeNull();
   });
@@ -987,7 +1013,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     api.onPostReview = () => 'network';
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
-    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
+    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_NOT_RECORDED_NO_TEXT));
     expect(document.body.textContent).not.toContain('Your text is below');
     expect(document.body.textContent).not.toContain('unsent text');
   });
@@ -1029,6 +1055,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     expect(alerts()).toContain(LOST_UNKNOWN);
     expect(Array.from(document.querySelectorAll('.unsent pre'), (p) => p.textContent)).toContain(typed);
     expect(document.body.textContent).not.toContain('It was not saved');
+    expect(document.body.textContent).toContain(TYPED_UNKNOWN);
     await openTab(TITLES.part_a);                                           // and it stays as the clinician moves about
     expect(alerts()).toContain(LOST_UNKNOWN);
   });
@@ -1063,7 +1090,9 @@ describe('C8 (finding 8), answered refusals: "It was not saved" is said only whe
     await settle();
     const aside = panel('part_b').querySelector(':scope > .unsent') as HTMLElement;
     expect(aside.querySelector('pre')?.textContent).toBe(typed);
-    return (aside.textContent ?? '').includes(NOT_SAVED);
+    const caption = aside.querySelector('p')?.textContent;
+    expect([NOT_SAVED, TYPED_UNKNOWN]).toContain(caption);
+    return caption === NOT_SAVED;
   }
   const STALE: Reply = { status: 409, body: { ok: false, error: 'stale' } };
 
@@ -1076,6 +1105,119 @@ describe('C8 (finding 8), answered refusals: "It was not saved" is said only whe
     ['C8.10 a 409 with a code this app does not know, and something was recorded', { status: 409, body: { ok: false, error: 'new_code_zz' } }, 'moved', false],
   ] as [string, Reply, 'same' | 'moved', boolean][])('%s', async (_name, reply, refreshed, saysNotSaved) => {
     expect(await refusedEdit(reply, refreshed)).toBe(saysNotSaved);
+  });
+});
+
+describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lost answer', () => {
+  const FAILURES: [string, Reply][] = [
+    ['a 500 with a code', { status: 500, body: { ok: false, error: 'review_write_failed' } }],
+    ['a 500 with no body', { status: 500, raw: '' }],
+    ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }],
+    ['a 409 with a code this app does not know', { status: 409, body: { ok: false, error: 'new_code_zz' } }],
+    ['a 201 that is not a view', { status: 201, raw: '{"ok": true' }],
+  ];
+  const SERVER_SENTENCE = M.review.fallback.text;
+
+  async function failedEdit(reply: Reply, typedOf: (after: ReviewView) => string, refreshed: ViewName | null) {
+    const view = viewOf('one_document_decided');
+    const api = await openReview(view);
+    const after = later(view, 'two_documents_decided');
+    await openTab(TITLES.part_b);
+    fireEvent.click(button(own('part_b'), 'Edit document'));
+    fireEvent.change(editor('part_b'), { target: { value: typedOf(after) } });
+    fireEvent.click(tick(own('part_b'), M.screen.attest_document));
+    api.onPostReview = () => reply;
+    if (refreshed) api.views[view.job_id] = later(view, refreshed);
+    fireEvent.click(button(own('part_b'), M.buttons.confirm_document));
+    await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
+    await settle();
+    expect(api.posts()).toHaveLength(1);
+    return within(panel('part_b')).getByRole('alert').textContent;
+  }
+  const bFinal = (after: ReviewView) => after.units.part_b.final_text as string;
+
+  it.each(FAILURES)('%s, and the view holds what was sent: recorded', async (_name, reply) => {
+    expect(await failedEdit(reply, bFinal, 'two_documents_decided')).toBe(FAILED.recorded);
+    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+  });
+
+  it.each(FAILURES)('%s, and the revision did not move: not recorded, the text below', async (_name, reply) => {
+    expect(await failedEdit(reply, bFinal, null)).toBe(FAILED.not_recorded);
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(NOT_SAVED);
+  });
+
+  it.each(FAILURES)('%s, and something else was recorded: cannot tell, the text captioned as typed', async (_name, reply) => {
+    expect(await failedEdit(reply, (a) => bFinal(a).replace('improving', 'SOMETHING-ELSE'), 'two_documents_decided')).toBe(FAILED.unknown);
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
+  });
+
+  it.each(FAILURES)('%s, nothing typed and nothing recorded: not recorded, with no "Your text is below"', async (_name, reply) => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    api.onPostReview = () => reply;
+    fireEvent.click(button(own('part_a'), M.buttons.reject));
+    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(FAILED.not_recorded_no_text));
+    expect(document.querySelector('.unsent')).toBeNull();
+  });
+
+  it('none of these says "the connection failed" or the read\'s server-failure sentence', async () => {
+    for (const sentence of Object.values(FAILED)) {
+      expect(sentence).not.toContain('connection failed');
+      expect(sentence).not.toBe(SERVER_SENTENCE);
+    }
+    expect(await failedEdit(FAILURES[0][1], bFinal, null)).not.toBe(SERVER_SENTENCE);
+  });
+
+  it('a refusal the server gave a known code for keeps its own sentence: stale is not "the server did not answer clearly"', async () => {
+    expect(await failedEdit({ status: 409, body: fixtures.refusals.stale }, bFinal, null)).toBe(M.review.by_status['409'].stale.text);
+  });
+});
+
+describe('ruling 9: an open editor\'s button says what pressing it does', () => {
+  const names = (within_: HTMLElement) => within(within_).getAllByRole('button').map((b) => b.textContent);
+
+  it('the medicines list: "Edit medicines" while closed, "Discard changes" while open', async () => {
+    await openReview(viewOf('steps_decided'));
+    expect(names(medicines())).toContain('Edit medicines');
+    expect(names(medicines())).not.toContain('Discard changes');
+    fireEvent.click(button(medicines(), 'Edit medicines'));
+    expect(names(medicines())).toContain('Discard changes');
+    expect(names(medicines())).not.toContain('Edit medicines');
+    fireEvent.click(button(medicines(), 'Discard changes'));
+    expect(names(medicines())).toContain('Edit medicines');
+    expect(names(medicines())).not.toContain('Discard changes');
+  });
+
+  it('the advice: "Edit advice" while closed, "Close editor" while open', async () => {
+    await openReview(viewOf('steps_decided'));
+    expect(names(advice())).toContain('Edit advice');
+    fireEvent.click(button(advice(), 'Edit advice'));
+    expect(names(advice())).toContain('Close editor');
+    expect(names(advice())).not.toContain('Edit advice');
+    fireEvent.click(button(advice(), 'Close editor'));
+    expect(names(advice())).toContain('Edit advice');
+    expect(names(advice())).not.toContain('Close editor');
+  });
+
+  it.each(DOCS)('%s: "Edit document" while closed, "Close editor" while open', async (doc) => {
+    await openReview(viewOf('steps_decided'));
+    await openTab(TITLES[doc]);
+    expect(names(own(doc))).toContain('Edit document');
+    fireEvent.click(button(own(doc), 'Edit document'));
+    expect(names(own(doc))).toContain('Close editor');
+    expect(names(own(doc))).not.toContain('Edit document');
+    fireEvent.click(button(own(doc), 'Close editor'));
+    expect(names(own(doc))).toContain('Edit document');
+    expect(names(own(doc))).not.toContain('Close editor');
+  });
+
+  it('an editor found open on return says so too', async () => {
+    await openReview(viewOf('steps_decided'));
+    fireEvent.click(button(medicines(), 'Edit medicines'));
+    await openTab(TITLES.part_b);
+    await openTab(TITLES.part_a);
+    expect(names(medicines())).toContain('Discard changes');
+    expect(within(medicines()).getAllByLabelText('Dose').length).toBeGreaterThan(0);
   });
 });
 
@@ -1160,8 +1302,11 @@ describe('C9 (finding 9): a server string the SPA does not know is never shown',
     api.jobs.push(view.job_id);
     api.onGetReview = () => ({ status: 200, body: view });
     await generate('LABEL-A');
-    await waitFor(() => expect(alerts().join(' ')).toContain(SERVER_FAILED_LOAD));
+    await waitFor(() => expect(alerts().join(' ')).toContain(VERSION));
+    expect(alerts().join(' ')).not.toContain('the server failed');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();      // reading again cannot mend it
     expect(screen.queryByRole('tablist')).toBeNull();
+    expect(api.gets('/review')).toHaveLength(1);
     absent();
   });
 
@@ -1322,7 +1467,7 @@ describe('D6 (finding 6): a redirect is never followed', () => {
     };
     fireEvent.click(tick(own('part_a'), M.screen.attest_document));
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
-    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
+    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_NOT_RECORDED_NO_TEXT));
     expect(redirected).toBe(1);
     expect(api.calls.filter((c) => c.path.includes(other.job_id))).toHaveLength(0);
     expect(screen.queryByRole('button', { name: M.buttons.copy })).toBeNull();
@@ -1360,7 +1505,8 @@ describe('E14 (finding 14): the lost-edits dialog lists removed and moved lines,
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
     const dialog = screen.getByRole('alertdialog');
     const lines = (tag: string) => Array.from(dialog.querySelectorAll(tag), (el) => el.textContent ?? '');
-    return { api, removed: lines('del'), added: lines('ins') };
+    const rows = Array.from(dialog.querySelectorAll('.lost-lines li'), (el) => el.textContent ?? '');
+    return { api, removed: lines('del'), added: lines('ins'), rows };
   }
   const LINE = 'GP to recheck U&E in 1 week.';
 
@@ -1380,9 +1526,11 @@ describe('E14 (finding 14): the lost-edits dialog lists removed and moved lines,
   });
 
   it('E14.3 a changed line is listed as the old line removed and the new line added', async () => {
-    const { removed, added } = await dialogFor((t) => t.replace(LINE, 'GP to recheck U&E in 2 weeks.'));
+    const { removed, added, rows } = await dialogFor((t) => t.replace(LINE, 'GP to recheck U&E in 2 weeks.'));
     expect(removed).toEqual([LINE]);
     expect(added).toEqual(['GP to recheck U&E in 2 weeks.']);
+    // In words as well as marks (ruling 4): the line is still struck through or underlined.
+    expect(rows).toEqual([`Removed: ${LINE}`, 'Added: GP to recheck U&E in 2 weeks.']);
   });
 
   it('E14.4 a moved line is listed at both places', async () => {

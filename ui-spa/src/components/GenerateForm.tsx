@@ -43,7 +43,8 @@ interface KeyFor { value: string; notesSha: string; label: string }
  *    the first generation as another patient's. After any answered refusal the next
  *    attempt gets a new key.
  *  - A JOB ID from the server is used only if it is a ULID and is not already in this
- *    tab's list (finding 5). Anything else is an answer that cannot be used.
+ *    tab's list (finding 5). Something that is not a ULID is an answer that cannot be
+ *    used; an id the list already holds is an answered anomaly.
  *  - The submit button DISABLES on click and stays disabled while the POST is in flight.
  */
 export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
@@ -114,9 +115,15 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
       // No answer: the first attempt may have reached the server, so keep the key. A retry
       // with the same key, notes and label opens the same generation.
       finish(M.dispatch.no_answer);
-    } else if (answer.kind === 'ok' || (answer.status >= 200 && answer.status < 300)) {
-      // A 2xx that cannot be used (cut short, not JSON, no usable job id, or an id this
-      // tab already holds). The worker may have started: nothing is claimed, the key is kept.
+    } else if (answer.kind === 'ok') {
+      // A job id this tab already holds. It cannot be a lost first attempt's generation:
+      // that one was never added to the list. So it is an answered anomaly, and the next
+      // attempt is a new request (CSO ruling 11 of 5 Dec 2026).
+      key.current = null;
+      finish(M.dispatch.fallback);
+    } else if (answer.status >= 200 && answer.status < 300) {
+      // A 2xx that cannot be used (cut short, not JSON, no usable job id). The worker may
+      // have started: nothing is claimed, and the key is kept.
       finish(M.dispatch.unreadable);
     } else {
       key.current = null;                  // any answered refusal: the next attempt is a new request

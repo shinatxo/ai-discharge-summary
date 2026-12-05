@@ -213,8 +213,8 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
       {view.documents_open && (
         <div className="controls">
           {anyActionFlips && <p className="last-decision">{M.screen.last_decision}</p>}
-          <button type="button" className="secondary" aria-pressed={editing} disabled={busy || blocked}
-            onClick={toggleEditor}>{M.buttons.edit_document}</button>
+          <button type="button" className="secondary" disabled={busy || blocked}
+            onClick={toggleEditor}>{editing ? M.buttons.close_editor : M.buttons.edit_document}</button>
           <div className="confirm-group">
             {onlyConfirmFlips && <p className="last-decision">{M.screen.last_decision}</p>}
             <label className="attest">

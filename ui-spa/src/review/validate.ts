@@ -81,6 +81,12 @@ function documentOk(v: unknown, doc: string): boolean {
   return true;
 }
 
+/** True when `body` says it is about another generation: a well-formed job id that is not
+ *  the one asked for. (No id, or one that is not a job id, is a body this app cannot use.) */
+export function isOtherJob(body: unknown, jobId: string): boolean {
+  return isObj(body) && isUlid(body.job_id) && body.job_id !== jobId;
+}
+
 /** The view, if `body` is a readable view of the generation `jobId`; otherwise null. */
 export function readView(body: unknown, jobId: string): ReviewView | null {
   if (!isObj(body) || body.job_id !== jobId || !isUlid(body.job_id)) return null;

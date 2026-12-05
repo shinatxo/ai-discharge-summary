@@ -198,9 +198,9 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
 
   it.each([
     ['no answer at all (something else was recorded meanwhile)', 'network' as const, M.review.lost.unknown],
-    ['a 500 with a fixed code', { status: 500, body: { ok: false, error: 'review_write_failed' } }, M.review.fallback.text],
-    ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }, M.review.fallback.text],
-    ['a code this app does not know', { status: 409, body: { ok: false, error: 'brand_new_code' } }, M.review.fallback.text],
+    ['a 500 with a fixed code', { status: 500, body: { ok: false, error: 'review_write_failed' } }, M.review.failed.unknown],
+    ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }, M.review.failed.unknown],
+    ['a code this app does not know', { status: 409, body: { ok: false, error: 'brand_new_code' } }, M.review.failed.unknown],
     ['review_record_exists', { status: 409, body: { ok: false, error: 'review_record_exists' } }, M.review.by_status['409'].review_record_exists.text],
   ])('%s: one POST, one read, never a retry', async (_name, reply, text) => {
     const { api } = await overtaken(() => reply);

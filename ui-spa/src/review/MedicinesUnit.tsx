@@ -212,8 +212,9 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
 
       {!locked && (
         <div className="controls">
-          <button type="button" className="secondary" aria-pressed={editing} disabled={busy}
-            onClick={toggleEditor}>{M.buttons.edit_medicines}</button>
+          {/* The button says what it does: closing this editor discards its field edits. */}
+          <button type="button" className="secondary" disabled={busy}
+            onClick={toggleEditor}>{editing ? M.buttons.discard_changes : M.buttons.edit_medicines}</button>
           {editing && (
             <button type="button" className="secondary" disabled={busy}
               onClick={() => {

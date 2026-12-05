@@ -22,6 +22,10 @@ interface Props {
 }
 
 interface Notice { unit: UnitKey; text: string }
+// "Removed: " and "Added: ", said in words as well as shown by the strike-through and the
+// underline (CSO ruling 4 of 5 Dec 2026). The line itself goes in the <del> or <ins>.
+const [REMOVED] = M.screen.lost_removed.split('{line}');
+const [ADDED] = M.screen.lost_added.split('{line}');
 /** No review screen. `retry`: the read failed in a way reading again could mend (no answer
  *  came back, or the server failed), so the screen offers ONE control that reads again. */
 interface Closed { text: string; retry: boolean }
@@ -127,6 +131,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     }
     if (answer.kind === 'network') {
       close(M.screen.load_no_answer, true);
+    } else if (answer.local === 'version') {
+      // A view this app cannot use: the screen and the server are at different versions.
+      // Reading again cannot mend that, so there is no "Try again".
+      close(M.screen.view_version);
     } else {
       const message = reviewMessage(answer.status, answer.code, answer.detail);
       // The server failed the read, or sent something nobody can read: say that, and offer
@@ -220,11 +228,14 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
         drafts.unsent[out.unit] = { text: typed, saved: outcome === 'not_recorded' || refusedOutright ? 'no' : 'unknown' };
       }
       let text = (message as { text: string } | null)?.text ?? '';
-      if (lost) {
-        if (outcome === 'recorded') text = M.review.lost.recorded;
+      if (!refusedOutright) {
+        // No answer at all, or one the server failed or nobody can read: the server can fail
+        // after the write, so both are as uncertain, and the screen says what the view shows.
+        const said = lost ? M.review.lost : M.review.failed;
+        if (outcome === 'recorded') text = said.recorded;
         // "Your text is below" is only said where there is text below.
-        else if (outcome === 'not_recorded' && typed !== undefined) text = M.review.lost.not_recorded;
-        else text = M.review.lost.unknown;
+        else if (outcome === 'not_recorded') text = typed !== undefined ? said.not_recorded : said.not_recorded_no_text;
+        else text = said.unknown;
       }
       setNotice({ unit: out.unit, text });
     }
@@ -326,8 +337,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
               <p><strong>{docTitle(d)}</strong></p>
               <ul className="lost-lines">
                 {lostEdits(view.units[d]).map((l, i) => (l.kind === 'removed'
-                  ? <li key={i}>− <del>{l.line}</del></li>
-                  : <li key={i}>+ <ins>{l.line}</ins></li>))}
+                  ? <li key={i}>{REMOVED}<del>{l.line}</del></li>
+                  : <li key={i}>{ADDED}<ins>{l.line}</ins></li>))}
               </ul>
             </div>
           ))}

@@ -164,8 +164,13 @@ def test_every_review_message_has_text_and_a_known_after(messages):
             assert bool(entry["text"]) != ((status, code) in composed), (status, code)
     assert messages["review"]["fallback"]["text"] and messages["review"]["fallback"]["after"] == "refresh"
     # A decision whose answer was lost has three sentences, by what the refreshed view shows.
-    assert set(messages["review"]["lost"]) == {"recorded", "not_recorded", "unknown"}
-    assert all(messages["review"]["lost"].values())
+    # A decision whose answer was lost, and one the server failed, each have four sentences, by
+    # what the refreshed view shows and whether anything was typed.
+    for group in ("lost", "failed"):
+        assert set(messages["review"][group]) == {"recorded", "not_recorded", "not_recorded_no_text", "unknown"}
+        assert all(messages["review"][group].values())
+        assert "Your text is below" in messages["review"][group]["not_recorded"]
+        assert "Your text is below" not in messages["review"][group]["not_recorded_no_text"]
 
 
 def test_a_409_with_a_decision_code_is_the_cannot_be_reviewed_message_never_the_edit_message(messages):
@@ -387,7 +392,7 @@ def test_every_refusal_the_status_endpoint_can_send_has_a_message(messages):
 
 def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
     known = {"label", "time", "state", "age", "documents", "id", "n", "error_code", "names", "field",
-             "block", "found", "role", "lines", "quote", "heading", "text",
+             "block", "found", "role", "lines", "quote", "heading", "text", "line",
              "field_chars", "advice_chars", "document_chars", "notes_chars"}
     composed = 0
 

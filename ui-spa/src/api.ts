@@ -1,7 +1,7 @@
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { apiBase } from './amplify-config';
 import type { ReviewView, UnitKey } from './review/types';
-import { isUlid, readView, token } from './review/validate';
+import { isOtherJob, isUlid, readView, token } from './review/validate';
 
 /**
  * The SPA's client for the HTTP API. Four calls:
@@ -34,7 +34,11 @@ import { isUlid, readView, token } from './review/validate';
 export type Answer<T> =
   | { kind: 'ok'; status: number; body: T }
   /** The server answered and refused. `code` is null when the answer could not be read. */
-  | { kind: 'refused'; status: number; code: string | null; detail: Record<string, unknown> }
+  | { kind: 'refused'; status: number; code: string | null; detail: Record<string, unknown>;
+      /** Set by this client, never by the server: the answer was read, and it is a view of
+       *  this generation that this app cannot use (an unknown value, a wrong type). The
+       *  screen and the server are at different versions; reading again cannot mend it. */
+      local?: 'version' }
   /** No answer came back at all. */
   | { kind: 'network' };
 
@@ -179,8 +183,10 @@ export async function getStatus(jobId: string): Promise<Answer<StatusBody>> {
 function asView(answer: Answer<Record<string, unknown>>, jobId: string): Answer<ReviewView> {
   if (answer.kind !== 'ok') return answer;
   const view = readView(answer.body, jobId);
-  if (!view) return { kind: 'refused', status: answer.status, code: null, detail: {} };
-  return { kind: 'ok', status: answer.status, body: view };
+  if (view) return { kind: 'ok', status: answer.status, body: view };
+  const refused = { kind: 'refused' as const, status: answer.status, code: null, detail: {} };
+  // A view of ANOTHER generation is an answer to another request: reading again may mend it.
+  return isOtherJob(answer.body, jobId) ? refused : { ...refused, local: 'version' as const };
 }
 
 export async function getReview(jobId: string): Promise<Answer<ReviewView>> {

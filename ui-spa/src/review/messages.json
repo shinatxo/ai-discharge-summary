@@ -1,0 +1,355 @@
+{
+  "_about": "Every clinician-facing sentence of the review gate (W10, ADR-013). The SPA imports this file; tests/test_review_messages.py reads it and holds it to the codes, blocks, reasons, warning kinds and limits in the server's own code. Wording: Shina (author/CSO), 4 and 5 Dec 2026.",
+  "limits": {
+    "field_chars": 120,
+    "advice_chars": 4000,
+    "document_chars": 60000,
+    "notes_chars": 50000,
+    "label_chars": 40,
+    "stale_minutes": 60
+  },
+  "rules": {
+    "forbidden_in_fields_and_advice": "[]{}",
+    "forbidden_in_documents": "{{}}",
+    "part_c_blocked_statuses": ["not_documented", "referenced_not_listed"],
+    "text_fields": ["drug", "dose", "route", "frequency", "previous_dose", "previous_frequency"]
+  },
+  "documents": {
+    "part_a": { "title": "Discharge summary", "name": "the discharge summary", "file": "discharge-summary.txt" },
+    "part_b": { "title": "GP letter", "name": "the GP letter", "file": "gp-letter.txt" },
+    "part_c": { "title": "Patient version", "name": "the patient version", "file": "patient-version.txt" }
+  },
+  "buttons": {
+    "confirm_medicines": "Confirm medicines",
+    "confirm_advice": "Confirm advice",
+    "confirm_document": "Confirm document",
+    "edit": "Edit",
+    "reject": "Reject — do not use",
+    "copy": "Copy",
+    "download": "Download",
+    "restart_edit": "Start this edit again",
+    "add_entry": "Add entry",
+    "remove_entry": "Remove entry",
+    "put_back": "Put back",
+    "lost_go": "Make the change and lose these edits",
+    "lost_cancel": "Cancel the change and keep my edits",
+    "generate": "Generate drafts",
+    "submitting": "Submitting…",
+    "another": "Start another generation"
+  },
+  "screen": {
+    "label_field": "Patient label (stays in this browser; it is not sent or stored)",
+    "label_shown": "Patient label: {label}",
+    "session_heading": "Generations in this tab",
+    "session_note": "Reloading the page clears this list.",
+    "session_row": "{label} · started {time} · {state}",
+    "state_generating": "Generating",
+    "state_ready": "Ready for review",
+    "state_complete": "Review complete",
+    "state_failed": "Failed",
+    "state_expired": "Expired",
+    "hash_mismatch": "These drafts were not generated from the notes you entered. They are not shown. Start again.",
+    "hash_unchecked": "These drafts cannot be checked against the notes you entered, so they are not shown. Start a new generation.",
+    "notes_malformed": "The notes contain a character that cannot be sent, usually from copying and pasting. Paste them as plain text or retype them, then try again.",
+    "stale_flag": "These drafts were generated {age} ago for: {label}. Check they are for the patient you are working on now.",
+    "newer_flag": "A newer generation was started in this browser at {time}. Check which patient this one is for.",
+    "expiry": "These drafts can be opened until {time}. After that they expire and are deleted.",
+    "draft_tag": "Draft. Not reviewed.",
+    "steps_first": "Confirm or correct the medicines list and the safety-net advice first. The three documents open after that.",
+    "step_rejected_medicines": "The medicines list was rejected, so the documents cannot be decided. Correct it with Edit, or start a new generation.",
+    "step_rejected_advice": "The safety-net advice was rejected, so the documents cannot be decided. Correct it with Edit, or start a new generation.",
+    "part_c_blocked": "The patient version cannot be finished while the medicines list says \"not documented\" or \"see separate list\". Find out what the discharge medicines are and record them in the medicines list, or record that none are required if that is the case.",
+    "editor_note": "You can change the wording of this document. You cannot change the parts listed below. Medicines change in the medicines list and advice changes in the safety-net advice; all three documents are then rebuilt. Do not add a second list of medicines or other advice anywhere in this document.",
+    "restart_note": "This replaces what you have typed with the current draft.",
+    "lost_edits_lead": "This change will remove your decision on {documents}. These edits will be lost:",
+    "lost_edits_tail": "You will need to make them again.",
+    "lost_edits_other": "Any other document whose text changes will need to be decided again.",
+    "reset_notice": "The medicines or advice changed after you confirmed this document. Read it again and confirm it again.",
+    "attest_medicines": "I have checked these medicines against the patient record. They are correct as shown.",
+    "attest_advice": "I have checked this advice. It is the advice this patient should be given.",
+    "attest_document": "I have read this document in full and corrected anything that was wrong. I am responsible for what it says.",
+    "last_decision": "This is the last document to decide. After this, nothing can be changed. A correction will need a new generation.",
+    "held": "Decided. It can be copied or downloaded only when all three documents are decided.",
+    "rejected": "Rejected. This document will not be released. Write it by hand.",
+    "all_rejected": "All three documents are rejected. Nothing is released. You can change a decision, or write the documents by hand.",
+    "complete": "Review complete. The documents below can be copied or downloaded. Nothing can be changed now.",
+    "unsent": "Your unsent text is below. It was not saved.",
+    "step_confirmed": "Confirmed",
+    "step_edited": "Confirmed with your changes",
+    "step_rejected": "Rejected",
+    "job_heading": "Generation status",
+    "job_reference": "Reference: {id}",
+    "job_elapsed": "Elapsed: {n}s",
+    "job_pending": "The drafts are being generated. Keep this page open; it updates by itself.",
+    "job_ceiling": "The drafts are not ready after 5 minutes. Something may have gone wrong. Start a new generation.",
+    "job_status_retry": "The status could not be checked. Trying again.",
+    "job_failed": "The generation failed. No drafts are available. Start a new generation. Reference: {error_code}"
+  },
+  "medicines": {
+    "heading": "Medicines list",
+    "entry": "Entry {n}",
+    "status_label": "Discharge medicines:",
+    "status": {
+      "listed": "Listed below",
+      "none_required": "None required",
+      "not_documented": "Not documented",
+      "referenced_not_listed": "See separate list"
+    },
+    "tag_label": "Change",
+    "tags": {
+      "new": "New",
+      "continued": "Continued",
+      "increased": "Increased",
+      "decreased": "Decreased",
+      "changed": "Changed",
+      "stopped": "Stopped",
+      "withheld": "Withheld"
+    },
+    "fields": {
+      "drug": "Medicine",
+      "dose": "Dose",
+      "route": "Route",
+      "frequency": "Frequency",
+      "previous_dose": "Previous dose",
+      "previous_frequency": "Previous frequency"
+    },
+    "hint_fields": "Up to {field_chars} characters in each box. No square brackets or braces.",
+    "hint_previous": "Shown as \"(was …)\" when the medicine is increased, decreased or changed.",
+    "marked_entry": "This entry is marked. Check it against the notes, then confirm, change or remove it.",
+    "confirm_tick": "I have checked this entry against the notes. It is correct as shown.",
+    "state_confirmed": "Confirmed by you",
+    "state_edited": "Changed by you",
+    "state_added": "Added by you",
+    "state_removed": "Removed. It will not be in any document. If the medicine was stopped, keep it and set Change to Stopped, so the GP is told.",
+    "marks": {
+      "notes_disagree": "The notes disagree about this medicine.",
+      "inferred": "This medicine is not in the discharge medicines in the notes. It was taken from the drug history and assumed to continue.",
+      "unverified": "The source for this entry could not be verified against the notes."
+    },
+    "failsafe": {
+      "change_previous_missing": "The draft shows a change to this medicine but gives no earlier dose or frequency to compare with.",
+      "change_no_verified_discharge_cite": "The draft shows a change to this medicine, but it has no citation from the discharge medicines that was checked against the notes.",
+      "documented_cite_not_naming_drug": "The draft says this medicine is in the discharge medicines, but no line it cited from them names it. This check does not recognise abbreviations or brand names (such as \"Pred\")."
+    },
+    "checks": {
+      "missing_dh_cite": "The draft cited no line of the drug history for this medicine.",
+      "missing_discharge_cite": "The draft cited no line of the discharge medicines for this medicine.",
+      "inferred_not_continued": "This medicine was taken from the drug history only, but it is not shown as continued.",
+      "conflict_one_side": "The draft says the notes disagree about this medicine, but cites only one of the lines that disagree.",
+      "previous_missing": "The dose is shown as increased or decreased, but the earlier dose is missing.",
+      "previous_on_unchanged_tag": "An earlier dose or frequency is given, but the medicine is not shown as increased, decreased or changed.",
+      "duplicate_drug": "This medicine is in the list more than once."
+    },
+    "cites_heading": "What the draft cited from the notes",
+    "cite_roles": { "dh": "Drug history", "discharge": "Discharge medicines" },
+    "cite": "{role}, notes line {lines}: \"{quote}\"",
+    "cite_no_quote": "{role}, notes line {lines} (no quote kept)",
+    "cites_none": "The draft cited no line of the notes for this entry.",
+    "cites_note": "These are the draft's own citations. The notes are not shown here: check the entry against the notes in the patient record."
+  },
+  "advice": {
+    "heading": "Safety-net advice",
+    "box_label": "Advice for this patient",
+    "hint": "Up to {advice_chars} characters. No square brackets or braces. No line may look like a heading: words in capitals followed by a colon or standing alone on a line, or a line that starts \"Safety net\" or \"Patient advice\".",
+    "empty": "There is no advice from the notes. Only the standard seek-help line will be shown unless you add advice.",
+    "unchecked": "Advice you type here is not checked against the notes. It is your advice to this patient.",
+    "pinned_label": "Standard seek-help line",
+    "pinned_fixed": "This line is fixed and is always included."
+  },
+  "warnings": {
+    "heading": "Review warnings for this document: {n}",
+    "none": "No review warnings for this document.",
+    "caveat": "These are checks, not a complete list of problems.",
+    "row": "{heading}, sentence {n}: {text}",
+    "row_no_sentence": "{heading}: {text}",
+    "kinds": {
+      "unit_added": "This sentence has a figure with a unit (such as mg or mmol/L) that is not in the facts taken from the notes. Check the figure and its unit.",
+      "dose_outside_box": "This sentence names a medicine from the list and gives a dose or timing, outside the medicines box. Check that it agrees with the medicines list.",
+      "drug_not_in_cited_facts": "This sentence names a medicine that is not in the facts this section was written from. Check that it belongs here.",
+      "cause_added": "This sentence gives a cause or a reason (such as \"because\" or \"to help\") in words the discharge summary does not use. Check that it is true for this patient.",
+      "certainty_added": "This sentence uses a certain or reassuring word (such as \"fully\", \"normal\" or \"recovered\") that the discharge summary does not use. Check that it is justified.",
+      "qualifier_dropped": "The discharge summary has a qualifying word (such as \"possible\", \"improving\" or \"initially\") that this section has lost. Check that it does not say more than is known.",
+      "test_term_added": "This sentence names a test or sample (such as \"scan\" or \"swab\") that the discharge summary does not support. Check the name of the test.",
+      "diagnosis_unreached": "A diagnosis in the discharge summary is not in the patient version. Check that the patient version tells the patient why they were in hospital."
+    },
+    "headings": {
+      "ab": {
+        "presenting_complaint": "PRESENTING COMPLAINT:",
+        "diagnosis": "DIAGNOSIS:",
+        "key_investigations": "KEY INVESTIGATIONS:",
+        "treatment": "TREATMENT:",
+        "resuscitation_status": "RESUSCITATION STATUS:",
+        "risk_assessment": "RISK ASSESSMENT:",
+        "medications": "MEDICATIONS:",
+        "medication_conflicts": "MEDICATION CONFLICTS:",
+        "allergies": "ALLERGIES:",
+        "follow_up": "FOLLOW UP:",
+        "gp_actions": "GP ACTIONS:",
+        "safety_net": "SAFETY NET:",
+        "vte_assessment": "VTE ASSESSMENT:",
+        "opening": "OPENING:",
+        "admission_summary": "ADMISSION SUMMARY:",
+        "pending_results": "PENDING RESULTS:"
+      },
+      "c": {
+        "why_in_hospital": ["Why you were in hospital", "Why your child was in hospital"],
+        "what_we_did": ["What we did"],
+        "medicines": ["Your medicines", "Your child's medicines"],
+        "next_steps": ["What happens next"],
+        "safety_net": ["Advice and getting help"]
+      }
+    }
+  },
+  "blocks": {
+    "frame": "The {block} is missing or changed. Put it back exactly as it was, or press \"Start this edit again\".",
+    "list_item": "the {block}",
+    "names": {
+      "medications": {
+        "part_a": { "find": ["MEDICATIONS:"], "name": "\"{found}\" box" },
+        "part_b": { "find": ["MEDICATIONS:"], "name": "\"{found}\" box" },
+        "part_c": { "find": ["Your medicines", "Your child's medicines"], "name": "\"{found}\" box" }
+      },
+      "safety_net": {
+        "part_a": { "find": ["SAFETY NET:"], "name": "\"{found}\" block" },
+        "part_b": { "find": ["SAFETY NET:"], "name": "\"{found}\" block" },
+        "part_c": { "find": ["Advice and getting help"], "name": "\"{found}\" section" }
+      },
+      "pinned_line": {
+        "part_c": { "find": ["If you have been given a number to call"], "name": "standard seek-help line (\"{found}…\")" }
+      },
+      "contradictions": {
+        "part_a": { "find": ["NOTES CONFLICT"], "name": "\"{found}\" block" },
+        "part_b": { "find": ["NOTES CONFLICT"], "name": "\"{found}\" block" }
+      },
+      "resuscitation_status": {
+        "part_a": { "find": ["RESUSCITATION STATUS"], "name": "\"{found}\" box" },
+        "part_b": { "find": ["RESUSCITATION STATUS"], "name": "\"{found}\" box" }
+      },
+      "held_back": {
+        "part_a": { "find": ["Held back —"], "name": "\"{found}\" line and the heading above it" },
+        "part_b": { "find": ["Held back —"], "name": "\"{found}\" line and the heading above it" }
+      },
+      "language_line": {
+        "part_a": { "find": ["LANGUAGE:"], "name": "\"{found}\" line" }
+      },
+      "translation_header": {
+        "part_c": { "find": ["FOR TRANSLATION"], "name": "\"{found}\" header" }
+      },
+      "identifiers_line": {
+        "part_a": { "find": ["PATIENT IDENTIFIERS:"], "name": "\"{found}\" line" }
+      },
+      "re_line": {
+        "part_b": { "find": ["Re:"], "name": "\"{found}\" line" }
+      },
+      "sign_off": {
+        "part_b": { "find": ["Yours sincerely,"], "name": "sign-off (\"{found}\" and the line below it)" }
+      }
+    },
+    "ways": {
+      "medications": "To change a medicine, use the medicines list.",
+      "safety_net": "To change the advice, use the safety-net advice.",
+      "pinned_line": "This line is fixed. It cannot be changed or removed.",
+      "contradictions": "The notes still disagree, so the block stays. Write your conclusion in the text.",
+      "resuscitation_status": "It comes from the notes and cannot be changed here. If it is wrong, reject this document and write it by hand.",
+      "held_back": "It comes from the notes and cannot be changed here. If it is wrong, reject this document and write it by hand.",
+      "language_line": "It comes from the notes and cannot be changed here. If it is wrong, reject this document and write it by hand.",
+      "translation_header": "It comes from the notes and cannot be changed here. If it is wrong, reject this document and write it by hand.",
+      "identifiers_line": "It is completed in the patient record, not here.",
+      "re_line": "It is completed in the patient record, not here.",
+      "sign_off": "It is completed in the patient record, not here."
+    }
+  },
+  "review": {
+    "_about": "Keyed on HTTP status, then code (ruling a4): the same code means different things at 409 and 422. after: closed = no review screen; refresh = read the view again and show what is recorded, never send again; stay = the editor keeps what was typed.",
+    "fallback": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" },
+    "network": { "text": "The connection failed. The screen now shows what is recorded. Check whether your change was saved before you make it again.", "after": "refresh" },
+    "marks_unresolved_one": "1 entry is still marked: {names}. Confirm, change or remove it.",
+    "reasons": {
+      "active_entry_under_no_list": "The status says there are no discharge medicines to list, but the list has medicines that are not stopped or withheld: {names}. Change the status or the entries.",
+      "listed_without_entries": "The status says the medicines are listed, but the list is empty. Add the medicines, or choose \"none required\" or \"not documented\"."
+    },
+    "edit_invalid": {
+      "entry_field": "{field} in entry {n} cannot be saved. It must be {field_chars} characters or fewer, with no square brackets or braces. The drug name cannot be empty.",
+      "advice": "The advice cannot be saved. It must be {advice_chars} characters or fewer, with no square brackets or braces.",
+      "text": "The document cannot be saved. It cannot be empty, must be {document_chars} characters or fewer, and cannot contain double braces.",
+      "other": "The app sent something the server did not accept. Nothing was saved. Reload the page."
+    },
+    "by_status": {
+      "400": {
+        "bad_request": { "text": "The app sent something the server did not accept. Nothing was saved. Reload the page.", "after": "stay" }
+      },
+      "401": {
+        "unauthenticated": { "text": "You are signed out. Sign in again.", "after": "closed" }
+      },
+      "404": {
+        "not_found": { "text": "This generation was not found.", "after": "closed" }
+      },
+      "405": {
+        "method_not_allowed": { "text": "The app sent something the server did not accept. Nothing was saved. Reload the page.", "after": "stay" }
+      },
+      "409": {
+        "not_complete": { "text": "This generation has not finished. There is nothing to review yet.", "after": "closed" },
+        "not_reviewable": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "rerender_mismatch": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "render_failed": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "placeholder_unfilled": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "pinned_line_missing": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "block_not_found": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "advice_not_readable": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "edit_invalid": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "clinician_note_in_part_c": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "required_block_missing": { "text": "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand.", "after": "closed" },
+        "stale": { "text": "This was changed in another tab or by an earlier click. The screen now shows what is recorded. Your last change was not saved. Check it, and make it again if it is still needed.", "after": "refresh" },
+        "finalised": { "text": "This review is complete. Nothing can be changed. A correction needs a new generation.", "after": "refresh" },
+        "unit_order": { "text": "Confirm or correct the medicines list and the safety-net advice before any document.", "after": "stay" },
+        "review_limit": { "text": "This part has been decided 99 times and cannot be decided again. Start a new generation.", "after": "stay" },
+        "marks_unresolved": { "text": "{n} entries are still marked: {names}. Confirm, change or remove each one.", "after": "stay" },
+        "status_contradicts_entries": { "text": "", "after": "stay" },
+        "review_record_exists": { "text": "This decision could not be recorded. Nothing was saved. The screen shows what is recorded.", "after": "refresh" }
+      },
+      "410": {
+        "outputs_unavailable": { "text": "These drafts have expired and can no longer be opened. Start a new generation.", "after": "closed" }
+      },
+      "413": {
+        "payload_too_large": { "text": "This text is too long to save. Shorten it.", "after": "stay" },
+        "review_state_too_large": { "text": "Your edits are too large to save with this generation. Nothing was saved. Shorten the edit, or reject the document and write it by hand.", "after": "stay" }
+      },
+      "422": {
+        "edit_invalid": { "text": "", "after": "stay" },
+        "clinician_note_in_part_c": { "text": "The patient version still has a note to you in square brackets. Deal with each note and remove it. The patient version cannot contain square brackets.", "after": "stay" },
+        "required_block_missing": { "text": "", "after": "stay" },
+        "advice_not_readable": { "text": "The advice cannot be saved as written, because one of its lines reads as a heading. That happens when a line starts with words in capitals followed by a colon or by nothing else (such as \"FOLLOW UP:\" or \"URGENT\" on its own line), or starts with \"Safety net\", \"Patient advice\", \"Parent advice\", \"Carer advice\" or \"Author:\". Reword that line.", "after": "stay" },
+        "render_failed": { "text": "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand.", "after": "stay" },
+        "placeholder_unfilled": { "text": "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand.", "after": "stay" },
+        "pinned_line_missing": { "text": "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand.", "after": "stay" },
+        "block_not_found": { "text": "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand.", "after": "stay" }
+      },
+      "500": {
+        "review_record_invalid": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" },
+        "lookup_failed": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" },
+        "review_write_failed": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" },
+        "review_error": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" }
+      }
+    }
+  },
+  "dispatch": {
+    "_about": "POST /generate, keyed on HTTP status then code. new_key: the SPA makes a new Idempotency-Key after every answered refusal; it keeps the key only when no answer came back (a network failure).",
+    "fallback": "The generation could not be started. Press Generate drafts again.",
+    "by_status": {
+      "400": { "bad_request": "The app sent something the server did not accept. Nothing was generated. Reload the page." },
+      "401": { "unauthenticated": "You are signed out. Sign in again." },
+      "409": { "idempotency_key_reused": "The notes changed after the first attempt. Press Generate drafts again." },
+      "413": { "payload_too_large": "The notes are longer than {notes_chars} characters and cannot be sent. Shorten them." },
+      "500": { "dispatch_failed": "The generation could not be started. Press Generate drafts again." },
+      "503": { "worker_invoke_failed": "The generation could not be started. Press Generate drafts again." }
+    }
+  },
+  "status": {
+    "_about": "GET /generations/{id}, keyed on HTTP status then code. Its `outputs` are never read by the SPA.",
+    "by_status": {
+      "401": { "unauthenticated": "You are signed out. Sign in again." },
+      "404": { "not_found": "This generation was not found." },
+      "500": { "lookup_failed": "The status could not be checked. Trying again." }
+    }
+  }
+}

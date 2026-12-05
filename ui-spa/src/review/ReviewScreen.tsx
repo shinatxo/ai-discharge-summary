@@ -103,14 +103,12 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   }, [jobId, take, close]);
 
   /** "Try again": ONE read of the view and nothing else. A GET is safe to repeat; nothing
-   *  is ever read again by itself, and nothing is sent (CSO ruling 8, 5 Dec 2026). */
-  const reading = useRef(false);
+   *  is ever read again by itself, and nothing is sent (CSO ruling 8, 5 Dec 2026). The
+   *  control leaves the page as soon as it is pressed, so a second press has nothing to
+   *  press until this read has been answered. */
   const tryAgain = async () => {
-    if (reading.current) return;
-    reading.current = true;
     setClosed(null);
     await read();
-    reading.current = false;
   };
 
   useEffect(() => {

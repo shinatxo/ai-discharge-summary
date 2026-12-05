@@ -1,57 +1,70 @@
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { apiBase } from './amplify-config';
+import type { ReviewView, UnitKey } from './review/types';
 
 /**
- * Thin client for the slice-4b HTTP API. Two calls:
+ * The SPA's client for the HTTP API. Four calls:
  *
- *   - postGenerate(notes, idempotencyKey) -> 202 + job_id (or 200 on replay)
- *   - getStatus(job_id)                   -> pending | complete | failed | expired
+ *   - postGenerate(notes, idempotencyKey)  POST /generate
+ *   - getStatus(jobId)                     GET  /generations/{id}
+ *   - getReview(jobId)                     GET  /generations/{id}/review
+ *   - postReview(jobId, decision)          POST /generations/{id}/review
+ *
+ * Every call returns an Answer and never throws. A refusal carries the HTTP status AND
+ * the server's fixed code: the messages are keyed on both (ADR-013; CSO ruling a4). The
+ * server's own `message` string is never passed on, so it cannot reach the screen.
+ *
+ * Nothing here retries. A decision that is sent twice answers `stale` the second time
+ * (ADR-013 decision 2), so the caller reads the view again instead.
  *
  * Identity is the user's Cognito IdToken (NOT the access token — Cognito puts
  * the App Client id in `aud` only on the IdToken, and the API Gateway JWT
  * authoriser checks `aud` against the App Client id).
  */
 
-export interface DispatchResponse {
-  ok: boolean;
-  job_id: string;
-  status: 'pending' | 'complete' | 'failed' | 'expired';
-  poll_url: string;
-  started_at?: string;
-  input_sha256?: string;
-  idempotent_replay?: boolean;
-  message?: string;
-  error?: string;
+export type Answer<T> =
+  | { kind: 'ok'; status: number; body: T }
+  /** The server answered and refused. `code` is null when the answer could not be read. */
+  | { kind: 'refused'; status: number; code: string | null; detail: Record<string, unknown> }
+  /** No answer came back at all. */
+  | { kind: 'network' };
+
+export type JobState = 'pending' | 'complete' | 'failed' | 'expired';
+
+/** What the SPA keeps of the status endpoint's answer. Its `outputs` are the generated
+ *  drafts, never reviewed text (ADR-013 decision 16): they are not copied into this
+ *  object, so no component can render them. Documents come from the review view only. */
+export interface StatusBody {
+  status: JobState;
+  input_sha256: string | null;
+  error_code: string | null;
+  model_version: string | null;
 }
 
-export interface StatusResponse {
-  ok: boolean;
+export interface DispatchBody {
   job_id: string;
-  status: 'pending' | 'complete' | 'failed' | 'expired';
-  started_at?: string;
-  completed_at?: string;
-  failed_at?: string;
-  draft?: boolean;
-  model_version?: string;
-  input_sha256?: string;
-  parse_ok?: boolean;
-  outputs?: { summary: string; gp_letter: string; patient: string };
-  output_sha256?: Record<string, string>;
-  error?: string;
-  error_code?: string;
-  error_message?: string;
+  started_at: string | null;
 }
 
-async function authHeader(): Promise<string> {
+export interface Decision {
+  unit: UnitKey;
+  action: 'accept' | 'edit' | 'reject';
+  review_rev: number;
+  base_sha256: string;
+  edit?: unknown;
+}
+
+async function authHeader(): Promise<string | null> {
   // fetchAuthSession returns the cached session if it's still valid, and
   // silently refreshes it using the refresh token if it's not. The IdToken
   // is the one with `aud` set to the App Client id.
-  const session = await fetchAuthSession();
-  const idToken = session.tokens?.idToken?.toString();
-  if (!idToken) {
-    throw new Error('not_signed_in');
+  try {
+    const session = await fetchAuthSession();
+    const idToken = session.tokens?.idToken?.toString();
+    return idToken ? `Bearer ${idToken}` : null;
+  } catch {
+    return null;
   }
-  return `Bearer ${idToken}`;
 }
 
 /** Generate a fresh UUID for the Idempotency-Key header. */
@@ -69,46 +82,110 @@ export function newIdempotencyKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export async function postGenerate(
-  notes: string,
-  idempotencyKey: string,
-): Promise<DispatchResponse> {
-  const res = await fetch(`${apiBase}/generate`, {
-    method: 'POST',
-    headers: {
-      'authorization': await authHeader(),
-      'content-type': 'application/json',
-      'idempotency-key': idempotencyKey,
-    },
-    body: JSON.stringify({ notes }),
-  });
-  const body = (await res.json()) as DispatchResponse;
-  if (!res.ok && res.status !== 202 && res.status !== 200) {
-    throw Object.assign(new Error(body.error || `http_${res.status}`), {
-      status: res.status,
-      body,
-    });
-  }
-  return body;
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export async function getStatus(jobId: string): Promise<StatusResponse> {
-  const res = await fetch(`${apiBase}/generations/${encodeURIComponent(jobId)}`, {
-    method: 'GET',
-    headers: {
-      'authorization': await authHeader(),
-    },
-  });
-  // 404 is a real outcome here (unknown / cross-user). Let the caller decide.
-  const body = (await res.json()) as StatusResponse;
-  if (!res.ok && res.status !== 404) {
-    throw Object.assign(new Error(body.error || `http_${res.status}`), {
-      status: res.status,
-      body,
+function text(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+async function request(
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+  extraHeaders: Record<string, string> = {},
+): Promise<Answer<Record<string, unknown>>> {
+  const authorization = await authHeader();
+  if (!authorization) {
+    return { kind: 'refused', status: 401, code: 'unauthenticated', detail: {} };
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase}${path}`, {
+      method,
+      headers: {
+        authorization,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...extraHeaders,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  } catch {
+    return { kind: 'network' };
   }
-  if (res.status === 404) {
-    return { ok: false, job_id: jobId, status: 'failed', error: 'not_found' };
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(await res.text());
+  } catch {
+    parsed = null;            // an HTML error page, an empty body: an answer nobody can read
   }
-  return body;
+  if (res.ok && isObject(parsed) && parsed.ok !== false) {
+    return { kind: 'ok', status: res.status, body: parsed };
+  }
+  const obj = isObject(parsed) ? parsed : {};
+  return {
+    kind: 'refused',
+    status: res.status,
+    code: text(obj.error),
+    detail: isObject(obj.detail) ? obj.detail : {},
+  };
+}
+
+export async function postGenerate(notes: string, idempotencyKey: string): Promise<Answer<DispatchBody>> {
+  const answer = await request('POST', '/generate', { notes }, { 'idempotency-key': idempotencyKey });
+  if (answer.kind !== 'ok') return answer;
+  const jobId = text(answer.body.job_id);
+  if (!jobId) {
+    // A 2xx with no job id is an answer nobody can act on.
+    return { kind: 'refused', status: answer.status, code: null, detail: {} };
+  }
+  return { kind: 'ok', status: answer.status, body: { job_id: jobId, started_at: text(answer.body.started_at) } };
+}
+
+const JOB_STATES: readonly string[] = ['pending', 'complete', 'failed', 'expired'];
+
+export async function getStatus(jobId: string): Promise<Answer<StatusBody>> {
+  const answer = await request('GET', `/generations/${encodeURIComponent(jobId)}`);
+  if (answer.kind !== 'ok') return answer;
+  const state = text(answer.body.status);
+  if (!state || !JOB_STATES.includes(state)) {
+    return { kind: 'refused', status: answer.status, code: null, detail: {} };
+  }
+  return {
+    kind: 'ok',
+    status: answer.status,
+    body: {
+      status: state as JobState,
+      input_sha256: text(answer.body.input_sha256),
+      error_code: text(answer.body.error_code),
+      model_version: text(answer.body.model_version),
+    },
+  };
+}
+
+function asView(answer: Answer<Record<string, unknown>>): Answer<ReviewView> {
+  if (answer.kind !== 'ok') return answer;
+  const body = answer.body;
+  if (!isObject(body.units) || typeof body.review_rev !== 'number' || !text(body.job_id)) {
+    return { kind: 'refused', status: answer.status, code: null, detail: {} };
+  }
+  return { kind: 'ok', status: answer.status, body: body as unknown as ReviewView };
+}
+
+export async function getReview(jobId: string): Promise<Answer<ReviewView>> {
+  return asView(await request('GET', `/generations/${encodeURIComponent(jobId)}/review`));
+}
+
+/** ONE decision on ONE unit. The body is exactly what the server accepts: an extra key
+ *  is `bad_request`, so the attestation and the patient label can never be in it. */
+export async function postReview(jobId: string, decision: Decision): Promise<Answer<ReviewView>> {
+  const body: Record<string, unknown> = {
+    unit: decision.unit,
+    action: decision.action,
+    review_rev: decision.review_rev,
+    base_sha256: decision.base_sha256,
+  };
+  if (decision.action === 'edit') body.edit = decision.edit;
+  return asView(await request('POST', `/generations/${encodeURIComponent(jobId)}/review`, body));
 }

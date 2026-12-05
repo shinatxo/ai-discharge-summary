@@ -21,6 +21,7 @@ const STATE_WORD: Record<ListState, string> = {
   complete: M.screen.state_complete,
   failed: M.screen.state_failed,
   expired: M.screen.state_expired,
+  not_shown: M.screen.state_not_shown,
 };
 
 /**
@@ -112,10 +113,6 @@ export function App({ signOut, user }: AppProps) {
         <JobStatus key={active.jobId} generation={active} drafts={draftsOf(active.jobId)} newerAt={newerAt}
           onState={onState} onReset={() => setActiveId(null)} />
       )}
-
-      <footer className="footer">
-        Slice 4b · async 202&nbsp;+&nbsp;poll · region eu-west-2 · single-region by ADR-003
-      </footer>
     </div>
   );
 }

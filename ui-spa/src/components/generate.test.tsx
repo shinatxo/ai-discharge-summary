@@ -69,8 +69,10 @@ describe('the patient label stays in the browser (HAZ-15)', () => {
     expect(generateButton().disabled).toBe(false);
   });
 
-  it('developer text is gone from the form and the status panel', async () => {
+  it('developer text is gone from the form, the status panel and the page footer (ruling 6)', async () => {
     const api = startApp();
+    expect(document.querySelector('footer')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Slice 4b|async 202|ADR-003/);
     api.jobs.push(JOB);
     api.onStatus = () => ({ status: 200, body: { ok: true, status: 'pending' } });
     expect(document.body.textContent).not.toMatch(/Idempotency-Key|new key/);
@@ -107,6 +109,9 @@ describe('the notes-hash check (HAZ-15, correction E)', () => {
     await waitFor(() => expect(alertText()).toBe('These drafts were not generated from the notes you entered. They are not shown. Start again.'));
     expect(reviewWasRead(api)).toBe(false);
     expect(screen.queryByRole('tablist')).toBeNull();
+    // Held back, not failed (ruling 5).
+    expect(screen.getByRole('navigation').textContent).toContain('Not shown');
+    expect(screen.getByRole('navigation').textContent).not.toContain('Failed');
   });
 
   it.each([
@@ -121,16 +126,23 @@ describe('the notes-hash check (HAZ-15, correction E)', () => {
     await waitFor(() => expect(alertText()).toBe('These drafts cannot be checked against the notes you entered, so they are not shown. Start a new generation.'));
     expect(reviewWasRead(api)).toBe(false);
     expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.getByRole('navigation').textContent).toContain('Not shown');
   });
 
-  it('a browser that cannot hash: the drafts are not shown', async () => {
+  it.each([
+    ['no Web Crypto at all', { randomUUID: (): string => '11111111-2222-4333-8444-555555555555' }],
+    ['a digest that throws', { randomUUID: (): string => '11111111-2222-4333-8444-555555555555',
+      subtle: { digest: async () => { throw new Error('not supported'); } } }],
+  ])('a browser that cannot hash (%s): no generation is started (ruling 12)', async (_name, crypto) => {
     const api = startApp();
-    vi.stubGlobal('crypto', { randomUUID: () => '11111111-2222-4333-8444-555555555555' });
+    vi.stubGlobal('crypto', crypto);
     api.jobs.push(JOB);
-    api.views[JOB] = Object.assign(viewOf('fresh'), { job_id: JOB });
     await generate('BED 4');
-    await waitFor(() => expect(alertText()).toBe(M.screen.hash_unchecked));
-    expect(reviewWasRead(api)).toBe(false);
+    await waitFor(() => expect(alertText()).toBe('This browser cannot check drafts against your notes, so no generation was started. Use an up-to-date browser.'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(api.calls).toHaveLength(0);                          // no request of any kind
+    expect(screen.queryByRole('navigation')).toBeNull();        // and no generation in the list
+    expect(generateButton().disabled).toBe(false);
   });
 
   it('notes wrapped in characters Python strips and trim() keeps still match the dispatcher\'s hash', async () => {
@@ -196,10 +208,12 @@ describe('the Idempotency-Key is bound to the notes (ADR-013 decision 13)', () =
     return { a, b, message };
   }
 
-  it('no answer at all: the SAME key is sent again, which is what the key is for', async () => {
+  it('no answer at all: the SAME key is sent again, and the sentence says why that is safe (ruling 7)', async () => {
     const { a, b, message } = await twoAttempts('network');
     expect(b).toBe(a);
-    expect(message).toBe('The generation could not be started. Press Generate drafts again.');
+    expect(message).toBe('No answer came back. Press Generate drafts again. If the first attempt reached the server, '
+      + 'the same generation opens and no second one is started.');
+    expect(message).not.toContain('could not be started');      // with no answer, that is not known
   });
 
   it('no answer, then the notes are changed: a new key', async () => {

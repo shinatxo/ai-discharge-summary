@@ -27,10 +27,11 @@ const tick = (within_: HTMLElement, name: string) => within(within_).getByRole('
 const own = (doc: DocKey) => panel(doc).querySelector(':scope > .controls') as HTMLElement;
 const editor = (doc: DocKey) => within(panel(doc)).getByRole('textbox', { name: TITLES[doc] }) as HTMLTextAreaElement;
 const settle = () => new Promise((r) => setTimeout(r, 30));
+const FakeApiOf: { current: FakeApi } = { current: undefined as unknown as FakeApi };
 
 async function editDocument(doc: DocKey, change: (text: string) => string): Promise<string> {
   await openTab(TITLES[doc]);
-  fireEvent.click(button(own(doc), M.buttons.edit));
+  fireEvent.click(button(own(doc), M.buttons.edit_document));
   const typed = change(editor(doc).value);
   fireEvent.change(editor(doc), { target: { value: typed } });
   fireEvent.click(tick(own(doc), M.screen.attest_document));
@@ -93,6 +94,17 @@ describe('one decision is one POST with exactly the server\'s keys', () => {
     expect(button(panel('part_b'), M.buttons.confirm_document).disabled).toBe(true);
   });
 
+  it('the three Edit controls on the discharge summary have three different names (ruling 15)', async () => {
+    await openReview(viewOf('steps_decided'));
+    expect(screen.getAllByRole('button', { name: 'Edit medicines' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Edit advice' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Edit document' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(medicines().contains(screen.getByRole('button', { name: 'Edit medicines' }))).toBe(true);
+    expect(advice().contains(screen.getByRole('button', { name: 'Edit advice' }))).toBe(true);
+    expect(own('part_a').contains(screen.getByRole('button', { name: 'Edit document' }))).toBe(true);
+  });
+
   it('the step units have their own attestations, word for word', async () => {
     await openReview(viewOf('fresh'));
     expect(button(medicines(), M.buttons.confirm_medicines).disabled).toBe(true);
@@ -133,10 +145,45 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
     expect(api.posts()).toHaveLength(1);
   });
 
+  it('stale on a medicines edit: the message only; the edited list is dropped and no "unsent text" is promised', async () => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    fireEvent.click(button(medicines(), M.buttons.edit_medicines));
+    const first = medicines().querySelectorAll('.entry')[0] as HTMLElement;
+    fireEvent.change(within(first).getByLabelText('Dose'), { target: { value: 'DOSE-NOT-SAVED-9g' } });
+    fireEvent.click(tick(medicines(), M.screen.attest_medicines));
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
+    fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
+    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(M.review.by_status['409'].stale.text));
+    await settle();
+    expect(api.posts()).toHaveLength(1);
+    expect(api.gets()).toHaveLength(2);
+    expect(document.body.textContent).not.toContain('Your unsent text is below. It was not saved.');
+    expect(document.querySelector('.unsent')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('DOSE-NOT-SAVED-9g');
+    expect(within(medicines()).queryByLabelText('Dose')).toBeNull();            // the editor is closed
+    expect(medicines().querySelectorAll('.entry')[0].textContent).toContain('amoxicillin');
+  });
+
+  it('a decision that never reached the server: the same view comes back, and the editor still starts again', async () => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    const typed = await editDocument('part_b', (t) => t.replace('Dear Colleague,', 'Dear Colleague, UNSENT-WORDS-41'));
+    api.onPostReview = () => 'network';                                   // api.views is unchanged
+    fireEvent.click(button(panel('part_b'), M.buttons.confirm_document));
+    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.network.text));
+    expect(within(panel('part_b')).queryByRole('textbox')).toBeNull();
+    expect(panel('part_b').querySelector('.unsent pre')?.textContent).toBe(typed);
+    expect(tick(panel('part_b'), M.screen.attest_document).checked).toBe(false);
+    fireEvent.click(button(panel('part_b'), M.buttons.edit_document));
+    expect(editor('part_b').value).toBe(view.units.part_b.text);
+    expect(api.posts()).toHaveLength(1);
+  });
+
   it('opening the editor again does not bring the overtaken text back', async () => {
     await overtaken(() => ({ status: 409, body: fixtures.refusals.stale }));
     await waitFor(() => expect(panel('part_b').querySelector('.unsent')).not.toBeNull());
-    fireEvent.click(button(panel('part_b'), M.buttons.edit));
+    fireEvent.click(button(panel('part_b'), M.buttons.edit_document));
     expect(editor('part_b').value).not.toContain('UNSENT-WORDS-41');
   });
 
@@ -222,6 +269,101 @@ describe('the same code at 409 and at 422 (ruling a4)', () => {
   });
 });
 
+describe('the first read of the view gets no answer (ruling 8)', () => {
+  const SENTENCE = 'The drafts could not be loaded, because no answer came back. Press Try again.';
+
+  async function unanswered() {
+    const view = viewOf('steps_decided');
+    const api = startApp();
+    api.jobs.push(view.job_id);
+    api.views[view.job_id] = view;
+    const answer = api.onGetReview;
+    let fail = true;
+    api.onGetReview = (jobId) => (fail ? 'network' : answer(jobId));
+    await generate('BED-1');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(SENTENCE));
+    return { api, view, mend: () => { fail = false; } };
+  }
+
+  it('its own sentence and one control; nothing is read again by itself', async () => {
+    const { api } = await unanswered();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('The screen shows what is recorded');
+    await new Promise((r) => setTimeout(r, 250));
+    expect(api.gets()).toHaveLength(1);
+    expect(api.posts()).toHaveLength(0);
+  });
+
+  it('"Try again" sends ONE GET of the view and nothing else, and the review opens', async () => {
+    const { api, view, mend } = await unanswered();
+    const before = api.calls.length;
+    mend();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('tablist');
+    await settle();
+    const since = api.calls.slice(before);
+    expect(since.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /generations/${view.job_id}/review`]);
+    expect(api.posts()).toHaveLength(0);
+    expect(since[0].rawBody).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('pressed twice before the answer, it still reads once', async () => {
+    const { api, mend } = await unanswered();
+    mend();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await screen.findByRole('tablist');
+    await settle();
+    expect(api.gets()).toHaveLength(2);
+  });
+
+  it('if there is still no answer the sentence and the control come back, after one more GET', async () => {
+    const { api } = await unanswered();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(api.gets()).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(SENTENCE));
+    await new Promise((r) => setTimeout(r, 250));
+    expect(api.gets()).toHaveLength(2);
+    expect(api.posts()).toHaveLength(0);
+  });
+
+  it('a read the server failed can be tried again the same way; a read it refused cannot', async () => {
+    const view = viewOf('steps_decided');
+    const api = startApp();
+    api.jobs.push(view.job_id);
+    api.onGetReview = () => ({ status: 500, body: { ok: false, error: 'lookup_failed' } });
+    await generate('BED-1');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(M.review.fallback.text));
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    cleanup();
+    const other = startApp();
+    other.jobs.push(view.job_id);
+    other.onGetReview = () => ({ status: 409, body: fixtures.refusals.rerender_mismatch });
+    await generate('BED-1');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(CLOSED));
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('after a refused decision, a refresh that gets no answer offers the same control and never the POST again', async () => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    fireEvent.click(tick(own('part_a'), M.screen.attest_document));
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
+    api.onGetReview = () => 'network';
+    fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(SENTENCE));
+    api.onGetReview = () => ({ status: 200, body: view });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('tablist');
+    await settle();
+    expect(api.posts()).toHaveLength(1);
+    expect(api.gets()).toHaveLength(3);
+  });
+});
+
 describe('a refusal that leaves the editor open', () => {
   it('required_block_missing names the block, and "Start this edit again" resets the editor', async () => {
     const view = viewOf('steps_decided');
@@ -245,7 +387,7 @@ describe('a refusal that leaves the editor open', () => {
     await openReview(view);
     for (const doc of DOCS) {
       await openTab(TITLES[doc]);
-      fireEvent.click(button(own(doc), M.buttons.edit));
+      fireEvent.click(button(own(doc), M.buttons.edit_document));
       expect(panel(doc).textContent).toContain(M.screen.editor_note);
       const items = Array.from(panel(doc).querySelectorAll('.required-blocks li'), (li) => li.textContent as string);
       expect(items).toHaveLength(view.units[doc].required_blocks.length);
@@ -266,7 +408,7 @@ describe('a refusal that leaves the editor open', () => {
     await openReview(view);
     await openTab(TITLES.part_c);
     expect(panel('part_c').textContent).toContain('DRAFT FOR CLINICIAN REVIEW');
-    fireEvent.click(button(panel('part_c'), M.buttons.edit));
+    fireEvent.click(button(panel('part_c'), M.buttons.edit_document));
     expect(editor('part_c').value).not.toContain('DRAFT FOR CLINICIAN REVIEW');
     expect(editor('part_c').value.startsWith('Your discharge information')).toBe(true);
   });
@@ -331,6 +473,29 @@ describe('the medicines list', () => {
     expect(medicines().textContent).toContain(M.medicines.cites_note);
   });
 
+  it('ruling 11: a confirmed entry keeps why it was marked, under "Confirmed by you"; a changed or added one does not', async () => {
+    const view = viewOf('medicines_edited');
+    const entries = view.units[UNIT_5A].entries;
+    expect(entries.map((e) => e.clinician)).toEqual(['edited', 'confirmed', 'confirmed', 'confirmed', 'added']);
+    expect(entries[3].failsafe_reasons).toEqual(['documented_cite_not_naming_drug']);
+    entries[0].checks = ['duplicate_drug'];                 // on the entry the clinician changed
+    entries[0].failsafe_reasons = ['change_previous_missing'];
+    entries[3].checks = ['missing_discharge_cite'];         // on an entry the clinician confirmed
+    entries[4].checks = ['missing_dh_cite'];                // on the entry the clinician added
+    await openReview(view);
+    const text = Array.from(medicines().querySelectorAll('.entry'), (e) => e.textContent as string);
+    expect(text[3]).toContain('Confirmed by you');
+    expect(text[3]).toContain(M.medicines.failsafe.documented_cite_not_naming_drug);
+    expect(text[3]).toContain(M.medicines.checks.missing_discharge_cite);
+    expect(text[3]).not.toContain(M.medicines.marked_entry);           // it is no longer marked
+    expect(text[3]).not.toContain(M.medicines.marks.unverified);
+    expect(text[0]).toContain('Changed by you');
+    expect(text[0]).not.toContain(M.medicines.checks.duplicate_drug);
+    expect(text[0]).not.toContain(M.medicines.failsafe.change_previous_missing);
+    expect(text[4]).toContain('Added by you');
+    expect(text[4]).not.toContain(M.medicines.checks.missing_dh_cite);
+  });
+
   it('a citation with no quote kept, and an entry with none', async () => {
     const view = viewOf('fresh');
     view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['L005'], quote: '' }];
@@ -366,7 +531,7 @@ describe('the medicines list', () => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     api.onPostReview = () => ({ status: 201, body: later(view, 'medicines_edited') });
-    fireEvent.click(button(medicines(), M.buttons.edit));
+    fireEvent.click(button(medicines(), M.buttons.edit_medicines));
     expect(medicines().textContent).toContain('Up to 120 characters in each box. No square brackets or braces.');
     const first = medicines().querySelectorAll('.entry')[0] as HTMLElement;
     fireEvent.change(within(first).getByLabelText('Dose'), { target: { value: '250mg' } });
@@ -394,7 +559,7 @@ describe('the medicines list', () => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     api.onPostReview = () => ({ status: 201, body: later(view, 'medicines_edited') });
-    fireEvent.click(button(medicines(), M.buttons.edit));
+    fireEvent.click(button(medicines(), M.buttons.edit_medicines));
     fireEvent.click(button(medicines().querySelectorAll('.entry')[3] as HTMLElement, 'Remove entry'));
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
@@ -432,7 +597,7 @@ describe('the safety-net advice', () => {
     expect(advice().textContent).toContain(view.units[UNIT_5B].pinned_line as string);
     expect(advice().textContent).toContain('This line is fixed and is always included.');
     expect(advice().textContent).not.toContain(M.advice.unchecked);
-    fireEvent.click(button(advice(), M.buttons.edit));
+    fireEvent.click(button(advice(), M.buttons.edit_advice));
     const box = within(advice()).getByLabelText('Advice for this patient') as HTMLTextAreaElement;
     expect(box.value).toBe(view.units[UNIT_5B].advice_text);
     expect(box.value).not.toContain('If you have been given a number to call');
@@ -458,7 +623,7 @@ describe('the safety-net advice', () => {
     await waitFor(() => expect(advice().textContent).toContain('Confirmed'));
     expect(tick(advice(), M.screen.attest_advice).checked).toBe(false);
 
-    fireEvent.click(button(advice(), M.buttons.edit));
+    fireEvent.click(button(advice(), M.buttons.edit_advice));
     fireEvent.change(within(advice()).getByLabelText('Advice for this patient'), { target: { value: 'Come back if you feel worse.' } });
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
@@ -469,7 +634,7 @@ describe('the safety-net advice', () => {
   it('advice_not_readable keeps the editor and gives both conditions', async () => {
     const api = await openReview(viewOf('fresh'));
     api.onPostReview = () => ({ status: 422, body: fixtures.refusals.advice_not_readable });
-    fireEvent.click(button(advice(), M.buttons.edit));
+    fireEvent.click(button(advice(), M.buttons.edit_advice));
     const typed = 'Return if worse.\nFOLLOW UP: see the GP in 2 days.';
     fireEvent.change(within(advice()).getByLabelText('Advice for this patient'), { target: { value: typed } });
     fireEvent.click(tick(advice(), M.screen.attest_advice));
@@ -494,7 +659,7 @@ describe('before a step change that drops a hand-edited document (carried 5)', (
     const view = viewOf('before_step_edit');
     const api = await openReview(view);
     api.onPostReview = () => ({ status: 201, body: later(view, 'after_step_edit') });
-    fireEvent.click(button(advice(), M.buttons.edit));
+    fireEvent.click(button(advice(), M.buttons.edit_advice));
     fireEvent.change(within(advice()).getByLabelText('Advice for this patient'), { target: { value: 'Come back if you feel worse.' } });
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
@@ -549,7 +714,7 @@ describe('before a step change that drops a hand-edited document (carried 5)', (
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
     api.onPostReview = () => ({ status: 201, body: later(view, 'after_step_edit') });
-    fireEvent.click(button(advice(), M.buttons.edit));
+    fireEvent.click(button(advice(), M.buttons.edit_advice));
     fireEvent.change(within(advice()).getByLabelText('Advice for this patient'), { target: { value: 'Come back if you feel worse.' } });
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
@@ -627,17 +792,26 @@ describe('order: the step units first', () => {
 
   it('PART C under "not documented": the way through is the medicines list, and it cannot be confirmed or edited', async () => {
     const view = viewOf('part_c_blocked');
-    await openReview(view);
+    FakeApiOf.current = await openReview(view);
     await openTab(TITLES.part_c);
     expect(panel('part_c').textContent).toContain(M.screen.part_c_blocked);
     expect(M.screen.part_c_blocked).toContain('Find out what the discharge medicines are and record them in the medicines list, or record that none are required if that is the case.');
     expect(button(panel('part_c'), M.buttons.confirm_document).disabled).toBe(true);
-    expect(button(panel('part_c'), M.buttons.edit).disabled).toBe(true);
+    expect(button(panel('part_c'), M.buttons.edit_document).disabled).toBe(true);
     expect(tick(panel('part_c'), M.screen.attest_document).disabled).toBe(true);
     expect(button(panel('part_c'), M.buttons.reject).disabled).toBe(false);
+    const api = FakeApiOf.current;
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.unit_order });
+    fireEvent.click(button(panel('part_c'), M.buttons.confirm_document));          // disabled: nothing is sent
+    fireEvent.click(button(panel('part_c'), M.buttons.edit_document));
+    expect(within(panel('part_c')).queryByRole('textbox')).toBeNull();
+    expect(api.posts()).toHaveLength(0);
+    fireEvent.click(button(panel('part_c'), M.buttons.reject));
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    expect(api.posts()[0].body).toMatchObject({ unit: 'part_c', action: 'reject' });
     await openTab(TITLES.part_b);
     expect(panel('part_b').textContent).not.toContain(M.screen.part_c_blocked);
-    expect(button(panel('part_b'), M.buttons.edit).disabled).toBe(false);
+    expect(button(panel('part_b'), M.buttons.edit_document).disabled).toBe(false);
   });
 
   it('"see separate list" blocks PART C too, and "listed" does not', async () => {
@@ -646,6 +820,9 @@ describe('order: the step units first', () => {
     await openReview(view);
     await openTab(TITLES.part_c);
     expect(panel('part_c').textContent).toContain(M.screen.part_c_blocked);
+    expect(button(panel('part_c'), M.buttons.confirm_document).disabled).toBe(true);
+    expect(button(panel('part_c'), M.buttons.edit_document).disabled).toBe(true);
+    expect(button(panel('part_c'), M.buttons.reject).disabled).toBe(false);
     cleanup();
     await openReview(viewOf('steps_decided'));
     await openTab(TITLES.part_c);
@@ -745,7 +922,7 @@ describe('editor state belongs to one generation (ruling a5, HAZ-15)', () => {
     const { api, one, other } = await two();
     api.onPostReview = () => ({ status: 201, body: later(other, 'two_documents_decided') });
     await openTab(TITLES.part_b);
-    fireEvent.click(button(panel('part_b'), M.buttons.edit));
+    fireEvent.click(button(panel('part_b'), M.buttons.edit_document));
     expect(editor('part_b').value).toBe(other.units.part_b.text);
     fireEvent.click(tick(panel('part_b'), M.screen.attest_document));
     fireEvent.click(button(panel('part_b'), M.buttons.confirm_document));
@@ -823,7 +1000,7 @@ describe('editor state belongs to one generation (ruling a5, HAZ-15)', () => {
     await generate('LABEL-TWO-BB');
     await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-TWO-BB'));
     await screen.findByRole('tablist');
-    fireEvent.click(button(advice(), M.buttons.edit));
+    fireEvent.click(button(advice(), M.buttons.edit_advice));
     fireEvent.change(within(advice()).getByLabelText('Advice for this patient'), { target: { value: 'ADVICE-FOR-TWO-ONLY' } });
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));

@@ -21,6 +21,9 @@ interface Props {
 }
 
 interface Notice { unit: UnitKey; text: string }
+/** No review screen. `retry`: the read failed in a way reading again could mend (no answer
+ *  came back, or the server failed), so the screen offers ONE control that reads again. */
+interface Closed { text: string; retry: boolean }
 
 /**
  * The review of one generation (ADR-013). Three documents; the two step units are decided
@@ -36,13 +39,17 @@ interface Notice { unit: UnitKey; text: string }
  */
 export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Props) {
   const [view, setView] = useState<ReviewView | null>(null);
-  const [closed, setClosed] = useState<string | null>(null);
+  const [closed, setClosed] = useState<Closed | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<DocKey>('part_a');
   const [wasReset, setWasReset] = useState<DocKey[]>([]);
   const [pending, setPending] = useState<Outgoing | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // Counts the refreshes that follow a refused or unanswered decision. It is part of every
+  // editor's key, so each editor starts again from the view even when the view that comes
+  // back is the one already on screen (a decision that never reached the server).
+  const [epoch, setEpoch] = useState(0);
   const viewRef = useRef<ReviewView | null>(null);
   const sending = useRef(false);
   // Held in a ref so that a parent re-render can never make this component read the view again.
@@ -73,10 +80,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     if (next.finalised) finalisedRef.current();
   }, [drafts]);
 
-  const close = useCallback((message: Message | string) => {
+  const close = useCallback((text: string, retry = false) => {
     viewRef.current = null;
     setView(null);
-    setClosed(typeof message === 'string' ? message : message.text);
+    setClosed({ text, retry });
   }, []);
 
   /** Read the view once. A refusal here means there is no review screen. */
@@ -86,9 +93,25 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       take(answer.body);
       return true;
     }
-    close(answer.kind === 'network' ? M.review.fallback.text : reviewMessage(answer.status, answer.code, answer.detail));
+    if (answer.kind === 'network') {
+      close(M.screen.load_no_answer, true);
+    } else {
+      const message = reviewMessage(answer.status, answer.code, answer.detail);
+      close(message.text, message.after === 'refresh');
+    }
     return false;
   }, [jobId, take, close]);
+
+  /** "Try again": ONE read of the view and nothing else. A GET is safe to repeat; nothing
+   *  is ever read again by itself, and nothing is sent (CSO ruling 8, 5 Dec 2026). */
+  const reading = useRef(false);
+  const tryAgain = async () => {
+    if (reading.current) return;
+    reading.current = true;
+    setClosed(null);
+    await read();
+    reading.current = false;
+  };
 
   useEffect(() => {
     void read();
@@ -124,7 +147,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
         ? { text: M.review.network.text, after: 'refresh' }
         : reviewMessage(answer.status, answer.code, answer.detail, out.ctx);
       if (message.after === 'closed') {
-        close(message);
+        close(message.text);
       } else if (message.after === 'stay') {
         setNotice({ unit: out.unit, text: message.text });
       } else {
@@ -133,6 +156,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
         if (out.unit === UNIT_5A) delete drafts.medicines;
         else if (out.unit === UNIT_5B) delete drafts.advice;
         else delete drafts.documents[out.unit];
+        setEpoch((n) => n + 1);
         if (await read()) setNotice({ unit: out.unit, text: message.text });
       }
     }
@@ -153,7 +177,16 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     void send(out);
   };
 
-  if (closed !== null) return <p className="error-box" role="alert">{closed}</p>;
+  if (closed !== null) {
+    return (
+      <div className="error-box" role="alert">
+        <p>{closed.text}</p>
+        {closed.retry && (
+          <button type="button" className="secondary" onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
+        )}
+      </div>
+    );
+  }
   if (!view) return <p className="muted" aria-busy="true" />;
 
   const meds = view.units[UNIT_5A];
@@ -169,10 +202,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   });
 
   const renderUnit = (unit: StepKey, blockLines: string[]) => (unit === UNIT_5A ? (
-    <MedicinesUnit key={`${view.review_rev}:${meds.sha256}`} unit={meds} blockLines={blockLines} drafts={drafts}
+    <MedicinesUnit key={`${epoch}:${view.review_rev}:${meds.sha256}`} unit={meds} blockLines={blockLines} drafts={drafts}
       locked={view.finalised} busy={busy} notice={noticeFor(UNIT_5A)} onDecide={decide} />
   ) : (
-    <AdviceUnit key={`${view.review_rev}:${advice.sha256}`} unit={advice} blockLines={blockLines} drafts={drafts}
+    <AdviceUnit key={`${epoch}:${view.review_rev}:${advice.sha256}`} unit={advice} blockLines={blockLines} drafts={drafts}
       locked={view.finalised} busy={busy} notice={noticeFor(UNIT_5B)} onDecide={decide} />
   ));
 
@@ -221,7 +254,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
         ))}
       </div>
       <DocumentPanel
-        key={`${tab}:${view.review_rev}:${view.units[tab].sha256}`}
+        key={`${tab}:${epoch}:${view.review_rev}:${view.units[tab].sha256}`}
         doc={tab} view={view} drafts={drafts} busy={busy} notice={noticeFor(tab)}
         wasReset={wasReset.includes(tab)}
         renderUnit={tab === 'part_a' ? renderUnit : undefined}

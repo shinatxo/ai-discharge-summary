@@ -110,7 +110,7 @@ describe('the control is keyed on can_release and on nothing else', () => {
     expect(panel.textContent).not.toContain('Cough and fever');
   });
 
-  it('can_release true with no final text gives no control and says something went wrong', async () => {
+  it('can_release true with no final text gives no control and says the final text is missing (ruling 9)', async () => {
     const view = viewOf('finalised_all');
     (view.units.part_b as { final_text: string | null }).final_text = null;
     await openReview(view, LABEL);
@@ -119,7 +119,8 @@ describe('the control is keyed on can_release and on nothing else', () => {
     expect(within(panel).queryByRole('button', { name: M.buttons.copy })).toBeNull();
     expect(within(panel).queryByRole('button', { name: M.buttons.download })).toBeNull();
     expect(panel.querySelector('[data-print]')).toBeNull();
-    expect(within(panel).getByRole('alert').textContent).toBe(M.review.fallback.text);
+    expect(within(panel).getByRole('alert').textContent).toBe(
+      'This document cannot be released because its final text is missing. Write it by hand, or start a new generation.');
   });
 
   it('a rejected document is never released: no control, and the screen says so', async () => {

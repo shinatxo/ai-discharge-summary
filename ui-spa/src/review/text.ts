@@ -178,13 +178,23 @@ export function markSentences(entry: Entry): string[] {
   return out;
 }
 
-/** The checks on an entry the draft wrote. Once the clinician has confirmed, changed or
- *  added an entry it is no longer the draft's, and a sentence about "the draft" would be
- *  untrue, so none is shown. */
+/** The checks on an entry (CSO ruling 11, 5 Dec 2026). They are shown on an entry the
+ *  draft wrote, marked or not, and on one the clinician CONFIRMED unchanged: the draft
+ *  still says what it said. They are not shown on an entry the clinician changed or
+ *  added: they describe values that are no longer there. */
 export function checkSentences(entry: Entry): string[] {
-  if (entry.clinician !== null) return [];
+  if (entry.clinician === 'edited' || entry.clinician === 'added') return [];
   const checks = M.medicines.checks as Record<string, string>;
   return entry.checks.map((c) => checks[c] ?? c);
+}
+
+/** Why a CONFIRMED entry was marked, as far as the view still says: its fail-safe
+ *  reasons. (Its marks are cleared by the confirmation, so "notes disagree" and
+ *  "inferred" are no longer in the view.) Shown under "Confirmed by you". */
+export function confirmedReasonSentences(entry: Entry): string[] {
+  if (entry.clinician !== 'confirmed') return [];
+  const failsafe = M.medicines.failsafe as Record<string, string>;
+  return entry.failsafe_reasons.map((r) => failsafe[r] ?? r);
 }
 
 export function partCBlocked(view: ReviewView): boolean {

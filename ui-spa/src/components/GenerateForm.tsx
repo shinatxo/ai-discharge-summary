@@ -7,8 +7,8 @@ import { M, dispatchMessage } from '../review/text';
 export interface Accepted {
   jobId: string;
   label: string;
-  /** The hash this browser computed for the notes it sent; null if it could not. */
-  notesSha: string | null;
+  /** The hash this browser computed for the notes it sent. */
+  notesSha: string;
 }
 
 interface Props {
@@ -23,7 +23,7 @@ interface Props {
  *    (HAZ-15; ADR-013 decision 13).
  *  - THE NOTES are hashed here, exactly as the dispatcher will hash them, before they are
  *    sent. Only the hash is kept; the drafts are shown only if the generation's own
- *    `input_sha256` matches it.
+ *    `input_sha256` matches it. If the hash cannot be computed, nothing is sent.
  *  - THE IDEMPOTENCY KEY is bound to the notes it was first used with (ADR-013 decision
  *    13). It is kept for ONE case: no answer came back (a network failure), where a retry
  *    with the same key and the same notes cannot start a second generation. After any
@@ -51,10 +51,17 @@ export function GenerateForm({ onJobAccepted }: Props) {
       return;
     }
     setSubmitting(true);
+    // A generation whose drafts could never be shown is spend for nothing: without the
+    // hash there is no check, so nothing is sent (CSO ruling 12, 5 Dec 2026).
+    const notesSha = await notesSha256(notes);
+    if (notesSha === null) {
+      setError(M.screen.no_hash);
+      setSubmitting(false);
+      return;
+    }
     if (!key.current || key.current.notes !== notes) {
       key.current = { value: newIdempotencyKey(), notes };
     }
-    const notesSha = await notesSha256(notes);
     const answer = await postGenerate(notes, key.current.value);
     if (answer.kind === 'ok') {
       key.current = null;
@@ -62,8 +69,9 @@ export function GenerateForm({ onJobAccepted }: Props) {
       return;
     }
     if (answer.kind === 'network') {
-      // No answer: keep the key. This is what the key is for.
-      setError(M.dispatch.fallback);
+      // No answer: the first attempt may have reached the server, so keep the key. A retry
+      // with the same key and the same notes opens the same generation.
+      setError(M.dispatch.no_answer);
     } else {
       key.current = null;                  // any answered refusal: the next attempt is a new request
       setError(dispatchMessage(answer.status, answer.code));

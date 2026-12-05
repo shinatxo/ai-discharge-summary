@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { M, checkSentences, fmt, LIMIT_VARS, markSentences } from './text';
+import { M, checkSentences, confirmedReasonSentences, fmt, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
 import type { Entry, JobDrafts, MedicinesDraft, MedicinesUnit as Unit, Row, UnitKey } from './types';
@@ -178,8 +178,10 @@ export function MedicinesUnit({ unit, blockLines, drafts, locked, busy, notice, 
                   </label>
                 </div>
               )}
-              {entry && checkSentences(entry).length > 0 && (
-                <ul className="checks">{checkSentences(entry).map((s) => <li key={s}>{s}</li>)}</ul>
+              {entry && confirmedReasonSentences(entry).length + checkSentences(entry).length > 0 && (
+                <ul className="checks">
+                  {[...confirmedReasonSentences(entry), ...checkSentences(entry)].map((s) => <li key={s}>{s}</li>)}
+                </ul>
               )}
               {cites && (
                 <div className="cites">
@@ -208,7 +210,7 @@ export function MedicinesUnit({ unit, blockLines, drafts, locked, busy, notice, 
       {!locked && (
         <div className="controls">
           <button type="button" className="secondary" aria-pressed={editing} disabled={busy}
-            onClick={() => setEditing(!editing)}>{M.buttons.edit}</button>
+            onClick={() => setEditing(!editing)}>{M.buttons.edit_medicines}</button>
           {editing && (
             <button type="button" className="secondary" disabled={busy}
               onClick={() => {

@@ -7,7 +7,9 @@ import { ReviewScreen } from '../review/ReviewScreen';
 import { M, fmt, statusMessage } from '../review/text';
 import type { JobDrafts } from '../review/types';
 
-export type ListState = 'generating' | 'ready' | 'complete' | 'failed' | 'expired';
+/** `not_shown`: the generation completed and was held back by the notes-hash check. That is
+ *  not a failure of the generation (CSO ruling 5, 5 Dec 2026). */
+export type ListState = 'generating' | 'ready' | 'complete' | 'failed' | 'expired' | 'not_shown';
 
 export interface Generation {
   jobId: string;
@@ -68,7 +70,7 @@ export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Pro
           report.current(jobId, 'ready');
           setPhase({ kind: 'review' });
         } else {
-          report.current(jobId, 'failed');
+          report.current(jobId, 'not_shown');
           setPhase({ kind: 'message', text: check === 'mismatch' ? M.screen.hash_mismatch : M.screen.hash_unchecked });
         }
       } else if (state === 'failed') {

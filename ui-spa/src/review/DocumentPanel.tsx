@@ -101,7 +101,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
             <pre className="doc-text" data-print="release">{finalText}</pre>
           </>
         ) : (
-          <p className="error" role="alert">{M.review.fallback.text}</p>
+          <p className="error" role="alert">{M.screen.release_missing}</p>
         )}
       </section>
     );
@@ -185,7 +185,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
         <div className="controls">
           {anyActionFlips && <p className="last-decision">{M.screen.last_decision}</p>}
           <button type="button" className="secondary" aria-pressed={editing} disabled={busy || blocked}
-            onClick={() => setEditing(!editing)}>{M.buttons.edit}</button>
+            onClick={() => setEditing(!editing)}>{M.buttons.edit_document}</button>
           <div className="confirm-group">
             {onlyConfirmFlips && <p className="last-decision">{M.screen.last_decision}</p>}
             <label className="attest">

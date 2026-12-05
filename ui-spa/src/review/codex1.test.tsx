@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { FakeBroadcastChannel } from '../test/channel';
 import { FakeApi, NOTES, NOTES_SHA, TITLES, deferred, fixtures, generate, openReview, openTab, startApp, viewOf } from '../test/harness';
@@ -727,6 +727,32 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
     expect(document.body.textContent).not.toContain('A newer generation was started');
     fireEvent.click(screen.getByRole('button', { name: /SECOND-BB/ }));
     await waitFor(() => expect(document.body.textContent).toContain('A newer generation was started'));
+  });
+});
+
+describe('B7.7 (finding 7): a generation\'s place in time is when Generate was pressed', () => {
+  it('a generation started in another tab while this one\'s answer was on its way is the NEWER one', async () => {
+    let clock = Date.parse('2026-12-04T10:05:00+00:00');
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const view = viewOf('steps_decided');
+      const api = startApp();
+      const slow = deferred();
+      api.views[view.job_id] = view;
+      api.onGenerate = () => slow.promise;
+      await generate('LABEL-ONE-AA');                                       // pressed at 10:05
+      await waitFor(() => expect(api.posts('/generate')).toHaveLength(1));
+      clock += 60_000;
+      new FakeBroadcastChannel('discharge-generations').postMessage({ job_id: ULID_A, started_at: clock });   // another tab, 10:06
+      clock += 60_000;
+      slow.resolve({ status: 202, body: { ok: true, job_id: view.job_id, status: 'pending' } });               // answered at 10:07
+      await screen.findByRole('tablist');
+      expect(alerts().some((t) => t.startsWith('A newer generation was started in this browser at'))).toBe(true);
+      const mine = FakeBroadcastChannel.sent.find((m) => (m.data as { job_id: string }).job_id === view.job_id);
+      expect((mine?.data as { started_at: number }).started_at).toBe(Date.parse('2026-12-04T10:05:00+00:00'));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

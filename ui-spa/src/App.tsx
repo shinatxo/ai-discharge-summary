@@ -56,9 +56,10 @@ export function App({ signOut, user }: AppProps) {
     if (known.current.has(jobId)) return;
     known.current.add(jobId);
     drafts.current.set(jobId, emptyDrafts());
-    // In the order the generations were STARTED, whatever order their answers came in.
-    setGenerations((all) => [...all, { jobId, label, notesSha, startedAt, state: 'generating' as const }]
-      .sort((a, b) => a.startedAt - b.startedAt));
+    // The list is in the order the generations were STARTED: only one request can be in
+    // flight (the list cannot be used meanwhile), so the order answered is the order started.
+    // `startedAt` is when the clinician pressed Generate, not when the answer came.
+    setGenerations((all) => [...all, { jobId, label, notesSha, startedAt, state: 'generating' }]);
     setActiveId(jobId);
     announceStarted(jobId, startedAt);
   };

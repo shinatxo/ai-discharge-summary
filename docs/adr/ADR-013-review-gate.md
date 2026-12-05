@@ -333,6 +333,9 @@ list).
   key: `idempotency_key_reused`; a 503 `worker_invoke_failed`, whose receipt would replay the
   failure; and a 5xx nobody can read, after which the receipt may exist with no worker started,
   so the same key would replay a job that never runs. The key also changes when the notes do.
+  After Codex round 1 (5 Dec 2026): the key is bound to the notes **and the label** (under a new
+  label the same key would open the first generation as another patient's), and it is also kept
+  after a 2xx that cannot be used, where the worker may have started.
 - **Patient label (PR 2).** Typed by the clinician, kept in browser memory only, shown on the
   screen above every document and in the tab's list of generations. It is never sent, so it
   reaches no model, trace, audit item or log, and it is in no copied, downloaded or printed text
@@ -496,6 +499,11 @@ true and nowhere else: not where a final text exists, not where the generation i
 What leaves is the final text byte for byte. Print is default-deny: one rule hides everything,
 and only a released document's final text carries the marker that shows it.
 
+**The gate covers the app's own controls, and says so.** Text on the screen can still be
+selected and copied by hand, before review as after it (decision 14: blocking selection would
+push a clinician to click through). And **Reject needs no attestation tick**: the tick attests
+what is confirmed, and a rejection releases nothing.
+
 **What cannot be edited** (ruling a2). The view gives the names of a document's required
 blocks, not their lines, so the editor lists them, each by the label or heading the document
 prints ("the "NOTES CONFLICT" block"), and the server refuses a text without them. "Start this
@@ -542,6 +550,72 @@ on the invented generation of `tests/review_fixture.py` through each state the s
 writes `ui-spa/src/test/fixtures/review-views.json`, with the `REV#` items' final hashes and
 the notes-hash cases as Python computes them. A pytest test requires the committed file back
 from a fresh build, with the clock and every id fixed.
+
+### After Codex round 1 on PR #22 (5 Dec 2026)
+
+Codex's first review of the SPA found eleven P1 and three P2. The author ruled them as five
+classes; each is a rule the SPA now keeps.
+
+**A. What the clinician attests is exactly what is sent.**
+
+- A decision is built from what is on screen when the button is pressed. There is no draft that
+  is not on screen: typed text lives in an open editor. Closing the advice or a document editor
+  sets the text aside, read-only ("Your unsent text is below. It was not saved."); closing the
+  medicines editor discards its field edits and keeps the confirm ticks, which are always shown.
+- Confirm sends the text shown. A document showing the clinician's edited final text is
+  confirmed again as an edit with exactly that text: an accept would put the generated draft
+  back. A document showing the generated text is an accept.
+- Any change to what is shown clears that unit's attestation tick. Any change to the unit's
+  base (its hash, the view's revision, a step unit's content) rebuilds the unit, tick included.
+- A draft is stored with the hashes it was typed against: a document's own and both step
+  units'. A step change can leave a document's rendered hash as it was (the case that showed
+  decision 6's finding), so all three are compared, on every view taken, the first one after a
+  return to the generation included.
+- A document can be edited only while `documents_open` is true (and PART C only when not
+  blocked). The discharge summary's editor is drawn below the two step units, never in their
+  place.
+- A decision that waits behind the lost-edits dialog is sent only if nothing changed meanwhile:
+  every other control is disabled while it waits, any change that still gets through cancels
+  it, any new view cancels it, and it is sent only at the revision and hash it was built on.
+
+**B. Every answer belongs to its request, and a superseded answer changes nothing.**
+
+- A status answer, a review view and a decision's answer are used only if their `job_id` is the
+  id that was asked for. A job id from the dispatcher is a ULID, and is never added to the
+  tab's list twice. Anything else is an answer that cannot be read.
+- An answer that arrives after its request was superseded (a switch to another generation, an
+  unmount, a newer request, a StrictMode re-run) changes no state, no draft, no list order and
+  no flag. A view never replaces one with a higher `review_rev`. The list of generations cannot
+  be used while POST /generate is in flight, and keeps the order the generations were started in.
+- The Idempotency-Key is bound to the notes **and the label**. Any change to either gives a new
+  key and takes the retry sentence down; the key reference holds the notes hash, never the notes.
+
+**C. Every sentence is true on the path that shows it.**
+
+- A view is read strictly. A value that decides what is sent or what is protected (a discharge
+  status, a tag, a recorded action, a clinician state, a required block name, a citation role)
+  must be one the SPA knows, or the view is unreadable and there is no review screen. A value
+  that is only explained to the clinician (a warning kind or heading, a mark, a check, a
+  fail-safe reason) may be unknown: it is never shown as text and gets a fixed sentence. A line
+  id that is not well formed, and a model version or error code that is not a plain token, are
+  not shown. A test holds each of these sets and patterns to the server's own.
+- After a decision whose answer was lost, the refreshed view is compared with what was sent.
+  The revision did not move: not recorded. It moved and the unit shows a newer decision with
+  the action and the content that were sent (compared as the review function normalises text):
+  recorded. Anything else: the screen says it cannot tell. "It was not saved" is said only where
+  that is known, and what a lost or refused decision left behind stays on screen if the refresh
+  shows the review finalised.
+- A 2xx from POST /generate that cannot be used is treated as no answer: the worker may have
+  started, nothing is claimed, and the key is kept.
+- A refusal with no code the SPA knows is read by its status: a 401 is "signed out", whatever
+  its body.
+- A reset notice names the decision it removed: confirmed or edited, or rejected.
+
+**D. No request is sent again by the browser.** Every request sets `redirect: 'error'`; a
+redirect is treated as no answer.
+
+**E. The lost-edits warning lists what would be lost.** It is a line diff in order: removed
+lines and moved lines as well as added ones.
 
 ## Considered and rejected
 

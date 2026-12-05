@@ -55,6 +55,16 @@ In short:
 - **The gate.** Copy and Download exist only where the view says `can_release`. Before that
   there is no control, no link and no clipboard call, and print shows nothing. What is
   released is the clinician's final text, byte for byte, with no banner, label or review mark.
+  **The gate covers the app's own controls:** text on the screen can still be selected and
+  copied by hand, before review as after it (ADR-013 decision 14).
+- **Confirm needs an attestation tick; Reject does not.** The tick attests what is confirmed.
+  A rejection releases nothing.
+- **What is attested is what is sent.** A decision is built from what is on screen. Typed text
+  lives in an open editor; closing the editor sets it aside, read-only (a medicines edit is
+  discarded). A document that shows the clinician's edited text is confirmed again as that text.
+- **Every answer belongs to its request.** A status answer, a view and a decision's answer are
+  used only if they carry the job id that was asked for, and an answer that arrives after its
+  request was superseded changes nothing. No request follows a redirect.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.
 - **Nothing is sent twice.** After a refusal that a refresh could explain, the app reads the
   view once and shows what is recorded; what was typed is kept beside it, read-only. If a read
@@ -78,6 +88,8 @@ In short:
 | `src/review/text.ts` | Picks a message by HTTP status **and** code, and fills it in. |
 | `src/review/notesHash.ts` | Python's `str.strip()` and the SHA-256 the dispatcher records. |
 | `src/review/ReviewScreen.tsx` | One generation's review: the view, one request per decision, the refresh after a refusal. |
+| `src/review/validate.ts` | Reads an answer strictly: the job id asked for, known values, expected types. |
+| `src/review/drafts.ts` | What is typed and not sent: held to every view; the lost-answer comparison; the line diff. |
 | `src/review/DocumentPanel.tsx` | One document: the draft, the editor, the decision, and the released text. |
 | `src/review/MedicinesUnit.tsx`, `AdviceUnit.tsx` | The two step units, inline in the discharge summary. |
 | `src/review/release.ts` | Copy and download. |
@@ -89,9 +101,10 @@ In short:
 ## Idempotency and identity
 
 - Submit is disabled while a request is in flight.
-- The `Idempotency-Key` is bound to the notes it was first used with (ADR-013 decision 13).
-  The app sends the same key again in one case only: no answer came back. After any answered
-  refusal, and whenever the notes change, the next attempt has a new key.
+- The `Idempotency-Key` is bound to the notes and the label (ADR-013 decision 13). The app
+  sends the same key again only where it cannot know whether the request reached the server:
+  no answer came back, or a 2xx came back that cannot be used. After any answered refusal, and
+  whenever the notes or the label change, the next attempt has a new key.
 - The user's identity is taken from the verified JWT by each Lambda. The app sends no user id.
 
 ## Known

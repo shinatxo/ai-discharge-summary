@@ -171,7 +171,7 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
     const typed = await editDocument('part_b', (t) => t.replace('Dear Colleague,', 'Dear Colleague, UNSENT-WORDS-41'));
     api.onPostReview = () => 'network';                                   // api.views is unchanged
     fireEvent.click(button(panel('part_b'), M.buttons.confirm_document));
-    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.lost.not_recorded));
+    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.lost.unknown));
     expect(within(panel('part_b')).queryByRole('textbox')).toBeNull();
     expect(panel('part_b').querySelector('.unsent pre')?.textContent).toBe(typed);
     expect(tick(panel('part_b'), M.screen.attest_document).checked).toBe(false);

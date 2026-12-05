@@ -64,19 +64,32 @@ function entryOk(v: unknown): boolean {
     && (c.lines === null || strings(c.lines)) && strOrNull(c.quote));
 }
 
+/** PART A's blocks are the two step units and nothing else (Codex re-check 1, finding 5):
+ *  exactly the two known keys; each range two integers with
+ *  0 <= start_line < end_line <= the number of lines in the document; and the two ranges
+ *  do not overlap. Anything else and the screen could draw a decision control over the
+ *  wrong lines, so the view is not read. */
+function stepBlocksOk(blocks: unknown, lineCount: number): boolean {
+  if (!isObj(blocks)) return false;
+  const keys = Object.keys(blocks).sort();
+  if (keys.length !== 2 || keys[0] !== [UNIT_5A, UNIT_5B].sort()[0] || keys[1] !== [UNIT_5A, UNIT_5B].sort()[1]) return false;
+  const ranges: [number, number][] = [];
+  for (const unit of [UNIT_5A, UNIT_5B]) {
+    const range = blocks[unit];
+    if (!isObj(range) || Object.keys(range).sort().join() !== 'end_line,start_line') return false;
+    if (!isInt(range.start_line) || !isInt(range.end_line)) return false;
+    if (range.start_line < 0 || range.start_line >= range.end_line || range.end_line > lineCount) return false;
+    ranges.push([range.start_line, range.end_line]);
+  }
+  const [a, b] = ranges;
+  return a[1] <= b[0] || b[1] <= a[0];
+}
+
 function documentOk(v: unknown, doc: string): boolean {
   if (!unitBase(v)) return false;
   if (!isStr(v.text) || !strOrNull(v.final_text) || typeof v.can_release !== 'boolean') return false;
   if (!strings(v.required_blocks) || !v.required_blocks.every((b) => own(raw.blocks.names, b))) return false;
-  if (doc === 'part_a') {
-    const blocks = v.blocks;
-    if (!isObj(blocks)) return false;
-    for (const unit of [UNIT_5A, UNIT_5B]) {
-      const range = blocks[unit];
-      if (!isObj(range) || !isInt(range.start_line) || !isInt(range.end_line)
-          || range.start_line < 0 || range.end_line < range.start_line) return false;
-    }
-  }
+  if (doc === 'part_a' && !stepBlocksOk(v.blocks, v.text.split('\n').length)) return false;
   if (doc === 'part_c' && !isStr(v.banner)) return false;
   return true;
 }

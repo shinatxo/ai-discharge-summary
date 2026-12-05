@@ -122,9 +122,17 @@ export function reviewMessage(
   return { text: entry.text, after };
 }
 
+/** The sentence for an answered refusal of POST /generate. A 5xx with a code the dispatcher
+ *  gives (`dispatch_failed`, `worker_invoke_failed`) says the generation could not be
+ *  started. A 5xx with no such code (a gateway timeout, an error page) says only what is
+ *  known: the generation may have started, and with a new key it will not be found again
+ *  (Codex re-check 1, finding 6). Below 500 a refusal is read by its status. */
 export function dispatchMessage(status: number, code: string | null): string {
-  const text = lookup(M.dispatch.by_status as Record<string, Record<string, string>>, status, code);
-  return fmt(text ?? M.dispatch.fallback, LIMIT_VARS);
+  const table = M.dispatch.by_status as Record<string, Record<string, string>>;
+  const byCode = has(table, String(status)) ? table[String(status)] : undefined;
+  if (byCode && code !== null && has(byCode, code)) return fmt(byCode[code], LIMIT_VARS);
+  if (status >= 500) return M.dispatch.uncertain;
+  return fmt(lookup(table, status, code) ?? M.dispatch.fallback, LIMIT_VARS);
 }
 
 /** The status endpoint's refusals that end the wait (signed out, not found). Anything else

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { payloadOf, rowKey, rowsFromView } from './drafts';
+import { normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
 import type { Sent } from './drafts';
 import { M, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
@@ -37,13 +37,20 @@ interface Props {
  *
  * WHAT IS ATTESTED IS WHAT IS SENT (Codex round 1, finding 2). The decision is built from
  * what is on screen when the button is pressed. Field edits exist only while the editor
- * is open, where they are shown; closing the editor DISCARDS them. The confirm ticks are
- * always on screen and are kept. Any change to what is shown clears the attestation tick.
+ * is open, where they are shown; closing the editor DISCARDS them. Any change to what is
+ * shown clears the attestation tick.
+ *
+ * A CONFIRM TICK IS BOUND TO WHAT IT WAS GIVEN AGAINST (Codex re-check 1, finding 1). It
+ * is kept only while the entry has the values that were on screen when it was ticked: a
+ * change to the entry clears it, removing the entry clears it, and closing the editor
+ * keeps it only if the restored entry is the one that was ticked. Space at the ends of a
+ * field is not a change (finding 9): values are compared as the server normalises them,
+ * and so is the whole list when deciding between an accept and an edit.
  */
 export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
   const pristine = (): MedicinesDraft =>
-    ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unit.sha256 });
+    ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unitBaseOf(view, UNIT_5A) });
   const [draft, setDraftState] = useState<MedicinesDraft>(() => drafts.medicines ?? pristine());
   const [attested, setAttested] = useState(false);
   const editing = draft.editing;
@@ -54,18 +61,36 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     setAttested(false);
     onTouch();
   };
+  /** Change one entry. Its tick survives only if the entry is still what was ticked. */
   const setRow = (key: string, patch: Partial<Row>) =>
-    setDraft({ ...draft, rows: draft.rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) });
+    setDraft({
+      ...draft,
+      rows: draft.rows.map((r) => {
+        if (r.key !== key) return r;
+        const next = { ...r, ...patch };
+        const kept = next.confirmed && !next.removed && next.tickedFor === snapshotOf(next);
+        return { ...next, confirmed: kept, tickedFor: kept ? next.tickedFor : null };
+      }),
+    });
+  const setTick = (row: Row, ticked: boolean) =>
+    setRow(row.key, { confirmed: ticked, tickedFor: ticked ? snapshotOf(row) : null });
 
   const toggleEditor = () => {
     if (!editing) {
       setDraft({ ...draft, editing: true });
       return;
     }
-    // Closing: the field edits go. The ticks of entries that are still there stay.
-    const ticks = new Map(draft.rows.map((r) => [r.key, r.confirmed]));
+    // Closing: the field edits go. A tick stays only where the restored entry is the one
+    // that was ticked: a tick given against a changed dose does not move to the old dose.
+    const ticked = new Map(draft.rows.filter((r) => r.confirmed && !r.removed).map((r) => [r.key, r.tickedFor]));
     const fresh = pristine();
-    setDraft({ ...fresh, rows: fresh.rows.map((r) => ({ ...r, confirmed: ticks.get(r.key) ?? r.confirmed })) });
+    setDraft({
+      ...fresh,
+      rows: fresh.rows.map((r) => {
+        const kept = ticked.get(r.key) === snapshotOf(r);
+        return { ...r, confirmed: kept, tickedFor: kept ? snapshotOf(r) : null };
+      }),
+    });
   };
 
   const entryOf = (row: Row): Entry | undefined => unit.entries.find((e, i) => rowKey(e.entry_id, i) === row.key);
@@ -73,7 +98,9 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   const confirm = () => {
     const payload = payloadOf(draft);
     const base = payloadOf(pristine());
-    if (JSON.stringify(payload) === JSON.stringify(base)) {
+    // Compared as the server would see the two lists: space typed at the ends of a field
+    // is not a change, so it is not an edit and it warns of no lost edits.
+    if (normalPayload(payload) === normalPayload(base)) {
       onDecide({
         unit: UNIT_5A, action: 'accept', ctx: { drugNames: unit.entries.map((e) => e.drug ?? '') },
         sent: { unit: UNIT_5A, action: 'accept', base: unit.sha256 },
@@ -180,7 +207,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                   </ul>
                   <label htmlFor={tickId}>
                     <input id={tickId} type="checkbox" checked={row.confirmed} disabled={off}
-                      onChange={(e) => setRow(row.key, { confirmed: e.target.checked })} />
+                      onChange={(e) => setTick(row, e.target.checked)} />
                     {' '}{M.medicines.confirm_tick}
                   </label>
                 </div>
@@ -222,7 +249,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                 // the row count is a key no other row of this draft has.
                 setDraft({ ...draft, rows: [...draft.rows, {
                   key: `new-${draft.rows.length}`, entry_id: null, drug: '', tag: 'new', dose: '', route: '', frequency: '',
-                  previous_dose: '', previous_frequency: '', confirmed: false, removed: false,
+                  previous_dose: '', previous_frequency: '', confirmed: false, tickedFor: null, removed: false,
                 }] });
               }}>{M.buttons.add_entry}</button>
           )}

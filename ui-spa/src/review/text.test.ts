@@ -171,8 +171,13 @@ describe('small things', () => {
   it('the dispatcher\'s refusals', () => {
     expect(dispatchMessage(413, 'payload_too_large')).toBe('The notes are longer than 50,000 characters and cannot be sent. Shorten them.');
     expect(dispatchMessage(409, 'idempotency_key_reused')).toBe('The notes changed after the first attempt. Press Generate drafts again.');
-    for (const [status, code] of [[503, 'worker_invoke_failed'], [500, 'dispatch_failed'], [500, null], [502, null], [504, 'x']] as const) {
+    for (const [status, code] of [[503, 'worker_invoke_failed'], [500, 'dispatch_failed'], [403, null], [429, 'x']] as const) {
       expect(dispatchMessage(status, code)).toBe('The generation could not be started. Press Generate drafts again.');
+    }
+    // A 5xx with none of the dispatcher's codes: the generation may have started (re-check 1, ruling 5).
+    for (const [status, code] of [[500, null], [502, null], [504, 'x'], [503, null], [500, 'worker_invoke_failed'], [599, 'toString']] as const) {
+      expect(dispatchMessage(status, code)).toBe('The server did not answer clearly, so the generation may have started. '
+        + 'It will not appear in this list. Press Generate drafts again to start a new one.');
     }
   });
 

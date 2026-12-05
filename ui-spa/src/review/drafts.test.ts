@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import formSource from '../components/GenerateForm.tsx?raw';
 import { fixtures, viewOf } from '../test/harness';
 import type { ViewName } from '../test/harness';
-import { lostEdits, normalAdvice, normalDocument, outcomeOf, reconcile } from './drafts';
+import { baseOf, lostEdits, normalAdvice, normalDocument, outcomeOf, reconcile, unitBaseOf } from './drafts';
 import type { Sent } from './drafts';
 import { M } from './text';
 import { DOCS, UNIT_5A, UNIT_5B, emptyDrafts } from './types';
@@ -87,10 +87,10 @@ describe('after a lost answer: is the decision in the refreshed view? (finding 8
   const base = before.units.part_b.sha256;
   const edit = (text: string): Sent => ({ unit: 'part_b', action: 'edit', base, text });
 
-  it('the revision did not move: not recorded, whatever was sent', () => {
+  it('the revision did not move: that shows nothing, whatever was sent (never "not recorded")', () => {
     for (const sent of [edit(bFinal), { unit: 'part_b', action: 'accept', base } as Sent, { unit: 'part_b', action: 'reject', base } as Sent,
       { unit: UNIT_5A, action: 'accept', base: before.units[UNIT_5A].sha256 } as Sent]) {
-      expect(outcomeOf(before, same, sent)).toBe('not_recorded');
+      expect(outcomeOf(before, same, sent)).toBe('unknown');
     }
   });
 
@@ -151,13 +151,10 @@ describe('a draft is held to every view (findings 12, 13)', () => {
   const typed = (v: ReviewView) => {
     const drafts = emptyDrafts();
     for (const doc of DOCS) {
-      drafts.documents[doc] = {
-        text: `typed in ${doc}`,
-        base: { doc: v.units[doc].sha256, s5a: v.units[UNIT_5A].sha256, s5b: v.units[UNIT_5B].sha256 },
-      };
+      drafts.documents[doc] = { text: `typed in ${doc}`, base: baseOf(v, doc) };
     }
-    drafts.advice = { text: 'typed advice', base: v.units[UNIT_5B].sha256 };
-    drafts.medicines = { status: 'listed', rows: [], editing: true, base: v.units[UNIT_5A].sha256 };
+    drafts.advice = { text: 'typed advice', base: unitBaseOf(v, UNIT_5B) };
+    drafts.medicines = { status: 'listed', rows: [], editing: true, base: unitBaseOf(v, UNIT_5A) };
     return drafts;
   };
   const kept = (d: ReturnType<typeof typed>) => ({
@@ -220,7 +217,7 @@ describe('the line diff of the lost-edits dialog (finding 14)', () => {
 describe('the Idempotency-Key reference (finding 10)', () => {
   it('holds a value, the notes hash and the label, and never the notes', () => {
     const literals = Array.from(formSource.matchAll(/key\.current = (\{[^}]*\})/g), (m: RegExpMatchArray) => m[1]);
-    expect(literals).toEqual(['{ value: newIdempotencyKey(), notesSha, label: sentLabel }']);
-    expect(formSource).toMatch(/interface KeyFor \{ value: string; notesSha: string; label: string \}/);
+    expect(literals).toEqual(['{ value: newIdempotencyKey(), notesSha, label: sentLabel, firstPressedAt: pressedAt }']);
+    expect(formSource).toMatch(/interface KeyFor \{ value: string; notesSha: string; label: string; firstPressedAt: number \}/);
   });
 });

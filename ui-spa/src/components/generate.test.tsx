@@ -8,6 +8,8 @@ import { M } from '../review/text';
 import { DOCS } from '../review/types';
 
 const JOB = '01HZZZAAAAAAAAAAAAAAAAAA01';
+const UNCERTAIN = 'The server did not answer clearly, so the generation may have started. It will not appear in this list. '
+  + 'Press Generate drafts again to start a new one.';
 const keyOf = (call: { headers: Record<string, string> }) => call.headers['idempotency-key'];
 const generateButton = () => screen.getByRole('button', { name: /Generate drafts|Submitting/ }) as HTMLButtonElement;
 const alertText = () => screen.getByRole('alert').textContent;
@@ -227,12 +229,12 @@ describe('the Idempotency-Key is bound to the notes (ADR-013 decision 13)', () =
     ['503 worker_invoke_failed', { status: 503, body: { ok: false, error: 'worker_invoke_failed', job_id: JOB } },
       'The generation could not be started. Press Generate drafts again.'],
     ['an unstructured 500', { status: 500, raw: '<html>Internal Server Error</html>' },
-      'The generation could not be started. Press Generate drafts again.'],
-    ['a 500 with no body', { status: 500, raw: '' }, 'The generation could not be started. Press Generate drafts again.'],
+      UNCERTAIN],
+    ['a 500 with no body', { status: 500, raw: '' }, UNCERTAIN],
     ['500 dispatch_failed', { status: 500, body: { ok: false, error: 'dispatch_failed' } },
       'The generation could not be started. Press Generate drafts again.'],
     ['a 504 from the gateway', { status: 504, body: { message: 'Endpoint request timed out' } },
-      'The generation could not be started. Press Generate drafts again.'],
+      UNCERTAIN],
   ] as [string, Reply, string][])('%s: the message, and the next attempt has a NEW key', async (_name, reply, text) => {
     const { a, b, message } = await twoAttempts(reply);
     expect(message).toBe(text);

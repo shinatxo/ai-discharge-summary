@@ -3,12 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReview, postReview } from '../api';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { clearUnit, lostEdits, outcomeOf, reconcile } from './drafts';
+import { clearUnit, lostEdits, reconcile, setAsideAll } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import { M, ageText, docTitle, fmt, listOfDocs, localDateTime, localTime, reviewMessage } from './text';
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, JobDrafts, ReviewView, StepKey, UnitKey } from './types';
+import type { DocKey, JobDrafts, Recovery, ReviewView, StepKey, UnitKey } from './types';
 import { UnsentText } from './UnsentText';
 
 interface Props {
@@ -66,10 +66,11 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const [wasReset, setWasReset] = useState<Partial<Record<DocKey, ResetKind>>>({});
   const [pending, setPendingState] = useState<Pending | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  // Counts the refreshes that follow a refused or unanswered decision. It is part of every
-  // editor's key, so each editor starts again from the view even when the view that comes
-  // back is the one already on screen (a decision that never reached the server).
-  const [epoch, setEpoch] = useState(0);
+  // Counts the views taken (and the refreshes that were answered with nothing newer). It is
+  // every unit's key, so EVERY view rebuilds every unit: each attestation tick is cleared,
+  // and each editor starts again from the view and the drafts still held to it, whether or
+  // not the view differs from the one before (Codex re-check 1, finding 2).
+  const [viewNo, setViewNo] = useState(0);
   const viewRef = useRef<ReviewView | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const sending = useRef(false);
@@ -86,12 +87,13 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     setPendingState(next);
   }, []);
 
-  /** Take a view as current, unless it is older than the one on screen. Every draft is
-   *  held to it; documents that lost their decision are marked for the reset notice,
-   *  with the kind of decision they lost; a waiting decision is cancelled. */
-  const take = useCallback((next: ReviewView) => {
+  /** Take a view as current, unless it is older than the one on screen (then it is ignored,
+   *  and says so). Every draft, every tick and every unsettled decision is held to it;
+   *  documents that lost their decision are marked for the reset notice, with the kind of
+   *  decision they lost; a waiting decision is cancelled. */
+  const take = useCallback((next: ReviewView): boolean => {
     const before = viewRef.current;
-    if (before && next.review_rev < before.review_rev) return;
+    if (before && next.review_rev < before.review_rev) return false;
     reconcile(drafts, next);
     if (before) {
       setWasReset((was) => {
@@ -108,7 +110,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     viewRef.current = next;
     setPending(null);
     setView(next);
+    setViewNo((n) => n + 1);
     if (next.finalised) finalisedRef.current();
+    return true;
   }, [drafts, setPending]);
 
   const close = useCallback((text: string, retry = false) => {
@@ -118,16 +122,18 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     setClosed({ text, retry });
   }, [setPending]);
 
-  /** Read the view once. A refusal here means there is no review screen. */
-  const read = useCallback(async (): Promise<'ok' | 'failed' | 'superseded'> => {
+  /** Read the view once. A refusal here means there is no review screen. A view older than
+   *  the one on screen is `ignored`: it settles nothing, and is never counted as a success. */
+  const read = useCallback(async (): Promise<'ok' | 'ignored' | 'failed' | 'superseded'> => {
     const mine = life.current;
     req.current += 1;
     const number = req.current;
     const answer = await getReview(jobId);
     if (life.current !== mine || req.current !== number) return 'superseded';
     if (answer.kind === 'ok') {
-      take(answer.body);
-      return 'ok';
+      if (take(answer.body)) return 'ok';
+      setViewNo((n) => n + 1);          // nothing newer came: the editors still start again
+      return 'ignored';
     }
     if (answer.kind === 'network') {
       close(M.screen.load_no_answer, true);
@@ -178,6 +184,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     sending.current = true;
     setBusy(true);
     setNotice(null);
+    delete drafts.recovery[out.unit];     // a new decision on this unit: the old question is closed
     const answer = await postReview(jobId, {
       unit: out.unit,
       action: out.action,
@@ -191,9 +198,14 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       setBusy(false);
     };
     if (answer.kind === 'ok') {
-      // Recorded: what was typed for this unit is now the view's.
+      // Recorded (api.ts took it only as the answer to this decision: this generation, and a
+      // revision beyond the one sent). What was typed for this unit is now the view's.
       clearUnit(drafts, out.unit);
       delete drafts.unsent[out.unit];
+      delete drafts.recovery[out.unit];
+      for (const unit of Object.keys(drafts.recovery) as UnitKey[]) {
+        if (drafts.recovery[unit]?.recorded) delete drafts.recovery[unit];     // said, and now behind us
+      }
       take(answer.body);
       done();
       return;
@@ -205,39 +217,25 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     } else if (message && message.after === 'stay') {
       setNotice({ unit: out.unit, text: message.text });
     } else {
-      // Never sent again. The view is read ONCE, every editor starts again from it, and
-      // the screen says what the view shows about the decision that was sent.
+      // Never sent again. A refusal this app has its own sentence for (`stale`, `finalised`,
+      // a record that exists) wrote nothing: that is known. No answer, a server failure and
+      // an answer nobody can read all leave it open, because the server can fail after the
+      // write and a read can be answered before the write has committed. So nothing here
+      // says "not recorded" or "not saved" unless the server said so.
+      const refused = message !== null && message.text !== M.review.fallback.text;
       const typed = out.sent.text;
+      // Kept WITH THE GENERATION before the view is read, so that leaving now cannot lose it.
+      // Every later view is compared with it (drafts.ts, reconcile).
       clearUnit(drafts, out.unit);
-      delete drafts.unsent[out.unit];
-      setEpoch((n) => n + 1);
-      const result = await read();
+      setAsideAll(drafts);                // every other open editor starts again too
+      drafts.recovery[out.unit] = {
+        kind: lost ? 'lost' : refused ? 'refused' : 'failed', said: refused ? (message as { text: string }).text : '',
+        sent: out.sent, before, typed, recorded: false,
+      };
+      if (typed !== undefined) drafts.unsent[out.unit] = { text: typed, saved: refused ? 'no' : 'unknown' };
+      else delete drafts.unsent[out.unit];
+      const result = await read();        // ONE read; `take` holds the stored decision to it
       if (result === 'superseded') return;
-      if (result === 'failed') {
-        // No view to compare with: the typed text is kept, with no claim about it.
-        if (typed !== undefined) drafts.unsent[out.unit] = { text: typed, saved: 'unknown' };
-        done();
-        return;
-      }
-      const outcome = outcomeOf(before, viewRef.current as ReviewView, out.sent);
-      // A refusal this app has its own sentence for (`stale`, `finalised`, a record that
-      // exists) wrote nothing: that is known. A server failure or an answer nobody can
-      // read leaves it open.
-      const refusedOutright = message !== null && message.text !== M.review.fallback.text;
-      if (outcome !== 'recorded' && typed !== undefined) {
-        drafts.unsent[out.unit] = { text: typed, saved: outcome === 'not_recorded' || refusedOutright ? 'no' : 'unknown' };
-      }
-      let text = (message as { text: string } | null)?.text ?? '';
-      if (!refusedOutright) {
-        // No answer at all, or one the server failed or nobody can read: the server can fail
-        // after the write, so both are as uncertain, and the screen says what the view shows.
-        const said = lost ? M.review.lost : M.review.failed;
-        if (outcome === 'recorded') text = said.recorded;
-        // "Your text is below" is only said where there is text below.
-        else if (outcome === 'not_recorded') text = typed !== undefined ? said.not_recorded : said.not_recorded_no_text;
-        else text = said.unknown;
-      }
-      setNotice({ unit: out.unit, text });
     }
     done();
   };
@@ -285,7 +283,21 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const meds = view.units[UNIT_5A];
   const advice = view.units[UNIT_5B];
   const frozen = busy || pending !== null;
-  const noticeFor = (unit: UnitKey) => (!view.finalised && notice && notice.unit === unit ? notice.text : null);
+  /** What a stored, unsettled decision says now. It is read from the store on every draw,
+   *  so it follows each later view: "cannot tell" until a view shows the decision. */
+  const recoverySays = (r: Recovery): string => {
+    if (r.kind === 'refused') return r.said;
+    const said = r.kind === 'lost' ? M.review.lost : M.review.failed;
+    return r.recorded ? said.recorded : said.unknown;
+  };
+  const sayFor = (unit: UnitKey): string | null => {
+    if (notice && notice.unit === unit) return notice.text;
+    const r = drafts.recovery[unit];
+    return r ? recoverySays(r) : null;
+  };
+  const noticeFor = (unit: UnitKey) => (view.finalised ? null : sayFor(unit));
+  const said = (Object.keys(drafts.recovery) as UnitKey[]).filter((u) => drafts.recovery[u]).map((u) => sayFor(u) as string);
+  if (notice && !drafts.recovery[notice.unit]) said.push(notice.text);
   const completed = view.completed_at ? Date.parse(view.completed_at) : NaN;
   const ageMinutes = Number.isFinite(completed) ? Math.floor((now - completed) / 60_000) : 0;
   const allRejected = !view.finalised && DOCS.every((d) => view.units[d].state?.action === 'rejected');
@@ -296,10 +308,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     (unit === UNIT_5A ? M.medicines.heading : unit === UNIT_5B ? M.advice.heading : docTitle(unit));
 
   const renderUnit = (unit: StepKey, blockLines: string[]) => (unit === UNIT_5A ? (
-    <MedicinesUnit key={`${epoch}:${view.review_rev}:${meds.sha256}`} view={view} blockLines={blockLines} drafts={drafts}
+    <MedicinesUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
       locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} onTouch={touch} onDecide={decide} />
   ) : (
-    <AdviceUnit key={`${epoch}:${view.review_rev}:${advice.sha256}`} view={view} blockLines={blockLines} drafts={drafts}
+    <AdviceUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
       locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} onTouch={touch} onDecide={decide} />
   ));
 
@@ -317,9 +329,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       {view.finalised && <p className="ok-box">{M.screen.complete}</p>}
       {/* What a refused or unanswered decision left behind stays on screen when the refresh
           shows the review finalised: the sentence about it, and anything that was typed. */}
-      {view.finalised && (notice !== null || setAside.length > 0) && (
+      {view.finalised && (said.length > 0 || setAside.length > 0) && (
         <div className="recovery">
-          {notice && <p className="error" role="alert">{notice.text}</p>}
+          {said.map((text) => <p key={text} className="error" role="alert">{text}</p>)}
           {setAside.map((u) => <UnsentText key={u} unsent={drafts.unsent[u]} title={titleOf(u)} />)}
         </div>
       )}
@@ -359,7 +371,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
         ))}
       </div>
       <DocumentPanel
-        key={`${tab}:${epoch}:${view.review_rev}:${view.units[tab].sha256}`}
+        key={`${tab}:${viewNo}`}
         doc={tab} view={view} drafts={drafts} busy={frozen} notice={noticeFor(tab)}
         wasReset={wasReset[tab] ?? null}
         renderUnit={tab === 'part_a' ? renderUnit : undefined}

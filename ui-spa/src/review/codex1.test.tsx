@@ -42,16 +42,12 @@ const ULID_A = '01HZZZAAAAAAAAAAAAAAAAAAA1';
 
 const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const LOST_RECORDED = 'The connection failed, but your decision was recorded. The screen shows it.';
-const LOST_NOT_RECORDED = 'The connection failed and your decision was not recorded. Your text is below. Make the change again if it is still needed.';
 const LOST_UNKNOWN = 'The connection failed. The screen shows what is recorded. Check it before you make the change again.';
-const LOST_NOT_RECORDED_NO_TEXT = 'The connection failed and your decision was not recorded. Make it again if it is still needed.';
 const TYPED_UNKNOWN = 'This is what you typed. Check the screen above to see whether it was saved.';
 const VERSION = 'These drafts cannot be shown, because this screen and the server are at different versions. Reload the page and start a new generation, or write the documents by hand.';
 const DISPATCH_FALLBACK = 'The generation could not be started. Press Generate drafts again.';
 const FAILED = {
   recorded: 'The server did not answer clearly, but your decision was recorded. The screen shows it.',
-  not_recorded: 'The server did not answer clearly and your decision was not recorded. Your text is below. Make the change again if it is still needed.',
-  not_recorded_no_text: 'The server did not answer clearly and your decision was not recorded. Make it again if it is still needed.',
   unknown: 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.',
 };
 const UNREADABLE = 'The answer could not be read. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
@@ -937,11 +933,14 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
   }
   const B_FINAL = (after: ReviewView) => after.units.part_b.final_text as string;
 
-  it('C8.1 nothing was recorded (the revision did not move): "not recorded", and the typed text below as not saved', async () => {
+  // Re-check 1, ruling 3: an unchanged revision does not show that nothing was recorded (a read
+  // can be answered before the write has committed), so this row no longer says "not recorded".
+  it('C8.1 the revision did not move: "cannot tell", and the typed text captioned as typed, not as unsaved', async () => {
     const { typed } = await lostDocumentEdit((a) => B_FINAL(a), null);
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_NOT_RECORDED);
+    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
     const aside = panel('part_b').querySelector(':scope > .unsent') as HTMLElement;
-    expect(aside.textContent).toContain(NOT_SAVED);
+    expect(aside.querySelector('p')?.textContent).toBe(TYPED_UNKNOWN);
+    expect(aside.textContent).not.toContain('It was not saved');
     expect(aside.querySelector('pre')?.textContent).toBe(typed);
   });
 
@@ -968,7 +967,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
   });
 
   it.each([
-    ['not recorded', null, LOST_NOT_RECORDED, true],
+    ['the revision did not move', null, LOST_UNKNOWN, true],
     ['recorded', 'recorded', LOST_RECORDED, false],
     ['other advice recorded', 'other', LOST_UNKNOWN, true],
   ] as const)('C8.4 an advice edit, %s', async (_name, how, sentence, kept) => {
@@ -988,19 +987,19 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
     await waitFor(() => expect(within(advice()).getByRole('alert').textContent).toBe(sentence));
     expect(advice().querySelector('.unsent pre') !== null).toBe(kept);
-    expect((advice().textContent ?? '').includes('It was not saved')).toBe(how === null);
+    expect(advice().textContent ?? '').not.toContain('It was not saved');
   });
 
   it.each([
     ['accept', 'part_a', (doc: DocKey) => { fireEvent.click(tick(own(doc), M.screen.attest_document)); fireEvent.click(button(own(doc), M.buttons.confirm_document)); }],
     ['reject', 'part_b', (doc: DocKey) => fireEvent.click(button(own(doc), M.buttons.reject))],
-  ] as const)('C8.5 a document %s, nothing recorded: "not recorded", without "Your text is below" (ruling 2)', async (_name, doc, act) => {
+  ] as const)('C8.5 a document %s, the revision did not move: "cannot tell", and no "Your text is below"', async (_name, doc, act) => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     await openTab(TITLES[doc]);
     api.onPostReview = () => 'network';
     act(doc);
-    await waitFor(() => expect(within(panel(doc)).getByRole('alert').textContent).toBe(LOST_NOT_RECORDED_NO_TEXT));
+    await waitFor(() => expect(within(panel(doc)).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
     expect(document.body.textContent).not.toContain('Your text is below');
     expect(document.querySelector('.unsent')).toBeNull();
   });
@@ -1013,7 +1012,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     api.onPostReview = () => 'network';
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
-    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_NOT_RECORDED_NO_TEXT));
+    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
     expect(document.body.textContent).not.toContain('Your text is below');
     expect(document.body.textContent).not.toContain('unsent text');
   });
@@ -1099,7 +1098,7 @@ describe('C8 (finding 8), answered refusals: "It was not saved" is said only whe
   it.each([
     ['C8.9 stale, whatever the view shows', STALE, 'moved', true],
     ['C8.9 stale, the view as it was', STALE, 'same', true],
-    ['C8.10 a server failure, the view as it was (the revision did not move)', { status: 500, body: { ok: false, error: 'review_write_failed' } }, 'same', true],
+    ['C8.10 a server failure, the view as it was (the revision did not move)', { status: 500, body: { ok: false, error: 'review_write_failed' } }, 'same', false],
     ['C8.10 a server failure, and something was recorded', { status: 500, body: { ok: false, error: 'review_write_failed' } }, 'moved', false],
     ['C8.10 an answer nobody can read, and something was recorded', { status: 502, raw: '<html>Bad Gateway</html>' }, 'moved', false],
     ['C8.10 a 409 with a code this app does not know, and something was recorded', { status: 409, body: { ok: false, error: 'new_code_zz' } }, 'moved', false],
@@ -1141,9 +1140,9 @@ describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lo
     expect(panel('part_b').querySelector('.unsent')).toBeNull();
   });
 
-  it.each(FAILURES)('%s, and the revision did not move: not recorded, the text below', async (_name, reply) => {
-    expect(await failedEdit(reply, bFinal, null)).toBe(FAILED.not_recorded);
-    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(NOT_SAVED);
+  it.each(FAILURES)('%s, and the revision did not move: cannot tell, the text captioned as typed', async (_name, reply) => {
+    expect(await failedEdit(reply, bFinal, null)).toBe(FAILED.unknown);
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
   it.each(FAILURES)('%s, and something else was recorded: cannot tell, the text captioned as typed', async (_name, reply) => {
@@ -1151,12 +1150,12 @@ describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lo
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
-  it.each(FAILURES)('%s, nothing typed and nothing recorded: not recorded, with no "Your text is below"', async (_name, reply) => {
+  it.each(FAILURES)('%s, nothing typed and the revision did not move: cannot tell', async (_name, reply) => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     api.onPostReview = () => reply;
     fireEvent.click(button(own('part_a'), M.buttons.reject));
-    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(FAILED.not_recorded_no_text));
+    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(FAILED.unknown));
     expect(document.querySelector('.unsent')).toBeNull();
   });
 
@@ -1467,7 +1466,7 @@ describe('D6 (finding 6): a redirect is never followed', () => {
     };
     fireEvent.click(tick(own('part_a'), M.screen.attest_document));
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
-    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_NOT_RECORDED_NO_TEXT));
+    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
     expect(redirected).toBe(1);
     expect(api.calls.filter((c) => c.path.includes(other.job_id))).toHaveLength(0);
     expect(screen.queryByRole('button', { name: M.buttons.copy })).toBeNull();

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { normalAdvice } from './drafts';
+import { normalAdvice, unitBaseOf } from './drafts';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
 import { UNIT_5B } from './types';
@@ -40,7 +40,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
     onTouch();
   };
   const setText = (next: string) => {
-    drafts.advice = { text: next, base: unit.sha256 };
+    drafts.advice = { text: next, base: unitBaseOf(view, UNIT_5B) };
     setTextState(next);
     touched();
   };

@@ -203,5 +203,12 @@ export async function postReview(jobId: string, decision: Decision): Promise<Ans
     base_sha256: decision.base_sha256,
   };
   if (decision.action === 'edit') body.edit = decision.edit;
-  return asView(await request('POST', `/generations/${encodeURIComponent(jobId)}/review`, body), jobId);
+  const answer = asView(await request('POST', `/generations/${encodeURIComponent(jobId)}/review`, body), jobId);
+  // Every recorded decision moves the revision on. A 201 whose revision is not greater than
+  // the one that was sent is not the answer to this decision, whatever else it holds: it is
+  // an answer nobody can read (Codex re-check 1, finding 2).
+  if (answer.kind === 'ok' && answer.body.review_rev <= decision.review_rev) {
+    return { kind: 'refused', status: answer.status, code: null, detail: {} };
+  }
+  return answer;
 }

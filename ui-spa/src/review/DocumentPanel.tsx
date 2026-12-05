@@ -5,7 +5,7 @@ import { baseOf, bodyOf, canEditDocument, partCBlocked } from './drafts';
 import type { Outgoing } from './MedicinesUnit';
 import { copyText, downloadText } from './release';
 import { M, blockName, docTitle, fmt } from './text';
-import { DOCS } from './types';
+import { DOCS, UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, DocumentUnit, JobDrafts, ReviewView, StepKey } from './types';
 import { UnsentText } from './UnsentText';
 import { Warnings } from './Warnings';
@@ -34,11 +34,16 @@ function indexOfBlock(lines: string[], block: string[]): number | null {
 
 type Segment = { kind: 'text'; lines: string[] } | { kind: 'unit'; unit: StepKey; lines: string[] };
 
-/** The two step blocks as the draft prints them (the view gives their range). */
+/** The two step blocks as the draft prints them (the view gives their range). ONLY the two
+ *  known step units are drawn, each from its own key: never the entries of the server's
+ *  object, so a third key cannot become a third decision control (Codex re-check 1,
+ *  finding 5; validate.ts refuses such a view before it gets here). */
 function stepBlocks(d: DocumentUnit): { unit: StepKey; block: string[] }[] {
   const draft = d.text.split('\n');
-  return (Object.entries(d.blocks ?? {}) as [StepKey, { start_line: number; end_line: number }][])
-    .map(([unit, range]) => ({ unit, block: draft.slice(range.start_line, range.end_line) }));
+  const blocks = d.blocks;
+  if (!blocks) return [];
+  return ([UNIT_5A, UNIT_5B] as StepKey[])
+    .map((unit) => ({ unit, block: draft.slice(blocks[unit].start_line, blocks[unit].end_line) }));
 }
 
 /** PART A's text cut at the two step blocks. The blocks are found by their own lines,

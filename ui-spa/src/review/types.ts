@@ -102,25 +102,67 @@ export interface Row {
   previous_dose: string;
   previous_frequency: string;
   confirmed: boolean;
+  /** What the entry's values were when its confirm tick was given (a normalised snapshot),
+   *  or null with no tick. A tick is kept only while the entry still has those values
+   *  (Codex re-check 1, finding 1). */
+  tickedFor: string | null;
   removed: boolean;
 }
 
 /** A pending medicines edit. `editing`: the editor is open. A CLOSED editor holds no field
  *  edit: closing discards them, and only the confirm ticks, which stay on screen, are kept
  *  (Codex round 1, finding 2). `base`: the hash of the list it was made against. */
-export interface MedicinesDraft { status: string; rows: Row[]; editing: boolean; base: string }
+export interface MedicinesDraft { status: string; rows: Row[]; editing: boolean; base: UnitBase }
 
-/** Advice being typed in an OPEN editor, and the hash of the advice it was typed against. */
-export interface AdviceDraft { text: string; base: string }
+/** What a step unit's draft was made against: the unit's hash, and its recorded decision
+ *  ("seq:action", or "" for none). A newer recorded decision can leave the hash as it was
+ *  (Codex re-check 1, finding 8). */
+export interface UnitBase { sha: string; decision: string }
 
-/** A document being typed in an OPEN editor, and the hashes it was typed against: its own
- *  and both step units'. A step change can leave a document's rendered hash as it was
- *  (finding 12), so all three are kept. */
-export interface DocDraft { text: string; base: { doc: string; s5a: string; s5b: string } }
+/** Advice being typed in an OPEN editor, and what it was typed against. */
+export interface AdviceDraft { text: string; base: UnitBase }
+
+/** A document being typed in an OPEN editor, and what it was typed against: its own hash
+ *  and both step units' (a step change can leave a document's rendered hash as it was,
+ *  round 1 finding 12), and the document's recorded decision (a newer saved edit leaves
+ *  all three hashes as they were, re-check 1 finding 8). */
+export interface DocDraft { text: string; base: { doc: string; s5a: string; s5b: string; decision: string } }
+
+/** What was sent, as far as it is needed to recognise it in a later view. */
+export interface Sent {
+  unit: UnitKey;
+  action: 'accept' | 'edit' | 'reject';
+  /** The unit's hash the decision was built on. */
+  base: string;
+  /** A document's or the advice's typed text, for an edit. */
+  text?: string;
+  /** The medicines list, for an edit. */
+  list?: { discharge_status: string; entries: Record<string, unknown>[] };
+}
+
+/**
+ * A decision whose answer did not settle it: no answer came back (`lost`), the server
+ * failed or sent something nobody can read (`failed`), or the server refused it with a
+ * code that wrote nothing (`refused`). It is kept with the generation, so that leaving
+ * and coming back cannot lose it, and EVERY later view is compared with it: once a view
+ * shows the decision recorded, `recorded` is set and the typed text goes (Codex re-check
+ * 1, findings 3 and 4).
+ */
+export interface Recovery {
+  kind: 'lost' | 'failed' | 'refused';
+  /** For `refused`: the refusal's own sentence. */
+  said: string;
+  sent: Sent;
+  /** The view the decision was built on. */
+  before: ReviewView;
+  typed?: string;
+  recorded: boolean;
+}
 
 /** Text the clinician typed that is no longer in an editor: set aside, read-only, never
- *  sent. `saved`: 'no' when it is known not to be recorded; 'unknown' when a lost answer
- *  left that open, in which case the screen makes no claim about it (finding 8). */
+ *  sent. `saved`: 'no' when it is known not to be recorded (it was never sent, or the
+ *  server refused it with a code that wrote nothing); 'unknown' after a lost or failed
+ *  answer, where the screen makes no claim about it (round 1 finding 8). */
 export interface Unsent { text: string; saved: 'no' | 'unknown' }
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
@@ -131,8 +173,9 @@ export interface JobDrafts {
   advice?: AdviceDraft;
   documents: Partial<Record<DocKey, DocDraft>>;
   unsent: Partial<Record<UnitKey, Unsent>>;
+  recovery: Partial<Record<UnitKey, Recovery>>;
 }
 
 export function emptyDrafts(): JobDrafts {
-  return { documents: {}, unsent: {} };
+  return { documents: {}, unsent: {}, recovery: {} };
 }

@@ -21,9 +21,12 @@ interface Props {
   onJobAccepted: (accepted: Accepted) => void;
 }
 
-/** What the Idempotency-Key was made for: the hash of the notes and the label. Never the
- *  notes themselves (Codex round 1, finding 10). */
-interface KeyFor { value: string; notesSha: string; label: string }
+/** What the Idempotency-Key was made for: the hash of the notes and the label, never the
+ *  notes themselves (Codex round 1, finding 10); and when Generate was FIRST pressed with
+ *  it. A retry with the same key replays the same generation, so it keeps that first
+ *  time: for the list, the newer-generation flag and what other tabs are told (re-check
+ *  1, finding 7). */
+interface KeyFor { value: string; notesSha: string; label: string; firstPressedAt: number }
 
 /**
  * The patient label, the notes and submit.
@@ -45,7 +48,10 @@ interface KeyFor { value: string; notesSha: string; label: string }
  *  - A JOB ID from the server is used only if it is a ULID and is not already in this
  *    tab's list (finding 5). Something that is not a ULID is an answer that cannot be
  *    used; an id the list already holds is an answered anomaly.
- *  - The submit button DISABLES on click and stays disabled while the POST is in flight.
+ *  - NOTHING CHANGES WHILE THE POST IS IN FLIGHT (re-check 1, finding 6). The button, the
+ *    label and the notes are disabled, and a change that still reaches them is ignored:
+ *    otherwise the answer would come back to inputs other than the ones that were sent,
+ *    and the sentence about a retry could be untrue.
  */
 export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
   const [label, setLabelState] = useState('');
@@ -54,6 +60,7 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
   const [error, setError] = useState<string | null>(null);
   const key = useRef<KeyFor | null>(null);
   const alive = useRef(true);
+  const inFlight = useRef(false);
   const busy = useRef(onBusy);
   busy.current = onBusy;
 
@@ -70,8 +77,8 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
     key.current = null;
     setError(null);
   };
-  const setLabel = (value: string) => { setLabelState(value); changed(); };
-  const setNotes = (value: string) => { setNotesState(value); changed(); };
+  const setLabel = (value: string) => { if (!inFlight.current) { setLabelState(value); changed(); } };
+  const setNotes = (value: string) => { if (!inFlight.current) { setNotesState(value); changed(); } };
 
   const ready = label.trim().length > 0 && pyStrip(notes).length > 0;
 
@@ -84,13 +91,15 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
       return;
     }
     const finish = (message: string) => {
+      inFlight.current = false;
       setError(message);
       setSubmitting(false);
       busy.current(false);
     };
+    inFlight.current = true;
     setSubmitting(true);
     busy.current(true);
-    const startedAt = Date.now();
+    const pressedAt = Date.now();
     const sentLabel = label.trim();
     // A generation whose drafts could never be shown is spend for nothing: without the
     // hash there is no check, so nothing is sent (CSO ruling 12, 5 Dec 2026).
@@ -101,12 +110,14 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
       return;
     }
     if (!key.current || key.current.notesSha !== notesSha || key.current.label !== sentLabel) {
-      key.current = { value: newIdempotencyKey(), notesSha, label: sentLabel };
+      key.current = { value: newIdempotencyKey(), notesSha, label: sentLabel, firstPressedAt: pressedAt };
     }
+    const startedAt = key.current.firstPressedAt;        // a replay keeps its first start time
     const answer = await postGenerate(notes, key.current.value);
     if (!alive.current) return;
     if (answer.kind === 'ok' && !isKnown(answer.body.job_id)) {
       key.current = null;
+      inFlight.current = false;
       busy.current(false);
       onJobAccepted({ jobId: answer.body.job_id, label: sentLabel, notesSha, startedAt });
       return;
@@ -142,6 +153,7 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
         maxLength={M.limits.label_chars}
         value={label}
         onChange={(e) => setLabel(e.target.value)}
+        disabled={submitting}
         required
       />
       <label htmlFor="notes" className="label">
@@ -153,6 +165,7 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
         rows={14}
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
+        disabled={submitting}
         placeholder={'e.g. 72M NSTEMI on troponin, PMH HTN/T2DM. Started ticagrelor 90mg BD ...'}
         required
       />

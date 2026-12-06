@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReview, postReview } from '../api';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { answersNotHeard, clearUnit, lostEdits, reconcile, setAsideAll, settleAsides } from './drafts';
+import { answersNotHeard, clearUnit, lostEdits, reconcile, setAside, setAsideAll, settleAsides } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import { M, ageText, docTitle, fmt, listOfDocs, localDateTime, localTime, reviewMessage } from './text';
@@ -239,12 +239,13 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       // It stays until this unit is decided again from this screen. No later view is compared
       // with what was sent: the screen shows what is recorded and makes no claim about this.
       clearUnit(drafts, out.unit);
-      setAsideAll(drafts);                // every other open editor starts again too
+      setAsideAll(drafts, before);        // every other open editor starts again too
       drafts.recovery[out.unit] = {
         kind: lost ? 'lost' : refused ? 'refused' : 'failed', said: refused ? (message as { text: string }).text : '',
       };
-      if (typed !== undefined) drafts.unsent[out.unit] = { text: typed, saved: refused ? 'no' : 'unknown' };
-      else delete drafts.unsent[out.unit];
+      // What was typed for this decision is set aside. A decision nothing was typed for sets
+      // nothing aside, and leaves what was set aside before where it is (re-check 3, finding 5).
+      setAside(drafts, before, out.unit, typed, refused ? 'no' : 'unknown');
       const result = await read();        // ONE read, to show what is recorded
       if (result === 'superseded') return;
     }
@@ -313,7 +314,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const allRejected = !view.finalised && DOCS.every((d) => view.units[d].state?.action === 'rejected');
   const handEdited = DOCS.filter((d) => view.units[d].state?.action === 'edited');
   const otherDecided = DOCS.some((d) => view.units[d].state?.action === 'accepted_unchanged');
-  const setAside = (Object.keys(drafts.unsent) as UnitKey[]).filter((u) => drafts.unsent[u]);
+  const asides = (Object.keys(drafts.unsent) as UnitKey[]).filter((u) => drafts.unsent[u]);
   const titleOf = (unit: UnitKey) =>
     (unit === UNIT_5A ? M.medicines.heading : unit === UNIT_5B ? M.advice.heading : docTitle(unit));
 
@@ -339,10 +340,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       {view.finalised && <p className="ok-box">{M.screen.complete}</p>}
       {/* What a refused or unanswered decision left behind stays on screen when the refresh
           shows the review finalised: the sentence about it, and anything that was typed. */}
-      {view.finalised && (said.length > 0 || setAside.length > 0) && (
+      {view.finalised && (said.length > 0 || asides.length > 0) && (
         <div className="recovery">
           {said.map((text) => <p key={text} className="error" role="alert">{text}</p>)}
-          {setAside.map((u) => <UnsentText key={u} unsent={drafts.unsent[u]} title={titleOf(u)} />)}
+          {asides.map((u) => <UnsentText key={u} unsent={drafts.unsent[u]} title={titleOf(u)} />)}
         </div>
       )}
       {allRejected && <p className="warn">{M.screen.all_rejected}</p>}

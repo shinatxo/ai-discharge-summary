@@ -1,7 +1,7 @@
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, UnitBase, UnitKey, UnitState } from './types';
+import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitBase, UnitKey, UnitState } from './types';
 
 /**
  * What the clinician has typed, and what happens to it (Codex round 1, class A; re-check 1).
@@ -139,21 +139,40 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
+/** Is `text` exactly what the view holds for that unit, as the server stores it? */
+function holdsText(view: ReviewView, unit: UnitKey, text: string): boolean {
+  if (unit === UNIT_5A) return false;
+  if (unit === UNIT_5B) return view.units[UNIT_5B].advice_text === normalAdvice(text);
+  const d = view.units[unit];
+  return d.final_text !== null && d.final_text === normalDocument(text, d.banner);
+}
+
 /**
- * "IT WAS NOT SAVED." IS NEVER SAID BESIDE THE SAME TEXT RECORDED (round 1, finding 8). Text
- * that was set aside as not saved (its decision was refused, or it was never sent) may
- * still be what the view holds for that unit: another tab, or an earlier click, recorded
- * the same text. The caption then makes no claim. This only ever takes a claim away; it
- * never says that anything was recorded, and the text stays where it is.
+ * EVERY ASIDE IS MADE HERE, AND ONE WAY (Codex re-check 3, findings 3 and 5; the CSO's
+ * ruling 3 of 6 Dec 2026). The places that make one: closing an editor, a refusal, a lost
+ * or failed answer, an answer not heard, and a view that moves a draft's base.
+ *
+ *  - ONLY A TYPED CHANGE IS SET ASIDE. An editor whose text is still what it opened with
+ *    sets nothing aside, and so never replaces text that was set aside before it. An editor
+ *    with a change of the clinician's own replaces it.
+ *  - "IT WAS NOT SAVED." IS NEVER SAID BESIDE THE SAME TEXT RECORDED (round 1, finding 8).
+ *    Text that would be captioned "not saved" but is exactly what the view on screen holds
+ *    for that unit (another tab, an earlier click or a lost answer recorded it) gets the
+ *    caption that makes no claim, as the aside is made. `view` is the view on screen, or
+ *    null where there is none yet.
  */
+export function setAside(drafts: JobDrafts, view: ReviewView | null, unit: UnitKey, typed: Typed | undefined, saved: 'no' | 'unknown'): void {
+  if (!typed || typed.text === typed.opened) return;
+  const held = saved === 'no' && view !== null && holdsText(view, unit, typed.text);
+  drafts.unsent[unit] = { text: typed.text, saved: held ? 'unknown' : saved };
+}
+
+/** The same rule, for text set aside earlier, against each view that is taken. It only
+ *  ever takes a claim away; it never says anything was recorded, and the text stays. */
 export function settleAsides(drafts: JobDrafts, view: ReviewView): void {
   for (const unit of Object.keys(drafts.unsent) as UnitKey[]) {
     const aside = drafts.unsent[unit];
-    if (!aside || aside.saved !== 'no' || unit === UNIT_5A) continue;
-    const held = unit === UNIT_5B
-      ? view.units[UNIT_5B].advice_text === normalAdvice(aside.text)
-      : view.units[unit].final_text !== null && view.units[unit].final_text === normalDocument(aside.text, view.units[unit].banner);
-    if (held) aside.saved = 'unknown';
+    if (aside && aside.saved === 'no' && holdsText(view, unit, aside.text)) aside.saved = 'unknown';
   }
 }
 
@@ -167,13 +186,13 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     const current = draft.base.doc === base.doc && draft.base.s5a === base.s5a && draft.base.s5b === base.s5b
       && draft.base.decision === base.decision;
     if (!current || !canEditDocument(view, doc)) {
-      drafts.unsent[doc] = { text: draft.text, saved: 'no' };
+      setAside(drafts, view, doc, draft, 'no');
       delete drafts.documents[doc];
     }
   }
   const sameBase = (a: UnitBase, b: UnitBase) => a.sha === b.sha && a.decision === b.decision;
   if (drafts.advice && (!sameBase(drafts.advice.base, unitBaseOf(view, UNIT_5B)) || view.finalised)) {
-    drafts.unsent[UNIT_5B] = { text: drafts.advice.text, saved: 'no' };
+    setAside(drafts, view, UNIT_5B, drafts.advice, 'no');
     delete drafts.advice;
   }
   const meds = drafts.medicines;
@@ -185,7 +204,8 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     const rows = meds.rows.map((r) => {
       const fresh = recorded.get(r.key);
       const kept = !!fresh && fresh.confirmed && !r.removed && snapshotOf(r) === fresh.tickedFor;
-      return { ...r, confirmed: kept, tickedFor: kept ? (fresh as Row).tickedFor : null };
+      // The editor starts again from this view: a tick the clinician took off is not kept.
+      return { ...r, confirmed: kept, tickedFor: kept ? (fresh as Row).tickedFor : null, unticked: false };
     });
     if (meds.editing) drafts.medicines = { ...meds, rows };
     else delete drafts.medicines;     // a closed editor holds nothing but ticks, and they are cleared
@@ -207,7 +227,7 @@ export function answersNotHeard(drafts: JobDrafts): void {
     if (!sent || sent.left) continue;
     sent.left = true;
     clearUnit(drafts, unit);
-    if (sent.typed !== undefined) drafts.unsent[unit] = { text: sent.typed, saved: 'unknown' };
+    setAside(drafts, null, unit, sent.typed, 'unknown');
   }
 }
 
@@ -218,15 +238,15 @@ export function clearUnit(drafts: JobDrafts, unit: UnitKey): void {
 }
 
 /** After a refusal or a lost answer every open editor starts again from the refreshed
- *  view, not only the decided unit's (ADR-013; re-check 1, finding 8). Typed text is set
- *  aside as never sent; a medicines edit is dropped. */
-export function setAsideAll(drafts: JobDrafts): void {
+ *  view, not only the decided unit's (ADR-013; re-check 1, finding 8). What was typed in
+ *  them is set aside as never sent (an editor nothing was typed in sets nothing aside); a
+ *  medicines edit is dropped. */
+export function setAsideAll(drafts: JobDrafts, view: ReviewView): void {
   for (const doc of DOCS) {
-    const draft = drafts.documents[doc];
-    if (draft) drafts.unsent[doc] = { text: draft.text, saved: 'no' };
+    setAside(drafts, view, doc, drafts.documents[doc], 'no');
     delete drafts.documents[doc];
   }
-  if (drafts.advice) drafts.unsent[UNIT_5B] = { text: drafts.advice.text, saved: 'no' };
+  setAside(drafts, view, UNIT_5B, drafts.advice, 'no');
   delete drafts.advice;
   delete drafts.medicines;
 }

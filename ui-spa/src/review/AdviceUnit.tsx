@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { normalAdvice, unitBaseOf } from './drafts';
+import { normalAdvice, setAside, unitBaseOf } from './drafts';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
 import { UNIT_5B } from './types';
@@ -40,7 +40,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
     onTouch();
   };
   const setText = (next: string) => {
-    drafts.advice = { text: next, base: unitBaseOf(view, UNIT_5B) };
+    drafts.advice = { text: next, opened: drafts.advice?.opened ?? next, base: unitBaseOf(view, UNIT_5B) };
     setTextState(next);
     touched();
   };
@@ -50,7 +50,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
       return;
     }
     // Closing: what was typed is set aside where it can be read. It is not sent.
-    if (normalAdvice(text) !== unit.advice_text) drafts.unsent[UNIT_5B] = { text, saved: 'no' };
+    setAside(drafts, view, UNIT_5B, drafts.advice, 'no');
     delete drafts.advice;
     setTextState(null);
     redraw((n) => n + 1);
@@ -59,7 +59,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
 
   const confirm = () => {
     if (text !== null && normalAdvice(text) !== unit.advice_text) {
-      onDecide({ unit: UNIT_5B, action: 'edit', edit: { advice: text }, typed: text });
+      onDecide({ unit: UNIT_5B, action: 'edit', edit: { advice: text }, typed: { text, opened: drafts.advice?.opened ?? unit.advice_text } });
     } else {
       onDecide({ unit: UNIT_5B, action: 'accept' });
     }

@@ -4,7 +4,7 @@ import { newRowKey, normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, 
 import { M, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
-import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, UnitKey } from './types';
+import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
 import { LINE_ID } from './validate';
 
 export interface Outgoing {
@@ -12,9 +12,10 @@ export interface Outgoing {
   action: 'accept' | 'edit' | 'reject';
   edit?: unknown;
   ctx?: RefusalContext;
-  /** For an edit of a document or of the advice: the text that is sent. If its answer is
-   *  lost, or never heard, this is what is kept on screen, read-only. */
-  typed?: string;
+  /** For an edit of a document or of the advice from an open editor: the text that is sent,
+   *  and what the editor opened with. If the answer is lost, or never heard, what was typed
+   *  is kept on screen, read-only. */
+  typed?: Typed;
 }
 
 interface Props {
@@ -51,6 +52,11 @@ interface Props {
  * the view records as confirmed was confirmed with exactly the view's values. Whenever the
  * row has those values again (the editor closed, a field typed back, the entry put back)
  * it is confirmed again; with any other value it is not.
+ *
+ * A TICK THE CLINICIAN TOOK OFF STAYS OFF (Codex re-check 3, finding 2). It needs a recorded
+ * tick that has a checkbox, which no view of the server's has; if one does, the untick is
+ * kept for that row until the clinician ticks it again or the editor starts again from a
+ * new view. The view's own tick does not come back over it.
  */
 export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
@@ -77,14 +83,13 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
         if (r.key !== key) return r;
         const next = { ...r, ...patch };
         const now = snapshotOf(next);
-        const unticked = patch.confirmed === false;
-        const kept = !next.removed && !unticked
-          && ((next.confirmed && next.tickedFor === now) || recorded.get(key) === now);
+        const kept = !next.removed
+          && ((next.confirmed && next.tickedFor === now) || (!next.unticked && recorded.get(key) === now));
         return { ...next, confirmed: kept, tickedFor: kept ? now : null };
       }),
     });
   const setTick = (row: Row, ticked: boolean) =>
-    setRow(row.key, { confirmed: ticked, tickedFor: ticked ? snapshotOf(row) : null });
+    setRow(row.key, { confirmed: ticked, tickedFor: ticked ? snapshotOf(row) : null, unticked: !ticked });
 
   const toggleEditor = () => {
     if (!editing) {
@@ -94,13 +99,15 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     // Closing: the field edits go. A tick the clinician gave stays only where the restored
     // entry is the one that was ticked: a tick given against a changed dose does not move to
     // the old dose. The view's own tick comes back with the view's values (`r.confirmed`).
+    // A tick the clinician took off stays off.
     const ticked = new Map(draft.rows.filter((r) => r.confirmed && !r.removed).map((r) => [r.key, r.tickedFor]));
+    const off = new Set(draft.rows.filter((r) => r.unticked).map((r) => r.key));
     const fresh = pristine();
     setDraft({
       ...fresh,
       rows: fresh.rows.map((r) => {
-        const kept = r.confirmed || ticked.get(r.key) === snapshotOf(r);
-        return { ...r, confirmed: kept, tickedFor: kept ? snapshotOf(r) : null };
+        const kept = (r.confirmed && !off.has(r.key)) || ticked.get(r.key) === snapshotOf(r);
+        return { ...r, confirmed: kept, tickedFor: kept ? snapshotOf(r) : null, unticked: off.has(r.key) };
       }),
     });
   };

@@ -107,6 +107,11 @@ export interface Row {
    *  (Codex re-check 1, finding 1). */
   tickedFor: string | null;
   removed: boolean;
+  /** The clinician took this entry's tick off. It stays off until the clinician ticks it
+   *  again, or the editor starts again from a new view: a field edit, typing a value back,
+   *  putting the entry back and closing the editor do not bring the view's own tick back
+   *  over it (Codex re-check 3, finding 2). */
+  unticked?: boolean;
 }
 
 /** A pending medicines edit. `editing`: the editor is open. A CLOSED editor holds no field
@@ -119,14 +124,19 @@ export interface MedicinesDraft { status: string; rows: Row[]; editing: boolean;
  *  (Codex re-check 1, finding 8). */
 export interface UnitBase { sha: string; decision: string }
 
-/** Advice being typed in an OPEN editor, and what it was typed against. */
-export interface AdviceDraft { text: string; base: UnitBase }
+/** What is in an editor, and what the editor opened with. Only a difference between the two
+ *  is something the clinician typed (Codex re-check 3, findings 3 and 5). */
+export interface Typed { text: string; opened: string }
+
+/** Advice being typed in an OPEN editor, what the editor opened with, and what it was typed
+ *  against. */
+export interface AdviceDraft extends Typed { base: UnitBase }
 
 /** A document being typed in an OPEN editor, and what it was typed against: its own hash
  *  and both step units' (a step change can leave a document's rendered hash as it was,
  *  round 1 finding 12), and the document's recorded decision (a newer saved edit leaves
  *  all three hashes as they were, re-check 1 finding 8). */
-export interface DocDraft { text: string; base: { doc: string; s5a: string; s5b: string; decision: string } }
+export interface DocDraft extends Typed { base: { doc: string; s5a: string; s5b: string; decision: string } }
 
 /**
  * A decision whose answer did not settle it: no answer came back (`lost`), the server
@@ -152,8 +162,9 @@ export interface Recovery {
  * set aside as typed, never as "not saved" (`left` marks that this has been done).
  */
 export interface InFlight {
-  /** A document's or the advice's typed text, for an edit. */
-  typed?: string;
+  /** For an edit of a document or of the advice: the text that was sent, and what its
+   *  editor opened with. */
+  typed?: Typed;
   left?: true;
 }
 

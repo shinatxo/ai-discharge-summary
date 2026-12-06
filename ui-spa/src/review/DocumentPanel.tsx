@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { baseOf, bodyOf, canEditDocument, partCBlocked } from './drafts';
+import { baseOf, bodyOf, canEditDocument, partCBlocked, setAside } from './drafts';
 import type { Outgoing } from './MedicinesUnit';
 import { copyText, downloadText } from './release';
 import { M, blockName, docTitle, fmt } from './text';
@@ -140,7 +140,8 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
     onTouch();
   };
   const setText = (next: string) => {
-    drafts.documents[doc] = { text: next, base: baseOf(view, doc) };       // kept for THIS generation only (ruling a5)
+    // Kept for THIS generation only (ruling a5), with what the editor opened with.
+    drafts.documents[doc] = { text: next, opened: drafts.documents[doc]?.opened ?? next, base: baseOf(view, doc) };
     setTextState(next);
     touched();
   };
@@ -152,7 +153,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
       return;
     }
     // Closing: what was typed is set aside where it can be read. It is not sent.
-    if (text !== startText) drafts.unsent[doc] = { text, saved: 'no' };
+    setAside(drafts, view, doc, drafts.documents[doc], 'no');
     delete drafts.documents[doc];
     setTextState(null);
     redraw((n) => n + 1);
@@ -161,9 +162,11 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
 
   const confirm = () => {
     const ctx = { doc, docText: d.text };
-    const sendEdit = (sentText: string) => onDecide({ unit: doc, action: 'edit', edit: { text: sentText }, ctx, typed: sentText });
-    if (editing) sendEdit(text as string);
-    else if (handEdited) sendEdit(d.final_text as string);                 // the edited text on screen, as itself
+    const sendEdit = (sentText: string, opened: string) => onDecide({
+      unit: doc, action: 'edit', edit: { text: sentText }, ctx, typed: { text: sentText, opened },
+    });
+    if (editing) sendEdit(text as string, drafts.documents[doc]?.opened ?? startText);
+    else if (handEdited) sendEdit(d.final_text as string, d.final_text as string);   // the edited text on screen, as itself: nothing typed
     else onDecide({ unit: doc, action: 'accept', ctx });
   };
 

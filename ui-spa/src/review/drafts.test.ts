@@ -83,9 +83,9 @@ describe('a draft is held to every view (findings 12, 13)', () => {
   const typed = (v: ReviewView) => {
     const drafts = emptyDrafts();
     for (const doc of DOCS) {
-      drafts.documents[doc] = { text: `typed in ${doc}`, base: baseOf(v, doc) };
+      drafts.documents[doc] = { text: `typed in ${doc}`, opened: 'as the editor opened', base: baseOf(v, doc) };
     }
-    drafts.advice = { text: 'typed advice', base: unitBaseOf(v, UNIT_5B) };
+    drafts.advice = { text: 'typed advice', opened: 'as the editor opened', base: unitBaseOf(v, UNIT_5B) };
     drafts.medicines = { status: 'listed', rows: [], editing: true, base: unitBaseOf(v, UNIT_5A) };
     return drafts;
   };

@@ -7,7 +7,7 @@ import * as draftsModule from './drafts';
 import { normalField, payloadOf, rowsFromView } from './drafts';
 import raw from './messages.json';
 import { M, dispatchMessage } from './text';
-import { TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
+import { TEXT_FIELDS, UNIT_5A, UNIT_5B, emptyDrafts } from './types';
 import type { DocKey, ReviewView } from './types';
 import { readView } from './validate';
 
@@ -151,7 +151,7 @@ describe('U1 (finding 1): each step block is the block review_render renders for
       b[UNIT_5B].end_line -= 1;
     }],
     ['U1.6 the draft\'s advice: the last line is not the pinned line', 'fresh', (v) => { v.units[UNIT_5B].pinned_line = 'Call the ward.'; }],
-    ['U1.6 the draft\'s advice: only the heading, the label and the pinned line', 'fresh', (_v, l, b) => {
+    ['U1.6 the draft\'s advice: no line before the blank line, the label and the pinned line', 'fresh', (_v, l, b) => {
       l.splice(b[UNIT_5B].start_line + 1, 1);
       b[UNIT_5B].end_line -= 1;
     }],
@@ -408,9 +408,87 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     expect(JSON.stringify(M)).not.toContain('The screen shows it.');
   });
 
-  it('U2.11 nothing is left that compares a view with what was sent', () => {
+  it('U2.11 nothing is left that decides "recorded"', () => {
     expect(Object.keys(draftsModule)).not.toContain('outcomeOf');
-    expect(Object.keys(draftsModule)).not.toContain('normalDocument');
+    expect(Object.keys(draftsModule)).not.toContain('sameList');
+    expect(Object.keys({ ...emptyDrafts(), recovery: { part_b: { kind: 'lost', said: '' } } }.recovery.part_b)).toEqual(['kind', 'said']);
+  });
+
+  it('U2.12 a stale refusal, and the view already holds the same text: the stale sentence, and the caption makes no claim', async () => {
+    const view = viewOf('one_document_decided');
+    const api = await openReview(view);
+    const typed = await editOfB(api, view, { status: 409, body: fixtures.refusals.stale }, later(view, 'two_documents_decided'));
+    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.by_status['409'].stale.text);
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
+    expect(document.body.textContent).not.toContain('It was not saved');
+    nothingSaysRecorded();
+  });
+
+  it('U2.12 the same, with space typed at the end: the texts are compared as the server stores them', async () => {
+    const view = viewOf('one_document_decided');
+    const api = await openReview(view);
+    const after = later(view, 'two_documents_decided');
+    await openTab(TITLES.part_b);
+    fireEvent.click(button(own('part_b'), 'Edit document'));
+    const typed = `${(after.units.part_b.final_text as string).trimEnd()}   \n\n`;
+    fireEvent.change(editor('part_b'), { target: { value: typed } });
+    fireEvent.click(tick(own('part_b'), M.screen.attest_document));
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
+    api.views[view.job_id] = after;
+    fireEvent.click(button(own('part_b'), M.buttons.confirm_document));
+    await waitFor(() => expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed }));
+  });
+
+  it('U2.12 a stale refusal of an advice edit, and the view already holds the same advice: the caption makes no claim', async () => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    fireEvent.click(button(advice(), 'Edit advice'));
+    fireEvent.change(adviceBox(), { target: { value: '  Come back if you feel worse.  ' } });
+    fireEvent.click(tick(advice(), M.screen.attest_advice));
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
+    api.views[view.job_id] = bumped(editedAdvice(structuredClone(view), 'Come back if you feel worse.'));
+    fireEvent.click(button(advice(), M.buttons.confirm_advice));
+    await waitFor(() => expect(aside(advice())).toEqual({ caption: TYPED, text: '  Come back if you feel worse.  ' }));
+    expect(within(advice()).getByRole('alert').textContent).toBe(M.review.by_status['409'].stale.text);
+  });
+
+  it('U2.12 a stale refusal of an advice edit, and the view holds other advice: "It was not saved."', async () => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    fireEvent.click(button(advice(), 'Edit advice'));
+    fireEvent.change(adviceBox(), { target: { value: 'Come back if you feel worse.' } });
+    fireEvent.click(tick(advice(), M.screen.attest_advice));
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
+    api.views[view.job_id] = bumped(editedAdvice(structuredClone(view), 'Rest at home.'));
+    fireEvent.click(button(advice(), M.buttons.confirm_advice));
+    await waitFor(() => expect(aside(advice())).toEqual({ caption: NOT_SAVED, text: 'Come back if you feel worse.' }));
+  });
+
+  it('U2.12 a stale refusal, and the view holds other text: the stale sentence, and "It was not saved."', async () => {
+    const view = viewOf('one_document_decided');
+    const api = await openReview(view);
+    const other = later(view, 'two_documents_decided');
+    other.units.part_b.final_text = `${other.units.part_b.final_text}Another line.\n`;
+    const typed = await editOfB(api, view, { status: 409, body: fixtures.refusals.stale }, other);
+    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: typed });
+  });
+
+  it('U2.12 text set aside from a closed editor, and a later view holds the same text: the caption makes no claim', async () => {
+    const view = viewOf('one_document_decided');
+    const api = await openReview(view);
+    const after = later(view, 'two_documents_decided');
+    await openTab(TITLES.part_b);
+    fireEvent.click(button(own('part_b'), 'Edit document'));
+    fireEvent.change(editor('part_b'), { target: { value: after.units.part_b.final_text as string } });
+    fireEvent.click(button(own('part_b'), 'Close editor'));
+    expect(aside(panel('part_b')).caption).toBe(NOT_SAVED);
+    api.onPostReview = () => ({ status: 201, body: after });           // PART B recorded with that text, as another tab's would be
+    await openTab(TITLES.part_c);
+    fireEvent.click(button(own('part_c'), M.buttons.reject));
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    await openTab(TITLES.part_b);
+    await waitFor(() => expect(aside(panel('part_b')).caption).toBe(TYPED));
+    expect(document.body.textContent).not.toContain('It was not saved');
   });
 });
 
@@ -732,7 +810,7 @@ describe('U4 (finding 5): a field is sent as null exactly when the server would 
     expect(found.sort()).toEqual([
       '../components/GenerateForm.tsx: const ready = label.trim().length > 0 && pyStrip(notes).length > 0;',
       '../components/GenerateForm.tsx: const sentLabel = label.trim();',
-      "../review/drafts.ts: return out.filter((l) => l.line.trim() !== '');",
+      "./drafts.ts: return out.filter((l) => l.line.trim() !== '');",
     ]);
   });
 });
@@ -772,17 +850,19 @@ describe('U5 (finding 6): no two rows of the medicines list share a key', () => 
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('U5.4 an entry whose id reads like another row\'s positional key does not share that row\'s key', () => {
+  it.each(['added-4', 'added:4', 'id:reconciliation.1'])('U5.4 an entry whose id is "%s" does not share another row\'s key', (id) => {
     const view = viewOf('medicines_edited');
-    view.units[UNIT_5A].entries[0].entry_id = 'added-4';
+    expect(view.units[UNIT_5A].entries[4].entry_id).toBeNull();          // the row whose key is its place, 4
+    view.units[UNIT_5A].entries[0].entry_id = id;
+    expect(readable(view)).toBe(true);
     const keys = rowsFromView(view).map((r) => r.key);
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('U5.4 an entry whose id reads like a new row\'s key: typing in the new row changes that row only', async () => {
+  it.each(['new-5', 'new:5'])('U5.4 an entry whose id is "%s": typing in the row added in the editor changes that row only', async (id) => {
     const view = viewOf('medicines_edited');
     expect(view.units[UNIT_5A].entries).toHaveLength(5);
-    view.units[UNIT_5A].entries[0].entry_id = 'new-5';
+    view.units[UNIT_5A].entries[0].entry_id = id;
     await openReview(view);
     openMedicines();
     const first = field(0, 'Medicine').value;
@@ -844,6 +924,18 @@ describe('U7 (finding 8): an entry the view records as confirmed is confirmed wh
     fireEvent.click(button(entry(RAMIPRIL), 'Remove entry'));
     fireEvent.click(button(medicines(), 'Put back'));
     expect((await confirm(api)).action).toBe('accept');
+  });
+
+  it('U7.5 a recorded tick that can be unticked (a marked entry, which no view of the server\'s is) is unticked when the clinician unticks it', async () => {
+    const view = viewOf('medicines_edited');
+    view.units[UNIT_5A].entries[RAMIPRIL].marks = ['notes_disagree'];
+    const api = await openReview(view);
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
+    expect(entryTick(RAMIPRIL).checked).toBe(true);
+    fireEvent.click(entryTick(RAMIPRIL));
+    expect(entryTick(RAMIPRIL).checked).toBe(false);
+    const sent = await confirm(api);
+    expect(sent.edit.entries[RAMIPRIL].confirmed).toBe(false);
   });
 
   it('U7.4 change its dose and leave it changed: sent with the new dose, and not as confirmed', async () => {

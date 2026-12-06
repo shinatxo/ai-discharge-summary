@@ -68,7 +68,8 @@ function entryOk(v: unknown): boolean {
  *  exactly the two known keys; each range two integers with
  *  0 <= start_line < end_line <= the number of lines in the document; and the two ranges
  *  do not overlap. Anything else and the screen could draw a decision control over the
- *  wrong lines, so the view is not read. */
+ *  wrong lines, so the view is not read. What each range HOLDS is checked by
+ *  `stepBlocksHold`, below. */
 function stepBlocksOk(blocks: unknown, lineCount: number): boolean {
   if (!isObj(blocks)) return false;
   const keys = Object.keys(blocks).sort();
@@ -83,6 +84,49 @@ function stepBlocksOk(blocks: unknown, lineCount: number): boolean {
   }
   const [a, b] = ranges;
   return a[1] <= b[0] || b[1] <= a[0];
+}
+
+const HEADINGS = raw.rules.step_block_headings as Record<string, string>;
+const sameLines = (a: string[], b: string[]) => a.length === b.length && a.every((line, i) => line === b[i]);
+
+/**
+ * A STEP CONTROL SHOWS ITS OWN STEP (Codex re-check 2, finding 1). Two well-formed ranges
+ * can still be the wrong way round, and the advice would then be confirmed over the
+ * medicine lines. So each range must hold the block review_render renders for that unit,
+ * as far as the view itself can show it. The three server strings used here are pinned to
+ * review_render by pytest (tests/test_review_messages.py), which also holds the same rule
+ * to every route of the render.
+ *
+ *   5a  starts on the medications heading and holds at least one more line. The rest is
+ *       the medicines box, printed from stored entries the view does not carry whole.
+ *   5b  starts on the safety-net heading. Then:
+ *       - advice the clinician edited: EXACTLY the lines of `advice_text`, a blank line,
+ *         the pinned label line and the pinned line; or, with no advice, the pinned line.
+ *         review_render builds the block from these and nothing else.
+ *       - the draft's own advice: the pinned line alone, or lines that end with a blank
+ *         line, the pinned label line and the pinned line. The lines before are the
+ *         draft's quotes with their citations, which the view does not carry.
+ *
+ * A view is never refused for what the clinician typed: on the edited route the block
+ * that is expected is built from `advice_text` itself, whatever its lines are.
+ */
+function stepBlocksHold(text: string, blocks: Obj, advice: Obj): boolean {
+  const lines = text.split('\n');
+  const linesOf = (unit: string) => {
+    const range = blocks[unit] as { start_line: number; end_line: number };
+    return lines.slice(range.start_line, range.end_line);
+  };
+  const meds = linesOf(UNIT_5A);
+  if (meds[0] !== HEADINGS[UNIT_5A] || meds.length < 2) return false;
+  const block = linesOf(UNIT_5B);
+  if (block[0] !== HEADINGS[UNIT_5B]) return false;
+  const pinned = advice.pinned_line as string;
+  const tail = ['', raw.rules.pinned_label_line, pinned];
+  if (advice.edited === true) {
+    const typed = advice.advice_text as string;
+    return sameLines(block.slice(1), typed === '' ? [pinned] : [...typed.split('\n'), ...tail]);
+  }
+  return sameLines(block.slice(1), [pinned]) || (block.length >= 5 && sameLines(block.slice(-3), tail));
 }
 
 function documentOk(v: unknown, doc: string): boolean {
@@ -113,11 +157,19 @@ export function readView(body: unknown, jobId: string): ReviewView | null {
   const meds = units[UNIT_5A];
   if (!unitBase(meds) || !own(raw.medicines.status, meds.discharge_status)) return null;
   if (!Array.isArray(meds.entries) || !meds.entries.every(entryOk)) return null;
+  // ONE ENTRY, ONE ROW (Codex re-check 2, finding 6). The review function refuses a list
+  // that repeats an id, so a view that holds one is not the server's; and one tick on such
+  // a view would change two rows.
+  const ids = (meds.entries as Obj[]).map((e) => e.entry_id).filter((id) => id !== null);
+  if (new Set(ids).size !== ids.length) return null;
 
   const advice = units[UNIT_5B];
   if (!unitBase(advice) || !isStr(advice.advice_text) || !isStr(advice.pinned_line)) return null;
+  if (typeof advice.edited !== 'boolean') return null;
 
   for (const doc of DOCS) if (!documentOk(units[doc], doc)) return null;
+  const partA = units.part_a as Obj;
+  if (!stepBlocksHold(partA.text as string, partA.blocks as Obj, advice)) return null;
 
   const warnings = body.warnings;
   if (!Array.isArray(warnings)) return null;

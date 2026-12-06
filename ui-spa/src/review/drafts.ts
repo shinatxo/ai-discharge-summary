@@ -1,9 +1,7 @@
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, DocumentUnit, Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Sent, UnitBase, UnitKey, UnitState } from './types';
-
-export type { Sent } from './types';
+import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, UnitBase, UnitKey, UnitState } from './types';
 
 /**
  * What the clinician has typed, and what happens to it (Codex round 1, class A; re-check 1).
@@ -70,8 +68,16 @@ export function normalAdvice(text: string): string {
 
 // --- the medicines list -------------------------------------------------------------------------
 
+/** A row's key. ONE ENTRY, ONE ROW (Codex re-check 2, finding 6): a view never repeats an
+ *  id (validate.ts), and the three kinds of key (a generated entry's id, an added entry's
+ *  place, a row made in the editor) each have their own prefix, so no id can read as
+ *  another row's key. */
 export function rowKey(entryId: string | null, index: number): string {
-  return entryId ?? `added-${index}`;
+  return entryId === null ? `added:${index}` : `id:${entryId}`;
+}
+
+export function newRowKey(rowCount: number): string {
+  return `new:${rowCount}`;
 }
 
 /** An entry's values as one comparable word, normalised: what a confirm tick is given
@@ -101,13 +107,18 @@ export function rowsFromView(view: ReviewView): Row[] {
 }
 
 /** The 5a edit the server accepts: the FINAL list, in order, and the discharge status
- *  (ADR-013 decision 7). A generated entry that is left out is removed. */
+ *  (ADR-013 decision 7). A generated entry that is left out is removed.
+ *
+ *  ONE NORMALISATION FOR WHAT IS SENT (Codex re-check 2, finding 5). A field is sent as
+ *  null exactly when the server's own rule would empty it (`normalField`), never by
+ *  JavaScript's trim(): trim() also removes U+FEFF, which the server keeps, and a tick
+ *  given against that value would then have been sent with another. */
 export function payloadOf(draft: Pick<MedicinesDraft, 'status' | 'rows'>) {
   return {
     discharge_status: draft.status,
     entries: draft.rows.filter((r) => !r.removed).map((r) => {
       const row: Record<string, unknown> = { entry_id: r.entry_id, tag: r.tag };
-      for (const f of TEXT_FIELDS) row[f] = r[f].trim() === '' ? null : r[f];
+      for (const f of TEXT_FIELDS) row[f] = normalField(r[f]) === null ? null : r[f];
       if (r.entry_id !== null) row.confirmed = r.confirmed;
       return row;
     }),
@@ -128,8 +139,26 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
-/** Hold every draft, every tick and every unsettled decision to the view. Run on EVERY
- *  view taken, the first one after a return included. */
+/**
+ * "IT WAS NOT SAVED." IS NEVER SAID BESIDE THE SAME TEXT RECORDED (round 1, finding 8). Text
+ * that was set aside as not saved (its decision was refused, or it was never sent) may
+ * still be what the view holds for that unit: another tab, or an earlier click, recorded
+ * the same text. The caption then makes no claim. This only ever takes a claim away; it
+ * never says that anything was recorded, and the text stays where it is.
+ */
+export function settleAsides(drafts: JobDrafts, view: ReviewView): void {
+  for (const unit of Object.keys(drafts.unsent) as UnitKey[]) {
+    const aside = drafts.unsent[unit];
+    if (!aside || aside.saved !== 'no' || unit === UNIT_5A) continue;
+    const held = unit === UNIT_5B
+      ? view.units[UNIT_5B].advice_text === normalAdvice(aside.text)
+      : view.units[unit].final_text !== null && view.units[unit].final_text === normalDocument(aside.text, view.units[unit].banner);
+    if (held) aside.saved = 'unknown';
+  }
+}
+
+/** Hold every draft and every tick to the view. Run on EVERY view taken, the first one
+ *  after a return included. */
 export function reconcile(drafts: JobDrafts, view: ReviewView): void {
   for (const doc of DOCS) {
     const draft = drafts.documents[doc];
@@ -161,14 +190,24 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     if (meds.editing) drafts.medicines = { ...meds, rows };
     else delete drafts.medicines;     // a closed editor holds nothing but ticks, and they are cleared
   }
-  for (const unit of Object.keys(drafts.recovery) as UnitKey[]) {
-    const r = drafts.recovery[unit];
-    if (!r || r.recorded) continue;
-    if (outcomeOf(r.before, view, r.sent) === 'recorded') {
-      r.recorded = true;
-      // The view holds it: what was typed is no longer "unsent".
-      if (r.typed !== undefined && drafts.unsent[unit]?.text === r.typed) delete drafts.unsent[unit];
-    }
+  settleAsides(drafts, view);
+}
+
+/**
+ * A DECISION IN FLIGHT IS KEPT WITH THE GENERATION (Codex re-check 2, finding 3). Run when
+ * a mount begins. A record that is still here was sent from a mount that has ended: no
+ * screen will hear its answer. What was typed for it is set aside as typed, with no claim
+ * about whether it was saved, and the unit's editor starts again; a medicines list is
+ * dropped. There is no sentence for the unit: "the connection failed" would not be true.
+ * Each record is handled once, so text set aside later is not replaced by it.
+ */
+export function answersNotHeard(drafts: JobDrafts): void {
+  for (const unit of Object.keys(drafts.inFlight) as UnitKey[]) {
+    const sent = drafts.inFlight[unit];
+    if (!sent || sent.left) continue;
+    sent.left = true;
+    clearUnit(drafts, unit);
+    if (sent.typed !== undefined) drafts.unsent[unit] = { text: sent.typed, saved: 'unknown' };
   }
 }
 
@@ -190,78 +229,6 @@ export function setAsideAll(drafts: JobDrafts): void {
   if (drafts.advice) drafts.unsent[UNIT_5B] = { text: drafts.advice.text, saved: 'no' };
   delete drafts.advice;
   delete drafts.medicines;
-}
-
-// --- is a decision that was sent in a later view? ------------------------------------------------
-
-const sameValues = (entry: Entry, sent: Record<string, unknown>) =>
-  entry.tag === sent.tag && TEXT_FIELDS.every((f) => (entry[f] ?? null) === fieldOf(sent[f]));
-
-/** Does the view hold the list that was sent: its status, every entry's values in order,
- *  and every entry's confirmation? The confirmation is checked wherever the view the list
- *  was built on says what the server would record for it. */
-function sameList(before: ReviewView, after: ReviewView, list: NonNullable<Sent['list']>): boolean {
-  const unit = after.units[UNIT_5A];
-  if (unit.discharge_status !== list.discharge_status || unit.entries.length !== list.entries.length) return false;
-  const priorById = new Map(before.units[UNIT_5A].entries.filter((e) => e.entry_id !== null).map((e) => [e.entry_id, e]));
-  return unit.entries.every((now, i) => {
-    const sent = list.entries[i];
-    if ((now.entry_id ?? null) !== (sent.entry_id ?? null) || !sameValues(now, sent)) return false;
-    if (now.entry_id === null) return now.clinician === 'added';
-    const prior = priorById.get(now.entry_id);
-    if (!prior) return false;
-    const ticked = sent.confirmed === true;
-    if (!sameValues(prior, sent)) {
-      // Changed from what was on screen. From the draft's own values that is "edited"; from
-      // an earlier edit it could have gone back to the draft's, which the view cannot show.
-      return prior.clinician === 'edited' ? true : now.clinician === 'edited';
-    }
-    if (prior.clinician === 'edited') return now.clinician === 'edited';
-    if (prior.clinician === 'confirmed' || prior.marks.length > 0) {
-      // A marked entry sent as it was: recorded only with its tick, and then as confirmed.
-      return ticked && now.clinician === 'confirmed';
-    }
-    return now.clinician === null;
-  });
-}
-
-export type Outcome = 'recorded' | 'unknown';
-
-/**
- * Does `after` show the decision that was sent? (round 1 finding 8; re-check 1 findings 3
- * and 4.)
- *
- *   recorded   the unit shows a NEWER decision, and every part of it is as sent: the
- *              action; the base it was built on; for the medicines list every entry with
- *              its confirmation, and the status; for an edit the text, normalised as the
- *              server does.
- *   unknown    anything else. There is no "not recorded": a read can be answered before
- *              the write it follows has committed, so a view that does not show the
- *              decision shows nothing about it.
- */
-export function outcomeOf(before: ReviewView, after: ReviewView, sent: Sent): Outcome {
-  if (after.review_rev <= before.review_rev) return 'unknown';
-  const was = before.units[sent.unit].state;
-  const now = after.units[sent.unit].state;
-  if (!now || (was && now.seq <= was.seq)) return 'unknown';
-  const unit = after.units[sent.unit];
-  if (sent.action === 'reject') return now.action === 'rejected' && unit.sha256 === sent.base ? 'recorded' : 'unknown';
-  if (now.action === 'rejected') return 'unknown';
-  if (sent.unit === UNIT_5A) {
-    if (sent.action === 'accept') return unit.sha256 === sent.base ? 'recorded' : 'unknown';
-    return sent.list && sameList(before, after, sent.list) ? 'recorded' : 'unknown';
-  }
-  if (sent.unit === UNIT_5B) {
-    if (sent.action === 'accept') return unit.sha256 === sent.base ? 'recorded' : 'unknown';
-    return sent.text !== undefined && after.units[UNIT_5B].advice_text === normalAdvice(sent.text) ? 'recorded' : 'unknown';
-  }
-  const d = after.units[sent.unit];
-  if (d.sha256 !== sent.base || d.final_text === null) return 'unknown';
-  if (sent.action === 'accept') {
-    // An accept releases the generated text as it is (PART C below its banner).
-    return now.action === 'accepted_unchanged' && d.final_text === bodyOf(d) ? 'recorded' : 'unknown';
-  }
-  return sent.text !== undefined && d.final_text === normalDocument(sent.text, d.banner) ? 'recorded' : 'unknown';
 }
 
 // --- what a step change would lose ---------------------------------------------------------------

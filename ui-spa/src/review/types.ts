@@ -128,41 +128,40 @@ export interface AdviceDraft { text: string; base: UnitBase }
  *  all three hashes as they were, re-check 1 finding 8). */
 export interface DocDraft { text: string; base: { doc: string; s5a: string; s5b: string; decision: string } }
 
-/** What was sent, as far as it is needed to recognise it in a later view. */
-export interface Sent {
-  unit: UnitKey;
-  action: 'accept' | 'edit' | 'reject';
-  /** The unit's hash the decision was built on. */
-  base: string;
-  /** A document's or the advice's typed text, for an edit. */
-  text?: string;
-  /** The medicines list, for an edit. */
-  list?: { discharge_status: string; entries: Record<string, unknown>[] };
-}
-
 /**
  * A decision whose answer did not settle it: no answer came back (`lost`), the server
  * failed or sent something nobody can read (`failed`), or the server refused it with a
  * code that wrote nothing (`refused`). It is kept with the generation, so that leaving
- * and coming back cannot lose it, and EVERY later view is compared with it: once a view
- * shows the decision recorded, `recorded` is set and the typed text goes (Codex re-check
- * 1, findings 3 and 4).
+ * and coming back cannot lose it, and it stays until the unit is decided again from this
+ * screen. After `lost` and `failed` the screen says only that it cannot tell: a view does
+ * not carry which request wrote what it shows, or on what base, so no later view is
+ * compared with what was sent (Codex re-check 2, findings 2 and 4; the CSO's ruling 2 of
+ * 6 Dec 2026).
  */
 export interface Recovery {
   kind: 'lost' | 'failed' | 'refused';
   /** For `refused`: the refusal's own sentence. */
   said: string;
-  sent: Sent;
-  /** The view the decision was built on. */
-  before: ReviewView;
+}
+
+/**
+ * A decision that has been SENT and whose answer has not been heard (Codex re-check 2,
+ * finding 3). It is stored with the generation before the POST is awaited, and goes when
+ * the answer is heard in the mount that sent it, or when the unit is decided again. If
+ * the screen is left first, no screen will hear that answer: on return what was typed is
+ * set aside as typed, never as "not saved" (`left` marks that this has been done).
+ */
+export interface InFlight {
+  /** A document's or the advice's typed text, for an edit. */
   typed?: string;
-  recorded: boolean;
+  left?: true;
 }
 
 /** Text the clinician typed that is no longer in an editor: set aside, read-only, never
  *  sent. `saved`: 'no' when it is known not to be recorded (it was never sent, or the
  *  server refused it with a code that wrote nothing); 'unknown' after a lost or failed
- *  answer, where the screen makes no claim about it (round 1 finding 8). */
+ *  answer, and after an answer no screen heard, where the screen makes no claim about it
+ *  (round 1 finding 8; re-check 2 finding 3). */
 export interface Unsent { text: string; saved: 'no' | 'unknown' }
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
@@ -174,8 +173,9 @@ export interface JobDrafts {
   documents: Partial<Record<DocKey, DocDraft>>;
   unsent: Partial<Record<UnitKey, Unsent>>;
   recovery: Partial<Record<UnitKey, Recovery>>;
+  inFlight: Partial<Record<UnitKey, InFlight>>;
 }
 
 export function emptyDrafts(): JobDrafts {
-  return { documents: {}, unsent: {}, recovery: {} };
+  return { documents: {}, unsent: {}, recovery: {}, inFlight: {} };
 }

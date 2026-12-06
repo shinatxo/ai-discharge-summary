@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReview, postReview } from '../api';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { clearUnit, lostEdits, reconcile, setAsideAll } from './drafts';
+import { answersNotHeard, clearUnit, lostEdits, reconcile, setAsideAll, settleAsides } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import { M, ageText, docTitle, fmt, listOfDocs, localDateTime, localTime, reviewMessage } from './text';
@@ -49,9 +49,15 @@ type ResetKind = 'confirmed' | 'rejected';
  *    was made in and its own number. An answer is used only if both are still current:
  *    after a switch to another generation, a StrictMode re-run or a newer request, it
  *    touches no state and no draft. A view never replaces one with a higher `review_rev`.
- *  - AFTER A LOST ANSWER THE SCREEN SAYS WHAT THE REFRESHED VIEW SHOWS (finding 8):
- *    recorded, not recorded, or that it cannot tell. It never says "not saved" beside
- *    saved text.
+ *  - AFTER A LOST OR FAILED ANSWER THE SCREEN MAKES NO CLAIM (finding 8; re-check 1
+ *    findings 3 and 4; re-check 2 findings 2 and 4; the CSO's ruling 2 of 6 Dec 2026). It
+ *    shows what is recorded, says that it cannot tell whether the decision is part of it,
+ *    and keeps what was typed beside it. It never says "recorded": a view does not carry
+ *    which request wrote what it shows. It never says "not saved" unless the server
+ *    refused the decision with a code that wrote nothing.
+ *  - A DECISION IN FLIGHT IS KEPT WITH THE GENERATION (re-check 2, finding 3). It is
+ *    stored before the POST is awaited. If the screen is left before the answer comes,
+ *    what was typed is set aside on return as typed, never as "not saved".
  *  - NOTHING CHANGES BETWEEN A DECISION BEING BUILT AND BEING SENT (finding 4). While the
  *    lost-edits dialog is open every other control is disabled; any change that still
  *    gets through, and any new view, cancels the waiting decision; and it is sent only if
@@ -88,7 +94,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   }, []);
 
   /** Take a view as current, unless it is older than the one on screen (then it is ignored,
-   *  and says so). Every draft, every tick and every unsettled decision is held to it;
+   *  and says so). Every draft and every tick is held to it;
    *  documents that lost their decision are marked for the reset notice, with the kind of
    *  decision they lost; a waiting decision is cancelled. */
   const take = useCallback((next: ReviewView): boolean => {
@@ -132,6 +138,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     if (life.current !== mine || req.current !== number) return 'superseded';
     if (answer.kind === 'ok') {
       if (take(answer.body)) return 'ok';
+      if (viewRef.current) settleAsides(drafts, viewRef.current);     // what was just set aside, against the view kept
       setViewNo((n) => n + 1);          // nothing newer came: the editors still start again
       return 'ignored';
     }
@@ -153,12 +160,15 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
 
   useEffect(() => {
     life.current += 1;
+    // A decision still in flight was sent from a mount that has ended: this mount will not
+    // hear its answer, and says nothing about it but what was typed.
+    answersNotHeard(drafts);
     void read();
     return () => {
       life.current += 1;             // every answer still in flight is now superseded
       sending.current = false;
     };
-  }, [read]);
+  }, [read, drafts]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -185,6 +195,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     setBusy(true);
     setNotice(null);
     delete drafts.recovery[out.unit];     // a new decision on this unit: the old question is closed
+    // Kept WITH THE GENERATION before the POST is awaited, so that leaving now cannot turn
+    // what was typed into "not saved" (re-check 2, finding 3).
+    drafts.inFlight[out.unit] = { typed: out.typed };
     const answer = await postReview(jobId, {
       unit: out.unit,
       action: out.action,
@@ -192,7 +205,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       base_sha256: before.units[out.unit].sha256,
       edit: out.edit,
     });
-    if (!current()) return;          // superseded: no state, no draft, no read
+    if (!current()) return;          // superseded: no state, no draft, no read; the record above stays
+    delete drafts.inFlight[out.unit];     // the answer (or that there is none) was heard in this mount
     const done = () => {
       sending.current = false;
       setBusy(false);
@@ -203,9 +217,6 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       clearUnit(drafts, out.unit);
       delete drafts.unsent[out.unit];
       delete drafts.recovery[out.unit];
-      for (const unit of Object.keys(drafts.recovery) as UnitKey[]) {
-        if (drafts.recovery[unit]?.recorded) delete drafts.recovery[unit];     // said, and now behind us
-      }
       take(answer.body);
       done();
       return;
@@ -223,18 +234,18 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       // write and a read can be answered before the write has committed. So nothing here
       // says "not recorded" or "not saved" unless the server said so.
       const refused = message !== null && message.text !== M.review.fallback.text;
-      const typed = out.sent.text;
+      const typed = out.typed;
       // Kept WITH THE GENERATION before the view is read, so that leaving now cannot lose it.
-      // Every later view is compared with it (drafts.ts, reconcile).
+      // It stays until this unit is decided again from this screen. No later view is compared
+      // with what was sent: the screen shows what is recorded and makes no claim about this.
       clearUnit(drafts, out.unit);
       setAsideAll(drafts);                // every other open editor starts again too
       drafts.recovery[out.unit] = {
         kind: lost ? 'lost' : refused ? 'refused' : 'failed', said: refused ? (message as { text: string }).text : '',
-        sent: out.sent, before, typed, recorded: false,
       };
       if (typed !== undefined) drafts.unsent[out.unit] = { text: typed, saved: refused ? 'no' : 'unknown' };
       else delete drafts.unsent[out.unit];
-      const result = await read();        // ONE read; `take` holds the stored decision to it
+      const result = await read();        // ONE read, to show what is recorded
       if (result === 'superseded') return;
     }
     done();
@@ -283,12 +294,11 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const meds = view.units[UNIT_5A];
   const advice = view.units[UNIT_5B];
   const frozen = busy || pending !== null;
-  /** What a stored, unsettled decision says now. It is read from the store on every draw,
-   *  so it follows each later view: "cannot tell" until a view shows the decision. */
+  /** What a stored, unsettled decision says: the refusal's own sentence, or that the screen
+   *  cannot tell. It is the same on every later view, until the unit is decided again here. */
   const recoverySays = (r: Recovery): string => {
     if (r.kind === 'refused') return r.said;
-    const said = r.kind === 'lost' ? M.review.lost : M.review.failed;
-    return r.recorded ? said.recorded : said.unknown;
+    return r.kind === 'lost' ? M.review.lost.unknown : M.review.failed.unknown;
   };
   const sayFor = (unit: UnitKey): string | null => {
     if (notice && notice.unit === unit) return notice.text;

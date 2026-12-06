@@ -161,13 +161,10 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
 
   const confirm = () => {
     const ctx = { doc, docText: d.text };
-    const sendEdit = (sentText: string) => onDecide({
-      unit: doc, action: 'edit', edit: { text: sentText }, ctx,
-      sent: { unit: doc, action: 'edit', base: d.sha256, text: sentText },
-    });
+    const sendEdit = (sentText: string) => onDecide({ unit: doc, action: 'edit', edit: { text: sentText }, ctx, typed: sentText });
     if (editing) sendEdit(text as string);
     else if (handEdited) sendEdit(d.final_text as string);                 // the edited text on screen, as itself
-    else onDecide({ unit: doc, action: 'accept', ctx, sent: { unit: doc, action: 'accept', base: d.sha256 } });
+    else onDecide({ unit: doc, action: 'accept', ctx });
   };
 
   return (
@@ -232,9 +229,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
             </button>
           </div>
           <button type="button" className="danger" disabled={busy}
-            onClick={() => onDecide({
-              unit: doc, action: 'reject', sent: { unit: doc, action: 'reject', base: d.sha256 },
-            })}>{M.buttons.reject}</button>
+            onClick={() => onDecide({ unit: doc, action: 'reject' })}>{M.buttons.reject}</button>
         </div>
       )}
     </section>

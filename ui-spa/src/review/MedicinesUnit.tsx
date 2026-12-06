@@ -1,7 +1,6 @@
 import { useState } from 'react';
 
-import { normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
-import type { Sent } from './drafts';
+import { newRowKey, normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
 import { M, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
@@ -13,8 +12,9 @@ export interface Outgoing {
   action: 'accept' | 'edit' | 'reject';
   edit?: unknown;
   ctx?: RefusalContext;
-  /** What was sent, so a later view can be compared with it if the answer is lost. */
-  sent: Sent;
+  /** For an edit of a document or of the advice: the text that is sent. If its answer is
+   *  lost, or never heard, this is what is kept on screen, read-only. */
+  typed?: string;
 }
 
 interface Props {
@@ -46,6 +46,11 @@ interface Props {
  * keeps it only if the restored entry is the one that was ticked. Space at the ends of a
  * field is not a change (finding 9): values are compared as the server normalises them,
  * and so is the whole list when deciding between an accept and an edit.
+ *
+ * THE VIEW'S OWN TICK COMES BACK WITH ITS VALUES (Codex re-check 2, finding 8). An entry
+ * the view records as confirmed was confirmed with exactly the view's values. Whenever the
+ * row has those values again (the editor closed, a field typed back, the entry put back)
+ * it is confirmed again; with any other value it is not.
  */
 export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
@@ -54,6 +59,8 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   const [draft, setDraftState] = useState<MedicinesDraft>(() => drafts.medicines ?? pristine());
   const [attested, setAttested] = useState(false);
   const editing = draft.editing;
+  /** The view's own ticks: each entry it records as confirmed, by what it was confirmed with. */
+  const recorded = new Map(rowsFromView(view).filter((r) => r.confirmed).map((r) => [r.key, r.tickedFor]));
 
   const setDraft = (next: MedicinesDraft) => {
     drafts.medicines = next;           // kept for THIS generation only (ruling a5)
@@ -61,15 +68,19 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     setAttested(false);
     onTouch();
   };
-  /** Change one entry. Its tick survives only if the entry is still what was ticked. */
+  /** Change one entry. Its tick survives only if the entry is still what was ticked; and
+   *  the view's own tick is there whenever the entry is as the view records it. */
   const setRow = (key: string, patch: Partial<Row>) =>
     setDraft({
       ...draft,
       rows: draft.rows.map((r) => {
         if (r.key !== key) return r;
         const next = { ...r, ...patch };
-        const kept = next.confirmed && !next.removed && next.tickedFor === snapshotOf(next);
-        return { ...next, confirmed: kept, tickedFor: kept ? next.tickedFor : null };
+        const now = snapshotOf(next);
+        const unticked = patch.confirmed === false;
+        const kept = !next.removed && !unticked
+          && ((next.confirmed && next.tickedFor === now) || recorded.get(key) === now);
+        return { ...next, confirmed: kept, tickedFor: kept ? now : null };
       }),
     });
   const setTick = (row: Row, ticked: boolean) =>
@@ -80,14 +91,15 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
       setDraft({ ...draft, editing: true });
       return;
     }
-    // Closing: the field edits go. A tick stays only where the restored entry is the one
-    // that was ticked: a tick given against a changed dose does not move to the old dose.
+    // Closing: the field edits go. A tick the clinician gave stays only where the restored
+    // entry is the one that was ticked: a tick given against a changed dose does not move to
+    // the old dose. The view's own tick comes back with the view's values (`r.confirmed`).
     const ticked = new Map(draft.rows.filter((r) => r.confirmed && !r.removed).map((r) => [r.key, r.tickedFor]));
     const fresh = pristine();
     setDraft({
       ...fresh,
       rows: fresh.rows.map((r) => {
-        const kept = ticked.get(r.key) === snapshotOf(r);
+        const kept = r.confirmed || ticked.get(r.key) === snapshotOf(r);
         return { ...r, confirmed: kept, tickedFor: kept ? snapshotOf(r) : null };
       }),
     });
@@ -103,13 +115,11 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     if (normalPayload(payload) === normalPayload(base)) {
       onDecide({
         unit: UNIT_5A, action: 'accept', ctx: { drugNames: unit.entries.map((e) => e.drug ?? '') },
-        sent: { unit: UNIT_5A, action: 'accept', base: unit.sha256 },
       });
     } else {
       onDecide({
         unit: UNIT_5A, action: 'edit', edit: payload,
         ctx: { drugNames: payload.entries.map((e) => (typeof e.drug === 'string' ? e.drug : '')) },
-        sent: { unit: UNIT_5A, action: 'edit', base: unit.sha256, list: payload },
       });
     }
   };
@@ -248,7 +258,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                 // Rows are never dropped from a draft (a removed one is kept, marked), so
                 // the row count is a key no other row of this draft has.
                 setDraft({ ...draft, rows: [...draft.rows, {
-                  key: `new-${draft.rows.length}`, entry_id: null, drug: '', tag: 'new', dose: '', route: '', frequency: '',
+                  key: newRowKey(draft.rows.length), entry_id: null, drug: '', tag: 'new', dose: '', route: '', frequency: '',
                   previous_dose: '', previous_frequency: '', confirmed: false, tickedFor: null, removed: false,
                 }] });
               }}>{M.buttons.add_entry}</button>
@@ -261,9 +271,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
             {M.buttons.confirm_medicines}
           </button>
           <button type="button" className="danger" disabled={busy}
-            onClick={() => onDecide({
-              unit: UNIT_5A, action: 'reject', sent: { unit: UNIT_5A, action: 'reject', base: unit.sha256 },
-            })}>{M.buttons.reject}</button>
+            onClick={() => onDecide({ unit: UNIT_5A, action: 'reject' })}>{M.buttons.reject}</button>
         </div>
       )}
     </section>

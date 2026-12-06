@@ -59,12 +59,9 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
 
   const confirm = () => {
     if (text !== null && normalAdvice(text) !== unit.advice_text) {
-      onDecide({
-        unit: UNIT_5B, action: 'edit', edit: { advice: text },
-        sent: { unit: UNIT_5B, action: 'edit', base: unit.sha256, text },
-      });
+      onDecide({ unit: UNIT_5B, action: 'edit', edit: { advice: text }, typed: text });
     } else {
-      onDecide({ unit: UNIT_5B, action: 'accept', sent: { unit: UNIT_5B, action: 'accept', base: unit.sha256 } });
+      onDecide({ unit: UNIT_5B, action: 'accept' });
     }
   };
 
@@ -109,9 +106,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
             {M.buttons.confirm_advice}
           </button>
           <button type="button" className="danger" disabled={busy}
-            onClick={() => onDecide({
-              unit: UNIT_5B, action: 'reject', sent: { unit: UNIT_5B, action: 'reject', base: unit.sha256 },
-            })}>{M.buttons.reject}</button>
+            onClick={() => onDecide({ unit: UNIT_5B, action: 'reject' })}>{M.buttons.reject}</button>
         </div>
       )}
     </section>

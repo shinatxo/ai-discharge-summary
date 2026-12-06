@@ -41,13 +41,11 @@ const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent ?? 
 const ULID_A = '01HZZZAAAAAAAAAAAAAAAAAAA1';
 
 const NOT_SAVED = 'Your unsent text is below. It was not saved.';
-const LOST_RECORDED = 'The connection failed, but your decision was recorded. The screen shows it.';
 const LOST_UNKNOWN = 'The connection failed. The screen shows what is recorded. Check it before you make the change again.';
 const TYPED_UNKNOWN = 'This is what you typed. Check the screen above to see whether it was saved.';
 const VERSION = 'These drafts cannot be shown, because this screen and the server are at different versions. Reload the page and start a new generation, or write the documents by hand.';
 const DISPATCH_FALLBACK = 'The generation could not be started. Press Generate drafts again.';
 const FAILED = {
-  recorded: 'The server did not answer clearly, but your decision was recorded. The screen shows it.',
   unknown: 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.',
 };
 const UNREADABLE = 'The answer could not be read. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
@@ -769,8 +767,12 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
     await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-ONE-AA'));
     await screen.findByRole('tablist');
     await openTab(TITLES.part_b);
-    expect(editor('part_b').value).toContain('FIRST-TEXT');                      // its draft is as it was left
-    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    // Until Codex re-check 2 the draft came back in an open editor. The decision was sent and
+    // its answer was never heard, so the text is now set aside as typed (ruling 3 of 6 Dec 2026).
+    expect(within(panel('part_b')).queryByRole('textbox', { name: TITLES.part_b })).toBeNull();
+    expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toContain('FIRST-TEXT');
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
+    expect(within(panel('part_b')).queryByRole('alert')).toBeNull();
   });
 
   it('B7.8 a read answered after the clinician left and came back changes no draft typed since', async () => {
@@ -944,18 +946,23 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     expect(aside.querySelector('pre')?.textContent).toBe(typed);
   });
 
-  it('C8.2 it was recorded (the view holds the text that was sent): "recorded", and nothing is called unsaved', async () => {
-    await lostDocumentEdit((a) => B_FINAL(a), 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_RECORDED);
+  // C8.2, C8.2b, C8.4 "recorded", C8.6 and C8.6b said "recorded" until Codex re-check 2. The
+  // CSO's ruling 2 of 6 Dec 2026 withdrew that sentence: a view does not carry which request
+  // wrote what it shows. The same sequences now end in "cannot tell", with the typed text kept.
+  it('C8.2 the view holds the text that was sent: still "cannot tell", the typed text is kept, and nothing is called unsaved', async () => {
+    const { typed } = await lostDocumentEdit((a) => B_FINAL(a), 'two_documents_decided');
+    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
     expect(document.body.textContent).not.toContain('It was not saved');
     expect(document.body.textContent).not.toContain('was not recorded');
-    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    expect(document.body.textContent).not.toContain('was recorded');
+    expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
     expect(panel('part_b').textContent).toContain('improving on treatment');
   });
 
-  it('C8.2b the comparison allows for what the server does to the text (space at the end)', async () => {
+  it('C8.2b the same with space at the end of what was typed: still "cannot tell"', async () => {
     await lostDocumentEdit((a) => `${B_FINAL(a).trimEnd()}  \n\n`, 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_RECORDED);
+    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
   });
 
   it('C8.3 something was recorded but not this text: "cannot tell", and the typed text is kept with no claim about it', async () => {
@@ -968,7 +975,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
 
   it.each([
     ['the revision did not move', null, LOST_UNKNOWN, true],
-    ['recorded', 'recorded', LOST_RECORDED, false],
+    ['the same advice recorded', 'recorded', LOST_UNKNOWN, true],
     ['other advice recorded', 'other', LOST_UNKNOWN, true],
   ] as const)('C8.4 an advice edit, %s', async (_name, how, sentence, kept) => {
     const view = viewOf('steps_decided');
@@ -1017,17 +1024,17 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     expect(document.body.textContent).not.toContain('unsent text');
   });
 
-  it('C8.6 an accept that was recorded, and a medicines edit that was recorded: "recorded"', async () => {
+  it('C8.6 an accept, and the view shows it accepted: still "cannot tell"', async () => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     fireEvent.click(tick(own('part_a'), M.screen.attest_document));
     api.onPostReview = () => 'network';
     api.views[view.job_id] = later(view, 'one_document_decided');
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
-    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_RECORDED));
+    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
   });
 
-  it('C8.6b a medicines edit that was recorded: "recorded"', async () => {
+  it('C8.6b a medicines list, and the view shows that list: still "cannot tell"', async () => {
     const view = viewOf('fresh');
     const api = await openReview(view);
     for (const box of within(medicines()).getAllByRole('checkbox', { name: M.medicines.confirm_tick })) fireEvent.click(box);
@@ -1039,7 +1046,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     recorded.documents_open = false;
     api.views[view.job_id] = recorded;
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
-    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_RECORDED));
+    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
   });
 
   it('C8.7 the refreshed view is finalised: the sentence and the typed text are still on screen', async () => {
@@ -1072,7 +1079,9 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     fireEvent.click(button(own('part_b'), M.buttons.confirm_document));
     await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.by_status['409'].stale.text));
     expect(document.body.textContent).not.toContain('It was not saved');
-    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    // Until Codex re-check 2 the typed text was taken off the screen here. It now stays, with the
+    // caption that makes no claim (drafts.ts, settleAsides).
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 });
 
@@ -1135,9 +1144,9 @@ describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lo
   }
   const bFinal = (after: ReviewView) => after.units.part_b.final_text as string;
 
-  it.each(FAILURES)('%s, and the view holds what was sent: recorded', async (_name, reply) => {
-    expect(await failedEdit(reply, bFinal, 'two_documents_decided')).toBe(FAILED.recorded);
-    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+  it.each(FAILURES)('%s, and the view holds what was sent: still cannot tell, the text captioned as typed', async (_name, reply) => {
+    expect(await failedEdit(reply, bFinal, 'two_documents_decided')).toBe(FAILED.unknown);
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
   it.each(FAILURES)('%s, and the revision did not move: cannot tell, the text captioned as typed', async (_name, reply) => {

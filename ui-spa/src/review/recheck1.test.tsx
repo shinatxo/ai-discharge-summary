@@ -45,11 +45,9 @@ const ULID_A = '01HZZZAAAAAAAAAAAAAAAAAAA1';
 const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const TYPED = 'This is what you typed. Check the screen above to see whether it was saved.';
 const LOST = {
-  recorded: 'The connection failed, but your decision was recorded. The screen shows it.',
   unknown: 'The connection failed. The screen shows what is recorded. Check it before you make the change again.',
 };
 const FAILED = {
-  recorded: 'The server did not answer clearly, but your decision was recorded. The screen shows it.',
   unknown: 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.',
 };
 const VERSION = 'These drafts cannot be shown, because this screen and the server are at different versions. Reload the page and start a new generation, or write the documents by hand.';
@@ -275,7 +273,9 @@ describe('T2 (finding 2): every view that is taken clears every tick', () => {
 // Ruling 3 (findings 3 and 4): after a lost or failed answer, never say "not recorded"
 // =============================================================================================
 
-describe('T3 (finding 3): "recorded" is said only when the view shows every part of the decision as sent', () => {
+// T3.1, T3.3, T3.5 and T3.10 said "recorded" until Codex re-check 2. The CSO's ruling 2 of
+// 6 Dec 2026 withdrew that sentence: the same sequences now end in "cannot tell".
+describe('T3 (finding 3): "recorded" is never said, whatever the view shows', () => {
   async function lostRejectOfC(change: (v: ReviewView) => void) {
     const view = viewOf('two_documents_decided');
     const api = await openReview(view);
@@ -290,14 +290,14 @@ describe('T3 (finding 3): "recorded" is said only when the view shows every part
     return alerts();
   }
 
-  it('T3.1 a rejection, and the view shows it rejected on the same base: recorded', async () => {
-    expect(await lostRejectOfC(() => undefined)).toContain(LOST.recorded);
+  it('T3.1 a rejection, and the view shows it rejected on the same base: still cannot tell', async () => {
+    expect(await lostRejectOfC(() => undefined)).toContain(LOST.unknown);
   });
 
   it('T3.2 a rejection, and the view shows a rejection of OTHER content: cannot tell', async () => {
     const said = await lostRejectOfC((v) => { v.units.part_c.sha256 = 'c'.repeat(64); });
     expect(said).toContain(LOST.unknown);
-    expect(said).not.toContain(LOST.recorded);
+    expect(said.join(' ')).not.toContain('was recorded');
   });
 
   async function lostAcceptOfA(change: (v: ReviewView) => void) {
@@ -314,8 +314,8 @@ describe('T3 (finding 3): "recorded" is said only when the view shows every part
     return within(panel('part_a')).getByRole('alert').textContent;
   }
 
-  it('T3.3 an accept, and the view shows the generated text accepted: recorded', async () => {
-    expect(await lostAcceptOfA(() => undefined)).toBe(LOST.recorded);
+  it('T3.3 an accept, and the view shows the generated text accepted: still cannot tell', async () => {
+    expect(await lostAcceptOfA(() => undefined)).toBe(LOST.unknown);
   });
 
   it('T3.4 an accept, and the view shows OTHER text as the final text: cannot tell', async () => {
@@ -340,8 +340,8 @@ describe('T3 (finding 3): "recorded" is said only when the view shows every part
     return within(medicines()).getByRole('alert').textContent;
   }
 
-  it('T3.5 a list with three entries confirmed, and the view shows those three confirmed: recorded', async () => {
-    expect(await lostList([1, 2, 3], () => undefined)).toBe(LOST.recorded);
+  it('T3.5 a list with three entries confirmed, and the view shows those three confirmed: still cannot tell', async () => {
+    expect(await lostList([1, 2, 3], () => undefined)).toBe(LOST.unknown);
   });
 
   it('T3.6 a list with two of three confirmed, and the view shows all three confirmed: cannot tell', async () => {
@@ -410,7 +410,7 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
     expect(panel('part_a').textContent).toContain(M.screen.held);            // the newer view is still the one on screen
   });
 
-  it('T3.10 a later view that holds the decision turns "cannot tell" into "recorded", and the typed text goes', async () => {
+  it('T3.10 a later view that holds the decision: still "cannot tell", and the typed text stays', async () => {
     const one = viewOf('one_document_decided');
     const two = viewOf('fresh');
     const api = startApp();
@@ -436,9 +436,10 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
     await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-ONE-AA'));
     await screen.findByRole('tablist');
     await openTab(TITLES.part_b);
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST.recorded);
-    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST.unknown);
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);
     nothingSaysNotRecorded();
+    expect(document.body.textContent).not.toContain('was recorded');
     expect(panel('part_b').textContent).toContain('improving on treatment');
   });
 
@@ -482,9 +483,9 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
       expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(NOT_SAVED);
     });
 
-  it('T3.13 the four "not recorded" sentences are gone from the messages file', () => {
-    expect(Object.keys(M.review.lost).sort()).toEqual(['recorded', 'unknown']);
-    expect(Object.keys(M.review.failed).sort()).toEqual(['recorded', 'unknown']);
+  it('T3.13 the four "not recorded" sentences are gone from the messages file (and, since re-check 2, the two "recorded" ones)', () => {
+    expect(Object.keys(M.review.lost).sort()).toEqual(['unknown']);
+    expect(Object.keys(M.review.failed).sort()).toEqual(['unknown']);
     expect(JSON.stringify(M)).not.toMatch(/was not recorded/);
   });
 });

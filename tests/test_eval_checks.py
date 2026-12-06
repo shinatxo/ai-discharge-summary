@@ -1121,9 +1121,22 @@ def bench(tmp_path):
     nap.chmod(0o755)
     # EVERY run of the C2 launcher on this bench goes through the one check of the script
     # against its own record (Codex re-check 4, findings 2 and 3), run_c2's and any other.
+    #
+    # AND EVERY ONE STARTS WELL INSIDE A MINUTE (the CSO's follow-on ruling of 6 Dec 2026). The
+    # check fails a run it cannot bracket: one in which a minute begins between the two
+    # stand-in calls on either side of the script's reading of its clock. So no run of the
+    # launcher begins within C2_MARGIN seconds of a minute's end; a run already well inside a
+    # minute does not wait. run_c2 has waited already, BEFORE it made its plan, and says so
+    # (`planned_inside`): the wait here must never fall between a plan and its run, or the
+    # plan would be a minute old when the script read its clock.
     plain = made.run
+    made.planned_inside = False
 
     def run(script, argv, rules, **more):
+        if script == "setup-check-c2.sh":
+            if not made.planned_inside:
+                well_inside_a_minute()
+            made.planned_inside = False
         made.last = plain(script, argv, rules, **more)
         if script == "setup-check-c2.sh":
             c2_keeps_to_its_own_record(made, made.last)
@@ -2283,16 +2296,25 @@ C2 = ["--account", ACCOUNT]
 RUN_SECONDS = 60                                     # far more than a run against the stand-ins takes
 
 
-# How far from the end of a minute a C2 plan is made, in seconds. THE RULE (the CSO's ruling 4
-# on Codex re-check 3): at least ten times the longest time measured, across the C2 tests, from
-# the plan to the script's own reading of the clock, and at least 10 seconds.
+# How far from the end of a minute a run of the C2 launcher starts, in seconds (run_c2's plan,
+# and every run on the bench). THE RULE (the CSO's ruling 4 on Codex re-check 3, and the
+# follow-on ruling of 6 Dec 2026): at least ten times the LONGER of two times measured across the
+# C2 tests, and at least 10 seconds.
 #
-# MEASURED on 6 Dec 2026, on the author's Mac, over every run run_c2 makes in this file (90
-# runs, 87 of which reached the script's reading; the clock was read as each plan was made and
-# again inside the helper's `c2-schedule`, in a scratch copy): the shortest took 0.883 s, the
-# middle one 1.220 s and the LONGEST 1.732 s, with other test runs going on the same machine,
-# which makes these longer and not shorter. Ten times the longest is 17.32 s.
+# 1. From run_c2's plan to the script's own reading of the clock. MEASURED on 6 Dec 2026, on the
+#    author's Mac, over every run run_c2 makes in this file (90 runs, 87 of which reached the
+#    script's reading; the clock was read as each plan was made and again inside the helper's
+#    `c2-schedule`, in a scratch copy): shortest 0.883 s, middle 1.220 s, LONGEST 1.732 s, with
+#    other test runs going on the same machine, which makes these longer and not shorter.
+# 2. The bracket: between the two stand-in calls on either side of the script's reading of its
+#    clock (the read of the live schedule, and the claims listing), which c2_keeps_to_its_own_record
+#    needs in one minute. MEASURED on 6 Dec 2026, on the same Mac, over every run of the launcher
+#    in this file that reached its claims listing (96 runs, run_c2's and the direct ones; the
+#    file run alone, in a scratch copy): shortest 0.360 s, middle 0.384 s, LONGEST 0.709 s.
+#
+# The longer is 1.732 s; ten times it is 17.32 s.
 C2_SLOWEST_MEASURED = 1.732
+C2_WIDEST_BRACKET_MEASURED = 0.709
 C2_MARGIN = 20
 
 
@@ -2357,6 +2379,7 @@ def run_c2(bench, stdin: str, how=None, **change):
     `how` makes the task's time wrong on purpose: "start" (the task's own start) or "naive"
     (no zone)."""
     well_inside_a_minute()
+    bench.planned_inside = True                                       # the bench's own wait is not made again, after the plan
     rules = c2_rules(**change)
     described = next(r for r in rules if r["name"] == "describe")
     if how and described["out"].strip():                              # (a test may have made that read fail)
@@ -2386,7 +2409,7 @@ def test_run_c2_makes_one_run_and_never_another():
 
 
 def test_the_margin_is_ten_times_the_slowest_run_measured_and_at_least_ten_seconds():
-    assert C2_MARGIN >= 10 and C2_MARGIN >= 10 * C2_SLOWEST_MEASURED
+    assert C2_MARGIN >= 10 and C2_MARGIN >= 10 * max(C2_SLOWEST_MEASURED, C2_WIDEST_BRACKET_MEASURED)
     assert inspect.signature(well_inside_a_minute).parameters["seconds"].default == C2_MARGIN
 
 
@@ -2401,6 +2424,7 @@ def test_run_c2_makes_its_plan_only_when_well_inside_a_minute(bench, monkeypatch
     module = sys.modules[__name__]
     real_datetime, real_rules, plans = datetime, c2_rules, []
     well_inside_a_minute(C2_MARGIN + 5)                # the machine's clock begins no minute of its own meanwhile
+    assert bench.planned_inside is False
     last_second = {"now": True}
 
     class LastSecond(real_datetime):
@@ -2422,6 +2446,68 @@ def test_run_c2_makes_its_plan_only_when_well_inside_a_minute(bench, monkeypatch
     done = run_c2(bench, "C2\n")
     assert plans == [False], "a plan was made in the last second of a minute, or more than one plan was made"
     assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+
+
+def a_clock_in_the_last_second(monkeypatch, until: str) -> list:
+    """This file's clock reads the last second of the minute before, until `until`: "the
+    wait" (the stand-in for the pause lets the minute begin at once) or "the plan" (the
+    clock is right until the first plan has been made, and in the last second after it).
+    The machine's clock, which the script reads, is not moved. Returns the list of the
+    moments at which the wait paused."""
+    module = sys.modules[__name__]
+    real_datetime, real_rules, paused = datetime, c2_rules, []
+    last_second = {"now": until == "the wait"}
+
+    class LastSecond(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            real = real_datetime.now(tz)
+            return real.replace(second=0, microsecond=0) - timedelta(seconds=1) if last_second["now"] else real
+
+    def the_minute_begins(_seconds):
+        paused.append(time.time())
+        last_second["now"] = False
+
+    def rules(**change):
+        made = real_rules(**change)
+        if until == "the plan":
+            last_second["now"] = True
+        return made
+
+    monkeypatch.setattr(module, "datetime", LastSecond)
+    monkeypatch.setattr(module, "a_pause", the_minute_begins)
+    monkeypatch.setattr(module, "c2_rules", rules)
+    return paused
+
+
+def test_a_direct_run_of_the_c2_script_starts_well_inside_a_minute(bench, monkeypatch):
+    """The follow-on ruling of 6 Dec 2026. Not only run_c2: any run of the C2 launcher on
+    this bench waits until the clock is well inside a minute before it starts, so that no
+    minute can begin between the two stand-in calls the check brackets the script's
+    reading with. Here this file's clock is in the last second of a minute when the
+    script is run directly: the wait is made, and made BEFORE the script's first call. A
+    second run, with the clock well inside a minute, does not wait."""
+    well_inside_a_minute(C2_MARGIN + 5)
+    plan = c2_rules()
+    paused = a_clock_in_the_last_second(monkeypatch, "the wait")
+    done = bench.run("setup-check-c2.sh", C2, plan, stdin="C2\n")
+    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+    assert len(paused) == 1 and paused[0] <= bench.calls[0]["at"], "the run did not wait, or the script was started first"
+    done = bench.run("setup-check-c2.sh", C2, plan, stdin="no\n")
+    assert done.returncode == 1 and len(paused) == 1, "a run already well inside a minute waited"
+
+
+def test_the_benchs_wait_never_falls_between_run_c2s_plan_and_its_run(bench, monkeypatch):
+    """run_c2 waits BEFORE its plan. If the bench waited again after the plan, the plan
+    would be a minute old when the script read its clock. Here this file's clock moves
+    into the last second of a minute just after the plan is made: the bench does not wait
+    (run_c2 has said its plan was made well inside a minute), and the run passes."""
+    well_inside_a_minute(C2_MARGIN + 5)
+    paused = a_clock_in_the_last_second(monkeypatch, "the plan")
+    done = run_c2(bench, "C2\n")
+    assert paused == [], "the bench waited between run_c2's plan and its run"
+    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+    assert bench.planned_inside is False                              # said once, for one run
 
 
 # THE CONTROLS: faults that must FAIL their run. Each is in the first run only, so a helper that

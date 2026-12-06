@@ -16,7 +16,12 @@
     "recorded_actions": ["accepted_unchanged", "edited", "rejected"],
     "clinician_states": ["confirmed", "edited", "added"],
     "job_id_pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-    "line_id_pattern": "^L\\d{3}$"
+    "line_id_pattern": "^L\\d{3}$",
+    "step_block_headings": {
+      "reconcile_medications": "MEDICATIONS:",
+      "select_safety_net": "SAFETY NET:"
+    },
+    "pinned_label_line": "Standard seek-help line in the patient version (fixed wording, not from the notes):"
   },
   "documents": {
     "part_a": { "title": "Discharge summary", "name": "the discharge summary", "file": "discharge-summary.txt" },
@@ -286,11 +291,9 @@
     "_about": "Keyed on HTTP status, then code (ruling a4): the same code means different things at 409 and 422. after: closed = no review screen; refresh = read the view again and show what is recorded, never send again; stay = the editor keeps what was typed.",
     "fallback": { "text": "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation.", "after": "refresh" },
     "lost": {
-      "recorded": "The connection failed, but your decision was recorded. The screen shows it.",
       "unknown": "The connection failed. The screen shows what is recorded. Check it before you make the change again."
     },
     "failed": {
-      "recorded": "The server did not answer clearly, but your decision was recorded. The screen shows it.",
       "unknown": "The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again."
     },
     "marks_unresolved_one": "1 entry is still marked: {names}. Confirm, change or remove it.",

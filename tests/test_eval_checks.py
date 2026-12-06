@@ -2368,6 +2368,20 @@ def test_run_c2_returns_a_run_whose_instant_is_a_minute_after_its_plans_when_no_
     assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
 
 
+def test_run_c2_returns_a_run_whose_instant_is_a_minute_before_its_plans(bench, monkeypatch):
+    """The third control, and the one for the OTHER line the instant is read from: the
+    first schedule one minute EARLY, with a minute begun during the run. The plan's task
+    is made after the script's instant, so the script finds it, prints "the schedule's
+    instant is" and fails the time it was given. A straddled minute puts the script's
+    instant AFTER the plan's, never before: the run is the result. The helper at e152bb1
+    made it again."""
+    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=1), plan=timedelta(minutes=-1))
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "a run whose instant was a minute before its plan's was made again"
+    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
+    assert "check c2: the schedule's instant is" in done.stdout
+
+
 def test_run_c2_returns_a_two_minute_stop_when_its_own_clock_shows_no_pause(bench, monkeypatch):
     """The other run run_c2 makes again (PR #13: a Mac that slept between the typed word
     and the create) is held to the same rule: only when run_c2's own readings explain it.

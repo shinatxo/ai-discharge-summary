@@ -155,6 +155,7 @@ describe('U1 (finding 1): each step block is the block review_render renders for
       l.splice(b[UNIT_5B].start_line + 1, 1);
       b[UNIT_5B].end_line -= 1;
     }],
+    ['U1.6 the draft with no advice: the line under the heading is not the pinned line', 'part_c_blocked', (v) => { v.units[UNIT_5B].pinned_line = 'Call the ward.'; }],
     ['U1.7 edited advice: advice_text is not the block\'s lines', 'after_step_edit', (v) => { v.units[UNIT_5B].advice_text = 'Other advice.'; }],
     ['U1.7 edited advice: one line of the block is changed', 'after_step_edit', (_v, l, b) => { l[b[UNIT_5B].start_line + 1] += '!'; }],
     ['U1.7 edited advice: a line added to the block', 'after_step_edit', (_v, l, b) => {

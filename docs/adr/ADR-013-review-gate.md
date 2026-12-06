@@ -606,11 +606,12 @@ classes; each is a rule the SPA now keeps.
   id that is not well formed, and a model version or error code that is not a plain token, are
   not shown. A test holds each of these sets and patterns to the server's own.
 - After a decision whose answer was lost, or that the server failed (a 5xx, or an answer nobody
-  can read: the server can fail after the write), the refreshed view is compared with what was
-  sent. Each case has its own two sentences ("The connection failed…", "The server did not
-  answer clearly…"): the view shows the decision **recorded**, or the screen **cannot tell**.
-  There is no "not recorded" (corrected by Codex re-check 1, below: this ADR first read an
-  unchanged revision as "not recorded"). "It was not saved" is said only where the server
+  can read: the server can fail after the write), the screen shows what is recorded and says
+  that it **cannot tell** whether the decision is part of it. Each case has its own sentence
+  ("The connection failed…", "The server did not answer clearly…"). There is no "not recorded"
+  (corrected by Codex re-check 1, below: this ADR first read an unchanged revision as "not
+  recorded") and no "recorded" (withdrawn after Codex re-check 2, below: this ADR first compared
+  the refreshed view with what was sent). "It was not saved" is said only where the server
   refused with a code that wrote nothing, or the text was never sent; otherwise typed text is
   captioned as what was typed, with a pointer to the screen. What a lost or refused decision
   left behind stays on screen if the refresh shows the review finalised.
@@ -644,13 +645,11 @@ as eight rules (and the CI failure as its own). Each is a rule the SPA now keeps
    itself record.
 3. **After a lost or failed answer the screen never says "not recorded".** A read can be
    answered before the write it follows has committed, so a view that does not show a decision
-   shows nothing about it. "Recorded" is said only when the unit shows a newer decision and
-   every part of it is as sent: the action; the base it was built on; for the medicines list
-   every entry with its confirmation, and the status; for an edit the text, normalised as the
-   server does. Anything else is "cannot tell". A read that was ignored (an older revision) or
-   superseded settles nothing. The decision that was sent is kept with the generation BEFORE the
-   view is read, so leaving cannot lose it, and every later view of that generation is compared
-   with it: once one shows it recorded, the sentence says so and the typed text goes.
+   shows nothing about it. A read that was ignored (an older revision) or superseded settles
+   nothing. That a decision was lost is kept with the generation BEFORE the view is read, so
+   leaving cannot lose it. (This rule also said when the screen may say "recorded": only when
+   every part of the decision is in a later view as sent. Re-check 2 found that a view cannot
+   show that, and the claim is withdrawn: see ruling 2 below.)
 4. **Only the two step blocks exist.** PART A's `blocks` must have exactly the two step keys,
    each range two integers with `0 <= start_line < end_line <=` the number of lines in the text,
    and the two ranges must not overlap; otherwise the view is at another version. The units are
@@ -670,6 +669,74 @@ as eight rules (and the CI failure as its own). Each is a rule the SPA now keeps
    what is recorded (an accept or an edit, and whether the lost-edits warning is needed) is
    decided on fields cleaned as the review function cleans them, so space typed at the ends of a
    field is not a change. The fixtures carry the server's own cleaning of nineteen inputs.
+
+### After Codex re-check 2 on PR #22 (6 Dec 2026)
+
+Codex's second re-check at `e152bb1` found seven P1 and two P2, on holds (c), (e) and (g). The
+author ruled them (rulings 1 to 9 of 6 Dec 2026). One is a change of design.
+
+**The change of design: the screen never says that a decision whose answer was lost "was
+recorded".** Every round had found a fault in that claim. Proving it needs two facts a view does
+not carry: which request wrote the state on screen, and on what base. So after a lost answer, a
+failed answer or an answer nobody can read:
+
+- the unit gets the "cannot tell" sentence for its path, and the screen shows what is recorded;
+- what was typed stays beside it, captioned "This is what you typed. Check the screen above to
+  see whether it was saved.";
+- both stay until the unit is decided again from this screen;
+- no later view is compared with what was sent. The two "recorded" sentences are withdrawn.
+
+Unchanged: a 201 is the server saying it recorded the decision. "It was not saved." is said only
+after an answered refusal that wrote nothing, or for text that was never sent. It is never said
+beside the same text recorded (another tab, or an earlier click, saved it): the caption then
+makes no claim. That rule only ever takes a claim away.
+
+The other rules the SPA now keeps:
+
+1. **A step control shows its own step.** Two well-formed ranges can be the wrong way round, and
+   the advice would then be confirmed over the medicine lines. A view is read only if 5a's range
+   starts on the medications heading and 5b's on the safety-net heading, each exactly as
+   `review_render` renders it, and:
+   - 5a's range holds at least one more line. The rest is the medicines box, which the pipeline
+     prints from stored entries the view does not carry whole, so it is not checked;
+   - with advice the clinician edited, 5b's range is exactly the lines of `advice_text`, a blank
+     line, the pinned label line and the pinned line (or the pinned line alone, with no advice):
+     `review_render` builds that block from those and nothing else;
+   - with the draft's own advice, 5b's range is the pinned line alone, or ends with a blank line,
+     the pinned label line and the pinned line. The lines before are the draft's quotes with
+     their citations, which the view does not carry.
+
+   A view is never refused for what the clinician typed. The three server strings are in
+   `messages.json`, and pytest holds them, and the rule on every route, to `review_render`.
+2. (The change of design, above.)
+3. **A decision in flight is kept with the generation.** Before the POST is awaited, the SPA
+   stores that a decision on that unit is in flight, with what was typed for it. If the screen is
+   left before the answer comes, no screen will hear that answer. On return the typed text is
+   set aside, captioned as typed, never "It was not saved."; a medicines list is dropped. That
+   path has no sentence on the unit: "the connection failed" would not be true. The record goes
+   when the answer is heard in the mount that sent it, or when the unit is decided again.
+4. **One normalisation for what is sent.** A medicines field is sent as `null` exactly when the
+   server's own rule would empty it. JavaScript's `trim()` decides nothing that is sent or
+   compared with the server: it removes U+FEFF, which the server keeps, and a tick given against
+   that value was sent with another.
+5. **One entry, one row.** A view whose medicines entries repeat a non-null `entry_id` is not
+   read: the review function refuses such a list, so the view is not the server's, and one tick
+   on it would change two rows. No id can read as another row's key.
+6. **The view's own tick comes back with its values.** An entry the view records as confirmed
+   was confirmed with exactly the view's values. When the row has those values again (the editor
+   closed, a field typed back, the entry put back) it is confirmed again; with any other value
+   it is not. A tick the clinician gave in this session is still bound to what it was given
+   against (re-check 1, rule 1).
+
+Two readings were recorded with no change of code:
+
+- **An older view after a return.** The review function reads the record with a consistent
+  read, so a read made after a revision was seen cannot return an older one. The rule within a
+  mount (a view never replaces one with a higher revision) stays.
+- **A dispatch code at another status.** The dispatcher sends `dispatch_failed` only with 500
+  and `worker_invoke_failed` only with 503. Either code at any other status is an answer the
+  SPA cannot read, and gets the sentence that says only what is known. A test holds the two
+  pairs to the dispatcher's code.
 
 ## Considered and rejected
 

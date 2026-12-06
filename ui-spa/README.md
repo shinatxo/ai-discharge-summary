@@ -66,11 +66,19 @@ In short:
   used only if they carry the job id that was asked for (and a decision's answer only if its
   revision is beyond the one sent), and an answer that arrives after its request was superseded
   changes nothing. No request follows a redirect.
-- **After a lost or failed answer the screen says "recorded" or "cannot tell", never "not
-  recorded".** The decision that was sent is kept with the generation, and every later view is
-  compared with it.
+- **After a lost or failed answer the screen says "cannot tell".** It never says "recorded" and
+  never "not recorded": a view does not carry which request wrote what it shows. It shows what
+  is recorded, with what was typed beside it, until the unit is decided again from this screen.
+- **A decision in flight is kept with the generation.** If the screen is left before the answer
+  comes, what was typed is set aside on return as typed, never as "not saved".
+- **A step control shows its own step.** A view is read only if each of PART A's two block
+  ranges holds the block the server renders for that unit: its heading, and for the advice the
+  pinned line under its label. A view that repeats a medicine's id is not read either.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
-  changes: it was given against the values on screen.
+  changes: it was given against the values on screen. A tick the view itself records comes back
+  whenever the entry has the view's values again.
+- **One normalisation.** Whatever is sent or compared with the server is cleaned as the server
+  cleans it (Python's `strip()`), never with JavaScript's `trim()`.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.
 - **Nothing is sent twice.** After a refusal that a refresh could explain, the app reads the
   view once and shows what is recorded; what was typed is kept beside it, read-only. If a read

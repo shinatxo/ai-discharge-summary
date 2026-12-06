@@ -33,6 +33,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from botocore.exceptions import ClientError
@@ -1118,7 +1119,85 @@ def bench(tmp_path):
     nap = made.bin / "sleep"
     nap.write_text("#!/bin/sh\nexit 0\n")
     nap.chmod(0o755)
+    # EVERY run of the C2 launcher on this bench goes through the one check of the script
+    # against its own record (Codex re-check 4, findings 2 and 3), run_c2's and any other.
+    plain = made.run
+
+    def run(script, argv, rules, **more):
+        made.last = plain(script, argv, rules, **more)
+        if script == "setup-check-c2.sh":
+            c2_keeps_to_its_own_record(made, made.last)
+        return made.last
+
+    made.run = run
     return made
+
+
+# (That line follows the prompt, which ends with no newline: it does not start its line.)
+C2_ONCE_AT = re.compile(r"check c2: the one-off schedule (\S+) runs the live check schedule's own target, once, at (.+)$", re.M)
+C2_INSTANT_IS = re.compile(r"^check c2: the schedule's instant is +(.+)$", re.M)
+C2_NAMED = re.compile(r"discharge-eval-ws7-setup-c2-([0-9]{8}T[0-9]{6}Z)-[0-9a-f]{16}")
+
+
+def c2_keeps_to_its_own_record(bench, done) -> None:
+    """THE SCRIPT AGAINST ITS OWN RECORD (the CSO's ruling 2 on Codex re-check 4). A test's
+    plan is the test's own guess at the instant, and a guess can be wrong the same way the
+    script is: a pause across a minute made a script that asked for two minutes agree with
+    a plan made a minute earlier. So a run is held to what the SCRIPT printed, asked
+    Scheduler for, and when, and to nothing the test made. A run that never printed
+    "..., once, at <instant>" made no instant and no schedule: there is nothing to check.
+
+    1. THE INSTANT FOLLOWS THE SCRIPT'S OWN RULE (finding 2): the first whole minute MORE
+       than three minutes after the script read its clock, so that minute plus four,
+       exactly. The minute it read its clock in is bracketed by the bench's own record of
+       the two stand-in calls on either side of it: the last one before the instant is
+       made (the read of the live schedule) and the first one after (the claims listing).
+       If the two are not in one minute the run CANNOT BE CHECKED and fails: a false
+       failure, never a false pass. The time stamp in the schedule's name, which the
+       script takes just before it reads the clock, is held to the same bracket, wherever
+       the bench's `date` is the machine's (one older test fixes `date` to a single second
+       on purpose, so the stamp cannot be the bound itself).
+    2. EVERY INSTANT THE SCRIPT PRINTS IS THE ONE IT ASKED FOR (finding 3): "..., once, at
+       <instant>", "the schedule's instant is <instant>", and the at() expression of the
+       create-schedule request the stand-in captured, under the same name."""
+    said = C2_ONCE_AT.findall(done.stdout)
+    also = C2_INSTANT_IS.findall(done.stdout)
+    creates = bench.did("aws", "scheduler", "create-schedule")
+    assert len(said) <= 1 and len(also) <= 1 and len(creates) <= 1, (said, also, len(creates))
+    if not said:
+        assert not also and not creates, "the script printed an instant, or made a schedule, before it said what it would make"
+        return
+    name, instant = said[0]
+    named = C2_NAMED.fullmatch(name)
+    assert named, f"the schedule's name is not the script's own: {name}"
+    claims = [i for i, call in enumerate(bench.calls) if call.get("rule") == "claim"]
+    assert claims and claims[0] > 0, "the script printed its instant without having listed the claims"
+    below = datetime.fromtimestamp(bench.calls[claims[0] - 1]["at"], timezone.utc)
+    above = datetime.fromtimestamp(bench.calls[claims[0]]["at"], timezone.utc)
+    minute = below.replace(second=0, microsecond=0)
+    assert minute == above.replace(second=0, microsecond=0), (
+        f"this run cannot be checked: the stand-in calls on either side of the script's reading of its clock were at "
+        f"{below:%H:%M:%S} and {above:%H:%M:%S}, in different minutes, so the minute it read its clock in is not known. "
+        f"Run the test again.")
+    if not (bench.bin / "date").exists():                             # the script's `date` is the machine's
+        stamp = datetime.strptime(named.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        assert below.replace(microsecond=0) <= stamp <= above, (
+            f"the time stamp in the schedule's name ({stamp:%H:%M:%S}) is not from the moment the instant was made "
+            f"(between {below:%H:%M:%S} and {above:%H:%M:%S})")
+    rule = (minute + timedelta(minutes=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert instant == rule, (
+        f"the script's instant {instant} is not four minutes after the minute it read its clock in "
+        f"({minute:%H:%M}): its own rule gives {rule}")
+    for line in also:
+        assert line == instant, f'the instant the script printed as "the schedule\'s instant is" ({line}) is not the instant it asked for ({instant})'
+    for call in creates:
+        asked = call["input"]
+        local = datetime.strptime(asked["ScheduleExpression"], "at(%Y-%m-%dT%H:%M:%S)").replace(
+            tzinfo=ZoneInfo(asked["ScheduleExpressionTimezone"]))
+        assert asked["Name"] == name, (asked["Name"], name)
+        assert local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") == instant, (
+            f"the instant the script printed ({instant}) is not the instant it asked for ({asked['ScheduleExpression']} "
+            f"{asked['ScheduleExpressionTimezone']})")
 
 
 def refusing(bench, subcommand: str, status: int = 3) -> None:
@@ -2399,10 +2478,10 @@ def test_a_schedule_a_minute_late_fails_its_run_when_a_minute_begins_during_the_
 # ---- Codex re-check 4 (the CSO's ruling 2): every run of the C2 script is checked against the
 # ---- script's OWN record: what it printed, what it asked Scheduler for, and when.
 
-def a_script_changed(bench, old: str, new: str) -> None:
-    """Change the bench's own copy of the C2 launcher (never the repository's): a fault, made
-    on purpose, in the script under test."""
-    path = bench.repo / "infra" / "eval" / "setup-check-c2.sh"
+def a_script_changed(bench, old: str, new: str, file: str = "setup-check-c2.sh") -> None:
+    """Change the bench's own copy of the C2 launcher, or of its helper (never the
+    repository's): a fault, made on purpose, in the script under test."""
+    path = bench.repo / "infra" / "eval" / file
     text = path.read_text()
     assert text.count(old) == 1, old
     path.write_text(text.replace(old, new))
@@ -2437,6 +2516,19 @@ def test_a_script_that_asks_for_two_minutes_fails_the_check_though_a_pause_hides
     assert bench.last.returncode == 0 and "PASS: check c2" in bench.last.stdout, "the script was meant to pass here: that is the fault"
 
 
+def test_a_script_that_asks_scheduler_for_another_instant_than_it_prints_fails_the_check(bench):
+    """The third member of finding 3's class: what the script PRINTS is right and what it
+    ASKS FOR is a minute later (the fault is in the bench's copy of the helper that writes
+    the request). The stand-in task comes at the printed instant, so the script passes.
+    The request the stand-in captured is held to the printed instant."""
+    a_script_changed(bench, '"ScheduleExpression": "at(" + local.strftime("%Y-%m-%dT%H:%M:%S") + ")"',
+                     '"ScheduleExpression": "at(" + (local + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S") + ")"',
+                     file="checks/launch.py")
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        run_c2(bench, "C2\n")
+    assert bench.last.returncode == 0 and "PASS: check c2" in bench.last.stdout, "the script was meant to pass here: that is the fault"
+
+
 def test_a_direct_run_of_the_c2_script_is_checked_too(bench):
     """Not only run_c2: every run of the C2 script on this bench goes through the one check."""
     a_script_changed(bench, "MINUTES=3\n", "MINUTES=2\n")
@@ -2446,14 +2538,27 @@ def test_a_direct_run_of_the_c2_script_is_checked_too(bench):
 
 
 def test_a_run_whose_minute_cannot_be_bracketed_fails_and_says_so(bench):
-    """The minute the script read its clock in lies between the time stamp in the schedule's
-    name (taken just before) and the claims listing (the first stand-in call after). If
-    those two are in different minutes the run cannot be checked, and it FAILS: a false
-    failure, never a false pass. Here the stamp is made a minute old by a stand-in `date`."""
-    python = shutil.which("python3", path="/usr/bin:/bin") or sys.executable
-    a_tool(bench, "date", f'exec {python} -c "import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(minutes=1)).strftime(\'%Y%m%dT%H%M%SZ\'))"\n')
+    """The minute the script read its clock in lies between two stand-in calls the bench
+    timed: the read of the live schedule (before) and the claims listing (after). If those
+    are in different minutes the run cannot be checked, and it FAILS: a false failure,
+    never a false pass. A real run is checked first; then the same run's record with the
+    claims listing moved a minute on; then with the name's time stamp from another moment."""
+    done = run_c2(bench, "C2\n")
+    assert done.returncode == 0
+    c2_keeps_to_its_own_record(bench, done)                           # the control: as it ran, it is checked and holds
+    at = next(i for i, call in enumerate(bench.calls) if call.get("rule") == "claim")
+    whole = [dict(call) for call in bench.calls]
+    bench.calls[at]["at"] += 60
     with pytest.raises(AssertionError, match="cannot be checked"):
-        run_c2(bench, "C2\n")
+        c2_keeps_to_its_own_record(bench, done)
+    bench.calls = whole
+    stamp = C2_NAMED.search(done.stdout).group(1)
+    other = (datetime.strptime(stamp, "%Y%m%dT%H%M%SZ") - timedelta(seconds=5)).strftime("%Y%m%dT%H%M%SZ")
+    retold = subprocess.CompletedProcess(done.args, 0, done.stdout.replace(stamp, other), done.stderr)
+    for call in bench.did("aws", "scheduler", "create-schedule"):
+        call["input"]["Name"] = call["input"]["Name"].replace(stamp, other)
+    with pytest.raises(AssertionError, match="is not from the moment the instant was made"):
+        c2_keeps_to_its_own_record(bench, retold)
 
 
 def test_the_bench_records_when_each_stand_in_is_called(bench):

@@ -228,10 +228,12 @@ describe('Z1 (finding 1): text this screen sent, whose answer it did not hear, i
     drafts.unsent.part_b = { text: 'A correction.   \n\n', saved: 'no' };
     drafts.unsent[UNIT_5B] = { text: '  Rest.  ', saved: 'no' };
     drafts.unsent.part_a = { text: 'Other text.', saved: 'no' };
+    drafts.unsent.part_c = { text: 'A correction.', saved: 'no' };           // another unit's unheard text is not this unit's
     drafts.unheard = { part_b: ['A correction.\n'], [UNIT_5B]: ['Rest.'], part_a: ['Not this text.\n'] };
     settleAsides(drafts, view);
     expect(drafts.unsent.part_b?.saved).toBe('unknown');
     expect(drafts.unsent[UNIT_5B]?.saved).toBe('unknown');
     expect(drafts.unsent.part_a?.saved).toBe('no');
+    expect(drafts.unsent.part_c?.saved).toBe('no');
   });
 });

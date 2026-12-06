@@ -143,6 +143,16 @@ describe('W2 (finding 2): a recorded tick the clinician took off does not come b
     expect(entryTick(RAMIPRIL).checked).toBe(false);
   });
 
+  it('W2.5 untick, Discard changes, then the editor opened again and a space added to its dose: still off', async () => {
+    await open();
+    openMedicines();
+    untick();
+    fireEvent.click(button(medicines(), 'Discard changes'));
+    openMedicines();
+    fireEvent.change(field(RAMIPRIL, 'Dose'), { target: { value: '2.5mg ' } });
+    expect(entryTick(RAMIPRIL).checked).toBe(false);
+  });
+
   it('W2.6 the clinician ticks it again: on, and the view\'s tick comes back with its values as before', async () => {
     await open();
     openMedicines();
@@ -164,6 +174,20 @@ describe('W2 (finding 2): a recorded tick the clinician took off does not come b
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
     await waitFor(() => expect(advice().textContent).toContain(M.screen.step_confirmed));
+    expect(entryTick(RAMIPRIL).checked).toBe(true);
+  });
+
+  it('W2.7 the same with the editor open: after the new view the untick is no longer held against the row', async () => {
+    const { api, view } = await open();
+    openMedicines();
+    untick();
+    api.onPostReview = () => ({ status: 201, body: bumped(view, (v) => { v.units[UNIT_5B].state = { action: 'accepted_unchanged', seq: 1 }; }) });
+    fireEvent.click(tick(advice(), M.screen.attest_advice));
+    fireEvent.click(button(advice(), M.buttons.confirm_advice));
+    await waitFor(() => expect(advice().textContent).toContain(M.screen.step_confirmed));
+    expect(entryTick(RAMIPRIL).checked).toBe(true);
+    fireEvent.change(field(RAMIPRIL, 'Dose'), { target: { value: '5mg' } });
+    fireEvent.change(field(RAMIPRIL, 'Dose'), { target: { value: '2.5mg' } });
     expect(entryTick(RAMIPRIL).checked).toBe(true);
   });
 });
@@ -291,6 +315,27 @@ describe('W3 (findings 3 and 5): only typed changes are set aside, and never as 
     await waitFor(() => expect(aside(advice())).toEqual({ caption: TYPED, text: 'Rest, and drink plenty.' }));
     fireEvent.click(button(advice(), 'Edit advice'));
     await rejectA(api, 'network');
+    expect(aside(advice())).toEqual({ caption: TYPED, text: 'Rest, and drink plenty.' });
+  });
+
+  it('W3.7 and a view that moves the untouched advice editor\'s base leaves the advice\'s set-aside text as it was', async () => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    fireEvent.click(button(advice(), 'Edit advice'));
+    fireEvent.change(adviceBox(), { target: { value: 'Rest, and drink plenty.' } });
+    fireEvent.click(tick(advice(), M.screen.attest_advice));
+    api.onPostReview = () => 'network';
+    fireEvent.click(button(advice(), M.buttons.confirm_advice));
+    await waitFor(() => expect(aside(advice())).toEqual({ caption: TYPED, text: 'Rest, and drink plenty.' }));
+    fireEvent.click(button(advice(), 'Edit advice'));
+    const moved = bumped(view, (v) => {
+      v.units.part_a.state = { action: 'rejected', seq: 1 };
+      v.units[UNIT_5B].state = { action: 'accepted_unchanged', seq: 2 };
+    });
+    api.onPostReview = () => ({ status: 201, body: moved });
+    fireEvent.click(button(own('part_a'), M.buttons.reject));
+    await waitFor(() => expect(panel('part_a').textContent).toContain(M.screen.rejected));
+    expect(within(advice()).queryByLabelText('Advice for this patient')).toBeNull();          // the editor did start again
     expect(aside(advice())).toEqual({ caption: TYPED, text: 'Rest, and drink plenty.' });
   });
 

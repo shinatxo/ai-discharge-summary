@@ -2207,7 +2207,14 @@ RUN_SECONDS = 60                                     # far more than a run again
 # How far from the end of a minute a C2 plan is made, in seconds. THE RULE (the CSO's ruling 4
 # on Codex re-check 3): at least ten times the longest time measured, across the C2 tests, from
 # the plan to the script's own reading of the clock, and at least 10 seconds.
-C2_MARGIN = 15
+#
+# MEASURED on 6 Dec 2026, on the author's Mac, over every run run_c2 makes in this file (90
+# runs, 87 of which reached the script's reading; the clock was read as each plan was made and
+# again inside the helper's `c2-schedule`, in a scratch copy): the shortest took 0.883 s, the
+# middle one 1.220 s and the LONGEST 1.732 s, with other test runs going on the same machine,
+# which makes these longer and not shorter. Ten times the longest is 17.32 s.
+C2_SLOWEST_MEASURED = 1.732
+C2_MARGIN = 20
 
 
 def a_pause(seconds: float) -> None:
@@ -2250,201 +2257,39 @@ def a_plan_made(monkeypatch, behind: timedelta) -> list:
     return plans
 
 
-def a_moved_clock(monkeypatch, *, reading: timedelta, plan: timedelta, held: bool = False) -> list:
-    """Move THIS FILE's clock for the first run that run_c2 makes, and return the list of
-    plans made (one for each run). The script's clock is never moved: it reads the machine's.
-
-      reading  how far behind run_c2's reading BEFORE the first plan is
-      plan     how far behind the first plan's own reading is. The script's instant is then
-               this much AFTER the first plan's, which is all that run_c2, and the script's
-               poll for its task, can see of a schedule made this much late
-      held     every reading run_c2 takes shows one moment: no minute begins during a run
-               and no time passes, whatever the machine's clock does meanwhile
-
-    Once the first plan is made the clock is right again, as it is when a minute has just
-    begun. Every later plan is made as usual."""
-    module = sys.modules[__name__]
-    real_rules, real_datetime, plans = c2_rules, datetime, []
-    start = real_datetime.now(timezone.utc)
-    clock = {"behind": reading, "planning": False}
-
-    class Moved(real_datetime):
-        @classmethod
-        def now(cls, tz=None):
-            if held and not clock["planning"]:
-                return start
-            return real_datetime.now(tz) - clock["behind"]
-
-    def rules(**change):
-        plans.append(1)
-        clock["planning"] = True
-        if len(plans) == 1:
-            clock["behind"] = plan
-        try:
-            return real_rules(**change)
-        finally:
-            clock["behind"], clock["planning"] = timedelta(0), False
-
-    monkeypatch.setattr(module, "datetime", Moved)
-    monkeypatch.setattr(module, "c2_rules", rules)
-    return plans
-
-
 def run_c2(bench, stdin: str, how=None, **change):
-    """Run the C2 script against a fresh plan. THE STAND-IN'S TASK CARRIES "now, to the
-    minute, plus four", and so does the script, each from its own reading of the clock:
-    if a minute begins between the two readings they differ by one minute, and that says
-    nothing about the script. `how` makes the task's time wrong on purpose: "start" (the
-    task's own start) or "naive" (no zone).
+    """Run the C2 script ONCE against a fresh plan, and return that run whatever it did.
 
-    A RUN IS MADE AGAIN ONLY WHEN THIS FILE'S OWN CLOCK EXPLAINS WHAT THE SCRIPT DID (Codex
-    re-check 2, finding 7, hold (g)). The clock is read before the plan is made and again
-    after the run:
+    THE STAND-IN'S TASK CARRIES "now, to the minute, plus four", and so does the script,
+    each from its own reading of the clock. If a minute began between the two readings the
+    two would differ by a minute and the run would say nothing about the script. So the
+    plan is made only when the clock is WELL INSIDE a minute: by C2_MARGIN seconds, which is
+    at least ten times the longest time measured from the plan to the script's reading. A
+    minute cannot then begin between the two unless the run is that slow.
 
-      - the script's instant is not the plan's: made again only if the two readings fall
-        in different minutes AND the instant is exactly one minute after the plan's. That
-        is a straddled minute and nothing else;
-      - the script stopped on its two-minute rule (a machine that slept between the typed
-        word and the create): made again only if the two readings are a minute or more
-        apart. The instant is three to four minutes ahead when it is made and the rule
-        wants two, so that stop needs a minute to have passed.
+    THERE IS NO SECOND RUN (the CSO's decision B on Codex re-check 3). Until then a run whose
+    instant was not the plan's, or that the script stopped on its two-minute rule, was made
+    again when this file's clock seemed to explain it; in two rounds Codex found a wrong
+    script that passed that way. Two kinds of run now FAIL their test and say nothing about
+    the script: a run slower than C2_MARGIN between the plan and the script's reading, and
+    a run the script stops on its two-minute rule because the machine slept. Either is a
+    false failure, never a false pass: run the file again.
 
-    Any other run is the result, so a schedule made at the wrong time fails its test. Until
-    then any disagreement, and any two-minute stop, was made again, and a fault in the
-    first run was run past (Codex's case: the first schedule two minutes late)."""
-    for _ in range(4):
-        before = datetime.now(timezone.utc)                           # this file's clock, before the plan
-        rules = c2_rules(**change)
-        described = next(r for r in rules if r["name"] == "describe")
-        if not described["out"].strip():                              # a test made that read fail: no time to compare
-            return bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
+    `how` makes the task's time wrong on purpose: "start" (the task's own start) or "naive"
+    (no zone)."""
+    well_inside_a_minute()
+    rules = c2_rules(**change)
+    described = next(r for r in rules if r["name"] == "describe")
+    if how and described["out"].strip():                              # (a test may have made that read fail)
         task = json.loads(described["out"])["tasks"][0]
         command = task["overrides"]["containerOverrides"][0]["command"]
-        planned = command[-1]
         if how == "start":
             command[-1] = task["createdAt"][:19] + "Z"
         elif how == "naive":
             command[-1] = command[-1][:-1]
-        if how and "describe" not in change:
+        if "describe" not in change:
             described["out"] = json.dumps({"tasks": [task]}) + "\n"
-        done = bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
-        after = datetime.now(timezone.utc)                            # and after the run
-        # The script's instant, from wherever it printed it. "the schedule's instant is" comes
-        # only after a task was found; a run that straddled a minute finds none and stops
-        # before that line. The instant is also in the line printed when the schedule is
-        # made ("..., once, at <instant>"), so the disagreement is seen there too.
-        printed = [line.split()[-1] for line in done.stdout.splitlines()
-                   if line.startswith("check c2: the schedule's instant is")]
-        printed = printed or re.findall(r", once, at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$", done.stdout, flags=re.M)
-        # A machine that slept between the typed word and the create (seen on the author's Mac,
-        # on battery, 30 Nov 2026) is stopped by the script's own two-minute rule. That is the
-        # script being right, and it says nothing about what this run was testing: run it again,
-        # IF this file's clock shows the minute that such a stop needs.
-        if "no longer at least two minutes ahead" in done.stderr:
-            if after - before >= timedelta(seconds=60):
-                continue
-            return done
-        if not printed or printed[0] == planned:
-            return done
-        # The instants differ. One explanation is taken, and it must be seen on this file's
-        # clock: a minute began between the two readings, and the instant is one minute on.
-        straddled = before.replace(second=0, microsecond=0) != after.replace(second=0, microsecond=0)
-        try:
-            a_minute_on = launch.parsed(printed[0]) - launch.parsed(planned) == timedelta(minutes=1)
-        except Exception:                                             # an instant that cannot be read explains nothing
-            a_minute_on = False
-        if not (straddled and a_minute_on):
-            return done
-    raise AssertionError("four runs in a row straddled a minute, or were paused past the two-minute rule")
-
-
-def test_run_c2_runs_again_when_a_minute_begins_between_its_reading_of_the_clock_and_the_scripts(bench, monkeypatch):
-    """THE CLASS: a run in which this file's plan and the script disagree about the minute,
-    whatever the script then does about it. The plan is made from one reading of the clock
-    and the script takes its own. When a minute begins between the two, the script's
-    instant is one minute later than the plan's task, so it finds no task, waits its ten
-    minutes and stops, WITHOUT printing "the schedule's instant is": that line comes after
-    a task is found. run_c2 used to look for the disagreement only in that line, so it
-    returned the stopped run as if it were the result (seen on CI, 5 Dec 2026, in
-    test_c2_fails_on_a_time_that_is_not_the_schedules..., and on the author's Mac the
-    same day). The instant is also printed when the schedule is made ("..., once, at
-    <instant>"), in every run that gets that far.
-
-    Here this file's clock is a minute behind until the first plan is made, and right from
-    then on: run_c2's reading before the plan and the plan are in one minute, the script's
-    reading and run_c2's reading after the run are in the next. The second plan is made as
-    usual. (Until Codex re-check 2 only the plan's reading was moved. run_c2 now reads the
-    clock itself, and a minute must be seen to begin, so its reading is moved with it.)"""
-    well_inside_a_minute()
-    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=1), plan=timedelta(minutes=1))
-    done = run_c2(bench, "C2\n")
-    assert len(plans) >= 2, "the run whose plan was a minute behind was returned as the result"
-    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
-
-
-def test_run_c2_returns_a_run_whose_instant_is_two_minutes_after_its_plans(bench, monkeypatch):
-    """Codex re-check 2, finding 7 (hold (g)), THE NEGATIVE CONTROL: the first schedule two
-    minutes late, the later ones right. A minute does begin during the first run (run_c2's
-    own two readings say so), and a minute does not explain two. The run is the result: it
-    is not made again, so a test that expects a pass fails on it, as it should. The helper
-    at e152bb1 made it again and returned the second run, which passes."""
-    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=1), plan=timedelta(minutes=2))
-    done = run_c2(bench, "C2\n")
-    assert len(plans) == 1, "a run whose instant was two minutes after its plan's was made again: the fault went unseen"
-    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
-    assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
-
-
-def test_run_c2_returns_a_run_whose_instant_is_a_minute_after_its_plans_when_no_minute_began(bench, monkeypatch):
-    """The second control: the first schedule ONE minute late, and no minute begun during
-    the run (run_c2's two readings are in one minute). The instants differ by what a
-    straddled minute would give, and the clock does not say a minute was straddled: the
-    run is the result. The helper at e152bb1 made it again."""
-    plans = a_moved_clock(monkeypatch, reading=timedelta(0), plan=timedelta(minutes=1), held=True)
-    done = run_c2(bench, "C2\n")
-    assert len(plans) == 1, "a run whose instant was a minute after its plan's was made again with no minute begun"
-    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
-    assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
-
-
-def test_run_c2_returns_a_run_whose_instant_is_a_minute_before_its_plans(bench, monkeypatch):
-    """The third control, and the one for the OTHER line the instant is read from: the
-    first schedule one minute EARLY, with a minute begun during the run. The plan's task
-    is made after the script's instant, so the script finds it, prints "the schedule's
-    instant is" and fails the time it was given. A straddled minute puts the script's
-    instant AFTER the plan's, never before: the run is the result. The helper at e152bb1
-    made it again."""
-    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=1), plan=timedelta(minutes=-1))
-    done = run_c2(bench, "C2\n")
-    assert len(plans) == 1, "a run whose instant was a minute before its plan's was made again"
-    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
-    assert "check c2: the schedule's instant is" in done.stdout
-
-
-def test_run_c2_returns_a_two_minute_stop_when_its_own_clock_shows_no_pause(bench, monkeypatch):
-    """The other run run_c2 makes again (PR #13: a Mac that slept between the typed word
-    and the create) is held to the same rule: only when run_c2's own readings explain it.
-    The script makes its instant three to four minutes ahead and stops if it is less than
-    two minutes ahead just before the create, so that stop needs a minute or more to have
-    passed. Here the helper says no at once (the stand-in), no time passes on run_c2's
-    clock, and the stopped run is the result. The helper at e152bb1 made it again, four
-    times."""
-    refusing(bench, "ahead", 1)
-    plans = a_moved_clock(monkeypatch, reading=timedelta(0), plan=timedelta(0), held=True)
-    done = run_c2(bench, "C2\n")
-    assert len(plans) == 1, "a two-minute stop was made again with no pause on the clock"
-    assert done.returncode == 1 and "no longer at least two minutes ahead" in done.stderr, done.stdout + done.stderr
-
-
-def test_run_c2_runs_again_after_a_two_minute_stop_when_its_own_clock_shows_a_pause(bench, monkeypatch):
-    """And with a pause on run_c2's clock (its reading before the first plan is two minutes
-    before its reading after the run) the stopped run is made again, once: the second run
-    has no pause, so it is the result."""
-    refusing(bench, "ahead", 1)
-    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=2), plan=timedelta(0))
-    done = run_c2(bench, "C2\n")
-    assert len(plans) == 2, "the paused run was not made again, or the run after it was"
-    assert done.returncode == 1 and "no longer at least two minutes ahead" in done.stderr, done.stdout + done.stderr
+    return bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
 
 
 # ---- Codex re-check 3 (the CSO's ruling 4, decision B): run_c2 makes ONE run ---------------------
@@ -2455,9 +2300,15 @@ def test_run_c2_makes_one_run_and_never_another():
     its plan, makes its run, and returns it, whatever the script did."""
     code = "\n".join(line.split("#")[0] for line in inspect.getsource(run_c2).split('"""')[2].splitlines())
     assert code.count("bench.run(") == 1, "more than one place makes a run"
-    assert "continue" not in code and "for " not in code and "while " not in code and "range(" not in code
+    assert "continue" not in code and "while " not in code and "range(" not in code
+    assert not re.search(r"^\s*for ", code, flags=re.M), "a loop"
     assert "datetime.now" not in code, "run_c2 reads the clock: nothing a reading says may decide a run now"
     assert code.index("well_inside_a_minute()") < code.index("c2_rules(") < code.index("bench.run(")
+
+
+def test_the_margin_is_ten_times_the_slowest_run_measured_and_at_least_ten_seconds():
+    assert C2_MARGIN >= 10 and C2_MARGIN >= 10 * C2_SLOWEST_MEASURED
+    assert inspect.signature(well_inside_a_minute).parameters["seconds"].default == C2_MARGIN
 
 
 def test_run_c2_makes_its_plan_only_when_well_inside_a_minute(bench, monkeypatch):

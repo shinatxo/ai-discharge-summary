@@ -21,6 +21,7 @@ This file is not one of the image's nine WS7 test files: it reads `infra/`.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -2203,12 +2204,50 @@ C2 = ["--account", ACCOUNT]
 RUN_SECONDS = 60                                     # far more than a run against the stand-ins takes
 
 
-def well_inside_a_minute(seconds: int = 20) -> None:
-    """Wait, for at most `seconds`, until the machine's clock is not within `seconds` of the
-    end of a minute. A test that moves this file's clock by exactly a minute needs the
-    machine's clock to begin no minute of its own while the first run is made."""
+# How far from the end of a minute a C2 plan is made, in seconds. THE RULE (the CSO's ruling 4
+# on Codex re-check 3): at least ten times the longest time measured, across the C2 tests, from
+# the plan to the script's own reading of the clock, and at least 10 seconds.
+C2_MARGIN = 15
+
+
+def a_pause(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def well_inside_a_minute(seconds: int = C2_MARGIN) -> None:
+    """Wait, for at most `seconds`, until the clock is not within `seconds` of the end of a
+    minute. A plan made then, and a script that reads its own clock within `seconds` of it,
+    are in the same minute."""
     while datetime.now(timezone.utc).second >= 60 - seconds:
-        time.sleep(0.2)
+        a_pause(0.2)
+
+
+def a_plan_made(monkeypatch, behind: timedelta) -> list:
+    """The FIRST plan run_c2 makes is made from a clock `behind` behind (ahead, if negative);
+    any later plan is made as usual. The script's clock is never moved: it reads the
+    machine's. So the first run's instant is `behind` AFTER its plan's, which is all that
+    run_c2, and the script's poll for its task, can see of a schedule made that much late.
+    Returns the list of the moments, on the machine's clock, at which plans were made."""
+    module = sys.modules[__name__]
+    real_rules, real_datetime, plans = c2_rules, datetime, []
+
+    class Moved(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime.now(tz) - behind
+
+    def rules(**change):
+        plans.append(real_datetime.now(timezone.utc))
+        if len(plans) > 1:
+            return real_rules(**change)
+        monkeypatch.setattr(module, "datetime", Moved)
+        try:
+            return real_rules(**change)
+        finally:
+            monkeypatch.setattr(module, "datetime", real_datetime)
+
+    monkeypatch.setattr(module, "c2_rules", rules)
+    return plans
 
 
 def a_moved_clock(monkeypatch, *, reading: timedelta, plan: timedelta, held: bool = False) -> list:
@@ -2406,6 +2445,125 @@ def test_run_c2_runs_again_after_a_two_minute_stop_when_its_own_clock_shows_a_pa
     done = run_c2(bench, "C2\n")
     assert len(plans) == 2, "the paused run was not made again, or the run after it was"
     assert done.returncode == 1 and "no longer at least two minutes ahead" in done.stderr, done.stdout + done.stderr
+
+
+# ---- Codex re-check 3 (the CSO's ruling 4, decision B): run_c2 makes ONE run ---------------------
+
+def test_run_c2_makes_one_run_and_never_another():
+    """Decision B: in two rounds Codex found a way the helper's re-runs let a wrong script
+    pass. There are none now. run_c2 waits until the clock is well inside a minute, makes
+    its plan, makes its run, and returns it, whatever the script did."""
+    code = "\n".join(line.split("#")[0] for line in inspect.getsource(run_c2).split('"""')[2].splitlines())
+    assert code.count("bench.run(") == 1, "more than one place makes a run"
+    assert "continue" not in code and "for " not in code and "while " not in code and "range(" not in code
+    assert "datetime.now" not in code, "run_c2 reads the clock: nothing a reading says may decide a run now"
+    assert code.index("well_inside_a_minute()") < code.index("c2_rules(") < code.index("bench.run(")
+
+
+def test_run_c2_makes_its_plan_only_when_well_inside_a_minute(bench, monkeypatch):
+    """What the straddle reproduction now is. THE CLASS: a plan made so late in a minute that
+    the script reads its own clock in the next one. Here this file's clock is in the last
+    second of a minute when run_c2 is called (a plan made then is a minute behind the
+    script's, and the run stops with no task seen: the failure CI showed on 5 Dec 2026).
+    run_c2 waits; the wait is this test's own stand-in, which lets the minute begin at once;
+    the plan is made after it, and the run passes. The helper at 1877bf9 did not wait, made
+    its plan in that last second, and returned the stopped run."""
+    module = sys.modules[__name__]
+    real_datetime, real_rules, plans = datetime, c2_rules, []
+    well_inside_a_minute(C2_MARGIN + 5)                # the machine's clock begins no minute of its own meanwhile
+    last_second = {"now": True}
+
+    class LastSecond(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            real = real_datetime.now(tz)
+            return real.replace(second=0, microsecond=0) - timedelta(seconds=1) if last_second["now"] else real
+
+    def the_minute_begins(_seconds):
+        last_second["now"] = False
+
+    def rules(**change):
+        plans.append(last_second["now"])
+        return real_rules(**change)
+
+    monkeypatch.setattr(module, "datetime", LastSecond)
+    monkeypatch.setattr(module, "a_pause", the_minute_begins)
+    monkeypatch.setattr(module, "c2_rules", rules)
+    done = run_c2(bench, "C2\n")
+    assert plans == [False], "a plan was made in the last second of a minute, or more than one plan was made"
+    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+
+
+# THE CONTROLS: faults that must FAIL their run. Each is in the first run only, so a helper that
+# makes a run again passes it and fails here.
+
+@pytest.mark.parametrize("behind, says", [
+    (timedelta(minutes=2), "no task from the one-off schedule was seen"),
+    (timedelta(minutes=1), "no task from the one-off schedule was seen"),
+    (timedelta(minutes=-1), "check c2: the schedule's instant is")],
+    ids=["two minutes late", "one minute late", "one minute early"])
+def test_a_schedule_made_in_the_wrong_minute_fails_its_run(bench, monkeypatch, behind, says):
+    """Codex re-check 2 finding 7 and re-check 3 finding 4. The first schedule is made two
+    minutes late, one minute late or one minute early (the plan is moved; the script's clock
+    is the machine's). The one run fails. Early, the script finds the task, prints "the
+    schedule's instant is" and fails the time it was given; late, it finds no task."""
+    plans = a_plan_made(monkeypatch, behind)
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "the run was made again"
+    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
+    assert says in done.stdout + done.stderr
+
+
+def test_a_two_minute_stop_fails_its_run(bench, monkeypatch):
+    """The script says, on its first run only, that its instant is no longer two minutes
+    ahead (the stand-in for the helper's `ahead` says no once). The one run fails. On a
+    machine that really slept, this is a false failure and the file is run again; it is
+    never a false pass."""
+    python = shutil.which("python3", path="/usr/bin:/bin") or sys.executable
+    a_tool(bench, "python3", f'if [ "$2" = ahead ] && [ ! -e "$0.said" ]; then : > "$0.said"; exit 1; fi\nexec {python} "$@"\n')
+    plans = a_plan_made(monkeypatch, timedelta(0))
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "the run was made again"
+    assert done.returncode == 1 and "no longer at least two minutes ahead" in done.stderr, done.stdout + done.stderr
+
+
+def test_a_schedule_a_minute_late_fails_its_run_when_a_minute_begins_during_the_poll(bench, monkeypatch):
+    """Codex re-check 3, finding 4, as Codex made it: the first schedule one minute late, and
+    the machine's clock begins a minute while the script polls for its task. (The stand-in
+    `sleep` really waits for the next minute, once, so this test takes up to a minute.) The
+    helper at 94ab599 saw a minute begin and an instant one minute on, called it a straddle,
+    made the run again and passed. The one run fails."""
+    date, sleep = real("date"), real("sleep")
+    a_tool(bench, "sleep", f'if [ ! -e "$0.waited" ]; then : > "$0.waited"; m=$({date} -u +%M)\n'
+                           f'  while [ "$({date} -u +%M)" = "$m" ]; do {sleep} 0.2; done\nfi\nexit 0\n')
+    plans = a_plan_made(monkeypatch, timedelta(minutes=1))
+    done = run_c2(bench, "C2\n")
+    after = datetime.now(timezone.utc)
+    assert len(plans) == 1, "the run was made again"
+    assert plans[0].replace(second=0, microsecond=0) != after.replace(second=0, microsecond=0), "no minute began during the run"
+    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
+    assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("now, instant", [
+    ("14:00:59.999999", "14:04:00"), ("14:00:00.000000", "14:04:00"), ("14:00:00.000001", "14:04:00"),
+    ("14:01:00.000000", "14:05:00"), ("23:59:59.999999", "00:03:00"), ("23:56:59.999999", "00:00:00")])
+def test_c2s_instant_and_its_two_minute_guard_at_the_last_moment_of_a_minute(tmp_path, now, instant):
+    """The runs above are made well inside a minute, so the launcher's own arithmetic at the
+    end of one is tested here with explicit times, to the microsecond: the instant is the
+    first whole minute MORE than three minutes ahead, and the guard before the create is
+    "at least 120 seconds ahead", no less."""
+    at = datetime.strptime("2026-11-30T" + now, "%Y-%m-%dT%H:%M:%S.%f").replace(tzinfo=timezone.utc)
+    got = launch.parsed(c2_made(tmp_path, live_check(), now=at)[1])
+    assert got.strftime("%H:%M:%S") == instant and got.second == 0 and got.microsecond == 0
+    assert timedelta(minutes=3) < got - at <= timedelta(minutes=4)
+    text = got.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert launch.ahead(text, "120", now=at) is True
+    last = (got - timedelta(minutes=2)).replace(tzinfo=timezone.utc)          # the last moment the guard allows
+    assert launch.ahead(text, "120", now=last) is True
+    assert launch.ahead(text, "120", now=last - timedelta(microseconds=1)) is True   # the last microsecond of the minute before
+    assert launch.ahead(text, "120", now=last + timedelta(microseconds=1)) is False
+    assert launch.ahead(text, "120", now=last + timedelta(seconds=59, microseconds=999999)) is False
 
 
 def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_from_the_task(bench):

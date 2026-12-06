@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import formSource from '../components/GenerateForm.tsx?raw';
 import { fixtures, viewOf } from '../test/harness';
 import type { ViewName } from '../test/harness';
-import { baseOf, lostEdits, normalAdvice, reconcile, unitBaseOf } from './drafts';
+import { baseOf, lostEdits, normalAdvice, normalDocument, reconcile, unitBaseOf } from './drafts';
 import { M } from './text';
 import { DOCS, UNIT_5A, UNIT_5B, emptyDrafts } from './types';
 import type { DocumentUnit, ReviewView } from './types';
@@ -61,7 +61,17 @@ describe('reading a view (findings 1, 5, 9)', () => {
   });
 });
 
-describe('advice as the review function cleans it (for telling an edit from the advice on screen)', () => {
+describe('text as the review function stores it (for telling an edit from the text on screen, and for the caption of set-aside text)', () => {
+  const documents = fixtures.normal_cases.documents.filter((c) => c.final !== null);
+  it('the cases come from the server, and some of them the server refuses', () => {
+    expect(documents.length).toBeGreaterThanOrEqual(15);
+    expect(fixtures.normal_cases.documents.length).toBeGreaterThan(documents.length);
+  });
+
+  it.each(documents.map((c, i) => [i, c] as const))('document case %i is normalised as the server does', (_i, c) => {
+    expect(normalDocument(c.sent, c.banner ?? undefined)).toBe(c.final);
+  });
+
   it.each(fixtures.normal_cases.advice.filter((c) => c.clean !== null).map((c, i) => [i, c] as const))(
     'advice case %i is cleaned as the server does', (_i, c) => {
       expect(normalAdvice(c.sent)).toBe(c.clean);

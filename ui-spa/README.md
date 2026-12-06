@@ -76,7 +76,10 @@ In short:
   pinned line under its label. A view that repeats a medicine's id is not read either.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
   changes: it was given against the values on screen. A tick the view itself records comes back
-  whenever the entry has the view's values again.
+  whenever the entry has the view's values again, unless the clinician took it off.
+- **Text is set aside one way.** Only what the clinician typed is set aside: an editor that is
+  still as it opened sets nothing aside and replaces nothing. "It was not saved." is never shown
+  beside the same text recorded.
 - **One normalisation.** Whatever is sent or compared with the server is cleaned as the server
   cleans it (Python's `strip()`), never with JavaScript's `trim()`.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.

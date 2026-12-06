@@ -738,6 +738,45 @@ Two readings were recorded with no change of code:
   SPA cannot read, and gets the sentence that says only what is known. A test holds the two
   pairs to the dispatcher's code.
 
+### After Codex re-check 3 on PR #22 (6 Dec 2026)
+
+Codex's third re-check at `94ab599` found four P1 and two P2. The author ruled them (decisions A
+and B, rulings 1 to 4 of 6 Dec 2026).
+
+**Decision A: what the SPA is held to.** A view whose own fields contradict each other (its
+text against its unit fields; an entry's state against its marks) is not something the SPA can
+be made safe against field by field: the SPA cannot check everything the server knows, and each
+round found another way the server could contradict itself. The place to stop that is the review
+function, which holds the whole draft. A finding that needs such a view is a follow-up, for the
+review function where the server can check it. Every other answer stays in scope for the SPA: an
+answer to another request, and a late, repeated, out-of-order, missing, refused or unreadable
+one.
+
+- **Not yet built (a follow-up for the review function):** the review function will check that
+  PART A's safety-net block shows the advice it records (5b's advice quotes, or the pinned line
+  alone exactly when there is no advice) and refuse the view otherwise. Until then a view whose
+  block and `advice_text` disagree, on the draft's own advice, is read by the SPA: its check of
+  that route is the heading and the pinned ending, as at re-check 2.
+
+Two rules the SPA now keeps:
+
+1. **A tick the clinician took off stays off.** If a recorded tick has a checkbox (a confirmed
+   entry that still carries a mark, which the review function never sends) and the clinician
+   unticks it, the untick is kept for that row until the clinician ticks it again or the editor
+   starts again from a new view. A field edit, a value typed back, the entry put back and
+   Discard changes do not bring the view's own tick back over it.
+2. **Every aside is made one way.** Text is set aside by one function, wherever it happens: an
+   editor closed, a refusal, a lost or failed answer, an answer not heard, a view that moves a
+   draft's base.
+   - Only a typed change is set aside. An editor whose text is still what it opened with sets
+     nothing aside, and never replaces text that was set aside before. An editor with a change
+     of the clinician's own replaces it.
+   - "It was not saved." is never said beside the same text recorded, and that is decided as
+     the aside is made, against the view on screen, as well as against each later view.
+
+(Decision B is about the WS7 test helper for the C2 set-up check, which this PR also touches; it
+is recorded in the PR, not here.)
+
 ## Considered and rejected
 
 - **One write-once item per unit** (ADR-009 (c)'s key), with documents decided only after the

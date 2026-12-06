@@ -29,6 +29,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -2202,6 +2203,54 @@ C2 = ["--account", ACCOUNT]
 RUN_SECONDS = 60                                     # far more than a run against the stand-ins takes
 
 
+def well_inside_a_minute(seconds: int = 20) -> None:
+    """Wait, for at most `seconds`, until the machine's clock is not within `seconds` of the
+    end of a minute. A test that moves this file's clock by exactly a minute needs the
+    machine's clock to begin no minute of its own while the first run is made."""
+    while datetime.now(timezone.utc).second >= 60 - seconds:
+        time.sleep(0.2)
+
+
+def a_moved_clock(monkeypatch, *, reading: timedelta, plan: timedelta, held: bool = False) -> list:
+    """Move THIS FILE's clock for the first run that run_c2 makes, and return the list of
+    plans made (one for each run). The script's clock is never moved: it reads the machine's.
+
+      reading  how far behind run_c2's reading BEFORE the first plan is
+      plan     how far behind the first plan's own reading is. The script's instant is then
+               this much AFTER the first plan's, which is all that run_c2, and the script's
+               poll for its task, can see of a schedule made this much late
+      held     every reading run_c2 takes shows one moment: no minute begins during a run
+               and no time passes, whatever the machine's clock does meanwhile
+
+    Once the first plan is made the clock is right again, as it is when a minute has just
+    begun. Every later plan is made as usual."""
+    module = sys.modules[__name__]
+    real_rules, real_datetime, plans = c2_rules, datetime, []
+    start = real_datetime.now(timezone.utc)
+    clock = {"behind": reading, "planning": False}
+
+    class Moved(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if held and not clock["planning"]:
+                return start
+            return real_datetime.now(tz) - clock["behind"]
+
+    def rules(**change):
+        plans.append(1)
+        clock["planning"] = True
+        if len(plans) == 1:
+            clock["behind"] = plan
+        try:
+            return real_rules(**change)
+        finally:
+            clock["behind"], clock["planning"] = timedelta(0), False
+
+    monkeypatch.setattr(module, "datetime", Moved)
+    monkeypatch.setattr(module, "c2_rules", rules)
+    return plans
+
+
 def run_c2(bench, stdin: str, how=None, **change):
     """Run the C2 script against a fresh plan. THE STAND-IN'S TASK CARRIES "now, to the
     minute, plus three", and so does the script, each from its own reading of the clock:
@@ -2253,29 +2302,67 @@ def test_run_c2_runs_again_when_a_minute_begins_between_its_reading_of_the_clock
     same day). The instant is also printed when the schedule is made ("..., once, at
     <instant>"), in every run that gets that far.
 
-    Here the first plan is made a minute behind on purpose; the second is made as usual."""
-    module = sys.modules[__name__]
-    real_rules, real_datetime, plans = c2_rules, datetime, []
-
-    class AMinuteBehind(real_datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return real_datetime.now(tz) - timedelta(minutes=1)
-
-    def rules(**change):
-        plans.append(1)
-        if len(plans) > 1:
-            return real_rules(**change)
-        monkeypatch.setattr(module, "datetime", AMinuteBehind)
-        try:
-            return real_rules(**change)
-        finally:
-            monkeypatch.setattr(module, "datetime", real_datetime)
-
-    monkeypatch.setattr(module, "c2_rules", rules)
+    Here this file's clock is a minute behind until the first plan is made, and right from
+    then on: run_c2's reading before the plan and the plan are in one minute, the script's
+    reading and run_c2's reading after the run are in the next. The second plan is made as
+    usual. (Until Codex re-check 2 only the plan's reading was moved. run_c2 now reads the
+    clock itself, and a minute must be seen to begin, so its reading is moved with it.)"""
+    well_inside_a_minute()
+    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=1), plan=timedelta(minutes=1))
     done = run_c2(bench, "C2\n")
     assert len(plans) >= 2, "the run whose plan was a minute behind was returned as the result"
     assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+
+
+def test_run_c2_returns_a_run_whose_instant_is_two_minutes_after_its_plans(bench, monkeypatch):
+    """Codex re-check 2, finding 7 (hold (g)), THE NEGATIVE CONTROL: the first schedule two
+    minutes late, the later ones right. A minute does begin during the first run (run_c2's
+    own two readings say so), and a minute does not explain two. The run is the result: it
+    is not made again, so a test that expects a pass fails on it, as it should. The helper
+    at e152bb1 made it again and returned the second run, which passes."""
+    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=1), plan=timedelta(minutes=2))
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "a run whose instant was two minutes after its plan's was made again: the fault went unseen"
+    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
+    assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
+
+
+def test_run_c2_returns_a_run_whose_instant_is_a_minute_after_its_plans_when_no_minute_began(bench, monkeypatch):
+    """The second control: the first schedule ONE minute late, and no minute begun during
+    the run (run_c2's two readings are in one minute). The instants differ by what a
+    straddled minute would give, and the clock does not say a minute was straddled: the
+    run is the result. The helper at e152bb1 made it again."""
+    plans = a_moved_clock(monkeypatch, reading=timedelta(0), plan=timedelta(minutes=1), held=True)
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "a run whose instant was a minute after its plan's was made again with no minute begun"
+    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
+    assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
+
+
+def test_run_c2_returns_a_two_minute_stop_when_its_own_clock_shows_no_pause(bench, monkeypatch):
+    """The other run run_c2 makes again (PR #13: a Mac that slept between the typed word
+    and the create) is held to the same rule: only when run_c2's own readings explain it.
+    The script makes its instant three to four minutes ahead and stops if it is less than
+    two minutes ahead just before the create, so that stop needs a minute or more to have
+    passed. Here the helper says no at once (the stand-in), no time passes on run_c2's
+    clock, and the stopped run is the result. The helper at e152bb1 made it again, four
+    times."""
+    refusing(bench, "ahead", 1)
+    plans = a_moved_clock(monkeypatch, reading=timedelta(0), plan=timedelta(0), held=True)
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "a two-minute stop was made again with no pause on the clock"
+    assert done.returncode == 1 and "no longer at least two minutes ahead" in done.stderr, done.stdout + done.stderr
+
+
+def test_run_c2_runs_again_after_a_two_minute_stop_when_its_own_clock_shows_a_pause(bench, monkeypatch):
+    """And with a pause on run_c2's clock (its reading before the first plan is two minutes
+    before its reading after the run) the stopped run is made again, once: the second run
+    has no pause, so it is the result."""
+    refusing(bench, "ahead", 1)
+    plans = a_moved_clock(monkeypatch, reading=timedelta(minutes=2), plan=timedelta(0))
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 2, "the paused run was not made again, or the run after it was"
+    assert done.returncode == 1 and "no longer at least two minutes ahead" in done.stderr, done.stdout + done.stderr
 
 
 def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_from_the_task(bench):

@@ -28,6 +28,7 @@ from pipeline import assemble as AS  # noqa: E402
 from pipeline import meaning as MN  # noqa: E402
 from pipeline import reconcile as RC  # noqa: E402
 from pipeline import render as RN  # noqa: E402
+from pipeline import safety_net as SN  # noqa: E402
 from pipeline.compose import A_HEADINGS, B_HEADINGS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -167,10 +168,13 @@ def test_every_review_message_has_text_and_a_known_after(messages):
     # A decision whose answer was lost, and one the server failed, each have two sentences:
     # the view shows it recorded, or it cannot be told. There is no "not recorded": a read can
     # be answered before the write it follows has committed (Codex re-check 1, findings 3, 4).
+    # Codex re-check 2 (ruling 2, 6 Dec 2026): the "recorded" sentence of each pair is withdrawn.
+    # A view cannot show which request wrote what it holds, so nothing claims it.
     for group in ("lost", "failed"):
-        assert set(messages["review"][group]) == {"recorded", "unknown"}
+        assert set(messages["review"][group]) == {"unknown"}
         assert all(messages["review"][group].values())
     assert "was not recorded" not in MESSAGES.read_text(encoding="utf-8")
+    assert "was recorded" not in MESSAGES.read_text(encoding="utf-8")
 
 
 def test_a_409_with_a_decision_code_is_the_cannot_be_reviewed_message_never_the_edit_message(messages):
@@ -312,8 +316,91 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
         for entry in meds["entries"]:
             assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks"} <= set(entry)
             assert all(set(c) == {"role", "lines", "quote"} for c in entry["cites"])
-        assert {"advice_text", "pinned_line"} <= set(view["units"][RR.UNIT_5B])
+        assert {"advice_text", "pinned_line", "edited"} <= set(view["units"][RR.UNIT_5B])
+        assert type(view["units"][RR.UNIT_5B]["edited"]) is bool
         assert all(set(w) == {"part", "heading", "kind", "sentence"} for w in view["warnings"])
+
+
+# --- the two step blocks (Codex re-check 2, finding 1) -------------------------------------------
+#
+# validate.ts reads a view only if each of PART A's two ranges holds the block review_render
+# renders for that unit, as far as the view itself can show it. The three server strings it
+# uses, and each fact it relies on, are held to review_render here.
+
+def step_blocks_hold(rules: dict, part_a: str, blocks: dict, advice: dict) -> bool:
+    """The rule of ui-spa/src/review/validate.ts (stepBlocksHold), written again."""
+    lines = part_a.split("\n")
+    meds = lines[blocks[RR.UNIT_5A]["start_line"]:blocks[RR.UNIT_5A]["end_line"]]
+    block = lines[blocks[RR.UNIT_5B]["start_line"]:blocks[RR.UNIT_5B]["end_line"]]
+    heads = rules["step_block_headings"]
+    if meds[0] != heads[RR.UNIT_5A] or len(meds) < 2 or block[0] != heads[RR.UNIT_5B]:
+        return False
+    pinned, tail = advice["pinned_line"], ["", rules["pinned_label_line"], advice["pinned_line"]]
+    if advice["edited"]:
+        text = advice["advice_text"]
+        return block[1:] == ([pinned] if text == "" else text.split("\n") + tail)
+    return block[1:] == [pinned] or (len(block) >= 5 and block[-3:] == tail)
+
+
+def test_the_strings_the_spa_checks_the_step_blocks_with_are_the_servers(messages):
+    rules = messages["rules"]
+    assert rules["step_block_headings"] == {RR.UNIT_5A: AS.label("medications"), RR.UNIT_5B: AS.label("safety_net")}
+    assert rules["pinned_label_line"] == SN.AB_PINNED_LABEL
+    # ... and review_render builds each block with that heading as its first line.
+    source = REVIEW_RENDER.read_text(encoding="utf-8")
+    assert 'meds_block = [AS.label("medications")] + ' in source
+    assert 'advice_lines = [AS.label("safety_net")] + sn["part_ab"].split("\\n")' in source
+    assert '"blocks": {UNIT_5A: _block(a_lines, meds_block), UNIT_5B: _block(a_lines, advice_lines)}' in source
+
+
+@pytest.mark.parametrize("documented", [True, False])
+@pytest.mark.parametrize("edit", [None, "", "Rest at home.", "Rest.\n\nDrink fluids.\nCall the ward if worse.",
+                                  SN.AB_PINNED_LABEL, SN.ADULT_LINE + "\nRest.", "- Amoxicillin 500mg TDS — NEW"])
+def test_on_every_route_review_render_builds_the_step_blocks_the_spa_expects(messages, documented, edit):
+    """The four routes: the draft's own advice (documented, or none: the fallback), and
+    advice the clinician edited (to some text, or to nothing). On each, 5a's range starts
+    at its heading and holds more; 5b's is the heading and then exactly `part_ab`; and
+    `part_ab` is what the SPA expects from the three fields the view gives it. Edited advice
+    may hold the label line, the pinned line or a line of the medicines box as its own."""
+    outcome, _notes, _trace = F.released(advice=documented)
+    stored = outcome.stored
+    inputs, step7 = RR.inputs_from(stored["units"], stored["templates"], stored["generated_on"])
+    draft = inputs["safety_net"]
+    sn = RR.safety_net_for_render(draft, edit)
+    out = RR.render(dict(inputs, safety_net=sn), step7)
+    lines, at = out["part_a"].split("\n"), out["blocks"][RR.UNIT_5B]
+    assert lines[at["start_line"]:at["end_line"]] == [AS.label("safety_net")] + sn["part_ab"].split("\n")
+    advice = {"edited": edit is not None, "pinned_line": sn["pinned_line"],
+              "advice_text": edit if edit is not None else RR.generated_advice(draft)}
+    assert (advice["advice_text"] == "") is (not documented) or edit is not None
+    assert step_blocks_hold(messages["rules"], out["part_a"], out["blocks"], advice)
+    # The control: the same view with its two ranges swapped does not hold.
+    swapped = {RR.UNIT_5A: out["blocks"][RR.UNIT_5B], RR.UNIT_5B: out["blocks"][RR.UNIT_5A]}
+    assert not step_blocks_hold(messages["rules"], out["part_a"], swapped, advice)
+
+
+@pytest.mark.parametrize("edit", ["SAFETY NET:", "Rest.\nSAFETY NET:\nDrink.", "MEDICATIONS:", "Rest.\nFOLLOW UP:\nCall."])
+def test_advice_that_holds_a_heading_line_is_never_rendered_so_no_view_holds_it(edit):
+    """Edited advice with a line that reads as one of PART A's headings is refused by the
+    render (the notes-anchored gate could not read the advice field). So the SPA's check
+    never meets a second heading line inside 5b's block that the server put there."""
+    outcome, _notes, _trace = F.released(advice=True)
+    stored = outcome.stored
+    inputs, step7 = RR.inputs_from(stored["units"], stored["templates"], stored["generated_on"])
+    with pytest.raises(RR.ReviewError) as refused:
+        RR.render(dict(inputs, safety_net=RR.safety_net_for_render(inputs["safety_net"], edit)), step7)
+    assert refused.value.code == "advice_not_readable"
+
+
+def test_every_fixture_views_step_blocks_are_as_the_spa_expects(messages):
+    views = json.loads(FIXTURES.read_text(encoding="utf-8"))["views"]
+    routes = set()
+    for name, view in views.items():
+        advice = view["units"][RR.UNIT_5B]
+        routes.add((advice["edited"], advice["advice_text"] == ""))
+        assert step_blocks_hold(messages["rules"], view["units"]["part_a"]["text"],
+                                view["units"]["part_a"]["blocks"], advice), name
+    assert {(True, False), (False, False), (False, True)} <= routes
 
 
 # --- the limits the messages quote (W13) ---------------------------------------------------------
@@ -382,6 +469,9 @@ def test_every_refusal_the_dispatcher_can_send_has_a_message(messages):
     # A 5xx with none of these codes says only what is known: the generation may have started.
     assert "may have started" in messages["dispatch"]["uncertain"]
     assert {c for s, c in pairs if s >= 500} == {"dispatch_failed", "worker_invoke_failed"}
+    # Each of the two comes with ONE status. At any other status the code is an answer the SPA
+    # cannot read, and gets the uncertain sentence (Codex re-check 2, finding 9: the reading).
+    assert {(s, c) for s, c in pairs if s >= 500} == {(500, "dispatch_failed"), (503, "worker_invoke_failed")}
 
 
 def test_every_refusal_the_status_endpoint_can_send_has_a_message(messages):

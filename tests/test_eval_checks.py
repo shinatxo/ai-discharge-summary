@@ -2396,6 +2396,75 @@ def test_a_schedule_a_minute_late_fails_its_run_when_a_minute_begins_during_the_
     assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
 
 
+# ---- Codex re-check 4 (the CSO's ruling 2): every run of the C2 script is checked against the
+# ---- script's OWN record: what it printed, what it asked Scheduler for, and when.
+
+def a_script_changed(bench, old: str, new: str) -> None:
+    """Change the bench's own copy of the C2 launcher (never the repository's): a fault, made
+    on purpose, in the script under test."""
+    path = bench.repo / "infra" / "eval" / "setup-check-c2.sh"
+    text = path.read_text()
+    assert text.count(old) == 1, old
+    path.write_text(text.replace(old, new))
+
+
+@pytest.mark.parametrize("how", ["start", "naive"])
+def test_a_script_that_prints_the_tasks_time_as_the_schedules_fails_the_check(bench, how):
+    """Codex re-check 4, finding 3. The script prints the time the TASK was given where it
+    says "the schedule's instant is". With a task whose time is wrong (its own start, or no
+    zone) the two lines then agree with each other, and the script still refuses the task,
+    so no test of a refusal noticed. The helper at 3ef9369 did: it compared that line with
+    its plan. Now the line is held to the instant the script asked Scheduler for."""
+    a_script_changed(bench, 'echo "check c2: the schedule\'s instant is            $INSTANT"',
+                     'echo "check c2: the schedule\'s instant is            $LITERAL"')
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        run_c2(bench, "C2\n", how)
+    assert bench.last.returncode == 1                                 # the script did refuse the task: that was never in doubt
+
+
+def test_a_script_that_asks_for_two_minutes_fails_the_check_though_a_pause_hides_it_from_the_plan(bench, monkeypatch):
+    """Codex re-check 4, finding 2. The script asks for two minutes where its rule is three,
+    so its instant is a minute early. If a minute passes between the plan and the script's
+    reading of its clock (Codex paused the run for 39 seconds across a boundary), the early
+    instant IS the plan's, the task is found with the right time, and the script passes.
+    The pause is made here by a plan that is a minute old. The run is held to the script's
+    own rule, from the minute the script itself read its clock in: plus four, exactly."""
+    a_script_changed(bench, "MINUTES=3\n", "MINUTES=2\n")
+    plans = a_plan_made(monkeypatch, timedelta(minutes=1))
+    with pytest.raises(AssertionError, match="is not four minutes after the minute"):
+        run_c2(bench, "C2\n")
+    assert len(plans) == 1
+    assert bench.last.returncode == 0 and "PASS: check c2" in bench.last.stdout, "the script was meant to pass here: that is the fault"
+
+
+def test_a_direct_run_of_the_c2_script_is_checked_too(bench):
+    """Not only run_c2: every run of the C2 script on this bench goes through the one check."""
+    a_script_changed(bench, "MINUTES=3\n", "MINUTES=2\n")
+    well_inside_a_minute()
+    with pytest.raises(AssertionError, match="is not four minutes after the minute"):
+        bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="C2\n")
+
+
+def test_a_run_whose_minute_cannot_be_bracketed_fails_and_says_so(bench):
+    """The minute the script read its clock in lies between the time stamp in the schedule's
+    name (taken just before) and the claims listing (the first stand-in call after). If
+    those two are in different minutes the run cannot be checked, and it FAILS: a false
+    failure, never a false pass. Here the stamp is made a minute old by a stand-in `date`."""
+    python = shutil.which("python3", path="/usr/bin:/bin") or sys.executable
+    a_tool(bench, "date", f'exec {python} -c "import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(minutes=1)).strftime(\'%Y%m%dT%H%M%SZ\'))"\n')
+    with pytest.raises(AssertionError, match="cannot be checked"):
+        run_c2(bench, "C2\n")
+
+
+def test_the_bench_records_when_each_stand_in_is_called(bench):
+    before = time.time()
+    done = bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="no\n")
+    assert done.returncode == 1 and len(bench.calls) == 5
+    times = [call["at"] for call in bench.calls]
+    assert all(type(at) is float for at in times) and times == sorted(times)
+    assert before <= times[0] and times[-1] <= time.time()
+
+
 @pytest.mark.parametrize("now, instant", [
     ("14:00:59.999999", "14:04:00"), ("14:00:00.000000", "14:04:00"), ("14:00:00.000001", "14:04:00"),
     ("14:01:00.000000", "14:05:00"), ("23:59:59.999999", "00:03:00"), ("23:56:59.999999", "00:00:00")])

@@ -79,7 +79,8 @@ In short:
   whenever the entry has the view's values again, unless the clinician took it off.
 - **Text is set aside one way.** Only what the clinician typed is set aside: an editor that is
   still as it opened sets nothing aside and replaces nothing. "It was not saved." is never shown
-  beside the same text recorded.
+  beside the same text recorded, nor for text this screen sent and never heard the answer to: its
+  fate is unknown until that unit's next recorded decision.
 - **One normalisation.** Whatever is sent or compared with the server is cleaned as the server
   cleans it (Python's `strip()`), never with JavaScript's `trim()`.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.

@@ -777,6 +777,33 @@ Two rules the SPA now keeps:
 (Decision B is about the WS7 test helper for the C2 set-up check, which this PR also touches; it
 is recorded in the PR, not here.)
 
+### After Codex re-check 4 on PR #22 (6 Dec 2026)
+
+Codex's fourth re-check at `b003171` found three P1 and one P2. The author's rulings (1 to 3 of
+6 Dec 2026) apply decisions A and B and re-check 1's rule 3; no new decision was needed.
+
+**A text whose fate is unknown is never "not saved".** The write of a decision can land after
+any read of the view. So a view that does not show a text says nothing about a text this screen
+sent and never heard the answer to.
+
+- For each unit the SPA keeps the texts it sent whose answer it did not hear: lost, a server
+  failure, an answer nobody can read, or never heard because the screen was left. Each is kept as
+  the server would store it for that unit, with the generation, so it survives leaving and
+  returning.
+- Text that is set aside and is one of them gets the caption that makes no claim, as text the
+  view holds does: when it is put in an editor again and the editor closed, when it is sent again
+  and refused, and when a view moves its editor's base.
+- A unit's texts are cleared by its next 201. That request was made at the newest revision, so an
+  earlier one either was recorded before it, and the 201's view shows it, or can never be
+  recorded, because its revision is behind.
+- A text the server refused with a code that wrote nothing is not kept: "It was not saved." is
+  true of it.
+
+**Not built (a follow-up for the SPA, P2 under decision A):** a tick the clinician took off is
+lifted by any refresh of the screen, a read that brought an older view and was ignored included.
+It should be lifted only by a view that is taken, or by a new tick. It needs an entry recorded as
+confirmed that still carries a mark, which the review function does not send.
+
 ## Considered and rejected
 
 - **One write-once item per unit** (ADR-009 (c)'s key), with documents decided only after the

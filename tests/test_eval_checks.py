@@ -2253,12 +2253,28 @@ def a_moved_clock(monkeypatch, *, reading: timedelta, plan: timedelta, held: boo
 
 def run_c2(bench, stdin: str, how=None, **change):
     """Run the C2 script against a fresh plan. THE STAND-IN'S TASK CARRIES "now, to the
-    minute, plus three", and so does the script, each from its own reading of the clock:
-    if a minute begins between the two readings they differ, and that says nothing
-    about the script. So when the instant the script printed is not the plan's, the
-    run is made again (a new plan, a new reading). `how` makes the task's time wrong on
-    purpose: "start" (the task's own start) or "naive" (no zone)."""
+    minute, plus four", and so does the script, each from its own reading of the clock:
+    if a minute begins between the two readings they differ by one minute, and that says
+    nothing about the script. `how` makes the task's time wrong on purpose: "start" (the
+    task's own start) or "naive" (no zone).
+
+    A RUN IS MADE AGAIN ONLY WHEN THIS FILE'S OWN CLOCK EXPLAINS WHAT THE SCRIPT DID (Codex
+    re-check 2, finding 7, hold (g)). The clock is read before the plan is made and again
+    after the run:
+
+      - the script's instant is not the plan's: made again only if the two readings fall
+        in different minutes AND the instant is exactly one minute after the plan's. That
+        is a straddled minute and nothing else;
+      - the script stopped on its two-minute rule (a machine that slept between the typed
+        word and the create): made again only if the two readings are a minute or more
+        apart. The instant is three to four minutes ahead when it is made and the rule
+        wants two, so that stop needs a minute to have passed.
+
+    Any other run is the result, so a schedule made at the wrong time fails its test. Until
+    then any disagreement, and any two-minute stop, was made again, and a fault in the
+    first run was run past (Codex's case: the first schedule two minutes late)."""
     for _ in range(4):
+        before = datetime.now(timezone.utc)                           # this file's clock, before the plan
         rules = c2_rules(**change)
         described = next(r for r in rules if r["name"] == "describe")
         if not described["out"].strip():                              # a test made that read fail: no time to compare
@@ -2273,6 +2289,7 @@ def run_c2(bench, stdin: str, how=None, **change):
         if how and "describe" not in change:
             described["out"] = json.dumps({"tasks": [task]}) + "\n"
         done = bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
+        after = datetime.now(timezone.utc)                            # and after the run
         # The script's instant, from wherever it printed it. "the schedule's instant is" comes
         # only after a task was found; a run that straddled a minute finds none and stops
         # before that line. The instant is also in the line printed when the schedule is
@@ -2282,10 +2299,22 @@ def run_c2(bench, stdin: str, how=None, **change):
         printed = printed or re.findall(r", once, at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$", done.stdout, flags=re.M)
         # A machine that slept between the typed word and the create (seen on the author's Mac,
         # on battery, 30 Nov 2026) is stopped by the script's own two-minute rule. That is the
-        # script being right, and it says nothing about what this run was testing: run it again.
+        # script being right, and it says nothing about what this run was testing: run it again,
+        # IF this file's clock shows the minute that such a stop needs.
         if "no longer at least two minutes ahead" in done.stderr:
-            continue
+            if after - before >= timedelta(seconds=60):
+                continue
+            return done
         if not printed or printed[0] == planned:
+            return done
+        # The instants differ. One explanation is taken, and it must be seen on this file's
+        # clock: a minute began between the two readings, and the instant is one minute on.
+        straddled = before.replace(second=0, microsecond=0) != after.replace(second=0, microsecond=0)
+        try:
+            a_minute_on = launch.parsed(printed[0]) - launch.parsed(planned) == timedelta(minutes=1)
+        except Exception:                                             # an instant that cannot be read explains nothing
+            a_minute_on = False
+        if not (straddled and a_minute_on):
             return done
     raise AssertionError("four runs in a row straddled a minute, or were paused past the two-minute rule")
 

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReview, postReview } from '../api';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { answersNotHeard, clearUnit, lostEdits, reconcile, setAside, setAsideAll, settleAsides } from './drafts';
+import { answersNotHeard, clearUnit, lostEdits, notHeard, reconcile, setAside, setAsideAll, settleAsides, storedAs } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import { M, ageText, docTitle, fmt, listOfDocs, localDateTime, localTime, reviewMessage } from './text';
@@ -197,7 +197,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     delete drafts.recovery[out.unit];     // a new decision on this unit: the old question is closed
     // Kept WITH THE GENERATION before the POST is awaited, so that leaving now cannot turn
     // what was typed into "not saved" (re-check 2, finding 3).
-    drafts.inFlight[out.unit] = { typed: out.typed };
+    const sentAs = out.typed ? storedAs(before, out.unit, out.typed.text) ?? undefined : undefined;
+    drafts.inFlight[out.unit] = { typed: out.typed, sentAs };
     const answer = await postReview(jobId, {
       unit: out.unit,
       action: out.action,
@@ -217,6 +218,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       clearUnit(drafts, out.unit);
       delete drafts.unsent[out.unit];
       delete drafts.recovery[out.unit];
+      // This request was made at the newest revision. An earlier one whose answer was not
+      // heard either was recorded before it (and this view shows it) or never can be: its
+      // revision is behind. So what this unit sent before is no longer of unknown fate.
+      delete drafts.unheard[out.unit];
       take(answer.body);
       done();
       return;
@@ -238,6 +243,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       // Kept WITH THE GENERATION before the view is read, so that leaving now cannot lose it.
       // It stays until this unit is decided again from this screen. No later view is compared
       // with what was sent: the screen shows what is recorded and makes no claim about this.
+      // No answer, a server failure and an answer nobody can read leave the fate of what was
+      // sent unknown, and it stays unknown until this unit's next 201 (re-check 4, finding 1).
+      if (!refused) notHeard(drafts, out.unit, sentAs);
       clearUnit(drafts, out.unit);
       setAsideAll(drafts, before);        // every other open editor starts again too
       drafts.recovery[out.unit] = {

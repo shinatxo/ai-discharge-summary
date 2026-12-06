@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { FakeApi, TITLES, deferred, fixtures, generate, openReview, openTab, startApp, viewOf } from '../test/harness';
-import type { Reply, ViewName } from '../test/harness';
+import type { Reply } from '../test/harness';
 import { settleAsides } from './drafts';
 import { M } from './text';
 import { UNIT_5B, emptyDrafts } from './types';
@@ -15,11 +15,6 @@ import type { DocKey, ReviewView } from './types';
  * table in the PR body. The finding was first reproduced here as failing tests.
  */
 
-function later(of: ReviewView, name: ViewName): ReviewView {
-  const next = viewOf(name);
-  next.job_id = of.job_id;
-  return next;
-}
 function bumped(view: ReviewView, change: (v: ReviewView) => void = () => undefined, by = 1): ReviewView {
   const next = structuredClone(view);
   next.review_rev += by;
@@ -229,7 +224,7 @@ describe('Z1 (finding 1): text this screen sent, whose answer it did not hear, i
 
   it('Z1.13 settleAsides: text already set aside as "not saved" that is one of the unit\'s unheard texts makes no claim at the next view', () => {
     const view = viewOf('one_document_decided');
-    const drafts = emptyDrafts() as ReturnType<typeof emptyDrafts> & { unheard: Record<string, string[]> };
+    const drafts = emptyDrafts();
     drafts.unsent.part_b = { text: 'A correction.   \n\n', saved: 'no' };
     drafts.unsent[UNIT_5B] = { text: '  Rest.  ', saved: 'no' };
     drafts.unsent.part_a = { text: 'Other text.', saved: 'no' };

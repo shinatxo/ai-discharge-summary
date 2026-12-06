@@ -165,6 +165,8 @@ export interface InFlight {
   /** For an edit of a document or of the advice: the text that was sent, and what its
    *  editor opened with. */
   typed?: Typed;
+  /** The text that was sent, as the server would store it for that unit. */
+  sentAs?: string;
   left?: true;
 }
 
@@ -185,8 +187,18 @@ export interface JobDrafts {
   unsent: Partial<Record<UnitKey, Unsent>>;
   recovery: Partial<Record<UnitKey, Recovery>>;
   inFlight: Partial<Record<UnitKey, InFlight>>;
+  /**
+   * For each unit, the texts this screen SENT whose answer it did not hear: lost, failed,
+   * unreadable, or never heard because the screen was left. Each is kept as the server
+   * would store it for that unit. The write can land after any read, so such a text is
+   * never captioned "It was not saved.", whatever the view on screen shows (Codex re-check
+   * 4, finding 1). A unit's texts are cleared by its next 201: that request was made at
+   * the newest revision, so an earlier one either was recorded before it, and the 201's
+   * view shows it, or can never be recorded, because its revision is behind.
+   */
+  unheard: Partial<Record<UnitKey, string[]>>;
 }
 
 export function emptyDrafts(): JobDrafts {
-  return { documents: {}, unsent: {}, recovery: {}, inFlight: {} };
+  return { documents: {}, unsent: {}, recovery: {}, inFlight: {}, unheard: {} };
 }

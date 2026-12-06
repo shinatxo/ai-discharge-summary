@@ -139,12 +139,34 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
+/** `text` as the server would store it for that unit; null for the medicines list, which is
+ *  not text. */
+export function storedAs(view: ReviewView, unit: UnitKey, text: string): string | null {
+  if (unit === UNIT_5A) return null;
+  return unit === UNIT_5B ? normalAdvice(text) : normalDocument(text, view.units[unit].banner);
+}
+
 /** Is `text` exactly what the view holds for that unit, as the server stores it? */
 function holdsText(view: ReviewView, unit: UnitKey, text: string): boolean {
-  if (unit === UNIT_5A) return false;
-  if (unit === UNIT_5B) return view.units[UNIT_5B].advice_text === normalAdvice(text);
-  const d = view.units[unit];
-  return d.final_text !== null && d.final_text === normalDocument(text, d.banner);
+  const stored = storedAs(view, unit, text);
+  if (stored === null) return false;
+  return (unit === UNIT_5B ? view.units[UNIT_5B].advice_text : view.units[unit as DocKey].final_text) === stored;
+}
+
+/** Is `text` one this screen sent for that unit and never heard the answer to? Its fate is
+ *  not known: the write can land after any read (Codex re-check 4, finding 1). */
+function fateUnknown(drafts: JobDrafts, view: ReviewView, unit: UnitKey, text: string): boolean {
+  const stored = storedAs(view, unit, text);
+  return stored !== null && (drafts.unheard[unit] ?? []).includes(stored);
+}
+
+/** The answer to a decision was not heard: lost, failed, unreadable, or the screen was left.
+ *  What it sent is kept for its unit, until the unit's next 201. */
+export function notHeard(drafts: JobDrafts, unit: UnitKey, sentAs: string | undefined): void {
+  if (sentAs === undefined) return;
+  const texts = drafts.unheard[unit] ?? [];
+  if (!texts.includes(sentAs)) texts.push(sentAs);
+  drafts.unheard[unit] = texts;
 }
 
 /**
@@ -160,10 +182,13 @@ function holdsText(view: ReviewView, unit: UnitKey, text: string): boolean {
  *    for that unit (another tab, an earlier click or a lost answer recorded it) gets the
  *    caption that makes no claim, as the aside is made. `view` is the view on screen, or
  *    null where there is none yet.
+ *  - NOR OF A TEXT WHOSE FATE IS UNKNOWN (re-check 4, finding 1). The same caption goes to
+ *    text this screen sent for that unit and never heard the answer to, whatever the view
+ *    shows: it may be recorded after the view was read.
  */
 export function setAside(drafts: JobDrafts, view: ReviewView | null, unit: UnitKey, typed: Typed | undefined, saved: 'no' | 'unknown'): void {
   if (!typed || typed.text === typed.opened) return;
-  const held = saved === 'no' && view !== null && holdsText(view, unit, typed.text);
+  const held = saved === 'no' && view !== null && (holdsText(view, unit, typed.text) || fateUnknown(drafts, view, unit, typed.text));
   drafts.unsent[unit] = { text: typed.text, saved: held ? 'unknown' : saved };
 }
 
@@ -172,7 +197,7 @@ export function setAside(drafts: JobDrafts, view: ReviewView | null, unit: UnitK
 export function settleAsides(drafts: JobDrafts, view: ReviewView): void {
   for (const unit of Object.keys(drafts.unsent) as UnitKey[]) {
     const aside = drafts.unsent[unit];
-    if (aside && aside.saved === 'no' && holdsText(view, unit, aside.text)) aside.saved = 'unknown';
+    if (aside && aside.saved === 'no' && (holdsText(view, unit, aside.text) || fateUnknown(drafts, view, unit, aside.text))) aside.saved = 'unknown';
   }
 }
 
@@ -227,6 +252,7 @@ export function answersNotHeard(drafts: JobDrafts): void {
     if (!sent || sent.left) continue;
     sent.left = true;
     clearUnit(drafts, unit);
+    notHeard(drafts, unit, sent.sentAs);
     setAside(drafts, null, unit, sent.typed, 'unknown');
   }
 }

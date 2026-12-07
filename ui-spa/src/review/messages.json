@@ -93,7 +93,6 @@
     "rejected": "Rejected. This document will not be released. Write it by hand.",
     "all_rejected": "All three documents are rejected. Nothing is released. You can change a decision, or write the documents by hand.",
     "complete": "Review complete. The documents below can be copied or downloaded. Nothing can be changed now.",
-    "unsent": "Your unsent text is below. It was not saved.",
     "unsent_unknown": "This is what you typed. Check the screen above to see whether it was saved.",
     "lost_removed": "Removed: {line}",
     "lost_added": "Added: {line}",

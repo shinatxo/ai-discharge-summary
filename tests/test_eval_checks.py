@@ -2615,6 +2615,100 @@ def test_a_script_that_asks_scheduler_for_another_instant_than_it_prints_fails_t
     assert bench.last.returncode == 0 and "PASS: check c2" in bench.last.stdout, "the script was meant to pass here: that is the fault"
 
 
+# ---- Codex re-check 5 (the CSO's rulings 2 and 3 of 7 Dec 2026) ----------------------------------
+
+@pytest.mark.parametrize("how", ["start", None], ids=["the task's own start", "the right time"])
+def test_a_second_instant_line_after_a_tab_fails_the_check(bench, how):
+    """Codex re-check 5, finding 4 (hold (g)): the script prints a time after a TAB where it
+    says "the schedule's instant is", and then the right line. The check counted only lines
+    with spaces before the value, so it read the second line alone. 3ef9369's helper read the
+    value as the last field of every line that starts so, whatever the whitespace, and caught
+    it. Now a second line of the kind fails the run, whatever it says."""
+    a_script_changed(bench, 'echo "check c2: the schedule\'s instant is            $INSTANT"',
+                     'echo "check c2: the schedule\'s instant is\t$LITERAL"\n'
+                     'echo "check c2: the schedule\'s instant is            $INSTANT"')
+    with pytest.raises(AssertionError, match="more than one line"):
+        run_c2(bench, "C2\n", how)
+
+
+def test_one_instant_line_after_a_tab_is_read_and_held_to_the_request(bench):
+    """The same line alone, after a tab, with the task's own start in it: it is read, and it is
+    not the instant the script asked for."""
+    a_script_changed(bench, 'echo "check c2: the schedule\'s instant is            $INSTANT"',
+                     'echo "check c2: the schedule\'s instant is\t$LITERAL"')
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        run_c2(bench, "C2\n", "start")
+
+
+@pytest.mark.parametrize("old, new, says", [
+    ('echo "check c2: the schedule\'s instant is            $INSTANT"',
+     'echo "check c2: the schedule\'s instant is            ${INSTANT}x"', "does not parse"),
+    ('echo "check c2: the one-off schedule $NAME runs the live check schedule\'s own target, once, at $INSTANT"',
+     'echo "check c2: the one-off schedule $NAME runs the live check schedule\'s own target, once, at $INSTANT"\n'
+     'echo "check c2: the one-off schedule $NAME runs the live check schedule\'s own target, once, at $INSTANT"',
+     "more than one line"),
+], ids=["a value that does not parse", "the announcing line twice"])
+def test_a_diagnostic_line_that_cannot_be_one_fails_the_check(bench, old, new, says):
+    a_script_changed(bench, old, new)
+    with pytest.raises(AssertionError, match=says):
+        run_c2(bench, "C2\n")
+
+
+def a_record(bench, tmp_path, at: datetime, expression: str | None = None, more: str = ""):
+    """A run's record, made by hand at an explicit time: the stand-in calls on either side of
+    the script's reading of its clock, the create-schedule request (the launcher's own, from
+    launch.c2_schedule at that time, or with `expression` in its place) and the line that
+    announces it. Returns (the run, the request)."""
+    name = f"discharge-eval-ws7-setup-c2-{at:%Y%m%dT%H%M%SZ}-0123456789abcdef"
+    made, instant = c2_made(tmp_path, live_check(), name=name, now=at)
+    if expression is not None:
+        made = dict(made, ScheduleExpression=expression)
+    bench.calls = [
+        {"tool": "aws", "args": ["scheduler", "get-schedule"], "rule": "live", "at": at.timestamp() - 0.2},
+        {"tool": "aws", "args": ["s3api", "list-objects-v2"], "rule": "claim", "at": at.timestamp() + 0.2},
+        {"tool": "aws", "args": ["scheduler", "create-schedule"], "rule": "create", "input": made, "at": at.timestamp() + 0.4},
+    ]
+    said = (f"Type C2 to make it: check c2: the one-off schedule {name} runs the live check schedule's own target, "
+            f"once, at {instant}\n") + more
+    return subprocess.CompletedProcess(["setup-check-c2.sh"], 0, said, ""), made
+
+
+def test_at_the_spring_change_a_local_time_that_does_not_exist_is_refused(bench, tmp_path):
+    """Codex re-check 5, finding 3 (P2 under decision D; fixed here). On 29 Mar 2026 Paris
+    goes from 02:00 to 03:00, so 02:30 does not exist there. The instant 01:30 UTC is 03:30 in
+    Paris, and that is what the launcher asks for. A request for 02:30 was read back as 01:30
+    UTC and accepted. The request is now compared as the string the instant gives in its zone."""
+    at = datetime(2026, 3, 29, 1, 26, 10, tzinfo=timezone.utc)
+    done, made = a_record(bench, tmp_path, at)
+    assert made["ScheduleExpression"] == "at(2026-03-29T03:30:00)" and made["ScheduleExpressionTimezone"] == "Europe/Paris"
+    c2_keeps_to_its_own_record(bench, done)                           # the launcher's own: accepted
+    done, _ = a_record(bench, tmp_path, at, "at(2026-03-29T02:30:00)")
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        c2_keeps_to_its_own_record(bench, done)
+
+
+def test_at_the_autumn_change_the_launchers_own_request_is_accepted(bench, tmp_path):
+    """On 25 Oct 2026 Paris goes from 03:00 back to 02:00, so 02:30 happens twice. The instant
+    01:30 UTC is the second 02:30, and the launcher asks for at(…02:30:00). Read back, that
+    string was taken as the FIRST 02:30 (00:30 UTC), and the launcher's correct request was
+    refused. (Which of the two Scheduler fires at is a question for the C2 script: a WS7
+    follow-up.)"""
+    at = datetime(2026, 10, 25, 1, 26, 10, tzinfo=timezone.utc)
+    done, made = a_record(bench, tmp_path, at)
+    assert made["ScheduleExpression"] == "at(2026-10-25T02:30:00)"
+    c2_keeps_to_its_own_record(bench, done)
+
+
+def test_on_an_ordinary_day_the_request_is_the_instant_in_its_zone_and_nothing_else(bench, tmp_path):
+    at = datetime(2026, 11, 30, 14, 0, 40, tzinfo=timezone.utc)
+    done, made = a_record(bench, tmp_path, at, more="check c2: the one-off schedule is gone (it deleted itself)\n")
+    assert made["ScheduleExpression"] == "at(2026-11-30T15:04:00)"
+    c2_keeps_to_its_own_record(bench, done)                           # and the clean-up's line is not an instant
+    done, _ = a_record(bench, tmp_path, at, "at(2026-11-30T15:05:00)")
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        c2_keeps_to_its_own_record(bench, done)
+
+
 def test_a_direct_run_of_the_c2_script_is_checked_too(bench):
     """Not only run_c2: every run of the C2 script on this bench goes through the one check."""
     a_script_changed(bench, "MINUTES=3\n", "MINUTES=2\n")

@@ -1131,12 +1131,14 @@ def bench(tmp_path):
     # plan would be a minute old when the script read its clock.
     plain = made.run
     made.planned_inside = False
+    made.refusing = {}
 
     def run(script, argv, rules, **more):
         if script == "setup-check-c2.sh":
             if not made.planned_inside:
                 well_inside_a_minute()
             made.planned_inside = False
+            c2_refusals(made).unlink(missing_ok=True)     # what refusing() refused, in THIS run only
         made.last = plain(script, argv, rules, **more)
         if script == "setup-check-c2.sh":
             c2_keeps_to_its_own_record(made, made.last)
@@ -1144,6 +1146,25 @@ def bench(tmp_path):
 
     made.run = run
     return made
+
+
+C2_NOTHING_MADE = "Nothing was made."
+C2_GUARD = "no longer at least two minutes ahead"
+
+
+def c2_says(done, words: str) -> bool:
+    """Whether the run printed `words`: stdout and stderr each read on its own, with every run of
+    spaces, tabs or newlines as one space (the CSO's ruling 1 on Codex re-check 7)."""
+    return any(words in " ".join(stream.split()) for stream in (done.stdout, done.stderr))
+
+
+def c2_refusals(bench) -> Path:
+    return bench.tmp / "refused.txt"
+
+
+def c2_refused(bench) -> list:
+    """The subcommands of launch.py that refusing() refused in this run, one line each."""
+    return c2_refusals(bench).read_text().split() if c2_refusals(bench).exists() else []
 
 
 # The two kinds of line in which the C2 launcher states its instant. Each is read as 3ef9369's
@@ -1199,16 +1220,26 @@ def c2_keeps_to_its_own_record(bench, done) -> None:
        back from local time instead, a time that does not exist (the spring change) named an
        instant, and one that exists twice (the autumn change) named the wrong one.
     5. A RUN THAT SAYS "NOTHING WAS MADE." MADE NOTHING (re-check 6, finding 1): it asked for no
-       schedule. Every message of the script that says so comes before its create; after the
-       create it uses `fail`, and says the schedule is deleted. 3ef9369's helper caught the
-       two-minute stop said after a create by making the run again until it raised."""
+       schedule. All twelve of the script's messages that say so come before its create. 3ef9369's
+       helper caught the two-minute stop said after a create by making the run again until it raised.
+    6. THE TWO-MINUTE MESSAGE COMES ONLY FROM THE GUARD (re-check 7, finding 1): a run that prints
+       the guard's words is one in which the bench made the guard refuse (refusing(bench, "ahead"),
+       which records each refusal it makes), and it asked for no schedule. With real timing the
+       guard never refuses: the instant is three to four minutes ahead, and the guard, just before
+       the create, asks for two. 3ef9369's helper made a run again on those words, four times, then
+       raised. Both messages are read on each stream, with any run of spaces, tabs or newlines as
+       one space (the CSO's ruling 1 on re-check 7), so a line break cannot hide them."""
     said, also = c2_stated(done.stdout)
     creates = bench.did("aws", "scheduler", "create-schedule")
     assert len(said) <= 1, f"the script printed more than one line announcing a schedule: {said}"
     assert len(also) <= 1, f'the script printed more than one line "the schedule\'s instant is": {also}'
     assert len(creates) <= 1, f"the script asked for more than one schedule: {len(creates)}"
-    if "Nothing was made." in done.stdout + done.stderr:
+    if c2_says(done, C2_NOTHING_MADE):
         assert not creates, "the script said that nothing was made, and it had asked Scheduler for a schedule"
+    if c2_says(done, C2_GUARD):
+        assert "ahead" in c2_refused(bench) and "ahead" in bench.refusing, (
+            "the script printed the two-minute guard's message, and the guard did not refuse in this run")
+        assert not creates, "the script printed the two-minute guard's message, and it had asked Scheduler for a schedule"
     for stated in [value for _name, value in said] + also:
         try:
             launch.parsed(stated)
@@ -1250,15 +1281,22 @@ def c2_keeps_to_its_own_record(bench, done) -> None:
             f"{asked['ScheduleExpressionTimezone']}; that instant there is {want})")
 
 
-def refusing(bench, subcommand: str, status: int = 3) -> None:
+def refusing(bench, subcommand: str, status: int = 3, once: bool = False) -> None:
     """Put a `python3` first on the bench's PATH that is the real one for everything but
-    ONE subcommand of launch.py, which it refuses. The helper's own answer about the
-    clock (`still`, `ahead`) is tested as a function, with a clock given to it; this
-    shows what the LAUNCHER does when the helper says no. Nothing else is changed."""
+    ONE subcommand of launch.py, which it refuses (with `once`, the first time only). The
+    helper's own answer about the clock (`still`, `ahead`) is tested as a function, with a
+    clock given to it; this shows what the LAUNCHER does when the helper says no. Nothing
+    else is changed. It records on the bench what it refuses, and writes a line to the
+    bench's record each time it does (the CSO's ruling 1 on Codex re-check 7): the check
+    holds the guard's message to a refusal in that run."""
     real = shutil.which("python3", path="/usr/bin:/bin") or sys.executable
     shim = bench.bin / "python3"
-    shim.write_text(f'#!/bin/sh\nif [ "$2" = {subcommand} ]; then exit {status}; fi\nexec {real} "$@"\n')
+    first = ' && [ ! -e "$0.said" ]' if once else ""
+    said = ' : > "$0.said";' if once else ""
+    shim.write_text(f'#!/bin/sh\nif [ "$2" = {subcommand} ]{first}; then{said} echo {subcommand} >> "{c2_refusals(bench)}"; '
+                    f'exit {status}; fi\nexec {real} "$@"\n')
     shim.chmod(0o755)
+    bench.refusing[subcommand] = status
 
 
 NETWORK = f"awsvpcConfiguration={{subnets=[{SUBNET}],securityGroups=[{GROUP}],assignPublicIp=ENABLED}}"
@@ -2576,8 +2614,7 @@ def test_a_two_minute_stop_fails_its_run(bench, monkeypatch):
     ahead (the stand-in for the helper's `ahead` says no once). The one run fails. On a
     machine that really slept, this is a false failure and the file is run again; it is
     never a false pass."""
-    python = shutil.which("python3", path="/usr/bin:/bin") or sys.executable
-    a_tool(bench, "python3", f'if [ "$2" = ahead ] && [ ! -e "$0.said" ]; then : > "$0.said"; exit 1; fi\nexec {python} "$@"\n')
+    refusing(bench, "ahead", 1, once=True)
     plans = a_plan_made(monkeypatch, timedelta(0))
     done = run_c2(bench, "C2\n")
     assert len(plans) == 1, "the run was made again"
@@ -2803,6 +2840,18 @@ def test_the_guard_message_counts_only_from_a_refusal_in_that_run(bench):
     """The bench set the guard to refuse, but this run never reached it: the ledger listing's stop,
     refused first, prints the guard's message."""
     refusing(bench, "ahead", 1)
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="did not refuse in this run"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+
+
+def test_a_refusal_in_an_earlier_run_does_not_count_for_a_later_one(bench):
+    """The record is of THAT run: on one bench the guard refuses in a first run (the genuine stop);
+    in a second run the ledger listing's stop prints the guard's message, and the guard was never
+    reached. Added with the fix, for its record; it fails with the check of d361704 too."""
+    refusing(bench, "ahead", 1)
+    first = run_c2(bench, "C2\n")
+    assert first.returncode == 1 and C2_GUARD_SAYS in " ".join(first.stderr.split())
     a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || ' + C2_TWO_MINUTE_STOP)
     with pytest.raises(AssertionError, match="did not refuse in this run"):
         run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)

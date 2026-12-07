@@ -2735,6 +2735,89 @@ def test_the_genuine_two_minute_stop_made_nothing_and_passes_the_check(bench):
     assert bench.did("aws", "scheduler", "create-schedule") == []
 
 
+# ---- Codex re-check 7 (the CSO's rulings 1 and 2 of 7 Dec 2026) ----------------------------------------
+
+C2_GUARD_SAYS = "the schedule's instant is no longer at least two minutes ahead. Nothing was made. Run C2 again."
+C2_LEDGER_STOP = 'listing ws7/ledger/ "$WORK/ledger.json" || stop "the ledger prefix could not be listed. Nothing was made. [error code: $(why)]"'
+C2_LEDGER_REFUSED = refusal("AccessDenied", "ListObjectsV2")
+C2_NO_TASK_STOP = '[ -n "$TASK" ] || stop "no task from the one-off schedule was seen in ten minutes.'
+C2_EITHER = "nothing was made|two-minute guard"
+
+
+def test_the_guard_message_with_a_line_break_after_the_create_fails_the_check(bench):
+    """Codex re-check 7, finding 1, its first case (hold (g)): after the create, a failure prints the
+    guard's whole message with a line break between "was" and "made.". The bench captured one create,
+    and the operator was told to run C2 again. 3ef9369's helper saw the guard's words, made the run
+    again four times and raised; at d361704 the check read "Nothing was made." only on one line."""
+    a_script_changed(bench, C2_VERDICT_FAIL, '[ "$VERDICT" = the_schedules_own_instant ] || '
+                     'stop "the schedule\'s instant is no longer at least two minutes ahead. Nothing was\nmade. Run C2 again."')
+    with pytest.raises(AssertionError, match=C2_EITHER):
+        run_c2(bench, "C2\n", "start")
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
+def test_the_guard_message_where_the_guard_did_not_refuse_fails_the_check(bench):
+    """Codex re-check 7, finding 1, its second case: the ledger listing is refused, and its stop prints
+    the guard's whole message before any instant was made. Nothing was made, so re-check 6's check
+    held; but the operator was told to retry for a timing problem. 3ef9369's helper made the run
+    again on the guard's words, four times, and raised."""
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="two-minute guard"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+    assert bench.did("aws", "scheduler", "create-schedule") == []
+
+
+def test_the_guard_message_with_a_break_inside_its_words_fails_the_check(bench):
+    """The same with a line break and a tab inside "two minutes": any run of spaces, tabs or newlines
+    counts as one space (the CSO's ruling 1 of 7 Dec 2026)."""
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || '
+                     'stop "the schedule\'s instant is no longer at least two\n\tminutes ahead. Nothing was made. Run C2 again."')
+    with pytest.raises(AssertionError, match="two-minute guard"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+
+
+def test_nothing_was_made_with_a_break_inside_it_after_the_create_fails_the_check(bench):
+    """The whitespace rule for "Nothing was made.": two spaces and a line break inside it, in another
+    stop moved after the create (no task was seen)."""
+    a_script_changed(bench, C2_NO_TASK_STOP, '[ -n "$TASK" ] || stop "the claims could not be listed. Nothing  was\nmade." || '
+                     'stop "no task from the one-off schedule was seen in ten minutes.')
+    with pytest.raises(AssertionError, match="nothing was made"):
+        run_c2(bench, "C2\n", list_running={"out": json.dumps({"taskArns": []})})
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_the_guard_message_after_the_create_fails_the_check_on_either_stream(bench, stream):
+    """The CSO's ruling 2 of 7 Dec 2026 (Codex re-check 7, finding 2): one after-create reproduction,
+    once on stdout and once on stderr (the script's fd 3), so that a check that reads only one stream
+    fails here."""
+    say = 'echo "' + C2_GUARD_SAYS + '"' + (" >&3" if stream == "stderr" else "")
+    a_script_changed(bench, C2_VERDICT_FAIL, '[ "$VERDICT" = the_schedules_own_instant ] || { ' + say + '; exit 1; }')
+    with pytest.raises(AssertionError, match=C2_EITHER):
+        run_c2(bench, "C2\n", "start")
+    other = "stderr" if stream == "stdout" else "stdout"
+    assert C2_GUARD_SAYS in getattr(bench.last, stream) and C2_GUARD_SAYS not in getattr(bench.last, other)
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
+def test_the_guard_message_counts_only_from_a_refusal_in_that_run(bench):
+    """The bench set the guard to refuse, but this run never reached it: the ledger listing's stop,
+    refused first, prints the guard's message."""
+    refusing(bench, "ahead", 1)
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="did not refuse in this run"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+
+
+def test_the_guard_message_with_a_schedule_made_fails_the_check(bench):
+    """The guard refuses and says its words (here without "Nothing was made."), and the script makes
+    its schedule all the same."""
+    refusing(bench, "ahead", 1)
+    a_script_changed(bench, C2_TWO_MINUTE_STOP, 'echo "the schedule\'s instant is no longer at least two minutes ahead." >&3')
+    with pytest.raises(AssertionError, match="two-minute guard's message, and it had asked"):
+        run_c2(bench, "C2\n")
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
 def a_record(bench, tmp_path, at: datetime, expression: str | None = None, more: str = ""):
     """A run's record, made by hand at an explicit time: the stand-in calls on either side of
     the script's reading of its clock, the create-schedule request (the launcher's own, from

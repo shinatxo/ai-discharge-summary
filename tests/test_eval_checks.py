@@ -1197,12 +1197,18 @@ def c2_keeps_to_its_own_record(bench, done) -> None:
     4. THE REQUEST IS COMPARED AS A STRING (re-check 5, finding 3): the verified instant, in the
        request's own time zone, written as at(...), is the request's ScheduleExpression. Read
        back from local time instead, a time that does not exist (the spring change) named an
-       instant, and one that exists twice (the autumn change) named the wrong one."""
+       instant, and one that exists twice (the autumn change) named the wrong one.
+    5. A RUN THAT SAYS "NOTHING WAS MADE." MADE NOTHING (re-check 6, finding 1): it asked for no
+       schedule. Every message of the script that says so comes before its create; after the
+       create it uses `fail`, and says the schedule is deleted. 3ef9369's helper caught the
+       two-minute stop said after a create by making the run again until it raised."""
     said, also = c2_stated(done.stdout)
     creates = bench.did("aws", "scheduler", "create-schedule")
     assert len(said) <= 1, f"the script printed more than one line announcing a schedule: {said}"
     assert len(also) <= 1, f'the script printed more than one line "the schedule\'s instant is": {also}'
     assert len(creates) <= 1, f"the script asked for more than one schedule: {len(creates)}"
+    if "Nothing was made." in done.stdout + done.stderr:
+        assert not creates, "the script said that nothing was made, and it had asked Scheduler for a schedule"
     for stated in [value for _name, value in said] + also:
         try:
             launch.parsed(stated)

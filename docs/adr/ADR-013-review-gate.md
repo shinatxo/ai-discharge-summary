@@ -560,7 +560,9 @@ classes; each is a rule the SPA now keeps.
 
 - A decision is built from what is on screen when the button is pressed. There is no draft that
   is not on screen: typed text lives in an open editor. Closing the advice or a document editor
-  sets the text aside, read-only ("Your unsent text is below. It was not saved."); closing the
+  sets the text aside, read-only (captioned "This is what you typed. Check the screen above to
+  see whether it was saved."; until re-check 5 it read "Your unsent text is below. It was not
+  saved.", below); closing the
   medicines editor discards its field edits and keeps the confirm ticks, which are always shown.
   While an editor is open its button says what pressing it does: "Discard changes" on the
   medicines list, "Close editor" on the advice and on a document.
@@ -611,9 +613,10 @@ classes; each is a rule the SPA now keeps.
   ("The connection failed…", "The server did not answer clearly…"). There is no "not recorded"
   (corrected by Codex re-check 1, below: this ADR first read an unchanged revision as "not
   recorded") and no "recorded" (withdrawn after Codex re-check 2, below: this ADR first compared
-  the refreshed view with what was sent). "It was not saved" is said only where the server
-  refused with a code that wrote nothing, or the text was never sent; otherwise typed text is
-  captioned as what was typed, with a pointer to the screen. What a lost or refused decision
+  the refreshed view with what was sent). Typed text is captioned as what was typed, with a
+  pointer to the screen. (Until Codex re-check 5 a second caption, "It was not saved", was used
+  where the server refused with a code that wrote nothing or the text was never sent; it is
+  withdrawn, below.) What a lost or refused decision
   left behind stays on screen if the refresh shows the review finalised.
 - A 2xx from POST /generate that cannot be used is treated as no answer: the worker may have
   started, nothing is claimed, and the key is kept.
@@ -686,10 +689,9 @@ failed answer or an answer nobody can read:
 - both stay until the unit is decided again from this screen;
 - no later view is compared with what was sent. The two "recorded" sentences are withdrawn.
 
-Unchanged: a 201 is the server saying it recorded the decision. "It was not saved." is said only
-after an answered refusal that wrote nothing, or for text that was never sent. It is never said
-beside the same text recorded (another tab, or an earlier click, saved it): the caption then
-makes no claim. That rule only ever takes a claim away.
+Unchanged: a 201 is the server saying it recorded the decision. (This round also kept a second
+caption, "It was not saved.", for an answered refusal that wrote nothing or text never sent, and
+took it away beside the same text recorded. Re-check 5 withdrew it: see below.)
 
 The other rules the SPA now keeps:
 
@@ -771,8 +773,8 @@ Two rules the SPA now keeps:
    - Only a typed change is set aside. An editor whose text is still what it opened with sets
      nothing aside, and never replaces text that was set aside before. An editor with a change
      of the clinician's own replaces it.
-   - "It was not saved." is never said beside the same text recorded, and that is decided as
-     the aside is made, against the view on screen, as well as against each later view.
+   - (Withdrawn at re-check 5 with the caption it served:) "It was not saved." is never said
+     beside the same text recorded, decided as the aside is made and against each later view.
 
 (Decision B is about the WS7 test helper for the C2 set-up check, which this PR also touches; it
 is recorded in the PR, not here.)
@@ -782,7 +784,8 @@ is recorded in the PR, not here.)
 Codex's fourth re-check at `b003171` found three P1 and one P2. The author's rulings (1 to 3 of
 6 Dec 2026) apply decisions A and B and re-check 1's rule 3; no new decision was needed.
 
-**A text whose fate is unknown is never "not saved".** The write of a decision can land after
+**A text whose fate is unknown is never "not saved".** (Withdrawn at re-check 5 with the caption
+it served, and the record of unheard texts with it: see below.) The write of a decision can land after
 any read of the view. So a view that does not show a text says nothing about a text this screen
 sent and never heard the answer to.
 
@@ -803,6 +806,33 @@ sent and never heard the answer to.
 lifted by any refresh of the screen, a read that brought an older view and was ignored included.
 It should be lifted only by a view that is taken, or by a new tick. It needs an entry recorded as
 confirmed that still carries a mark, which the review function does not send.
+
+### After Codex re-check 5 on PR #22 (7 Dec 2026)
+
+Codex's fifth re-check at `8173e52` found four P1. The author made two decisions (C and D) and
+three rulings of 7 Dec 2026.
+
+**Decision C: the set-aside text makes no claim.** Each of the last three rounds found a new path
+on which "It was not saved." was said beside text that was saved: an answer to another request
+taken as this unit's, a decision still in flight, a write that lands after the read. Whether text
+was saved is a fact about the server that the screen cannot always know. So the caption stops
+claiming it, as "recorded" did at re-check 2:
+
+- every aside is captioned "This is what you typed. Check the screen above to see whether it was
+  saved.";
+- "Your unsent text is below. It was not saved." is withdrawn;
+- what served only the choice between the two captions is removed: the record of texts sent and
+  never heard, and the comparison of set-aside text with the view;
+- the rules about what is set aside stay: only a typed change; an editor as it opened sets
+  nothing aside and replaces nothing; a decision nothing was typed for leaves earlier text where
+  it is; leaving keeps what was typed; an aside stays until the unit's next 201, or until an
+  editor with a change of its own replaces it;
+- the unit sentences are unchanged, the refusal sentences included: they report the server's
+  answer to that request.
+
+(Decision D is about the WS7 test helper for the C2 set-up check, which this PR also touches: a
+fault the base's helper would also miss is a WS7 follow-up, not a hold on this PR. It is recorded
+in the PR, not here.)
 
 ## Considered and rejected
 

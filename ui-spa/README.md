@@ -70,17 +70,17 @@ In short:
   never "not recorded": a view does not carry which request wrote what it shows. It shows what
   is recorded, with what was typed beside it, until the unit is decided again from this screen.
 - **A decision in flight is kept with the generation.** If the screen is left before the answer
-  comes, what was typed is set aside on return as typed, never as "not saved".
+  comes, what was typed is set aside on return.
 - **A step control shows its own step.** A view is read only if each of PART A's two block
   ranges holds the block the server renders for that unit: its heading, and for the advice the
   pinned line under its label. A view that repeats a medicine's id is not read either.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
   changes: it was given against the values on screen. A tick the view itself records comes back
   whenever the entry has the view's values again, unless the clinician took it off.
-- **Text is set aside one way.** Only what the clinician typed is set aside: an editor that is
-  still as it opened sets nothing aside and replaces nothing. "It was not saved." is never shown
-  beside the same text recorded, nor for text this screen sent and never heard the answer to: its
-  fate is unknown until that unit's next recorded decision.
+- **Text is set aside one way, and its caption makes no claim.** Only what the clinician typed is
+  set aside: an editor that is still as it opened sets nothing aside and replaces nothing. Every
+  aside is captioned "This is what you typed. Check the screen above to see whether it was saved.":
+  whether it was saved is a fact about the server the screen cannot always know.
 - **One normalisation.** Whatever is sent or compared with the server is cleaned as the server
   cleans it (Python's `strip()`), never with JavaScript's `trim()`.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.

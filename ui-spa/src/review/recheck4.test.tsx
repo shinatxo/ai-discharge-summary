@@ -3,9 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FakeApi, TITLES, deferred, fixtures, generate, openReview, openTab, startApp, viewOf } from '../test/harness';
 import type { Reply } from '../test/harness';
-import { settleAsides } from './drafts';
 import { M } from './text';
-import { UNIT_5B, emptyDrafts } from './types';
 import type { DocKey, ReviewView } from './types';
 
 /**
@@ -35,7 +33,6 @@ const aside = (within_: HTMLElement) => ({
   text: within_.querySelector(':scope > .unsent pre')?.textContent ?? null,
 });
 
-const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const TYPED = 'This is what you typed. Check the screen above to see whether it was saved.';
 const STALE = { status: 409, body: fixtures.refusals.stale } as Reply;
 const CORRECTION = (view: ReviewView) => `${view.units.part_b.text}\nA-CORRECTION-TYPED-AND-SENT`;
@@ -176,25 +173,25 @@ describe('Z1 (finding 1): text this screen sent, whose answer it did not hear, i
     expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
   });
 
-  it('Z1.9 other text put in after a lost answer: "It was not saved."', async () => {
+  it('Z1.9 other text put in after a lost answer: captioned as typed (since re-check 5, decision C; it was "It was not saved.")', async () => {
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
     await sendB(api, CORRECTION(view), 'network');
     await typeAndClose('OTHER TEXT, NEVER SENT');
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: 'OTHER TEXT, NEVER SENT' });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: 'OTHER TEXT, NEVER SENT' });
   });
 
-  it('Z1.10 text the server refused with a code that wrote nothing (stale), put in again: "It was not saved."', async () => {
+  it('Z1.10 text the server refused with a code that wrote nothing (stale), put in again: captioned as typed (since re-check 5, decision C)', async () => {
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
     const typed = CORRECTION(view);
     await sendB(api, typed, STALE);
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: typed });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
     await typeAndClose(`${typed}\n`);
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: `${typed}\n` });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: `${typed}\n` });
   });
 
-  it('Z1.11 after the unit\'s next 201, which does not show that text, its fate is known: put in again, "It was not saved."', async () => {
+  it('Z1.11 after the unit\'s next 201, which does not show that text: put in again, captioned as typed (since re-check 5, decision C; it was "It was not saved.")', async () => {
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
     const typed = CORRECTION(view);
@@ -206,10 +203,10 @@ describe('Z1 (finding 1): text this screen sent, whose answer it did not hear, i
     fireEvent.click(button(own('part_b'), M.buttons.reject));
     await waitFor(() => expect(panel('part_b').textContent).toContain(M.screen.rejected));
     await typeAndClose(typed);
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: typed });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
   });
 
-  it('Z1.12 a 201 on ANOTHER unit keeps this unit\'s unheard texts: still captioned as typed', async () => {
+  it('Z1.12 a 201 on ANOTHER unit: still captioned as typed', async () => {
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
     const typed = CORRECTION(view);
@@ -222,18 +219,4 @@ describe('Z1 (finding 1): text this screen sent, whose answer it did not hear, i
     expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
   });
 
-  it('Z1.13 settleAsides: text already set aside as "not saved" that is one of the unit\'s unheard texts makes no claim at the next view', () => {
-    const view = viewOf('one_document_decided');
-    const drafts = emptyDrafts();
-    drafts.unsent.part_b = { text: 'A correction.   \n\n', saved: 'no' };
-    drafts.unsent[UNIT_5B] = { text: '  Rest.  ', saved: 'no' };
-    drafts.unsent.part_a = { text: 'Other text.', saved: 'no' };
-    drafts.unsent.part_c = { text: 'A correction.', saved: 'no' };           // another unit's unheard text is not this unit's
-    drafts.unheard = { part_b: ['A correction.\n'], [UNIT_5B]: ['Rest.'], part_a: ['Not this text.\n'] };
-    settleAsides(drafts, view);
-    expect(drafts.unsent.part_b?.saved).toBe('unknown');
-    expect(drafts.unsent[UNIT_5B]?.saved).toBe('unknown');
-    expect(drafts.unsent.part_a?.saved).toBe('no');
-    expect(drafts.unsent.part_c?.saved).toBe('no');
-  });
 });

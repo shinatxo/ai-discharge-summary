@@ -50,7 +50,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
       return;
     }
     // Closing: what was typed is set aside where it can be read. It is not sent.
-    setAside(drafts, view, UNIT_5B, drafts.advice, 'no');
+    setAside(drafts, UNIT_5B, drafts.advice);
     delete drafts.advice;
     setTextState(null);
     redraw((n) => n + 1);

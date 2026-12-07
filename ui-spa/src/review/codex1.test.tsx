@@ -40,7 +40,6 @@ const body = (api: FakeApi, i = 0) => api.posts()[i].body as Record<string, unkn
 const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent ?? '');
 const ULID_A = '01HZZZAAAAAAAAAAAAAAAAAAA1';
 
-const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const LOST_UNKNOWN = 'The connection failed. The screen shows what is recorded. Check it before you make the change again.';
 const TYPED_UNKNOWN = 'This is what you typed. Check the screen above to see whether it was saved.';
 const VERSION = 'These drafts cannot be shown, because this screen and the server are at different versions. Reload the page and start a new generation, or write the documents by hand.';
@@ -134,7 +133,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     fireEvent.click(button(advice(), 'Close editor'));
     expect(within(advice()).queryByLabelText('Advice for this patient')).toBeNull();
     const aside = advice().querySelector('.unsent') as HTMLElement;
-    expect(aside.textContent).toContain(NOT_SAVED);
+    expect(aside.textContent).toContain(TYPED_UNKNOWN);          // since re-check 5, decision C: it said "It was not saved."
     expect(aside.querySelector('pre')?.textContent).toBe('HIDDEN-ADVICE go home');
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
@@ -150,7 +149,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     fireEvent.click(button(own(doc), 'Close editor'));
     expect(within(panel(doc)).queryByRole('textbox', { name: TITLES[doc] })).toBeNull();
     const aside = panel(doc).querySelector(':scope > .unsent') as HTMLElement;
-    expect(aside.textContent).toContain(NOT_SAVED);
+    expect(aside.textContent).toContain(TYPED_UNKNOWN);          // since re-check 5, decision C: it said "It was not saved."
     expect(aside.querySelector('pre')?.textContent).toBe(typed);
     fireEvent.click(tick(own(doc), M.screen.attest_document));
     fireEvent.click(button(own(doc), M.buttons.confirm_document));
@@ -417,7 +416,7 @@ describe('A12 (finding 12): a draft is bound to the hashes it was typed against'
     expect(within(panel('part_b')).queryByRole('textbox', { name: TITLES.part_b })).toBeNull();
     const aside = panel('part_b').querySelector(':scope > .unsent') as HTMLElement;
     expect(aside.querySelector('pre')?.textContent).toBe(typed);
-    expect(aside.textContent).toContain(NOT_SAVED);
+    expect(aside.textContent).toContain(TYPED_UNKNOWN);          // since re-check 5, decision C: it said "It was not saved."
   };
 
   it('A12.1 the medicines changed and the letter\'s own hash did not: the draft is set aside', async () => {
@@ -1080,12 +1079,12 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(M.review.by_status['409'].stale.text));
     expect(document.body.textContent).not.toContain('It was not saved');
     // Until Codex re-check 2 the typed text was taken off the screen here. It now stays, with the
-    // caption that makes no claim (drafts.ts, settleAsides).
+    // caption that makes no claim (since re-check 5 the only caption).
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 });
 
-describe('C8 (finding 8), answered refusals: "It was not saved" is said only where that is known', () => {
+describe('C8 (finding 8), answered refusals: the set-aside text makes no claim (since re-check 5, decision C; it said "It was not saved" where that was judged known)', () => {
   async function refusedEdit(reply: Reply, refreshed: 'same' | 'moved') {
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
@@ -1099,14 +1098,16 @@ describe('C8 (finding 8), answered refusals: "It was not saved" is said only whe
     const aside = panel('part_b').querySelector(':scope > .unsent') as HTMLElement;
     expect(aside.querySelector('pre')?.textContent).toBe(typed);
     const caption = aside.querySelector('p')?.textContent;
-    expect([NOT_SAVED, TYPED_UNKNOWN]).toContain(caption);
-    return caption === NOT_SAVED;
+    // Until re-check 5 a refusal that wrote nothing captioned the text "It was not saved.";
+    // every aside now has the one caption (since re-check 5, decision C).
+    expect(caption).toBe(TYPED_UNKNOWN);
+    return caption !== TYPED_UNKNOWN;
   }
   const STALE: Reply = { status: 409, body: { ok: false, error: 'stale' } };
 
   it.each([
-    ['C8.9 stale, whatever the view shows', STALE, 'moved', true],
-    ['C8.9 stale, the view as it was', STALE, 'same', true],
+    ['C8.9 stale, whatever the view shows', STALE, 'moved', false],
+    ['C8.9 stale, the view as it was', STALE, 'same', false],
     ['C8.10 a server failure, the view as it was (the revision did not move)', { status: 500, body: { ok: false, error: 'review_write_failed' } }, 'same', false],
     ['C8.10 a server failure, and something was recorded', { status: 500, body: { ok: false, error: 'review_write_failed' } }, 'moved', false],
     ['C8.10 an answer nobody can read, and something was recorded', { status: 502, raw: '<html>Bad Gateway</html>' }, 'moved', false],

@@ -54,13 +54,6 @@ export function normalField(value: string | null): string | null {
   return stripped === '' ? null : stripped;
 }
 
-/** A document's final text as the review function stores it (review_render.final_document):
- *  PART C without its banner, the end stripped, one newline. */
-export function normalDocument(text: string, banner: string | undefined): string {
-  const body = banner && text.startsWith(banner) ? text.slice(banner.length).replace(/^\n+/, '') : text;
-  return `${pyRstrip(body)}\n`;
-}
-
 /** Advice as the review function cleans it (review_render.clean_advice). */
 export function normalAdvice(text: string): string {
   return pyStrip(text).split('\n').map(pyRstrip).join('\n');
@@ -139,36 +132,6 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
-/** `text` as the server would store it for that unit; null for the medicines list, which is
- *  not text. */
-export function storedAs(view: ReviewView, unit: UnitKey, text: string): string | null {
-  if (unit === UNIT_5A) return null;
-  return unit === UNIT_5B ? normalAdvice(text) : normalDocument(text, view.units[unit].banner);
-}
-
-/** Is `text` exactly what the view holds for that unit, as the server stores it? */
-function holdsText(view: ReviewView, unit: UnitKey, text: string): boolean {
-  const stored = storedAs(view, unit, text);
-  if (stored === null) return false;
-  return (unit === UNIT_5B ? view.units[UNIT_5B].advice_text : view.units[unit as DocKey].final_text) === stored;
-}
-
-/** Is `text` one this screen sent for that unit and never heard the answer to? Its fate is
- *  not known: the write can land after any read (Codex re-check 4, finding 1). */
-function fateUnknown(drafts: JobDrafts, view: ReviewView, unit: UnitKey, text: string): boolean {
-  const stored = storedAs(view, unit, text);
-  return stored !== null && (drafts.unheard[unit] ?? []).includes(stored);
-}
-
-/** The answer to a decision was not heard: lost, failed, unreadable, or the screen was left.
- *  What it sent is kept for its unit, until the unit's next 201. */
-export function notHeard(drafts: JobDrafts, unit: UnitKey, sentAs: string | undefined): void {
-  if (sentAs === undefined) return;
-  const texts = drafts.unheard[unit] ?? [];
-  if (!texts.includes(sentAs)) texts.push(sentAs);
-  drafts.unheard[unit] = texts;
-}
-
 /**
  * EVERY ASIDE IS MADE HERE, AND ONE WAY (Codex re-check 3, findings 3 and 5; the CSO's
  * ruling 3 of 6 Dec 2026). The places that make one: closing an editor, a refusal, a lost
@@ -177,28 +140,17 @@ export function notHeard(drafts: JobDrafts, unit: UnitKey, sentAs: string | unde
  *  - ONLY A TYPED CHANGE IS SET ASIDE. An editor whose text is still what it opened with
  *    sets nothing aside, and so never replaces text that was set aside before it. An editor
  *    with a change of the clinician's own replaces it.
- *  - "IT WAS NOT SAVED." IS NEVER SAID BESIDE THE SAME TEXT RECORDED (round 1, finding 8).
- *    Text that would be captioned "not saved" but is exactly what the view on screen holds
- *    for that unit (another tab, an earlier click or a lost answer recorded it) gets the
- *    caption that makes no claim, as the aside is made. `view` is the view on screen, or
- *    null where there is none yet.
- *  - NOR OF A TEXT WHOSE FATE IS UNKNOWN (re-check 4, finding 1). The same caption goes to
- *    text this screen sent for that unit and never heard the answer to, whatever the view
- *    shows: it may be recorded after the view was read.
+ *  - THE CAPTION MAKES NO CLAIM (the CSO's decision C of 7 Dec 2026). Whether set-aside text
+ *    was saved is a fact about the server that this screen cannot always know: each of
+ *    three rounds found a new way "It was not saved." was said beside text that was. So
+ *    every aside has the one caption, "This is what you typed. Check the screen above to see
+ *    whether it was saved.", and nothing here decides between two.
+ *  - It stays until the unit's next 201 (ReviewScreen), or until an editor with a change of
+ *    its own replaces it.
  */
-export function setAside(drafts: JobDrafts, view: ReviewView | null, unit: UnitKey, typed: Typed | undefined, saved: 'no' | 'unknown'): void {
+export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined): void {
   if (!typed || typed.text === typed.opened) return;
-  const held = saved === 'no' && view !== null && (holdsText(view, unit, typed.text) || fateUnknown(drafts, view, unit, typed.text));
-  drafts.unsent[unit] = { text: typed.text, saved: held ? 'unknown' : saved };
-}
-
-/** The same rule, for text set aside earlier, against each view that is taken. It only
- *  ever takes a claim away; it never says anything was recorded, and the text stays. */
-export function settleAsides(drafts: JobDrafts, view: ReviewView): void {
-  for (const unit of Object.keys(drafts.unsent) as UnitKey[]) {
-    const aside = drafts.unsent[unit];
-    if (aside && aside.saved === 'no' && (holdsText(view, unit, aside.text) || fateUnknown(drafts, view, unit, aside.text))) aside.saved = 'unknown';
-  }
+  drafts.unsent[unit] = { text: typed.text };
 }
 
 /** Hold every draft and every tick to the view. Run on EVERY view taken, the first one
@@ -211,13 +163,13 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     const current = draft.base.doc === base.doc && draft.base.s5a === base.s5a && draft.base.s5b === base.s5b
       && draft.base.decision === base.decision;
     if (!current || !canEditDocument(view, doc)) {
-      setAside(drafts, view, doc, draft, 'no');
+      setAside(drafts, doc, draft);
       delete drafts.documents[doc];
     }
   }
   const sameBase = (a: UnitBase, b: UnitBase) => a.sha === b.sha && a.decision === b.decision;
   if (drafts.advice && (!sameBase(drafts.advice.base, unitBaseOf(view, UNIT_5B)) || view.finalised)) {
-    setAside(drafts, view, UNIT_5B, drafts.advice, 'no');
+    setAside(drafts, UNIT_5B, drafts.advice);
     delete drafts.advice;
   }
   const meds = drafts.medicines;
@@ -235,14 +187,13 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     if (meds.editing) drafts.medicines = { ...meds, rows };
     else delete drafts.medicines;     // a closed editor holds nothing but ticks, and they are cleared
   }
-  settleAsides(drafts, view);
 }
 
 /**
  * A DECISION IN FLIGHT IS KEPT WITH THE GENERATION (Codex re-check 2, finding 3). Run when
  * a mount begins. A record that is still here was sent from a mount that has ended: no
- * screen will hear its answer. What was typed for it is set aside as typed, with no claim
- * about whether it was saved, and the unit's editor starts again; a medicines list is
+ * screen will hear its answer. What was typed for it is set aside, and the unit's editor
+ * starts again; a medicines list is
  * dropped. There is no sentence for the unit: "the connection failed" would not be true.
  * Each record is handled once, so text set aside later is not replaced by it.
  */
@@ -252,8 +203,7 @@ export function answersNotHeard(drafts: JobDrafts): void {
     if (!sent || sent.left) continue;
     sent.left = true;
     clearUnit(drafts, unit);
-    notHeard(drafts, unit, sent.sentAs);
-    setAside(drafts, null, unit, sent.typed, 'unknown');
+    setAside(drafts, unit, sent.typed);
   }
 }
 
@@ -267,12 +217,12 @@ export function clearUnit(drafts: JobDrafts, unit: UnitKey): void {
  *  view, not only the decided unit's (ADR-013; re-check 1, finding 8). What was typed in
  *  them is set aside as never sent (an editor nothing was typed in sets nothing aside); a
  *  medicines edit is dropped. */
-export function setAsideAll(drafts: JobDrafts, view: ReviewView): void {
+export function setAsideAll(drafts: JobDrafts): void {
   for (const doc of DOCS) {
-    setAside(drafts, view, doc, drafts.documents[doc], 'no');
+    setAside(drafts, doc, drafts.documents[doc]);
     delete drafts.documents[doc];
   }
-  setAside(drafts, view, UNIT_5B, drafts.advice, 'no');
+  setAside(drafts, UNIT_5B, drafts.advice);
   delete drafts.advice;
   delete drafts.medicines;
 }

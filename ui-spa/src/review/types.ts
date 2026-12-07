@@ -165,17 +165,14 @@ export interface InFlight {
   /** For an edit of a document or of the advice: the text that was sent, and what its
    *  editor opened with. */
   typed?: Typed;
-  /** The text that was sent, as the server would store it for that unit. */
-  sentAs?: string;
   left?: true;
 }
 
-/** Text the clinician typed that is no longer in an editor: set aside, read-only, never
- *  sent. `saved`: 'no' when it is known not to be recorded (it was never sent, or the
- *  server refused it with a code that wrote nothing); 'unknown' after a lost or failed
- *  answer, and after an answer no screen heard, where the screen makes no claim about it
- *  (round 1 finding 8; re-check 2 finding 3). */
-export interface Unsent { text: string; saved: 'no' | 'unknown' }
+/** Text the clinician typed that is no longer in an editor: set aside, read-only. Its
+ *  caption makes no claim about whether it was saved (the CSO's decision C of 7 Dec 2026:
+ *  that is a fact about the server the screen cannot always know). Until then it carried
+ *  `saved: 'no' | 'unknown'`, to choose between two captions. */
+export interface Unsent { text: string }
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
  *  job id, never shown or sent under another). There is no draft that is not on screen:
@@ -187,18 +184,8 @@ export interface JobDrafts {
   unsent: Partial<Record<UnitKey, Unsent>>;
   recovery: Partial<Record<UnitKey, Recovery>>;
   inFlight: Partial<Record<UnitKey, InFlight>>;
-  /**
-   * For each unit, the texts this screen SENT whose answer it did not hear: lost, failed,
-   * unreadable, or never heard because the screen was left. Each is kept as the server
-   * would store it for that unit. The write can land after any read, so such a text is
-   * never captioned "It was not saved.", whatever the view on screen shows (Codex re-check
-   * 4, finding 1). A unit's texts are cleared by its next 201: that request was made at
-   * the newest revision, so an earlier one either was recorded before it, and the 201's
-   * view shows it, or can never be recorded, because its revision is behind.
-   */
-  unheard: Partial<Record<UnitKey, string[]>>;
 }
 
 export function emptyDrafts(): JobDrafts {
-  return { documents: {}, unsent: {}, recovery: {}, inFlight: {}, unheard: {} };
+  return { documents: {}, unsent: {}, recovery: {}, inFlight: {} };
 }

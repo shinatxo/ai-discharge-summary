@@ -45,7 +45,6 @@ const entryTick = (i: number) => within(entry(i)).getByRole('checkbox', { name: 
 const field = (i: number, label: string) => within(entry(i)).getByLabelText(label) as HTMLInputElement;
 const openMedicines = () => fireEvent.click(button(medicines(), 'Edit medicines'));
 
-const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const TYPED = 'This is what you typed. Check the screen above to see whether it was saved.';
 const LOST_UNKNOWN = 'The connection failed. The screen shows what is recorded. Check it before you make the change again.';
 const FAILED_UNKNOWN = 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.';
@@ -453,7 +452,7 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     expect(within(advice()).getByRole('alert').textContent).toBe(M.review.by_status['409'].stale.text);
   });
 
-  it('U2.12 a stale refusal of an advice edit, and the view holds other advice: "It was not saved."', async () => {
+  it('U2.12 a stale refusal of an advice edit, and the view holds other advice: captioned as typed (since re-check 5, decision C; it was "It was not saved.")', async () => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     fireEvent.click(button(advice(), 'Edit advice'));
@@ -462,16 +461,16 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
     api.views[view.job_id] = bumped(editedAdvice(structuredClone(view), 'Rest at home.'));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
-    await waitFor(() => expect(aside(advice())).toEqual({ caption: NOT_SAVED, text: 'Come back if you feel worse.' }));
+    await waitFor(() => expect(aside(advice())).toEqual({ caption: TYPED, text: 'Come back if you feel worse.' }));
   });
 
-  it('U2.12 a stale refusal, and the view holds other text: the stale sentence, and "It was not saved."', async () => {
+  it('U2.12 a stale refusal, and the view holds other text: the stale sentence, and the text captioned as typed (since re-check 5, decision C)', async () => {
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
     const other = later(view, 'two_documents_decided');
     other.units.part_b.final_text = `${other.units.part_b.final_text}Another line.\n`;
     const typed = await editOfB(api, view, { status: 409, body: fixtures.refusals.stale }, other);
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: typed });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
   });
 
   it('U2.12 text set aside from a closed editor, and a later view holds the same text: the caption makes no claim', async () => {
@@ -482,7 +481,7 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     fireEvent.click(button(own('part_b'), 'Edit document'));
     fireEvent.change(editor('part_b'), { target: { value: after.units.part_b.final_text as string } });
     fireEvent.click(button(own('part_b'), 'Close editor'));
-    expect(aside(panel('part_b')).caption).toBe(NOT_SAVED);
+    expect(aside(panel('part_b')).caption).toBe(TYPED);
     api.onPostReview = () => ({ status: 201, body: after });           // PART B recorded with that text, as another tab's would be
     await openTab(TITLES.part_c);
     fireEvent.click(button(own('part_c'), M.buttons.reject));
@@ -642,7 +641,7 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     expect(within(panel('part_a')).queryByRole('alert')).toBeNull();
   });
 
-  it('U3.9 text in ANOTHER document\'s editor was never sent: when the view changes under it, "It was not saved." is right', async () => {
+  it('U3.9 text in ANOTHER document\'s editor was never sent: when the view changes under it, it is set aside, captioned as typed (since re-check 5, decision C)', async () => {
     const one = viewOf('one_document_decided');
     const api = await twoGenerations(one);
     const other = await typeInDocument('part_c', (t) => `${t}\nNEVER-SENT`);
@@ -656,7 +655,7 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await settle();
     await comeBack();
     await openTab(TITLES.part_c);
-    expect(aside(panel('part_c'))).toEqual({ caption: NOT_SAVED, text: other });
+    expect(aside(panel('part_c'))).toEqual({ caption: TYPED, text: other });
     await openTab(TITLES.part_b);
     expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
   });
@@ -683,11 +682,11 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     fireEvent.click(button(own('part_b'), 'Edit document'));
     fireEvent.change(editor('part_b'), { target: { value: 'NEWER-TEXT-NEVER-SENT' } });
     fireEvent.click(button(own('part_b'), 'Close editor'));
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: 'NEWER-TEXT-NEVER-SENT' });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: 'NEWER-TEXT-NEVER-SENT' });
     await leaveForTwo();
     await comeBack();
     await openTab(TITLES.part_b);
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: 'NEWER-TEXT-NEVER-SENT' });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: 'NEWER-TEXT-NEVER-SENT' });
   });
 
   it('U3.12 an answer heard in this mount leaves nothing in flight: after a 201 nothing is set aside on return', async () => {
@@ -703,15 +702,15 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     expect(panel('part_b').querySelector('.unsent')).toBeNull();
   });
 
-  it('U3.12 an answered refusal heard in this mount keeps "It was not saved." through a return', async () => {
+  it('U3.12 an answered refusal heard in this mount keeps its text, captioned as typed, through a return (since re-check 5, decision C)', async () => {
     const one = viewOf('one_document_decided');
     const api = await twoGenerations(one);
     const typed = await sendEdit(api, one, 'part_b', Promise.resolve({ status: 409, body: fixtures.refusals.stale }));
-    await waitFor(() => expect(aside(panel('part_b')).caption).toBe(NOT_SAVED));
+    await waitFor(() => expect(aside(panel('part_b')).caption).toBe(TYPED));
     await leave();
     await comeBack();
     await openTab(TITLES.part_b);
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: typed });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
   });
 
   it('U3.13 after the return the unit is decided again from this screen: the set-aside text goes', async () => {

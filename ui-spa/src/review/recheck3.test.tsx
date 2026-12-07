@@ -46,7 +46,6 @@ const aside = (within_: HTMLElement) => ({
 });
 const NONE = { caption: null, text: null };
 
-const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const TYPED = 'This is what you typed. Check the screen above to see whether it was saved.';
 const STALE = { status: 409, body: fixtures.refusals.stale } as Reply;
 
@@ -237,18 +236,18 @@ describe('W3 (findings 3 and 5): only typed changes are set aside, and never as 
     expect(aside(advice())).toEqual({ caption: TYPED, text: typed });
   });
 
-  it('W3.3 an editor closed on other text: "It was not saved." (a document; the advice)', async () => {
+  it('W3.3 an editor closed on other text: captioned as typed, as every aside (since re-check 5, decision C; it was "It was not saved.") (a document; the advice)', async () => {
     await openReview(viewOf('two_documents_decided'));
     await openTab(TITLES.part_b);
     fireEvent.click(button(own('part_b'), 'Edit document'));
     fireEvent.change(editor('part_b'), { target: { value: 'OTHER TEXT' } });
     fireEvent.click(button(own('part_b'), 'Close editor'));
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: 'OTHER TEXT' });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: 'OTHER TEXT' });
     await openTab(TITLES.part_a);
     fireEvent.click(button(advice(), 'Edit advice'));
     fireEvent.change(adviceBox(), { target: { value: 'Other advice.' } });
     fireEvent.click(button(advice(), 'Close editor'));
-    expect(aside(advice())).toEqual({ caption: NOT_SAVED, text: 'Other advice.' });
+    expect(aside(advice())).toEqual({ caption: TYPED, text: 'Other advice.' });
   });
 
   it('W3.3 an editor opened and closed with nothing typed sets nothing aside (a document; the advice)', async () => {
@@ -339,12 +338,12 @@ describe('W3 (findings 3 and 5): only typed changes are set aside, and never as 
     expect(aside(advice())).toEqual({ caption: TYPED, text: 'Rest, and drink plenty.' });
   });
 
-  it('W3.8 an editor with a change of its own does replace it: the newer text, "It was not saved."', async () => {
+  it('W3.8 an editor with a change of its own does replace it: the newer text', async () => {
     const { api } = await lostThenReopened();
     fireEvent.change(editor('part_b'), { target: { value: 'NEWER-TEXT-NEVER-SENT' } });
     await rejectA(api, 'network');
     await openTab(TITLES.part_b);
-    expect(aside(panel('part_b'))).toEqual({ caption: NOT_SAVED, text: 'NEWER-TEXT-NEVER-SENT' });
+    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: 'NEWER-TEXT-NEVER-SENT' });
   });
 
   it('W3.9 a lost accept of a unit that has text set aside: the text is as it was', async () => {

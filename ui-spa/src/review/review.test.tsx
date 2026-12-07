@@ -138,7 +138,7 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
     expect(api.gets()).toHaveLength(2);
     expect(within(panel('part_b')).queryByRole('textbox')).toBeNull();          // the editor is closed
     const unsent = panel('part_b').querySelector('.unsent') as HTMLElement;
-    expect(unsent.textContent).toContain(M.screen.unsent);
+    expect(unsent.textContent).toContain(M.screen.unsent_unknown);       // since re-check 5, decision C: it was M.screen.unsent
     expect(unsent.querySelector('pre')?.textContent).toBe(typed);
     await openTab(TITLES.part_a);
     expect(panel('part_a').textContent).toContain(M.screen.held);             // what the other tab recorded

@@ -42,7 +42,6 @@ const entry = (i: number) => medicines().querySelectorAll('.entry')[i] as HTMLEl
 const entryTick = (i: number) => within(entry(i)).getByRole('checkbox', { name: M.medicines.confirm_tick }) as HTMLInputElement;
 const ULID_A = '01HZZZAAAAAAAAAAAAAAAAAAA1';
 
-const NOT_SAVED = 'Your unsent text is below. It was not saved.';
 const TYPED = 'This is what you typed. Check the screen above to see whether it was saved.';
 const LOST = {
   unknown: 'The connection failed. The screen shows what is recorded. Check it before you make the change again.',
@@ -476,11 +475,11 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
   });
 
   it.each([['stale', fixtures.refusals.stale], ['review_record_exists', { ok: false, error: 'review_record_exists' }]])(
-    'T3.12 an answered refusal that wrote nothing (%s) keeps its own sentence and "It was not saved."', async (code, refusal) => {
+    'T3.12 an answered refusal that wrote nothing (%s) keeps its own sentence, and the text is captioned as typed (since re-check 5, decision C)', async (code, refusal) => {
       await editOfB({ status: 409, body: refusal }, () => null);
       const table = M.review.by_status['409'] as Record<string, { text: string }>;
       expect(within(panel('part_b')).getByRole('alert').textContent).toBe(table[code].text);
-      expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(NOT_SAVED);
+      expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);   // it was "It was not saved."
     });
 
   it('T3.13 the four "not recorded" sentences are gone from the messages file (and, since re-check 2, the two "recorded" ones)', () => {
@@ -753,7 +752,7 @@ describe('T7 (finding 8): a draft typed before a newer recorded decision is set 
     await openTab(TITLES.part_b);
     expect(within(panel('part_b')).queryByRole('textbox', { name: TITLES.part_b })).toBeNull();
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typedB);
-    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(NOT_SAVED);    // never sent: that is known
+    expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);    // since re-check 5, decision C: it was "It was not saved."
   });
 });
 

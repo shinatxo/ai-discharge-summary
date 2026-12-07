@@ -153,7 +153,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
       return;
     }
     // Closing: what was typed is set aside where it can be read. It is not sent.
-    setAside(drafts, view, doc, drafts.documents[doc], 'no');
+    setAside(drafts, doc, drafts.documents[doc]);
     delete drafts.documents[doc];
     setTextState(null);
     redraw((n) => n + 1);

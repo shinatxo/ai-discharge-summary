@@ -1146,9 +1146,27 @@ def bench(tmp_path):
     return made
 
 
-# (That line follows the prompt, which ends with no newline: it does not start its line.)
-C2_ONCE_AT = re.compile(r"check c2: the one-off schedule (\S+) runs the live check schedule's own target, once, at (.+)$", re.M)
-C2_INSTANT_IS = re.compile(r"^check c2: the schedule's instant is +(.+)$", re.M)
+# The two kinds of line in which the C2 launcher states its instant. Each is read as 3ef9369's
+# helper read "the schedule's instant is": every line that HOLDS the prefix (the announcing line
+# follows the prompt, which ends with no newline, so it does not start its line), and the value
+# is the last whitespace-separated field, whatever whitespace comes before it (the CSO's ruling 2
+# on Codex re-check 5). The clean-up's report, which holds the second prefix and states no
+# instant, is not a line of either kind.
+C2_INSTANT_IS = "check c2: the schedule's instant is"
+C2_ONE_OFF = "check c2: the one-off schedule"
+C2_GONE = "check c2: the one-off schedule is gone (it deleted itself)"
+
+
+def c2_stated(stdout: str) -> tuple:
+    """([(name, instant)] of the announcing lines, [instant] of "the schedule's instant is")."""
+    said, also = [], []
+    for line in stdout.splitlines():
+        if C2_INSTANT_IS in line:
+            also.append(line.split()[-1])
+        if C2_ONE_OFF in line and line[line.index(C2_ONE_OFF):] != C2_GONE:
+            rest = line[line.index(C2_ONE_OFF) + len(C2_ONE_OFF):].split()
+            said.append((rest[0] if rest else "", line.split()[-1]))
+    return said, also
 C2_NAMED = re.compile(r"discharge-eval-ws7-setup-c2-([0-9]{8}T[0-9]{6}Z)-[0-9a-f]{16}")
 
 
@@ -1172,11 +1190,24 @@ def c2_keeps_to_its_own_record(bench, done) -> None:
        on purpose, so the stamp cannot be the bound itself).
     2. EVERY INSTANT THE SCRIPT PRINTS IS THE ONE IT ASKED FOR (finding 3): "..., once, at
        <instant>", "the schedule's instant is <instant>", and the at() expression of the
-       create-schedule request the stand-in captured, under the same name."""
-    said = C2_ONCE_AT.findall(done.stdout)
-    also = C2_INSTANT_IS.findall(done.stdout)
+       create-schedule request the stand-in captured, under the same name.
+    3. EACH LINE IS READ AS THE BASE READ IT (Codex re-check 5, finding 4): every line of either
+       kind, its value the last field whatever the whitespace; a second line of a kind, or a
+       value that does not parse, fails the run.
+    4. THE REQUEST IS COMPARED AS A STRING (re-check 5, finding 3): the verified instant, in the
+       request's own time zone, written as at(...), is the request's ScheduleExpression. Read
+       back from local time instead, a time that does not exist (the spring change) named an
+       instant, and one that exists twice (the autumn change) named the wrong one."""
+    said, also = c2_stated(done.stdout)
     creates = bench.did("aws", "scheduler", "create-schedule")
-    assert len(said) <= 1 and len(also) <= 1 and len(creates) <= 1, (said, also, len(creates))
+    assert len(said) <= 1, f"the script printed more than one line announcing a schedule: {said}"
+    assert len(also) <= 1, f'the script printed more than one line "the schedule\'s instant is": {also}'
+    assert len(creates) <= 1, f"the script asked for more than one schedule: {len(creates)}"
+    for stated in [value for _name, value in said] + also:
+        try:
+            launch.parsed(stated)
+        except launch.Refused:
+            raise AssertionError(f"an instant the script printed does not parse: {stated!r}") from None
     if not said:
         assert not also and not creates, "the script printed an instant, or made a schedule, before it said what it would make"
         return
@@ -1205,12 +1236,12 @@ def c2_keeps_to_its_own_record(bench, done) -> None:
         assert line == instant, f'the instant the script printed as "the schedule\'s instant is" ({line}) is not the instant it asked for ({instant})'
     for call in creates:
         asked = call["input"]
-        local = datetime.strptime(asked["ScheduleExpression"], "at(%Y-%m-%dT%H:%M:%S)").replace(
-            tzinfo=ZoneInfo(asked["ScheduleExpressionTimezone"]))
         assert asked["Name"] == name, (asked["Name"], name)
-        assert local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") == instant, (
+        want = "at(" + launch.parsed(instant).astimezone(ZoneInfo(asked["ScheduleExpressionTimezone"])).strftime(
+            "%Y-%m-%dT%H:%M:%S") + ")"
+        assert asked["ScheduleExpression"] == want, (
             f"the instant the script printed ({instant}) is not the instant it asked for ({asked['ScheduleExpression']} "
-            f"{asked['ScheduleExpressionTimezone']})")
+            f"{asked['ScheduleExpressionTimezone']}; that instant there is {want})")
 
 
 def refusing(bench, subcommand: str, status: int = 3) -> None:
@@ -2450,23 +2481,27 @@ def test_run_c2_makes_its_plan_only_when_well_inside_a_minute(bench, monkeypatch
 
 def a_clock_in_the_last_second(monkeypatch, until: str) -> list:
     """This file's clock reads the last second of the minute before, until `until`: "the
-    wait" (the stand-in for the pause lets the minute begin at once) or "the plan" (the
-    clock is right until the first plan has been made, and in the last second after it).
-    The machine's clock, which the script reads, is not moved. Returns the list of the
-    moments at which the wait paused."""
+    wait" (the stand-in for the pause lets the minute begin at once, and from then on the
+    clock reads ten seconds into the minute, so that no later wait depends on where the
+    machine's clock is) or "the plan" (the clock is right until the first plan has been
+    made, and in the last second after it). The machine's clock, which the script reads,
+    is not moved. Returns the list of the moments at which the wait paused."""
     module = sys.modules[__name__]
     real_datetime, real_rules, paused = datetime, c2_rules, []
-    last_second = {"now": until == "the wait"}
+    last_second = {"now": until == "the wait", "inside": False}
 
     class LastSecond(real_datetime):
         @classmethod
         def now(cls, tz=None):
             real = real_datetime.now(tz)
-            return real.replace(second=0, microsecond=0) - timedelta(seconds=1) if last_second["now"] else real
+            if last_second["now"]:
+                return real.replace(second=0, microsecond=0) - timedelta(seconds=1)
+            return real.replace(second=10, microsecond=0) if last_second["inside"] else real
 
     def the_minute_begins(_seconds):
         paused.append(time.time())
         last_second["now"] = False
+        last_second["inside"] = until == "the wait"
 
     def rules(**change):
         made = real_rules(**change)
@@ -2582,7 +2617,9 @@ def test_a_script_that_prints_the_tasks_time_as_the_schedules_fails_the_check(be
     its plan. Now the line is held to the instant the script asked Scheduler for."""
     a_script_changed(bench, 'echo "check c2: the schedule\'s instant is            $INSTANT"',
                      'echo "check c2: the schedule\'s instant is            $LITERAL"')
-    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+    # Read as the base read it (re-check 5), the "no zone" case's line ends "(not a time with a
+    # zone)", whose last field does not parse: the run fails one step earlier, on that.
+    with pytest.raises(AssertionError, match="is not the instant it asked for|does not parse"):
         run_c2(bench, "C2\n", how)
     assert bench.last.returncode == 1                                 # the script did refuse the task: that was never in doubt
 

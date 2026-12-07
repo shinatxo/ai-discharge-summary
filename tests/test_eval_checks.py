@@ -2691,6 +2691,44 @@ def test_a_diagnostic_line_that_cannot_be_one_fails_the_check(bench, old, new, s
         run_c2(bench, "C2\n")
 
 
+# ---- Codex re-check 6 (the CSO's ruling 1 of 7 Dec 2026) -------------------------------------------
+
+C2_VERDICT_FAIL = '[ "$VERDICT" = the_schedules_own_instant ] || fail "the scheduled time is not the schedule\'s own instant: $VERDICT"'
+C2_TWO_MINUTE_STOP = 'stop "the schedule\'s instant is no longer at least two minutes ahead. Nothing was made. Run C2 again."'
+
+
+@pytest.mark.parametrize("how", ["start", "naive"], ids=["the task's own start", "a time with no zone"])
+def test_a_run_that_says_nothing_was_made_after_its_create_fails_the_check(bench, how):
+    """Codex re-check 6, finding 1 (hold (g), since the base caught it): the script made its
+    schedule, and then said the two-minute stop, "Nothing was made. Run C2 again." (the fault:
+    the verdict's `fail` after the create replaced by that stop). 3ef9369's helper made a run
+    that said the two-minute stop again, four times, and raised; at 74db9cc nothing looked.
+    Every "Nothing was made." of the script comes before its create, so a run that says it
+    and asked for a schedule is the script's fault."""
+    a_script_changed(bench, C2_VERDICT_FAIL, '[ "$VERDICT" = the_schedules_own_instant ] || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="nothing was made"):
+        run_c2(bench, "C2\n", how)
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
+def test_another_nothing_was_made_moved_after_the_create_fails_the_check(bench):
+    """The same for any other stop that says "Nothing was made.": here the claims listing's,
+    put where the script stops because no task was seen (the RUNNING list is empty)."""
+    a_script_changed(bench, '[ -n "$TASK" ] || stop "no task from the one-off schedule was seen in ten minutes.',
+                     '[ -n "$TASK" ] || stop "the claims could not be listed. Nothing was made." || stop "no task from the one-off schedule was seen in ten minutes.')
+    with pytest.raises(AssertionError, match="nothing was made"):
+        run_c2(bench, "C2\n", list_running={"out": json.dumps({"taskArns": []})})
+
+
+def test_the_genuine_two_minute_stop_made_nothing_and_passes_the_check(bench):
+    """The control: the guard refuses before the create, as it does on a machine that slept.
+    The run says "Nothing was made.", asked for no schedule, and the check holds."""
+    refusing(bench, "ahead", 1)
+    done = run_c2(bench, "C2\n")
+    assert done.returncode == 1 and "no longer at least two minutes ahead. Nothing was made." in done.stderr
+    assert bench.did("aws", "scheduler", "create-schedule") == []
+
+
 def a_record(bench, tmp_path, at: datetime, expression: str | None = None, more: str = ""):
     """A run's record, made by hand at an explicit time: the stand-in calls on either side of
     the script's reading of its clock, the create-schedule request (the launcher's own, from

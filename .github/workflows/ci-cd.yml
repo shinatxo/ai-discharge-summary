@@ -1,9 +1,12 @@
 name: CI / CD
 
-# Tests + cfn-lint run on every push to main, on every pull request into main
-# or feat/agentic-pipeline, and on manual runs. Only a push to main that passes
-# the gate deploys the discharge-audit stack, via short-lived OIDC credentials
-# (no long-lived AWS keys in GitHub). See docs/CICD.md for the one-time role setup.
+# The test job runs on every push to main, on every pull request into main or
+# feat/agentic-pipeline, and on manual runs: the Python tests, the canary bundle
+# check, cfn-lint, and then the SPA (npm ci from the lockfile, npm test, npm run
+# build). Only a push to main that passes the gate deploys the discharge-audit
+# stack, via short-lived OIDC credentials (no long-lived AWS keys in GitHub).
+# The SPA itself is not deployed here: discharge-web is deployed by hand.
+# See docs/CICD.md for the one-time role setup.
 
 on:
   push:
@@ -44,6 +47,26 @@ jobs:
         # expected "needs package CLI" W3002) are printed but do not fail the
         # build; only genuine errors break CI.
         run: cfn-lint --non-zero-exit-code error infra/template.yaml infra/web-template.yaml infra/eval-template.yaml
+
+      # The SPA (ui-spa/): the review gate's browser side (W10, ADR-013).
+      # `npm ci` installs exactly what package-lock.json pins. `npm test` is
+      # `vitest run`: run mode only, no watch, no UI, no API server. `npm run
+      # build` type-checks the app and its tests (tsc -b) and builds the bundle.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install SPA dependencies (from the lockfile)
+        working-directory: ui-spa
+        run: npm ci
+
+      - name: SPA tests
+        working-directory: ui-spa
+        run: npm test
+
+      - name: SPA build (type-check and bundle)
+        working-directory: ui-spa
+        run: npm run build
 
   deploy:
     name: Deploy discharge-audit (OIDC)

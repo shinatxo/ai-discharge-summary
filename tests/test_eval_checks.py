@@ -21,6 +21,7 @@ This file is not one of the image's nine WS7 test files: it reads `infra/`.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -29,8 +30,10 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from botocore.exceptions import ClientError
@@ -1116,18 +1119,184 @@ def bench(tmp_path):
     nap = made.bin / "sleep"
     nap.write_text("#!/bin/sh\nexit 0\n")
     nap.chmod(0o755)
+    # EVERY run of the C2 launcher on this bench goes through the one check of the script
+    # against its own record (Codex re-check 4, findings 2 and 3), run_c2's and any other.
+    #
+    # AND EVERY ONE STARTS WELL INSIDE A MINUTE (the CSO's follow-on ruling of 6 Dec 2026). The
+    # check fails a run it cannot bracket: one in which a minute begins between the two
+    # stand-in calls on either side of the script's reading of its clock. So no run of the
+    # launcher begins within C2_MARGIN seconds of a minute's end; a run already well inside a
+    # minute does not wait. run_c2 has waited already, BEFORE it made its plan, and says so
+    # (`planned_inside`): the wait here must never fall between a plan and its run, or the
+    # plan would be a minute old when the script read its clock.
+    plain = made.run
+    made.planned_inside = False
+    made.refusing = {}
+
+    def run(script, argv, rules, **more):
+        if script == "setup-check-c2.sh":
+            if not made.planned_inside:
+                well_inside_a_minute()
+            made.planned_inside = False
+            c2_refusals(made).unlink(missing_ok=True)     # what refusing() refused, in THIS run only
+        made.last = plain(script, argv, rules, **more)
+        if script == "setup-check-c2.sh":
+            c2_keeps_to_its_own_record(made, made.last)
+        return made.last
+
+    made.run = run
     return made
 
 
-def refusing(bench, subcommand: str, status: int = 3) -> None:
+C2_NOTHING_MADE = "Nothing was made."
+C2_GUARD = "no longer at least two minutes ahead"
+
+
+def c2_says(done, words: str) -> bool:
+    """Whether the run printed `words`: stdout and stderr each read on its own, with every run of
+    spaces, tabs or newlines as one space (the CSO's ruling 1 on Codex re-check 7)."""
+    return any(words in " ".join(stream.split()) for stream in (done.stdout, done.stderr))
+
+
+def c2_refusals(bench) -> Path:
+    return bench.tmp / "refused.txt"
+
+
+def c2_refused(bench) -> list:
+    """The subcommands of launch.py that refusing() refused in this run, one line each."""
+    return c2_refusals(bench).read_text().split() if c2_refusals(bench).exists() else []
+
+
+# The two kinds of line in which the C2 launcher states its instant. Each is read as 3ef9369's
+# helper read "the schedule's instant is": every line that HOLDS the prefix (the announcing line
+# follows the prompt, which ends with no newline, so it does not start its line), and the value
+# is the last whitespace-separated field, whatever whitespace comes before it (the CSO's ruling 2
+# on Codex re-check 5). The clean-up's report, which holds the second prefix and states no
+# instant, is not a line of either kind.
+C2_INSTANT_IS = "check c2: the schedule's instant is"
+C2_ONE_OFF = "check c2: the one-off schedule"
+C2_GONE = "check c2: the one-off schedule is gone (it deleted itself)"
+
+
+def c2_stated(stdout: str) -> tuple:
+    """([(name, instant)] of the announcing lines, [instant] of "the schedule's instant is")."""
+    said, also = [], []
+    for line in stdout.splitlines():
+        if C2_INSTANT_IS in line:
+            also.append(line.split()[-1])
+        if C2_ONE_OFF in line and line[line.index(C2_ONE_OFF):] != C2_GONE:
+            rest = line[line.index(C2_ONE_OFF) + len(C2_ONE_OFF):].split()
+            said.append((rest[0] if rest else "", line.split()[-1]))
+    return said, also
+C2_NAMED = re.compile(r"discharge-eval-ws7-setup-c2-([0-9]{8}T[0-9]{6}Z)-[0-9a-f]{16}")
+
+
+def c2_keeps_to_its_own_record(bench, done) -> None:
+    """THE SCRIPT AGAINST ITS OWN RECORD (the CSO's ruling 2 on Codex re-check 4). A test's
+    plan is the test's own guess at the instant, and a guess can be wrong the same way the
+    script is: a pause across a minute made a script that asked for two minutes agree with
+    a plan made a minute earlier. So a run is held to what the SCRIPT printed, asked
+    Scheduler for, and when, and to nothing the test made. A run that never printed
+    "..., once, at <instant>" made no instant and no schedule: there is nothing to check.
+
+    1. THE INSTANT FOLLOWS THE SCRIPT'S OWN RULE (finding 2): the first whole minute MORE
+       than three minutes after the script read its clock, so that minute plus four,
+       exactly. The minute it read its clock in is bracketed by the bench's own record of
+       the two stand-in calls on either side of it: the last one before the instant is
+       made (the read of the live schedule) and the first one after (the claims listing).
+       If the two are not in one minute the run CANNOT BE CHECKED and fails: a false
+       failure, never a false pass. The time stamp in the schedule's name, which the
+       script takes just before it reads the clock, is held to the same bracket, wherever
+       the bench's `date` is the machine's (one older test fixes `date` to a single second
+       on purpose, so the stamp cannot be the bound itself).
+    2. EVERY INSTANT THE SCRIPT PRINTS IS THE ONE IT ASKED FOR (finding 3): "..., once, at
+       <instant>", "the schedule's instant is <instant>", and the at() expression of the
+       create-schedule request the stand-in captured, under the same name.
+    3. EACH LINE IS READ AS THE BASE READ IT (Codex re-check 5, finding 4): every line of either
+       kind, its value the last field whatever the whitespace; a second line of a kind, or a
+       value that does not parse, fails the run.
+    4. THE REQUEST IS COMPARED AS A STRING (re-check 5, finding 3): the verified instant, in the
+       request's own time zone, written as at(...), is the request's ScheduleExpression. Read
+       back from local time instead, a time that does not exist (the spring change) named an
+       instant, and one that exists twice (the autumn change) named the wrong one.
+    5. A RUN THAT SAYS "NOTHING WAS MADE." MADE NOTHING (re-check 6, finding 1): it asked for no
+       schedule. All twelve of the script's messages that say so come before its create. 3ef9369's
+       helper caught the two-minute stop said after a create by making the run again until it raised.
+    6. THE TWO-MINUTE MESSAGE COMES ONLY FROM THE GUARD (re-check 7, finding 1): a run that prints
+       the guard's words is one in which the bench made the guard refuse (refusing(bench, "ahead"),
+       which records each refusal it makes), and it asked for no schedule. With real timing the
+       guard never refuses: the instant is three to four minutes ahead, and the guard, just before
+       the create, asks for two. 3ef9369's helper made a run again on those words, four times, then
+       raised. Both messages are read on each stream, with any run of spaces, tabs or newlines as
+       one space (the CSO's ruling 1 on re-check 7), so a line break cannot hide them."""
+    said, also = c2_stated(done.stdout)
+    creates = bench.did("aws", "scheduler", "create-schedule")
+    assert len(said) <= 1, f"the script printed more than one line announcing a schedule: {said}"
+    assert len(also) <= 1, f'the script printed more than one line "the schedule\'s instant is": {also}'
+    assert len(creates) <= 1, f"the script asked for more than one schedule: {len(creates)}"
+    if c2_says(done, C2_NOTHING_MADE):
+        assert not creates, "the script said that nothing was made, and it had asked Scheduler for a schedule"
+    if c2_says(done, C2_GUARD):
+        assert "ahead" in c2_refused(bench) and "ahead" in bench.refusing, (
+            "the script printed the two-minute guard's message, and the guard did not refuse in this run")
+        assert not creates, "the script printed the two-minute guard's message, and it had asked Scheduler for a schedule"
+    for stated in [value for _name, value in said] + also:
+        try:
+            launch.parsed(stated)
+        except launch.Refused:
+            raise AssertionError(f"an instant the script printed does not parse: {stated!r}") from None
+    if not said:
+        assert not also and not creates, "the script printed an instant, or made a schedule, before it said what it would make"
+        return
+    name, instant = said[0]
+    named = C2_NAMED.fullmatch(name)
+    assert named, f"the schedule's name is not the script's own: {name}"
+    claims = [i for i, call in enumerate(bench.calls) if call.get("rule") == "claim"]
+    assert claims and claims[0] > 0, "the script printed its instant without having listed the claims"
+    below = datetime.fromtimestamp(bench.calls[claims[0] - 1]["at"], timezone.utc)
+    above = datetime.fromtimestamp(bench.calls[claims[0]]["at"], timezone.utc)
+    minute = below.replace(second=0, microsecond=0)
+    assert minute == above.replace(second=0, microsecond=0), (
+        f"this run cannot be checked: the stand-in calls on either side of the script's reading of its clock were at "
+        f"{below:%H:%M:%S} and {above:%H:%M:%S}, in different minutes, so the minute it read its clock in is not known. "
+        f"Run the test again.")
+    if not (bench.bin / "date").exists():                             # the script's `date` is the machine's
+        stamp = datetime.strptime(named.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        assert below.replace(microsecond=0) <= stamp <= above, (
+            f"the time stamp in the schedule's name ({stamp:%H:%M:%S}) is not from the moment the instant was made "
+            f"(between {below:%H:%M:%S} and {above:%H:%M:%S})")
+    rule = (minute + timedelta(minutes=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert instant == rule, (
+        f"the script's instant {instant} is not four minutes after the minute it read its clock in "
+        f"({minute:%H:%M}): its own rule gives {rule}")
+    for line in also:
+        assert line == instant, f'the instant the script printed as "the schedule\'s instant is" ({line}) is not the instant it asked for ({instant})'
+    for call in creates:
+        asked = call["input"]
+        assert asked["Name"] == name, (asked["Name"], name)
+        want = "at(" + launch.parsed(instant).astimezone(ZoneInfo(asked["ScheduleExpressionTimezone"])).strftime(
+            "%Y-%m-%dT%H:%M:%S") + ")"
+        assert asked["ScheduleExpression"] == want, (
+            f"the instant the script printed ({instant}) is not the instant it asked for ({asked['ScheduleExpression']} "
+            f"{asked['ScheduleExpressionTimezone']}; that instant there is {want})")
+
+
+def refusing(bench, subcommand: str, status: int = 3, once: bool = False) -> None:
     """Put a `python3` first on the bench's PATH that is the real one for everything but
-    ONE subcommand of launch.py, which it refuses. The helper's own answer about the
-    clock (`still`, `ahead`) is tested as a function, with a clock given to it; this
-    shows what the LAUNCHER does when the helper says no. Nothing else is changed."""
+    ONE subcommand of launch.py, which it refuses (with `once`, the first time only). The
+    helper's own answer about the clock (`still`, `ahead`) is tested as a function, with a
+    clock given to it; this shows what the LAUNCHER does when the helper says no. Nothing
+    else is changed. It records on the bench what it refuses, and writes a line to the
+    bench's record each time it does (the CSO's ruling 1 on Codex re-check 7): the check
+    holds the guard's message to a refusal in that run."""
     real = shutil.which("python3", path="/usr/bin:/bin") or sys.executable
     shim = bench.bin / "python3"
-    shim.write_text(f'#!/bin/sh\nif [ "$2" = {subcommand} ]; then exit {status}; fi\nexec {real} "$@"\n')
+    first = ' && [ ! -e "$0.said" ]' if once else ""
+    said = ' : > "$0.said";' if once else ""
+    shim.write_text(f'#!/bin/sh\nif [ "$2" = {subcommand} ]{first}; then{said} echo {subcommand} >> "{c2_refusals(bench)}"; '
+                    f'exit {status}; fi\nexec {real} "$@"\n')
     shim.chmod(0o755)
+    bench.refusing[subcommand] = status
 
 
 NETWORK = f"awsvpcConfiguration={{subnets=[{SUBNET}],securityGroups=[{GROUP}],assignPublicIp=ENABLED}}"
@@ -2202,38 +2371,617 @@ C2 = ["--account", ACCOUNT]
 RUN_SECONDS = 60                                     # far more than a run against the stand-ins takes
 
 
+# How far from the end of a minute a run of the C2 launcher starts, in seconds (run_c2's plan,
+# and every run on the bench). THE RULE (the CSO's ruling 4 on Codex re-check 3, and the
+# follow-on ruling of 6 Dec 2026): at least ten times the LONGER of two times measured across the
+# C2 tests, and at least 10 seconds.
+#
+# 1. From run_c2's plan to the script's own reading of the clock. MEASURED on 6 Dec 2026, on the
+#    author's Mac, over every run run_c2 makes in this file (90 runs, 87 of which reached the
+#    script's reading; the clock was read as each plan was made and again inside the helper's
+#    `c2-schedule`, in a scratch copy): shortest 0.883 s, middle 1.220 s, LONGEST 1.732 s, with
+#    other test runs going on the same machine, which makes these longer and not shorter.
+# 2. The bracket: between the two stand-in calls on either side of the script's reading of its
+#    clock (the read of the live schedule, and the claims listing), which c2_keeps_to_its_own_record
+#    needs in one minute. MEASURED on 6 Dec 2026, on the same Mac, over every run of the launcher
+#    in this file that reached its claims listing (96 runs, run_c2's and the direct ones; the
+#    file run alone, in a scratch copy): shortest 0.360 s, middle 0.384 s, LONGEST 0.709 s.
+#
+# The longer is 1.732 s; ten times it is 17.32 s.
+C2_SLOWEST_MEASURED = 1.732
+C2_WIDEST_BRACKET_MEASURED = 0.709
+C2_MARGIN = 20
+
+
+def a_pause(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def well_inside_a_minute(seconds: int = C2_MARGIN) -> None:
+    """Wait, for at most `seconds`, until the clock is not within `seconds` of the end of a
+    minute. A plan made then, and a script that reads its own clock within `seconds` of it,
+    are in the same minute."""
+    while datetime.now(timezone.utc).second >= 60 - seconds:
+        a_pause(0.2)
+
+
+def a_plan_made(monkeypatch, behind: timedelta) -> list:
+    """The FIRST plan run_c2 makes is made from a clock `behind` behind (ahead, if negative);
+    any later plan is made as usual. The script's clock is never moved: it reads the
+    machine's. So the first run's instant is `behind` AFTER its plan's, which is all that
+    run_c2, and the script's poll for its task, can see of a schedule made that much late.
+    Returns the list of the moments, on the machine's clock, at which plans were made."""
+    module = sys.modules[__name__]
+    real_rules, real_datetime, plans = c2_rules, datetime, []
+
+    class Moved(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime.now(tz) - behind
+
+    def rules(**change):
+        plans.append(real_datetime.now(timezone.utc))
+        if len(plans) > 1:
+            return real_rules(**change)
+        monkeypatch.setattr(module, "datetime", Moved)
+        try:
+            return real_rules(**change)
+        finally:
+            monkeypatch.setattr(module, "datetime", real_datetime)
+
+    monkeypatch.setattr(module, "c2_rules", rules)
+    return plans
+
+
 def run_c2(bench, stdin: str, how=None, **change):
-    """Run the C2 script against a fresh plan. THE STAND-IN'S TASK CARRIES "now, to the
-    minute, plus three", and so does the script, each from its own reading of the clock:
-    if a minute begins between the two readings they differ, and that says nothing
-    about the script. So when the instant the script printed is not the plan's, the
-    run is made again (a new plan, a new reading). `how` makes the task's time wrong on
-    purpose: "start" (the task's own start) or "naive" (no zone)."""
-    for _ in range(4):
-        rules = c2_rules(**change)
-        described = next(r for r in rules if r["name"] == "describe")
-        if not described["out"].strip():                              # a test made that read fail: no time to compare
-            return bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
+    """Run the C2 script ONCE against a fresh plan, and return that run whatever it did.
+
+    THE STAND-IN'S TASK CARRIES "now, to the minute, plus four", and so does the script,
+    each from its own reading of the clock. If a minute began between the two readings the
+    two would differ by a minute and the run would say nothing about the script. So the
+    plan is made only when the clock is WELL INSIDE a minute: by C2_MARGIN seconds, which is
+    at least ten times the longest time measured from the plan to the script's reading. A
+    minute cannot then begin between the two unless the run is that slow.
+
+    THERE IS NO SECOND RUN (the CSO's decision B on Codex re-check 3). Until then a run whose
+    instant was not the plan's, or that the script stopped on its two-minute rule, was made
+    again when this file's clock seemed to explain it; in two rounds Codex found a wrong
+    script that passed that way. Two kinds of run now FAIL their test and say nothing about
+    the script: a run slower than C2_MARGIN between the plan and the script's reading, and
+    a run the script stops on its two-minute rule because the machine slept. Either is a
+    false failure, never a false pass: run the file again.
+
+    `how` makes the task's time wrong on purpose: "start" (the task's own start) or "naive"
+    (no zone)."""
+    well_inside_a_minute()
+    bench.planned_inside = True                                       # the bench's own wait is not made again, after the plan
+    rules = c2_rules(**change)
+    described = next(r for r in rules if r["name"] == "describe")
+    if how and described["out"].strip():                              # (a test may have made that read fail)
         task = json.loads(described["out"])["tasks"][0]
         command = task["overrides"]["containerOverrides"][0]["command"]
-        planned = command[-1]
         if how == "start":
             command[-1] = task["createdAt"][:19] + "Z"
         elif how == "naive":
             command[-1] = command[-1][:-1]
-        if how and "describe" not in change:
+        if "describe" not in change:
             described["out"] = json.dumps({"tasks": [task]}) + "\n"
-        done = bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
-        printed = [line.split()[-1] for line in done.stdout.splitlines()
-                   if line.startswith("check c2: the schedule's instant is")]
-        # A machine that slept between the typed word and the create (seen on the author's Mac,
-        # on battery, 30 Nov 2026) is stopped by the script's own two-minute rule. That is the
-        # script being right, and it says nothing about what this run was testing: run it again.
-        if "no longer at least two minutes ahead" in done.stderr:
-            continue
-        if not printed or printed[0] == planned:
-            return done
-    raise AssertionError("four runs in a row straddled a minute, or were paused past the two-minute rule")
+    return bench.run("setup-check-c2.sh", C2, rules, stdin=stdin)
+
+
+# ---- Codex re-check 3 (the CSO's ruling 4, decision B): run_c2 makes ONE run ---------------------
+
+def test_run_c2_makes_one_run_and_never_another():
+    """Decision B: in two rounds Codex found a way the helper's re-runs let a wrong script
+    pass. There are none now. run_c2 waits until the clock is well inside a minute, makes
+    its plan, makes its run, and returns it, whatever the script did."""
+    code = "\n".join(line.split("#")[0] for line in inspect.getsource(run_c2).split('"""')[2].splitlines())
+    assert code.count("bench.run(") == 1, "more than one place makes a run"
+    assert "continue" not in code and "while " not in code and "range(" not in code
+    assert not re.search(r"^\s*for ", code, flags=re.M), "a loop"
+    assert "datetime.now" not in code, "run_c2 reads the clock: nothing a reading says may decide a run now"
+    assert code.index("well_inside_a_minute()") < code.index("c2_rules(") < code.index("bench.run(")
+
+
+def test_the_margin_is_ten_times_the_slowest_run_measured_and_at_least_ten_seconds():
+    assert C2_MARGIN >= 10 and C2_MARGIN >= 10 * max(C2_SLOWEST_MEASURED, C2_WIDEST_BRACKET_MEASURED)
+    assert inspect.signature(well_inside_a_minute).parameters["seconds"].default == C2_MARGIN
+
+
+def test_run_c2_makes_its_plan_only_when_well_inside_a_minute(bench, monkeypatch):
+    """What the straddle reproduction now is. THE CLASS: a plan made so late in a minute that
+    the script reads its own clock in the next one. Here this file's clock is in the last
+    second of a minute when run_c2 is called (a plan made then is a minute behind the
+    script's, and the run stops with no task seen: the failure CI showed on 5 Dec 2026).
+    run_c2 waits; the wait is this test's own stand-in, which lets the minute begin at once;
+    the plan is made after it, and the run passes. The helper at 1877bf9 did not wait, made
+    its plan in that last second, and returned the stopped run."""
+    module = sys.modules[__name__]
+    real_datetime, real_rules, plans = datetime, c2_rules, []
+    well_inside_a_minute(C2_MARGIN + 5)                # the machine's clock begins no minute of its own meanwhile
+    assert bench.planned_inside is False
+    last_second = {"now": True}
+
+    class LastSecond(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            real = real_datetime.now(tz)
+            return real.replace(second=0, microsecond=0) - timedelta(seconds=1) if last_second["now"] else real
+
+    def the_minute_begins(_seconds):
+        last_second["now"] = False
+
+    def rules(**change):
+        plans.append(last_second["now"])
+        return real_rules(**change)
+
+    monkeypatch.setattr(module, "datetime", LastSecond)
+    monkeypatch.setattr(module, "a_pause", the_minute_begins)
+    monkeypatch.setattr(module, "c2_rules", rules)
+    done = run_c2(bench, "C2\n")
+    assert plans == [False], "a plan was made in the last second of a minute, or more than one plan was made"
+    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+
+
+def a_clock_in_the_last_second(monkeypatch, until: str) -> list:
+    """This file's clock reads the last second of the minute before, until `until`: "the
+    wait" (the stand-in for the pause lets the minute begin at once, and from then on the
+    clock reads ten seconds into the minute, so that no later wait depends on where the
+    machine's clock is) or "the plan" (the clock is right until the first plan has been
+    made, and in the last second after it). The machine's clock, which the script reads,
+    is not moved. Returns the list of the moments at which the wait paused."""
+    module = sys.modules[__name__]
+    real_datetime, real_rules, paused = datetime, c2_rules, []
+    last_second = {"now": until == "the wait", "inside": False}
+
+    class LastSecond(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            real = real_datetime.now(tz)
+            if last_second["now"]:
+                return real.replace(second=0, microsecond=0) - timedelta(seconds=1)
+            return real.replace(second=10, microsecond=0) if last_second["inside"] else real
+
+    def the_minute_begins(_seconds):
+        paused.append(time.time())
+        last_second["now"] = False
+        last_second["inside"] = until == "the wait"
+
+    def rules(**change):
+        made = real_rules(**change)
+        if until == "the plan":
+            last_second["now"] = True
+        return made
+
+    monkeypatch.setattr(module, "datetime", LastSecond)
+    monkeypatch.setattr(module, "a_pause", the_minute_begins)
+    monkeypatch.setattr(module, "c2_rules", rules)
+    return paused
+
+
+def test_a_direct_run_of_the_c2_script_starts_well_inside_a_minute(bench, monkeypatch):
+    """The follow-on ruling of 6 Dec 2026. Not only run_c2: any run of the C2 launcher on
+    this bench waits until the clock is well inside a minute before it starts, so that no
+    minute can begin between the two stand-in calls the check brackets the script's
+    reading with. Here this file's clock is in the last second of a minute when the
+    script is run directly: the wait is made, and made BEFORE the script's first call. A
+    second run, with the clock well inside a minute, does not wait."""
+    well_inside_a_minute(C2_MARGIN + 5)
+    plan = c2_rules()
+    paused = a_clock_in_the_last_second(monkeypatch, "the wait")
+    done = bench.run("setup-check-c2.sh", C2, plan, stdin="C2\n")
+    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+    assert len(paused) == 1 and paused[0] <= bench.calls[0]["at"], "the run did not wait, or the script was started first"
+    done = bench.run("setup-check-c2.sh", C2, plan, stdin="no\n")
+    assert done.returncode == 1 and len(paused) == 1, "a run already well inside a minute waited"
+
+
+def test_the_benchs_wait_never_falls_between_run_c2s_plan_and_its_run(bench, monkeypatch):
+    """run_c2 waits BEFORE its plan. If the bench waited again after the plan, the plan
+    would be a minute old when the script read its clock. Here this file's clock moves
+    into the last second of a minute just after the plan is made: the bench does not wait
+    (run_c2 has said its plan was made well inside a minute), and the run passes."""
+    well_inside_a_minute(C2_MARGIN + 5)
+    paused = a_clock_in_the_last_second(monkeypatch, "the plan")
+    done = run_c2(bench, "C2\n")
+    assert paused == [], "the bench waited between run_c2's plan and its run"
+    assert done.returncode == 0 and "PASS: check c2" in done.stdout, done.stdout + done.stderr
+    assert bench.planned_inside is False                              # said once, for one run
+
+
+# THE CONTROLS: faults that must FAIL their run. Each is in the first run only, so a helper that
+# makes a run again passes it and fails here.
+
+@pytest.mark.parametrize("behind, says", [
+    (timedelta(minutes=2), "no task from the one-off schedule was seen"),
+    (timedelta(minutes=1), "no task from the one-off schedule was seen"),
+    (timedelta(minutes=-1), "check c2: the schedule's instant is")],
+    ids=["two minutes late", "one minute late", "one minute early"])
+def test_a_schedule_made_in_the_wrong_minute_fails_its_run(bench, monkeypatch, behind, says):
+    """Codex re-check 2 finding 7 and re-check 3 finding 4. The first schedule is made two
+    minutes late, one minute late or one minute early (the plan is moved; the script's clock
+    is the machine's). The one run fails. Early, the script finds the task, prints "the
+    schedule's instant is" and fails the time it was given; late, it finds no task."""
+    plans = a_plan_made(monkeypatch, behind)
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "the run was made again"
+    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
+    assert says in done.stdout + done.stderr
+
+
+def test_a_two_minute_stop_fails_its_run(bench, monkeypatch):
+    """The script says, on its first run only, that its instant is no longer two minutes
+    ahead (the stand-in for the helper's `ahead` says no once). The one run fails. On a
+    machine that really slept, this is a false failure and the file is run again; it is
+    never a false pass."""
+    refusing(bench, "ahead", 1, once=True)
+    plans = a_plan_made(monkeypatch, timedelta(0))
+    done = run_c2(bench, "C2\n")
+    assert len(plans) == 1, "the run was made again"
+    assert done.returncode == 1 and "no longer at least two minutes ahead" in done.stderr, done.stdout + done.stderr
+
+
+def test_a_schedule_a_minute_late_fails_its_run_when_a_minute_begins_during_the_poll(bench, monkeypatch):
+    """Codex re-check 3, finding 4, as Codex made it: the first schedule one minute late, and
+    the machine's clock begins a minute while the script polls for its task. (The stand-in
+    `sleep` really waits for the next minute, once, so this test takes up to a minute.) The
+    helper at 94ab599 saw a minute begin and an instant one minute on, called it a straddle,
+    made the run again and passed. The one run fails."""
+    date, sleep = real("date"), real("sleep")
+    a_tool(bench, "sleep", f'if [ ! -e "$0.waited" ]; then : > "$0.waited"; m=$({date} -u +%M)\n'
+                           f'  while [ "$({date} -u +%M)" = "$m" ]; do {sleep} 0.2; done\nfi\nexit 0\n')
+    plans = a_plan_made(monkeypatch, timedelta(minutes=1))
+    done = run_c2(bench, "C2\n")
+    after = datetime.now(timezone.utc)
+    assert len(plans) == 1, "the run was made again"
+    assert plans[0].replace(second=0, microsecond=0) != after.replace(second=0, microsecond=0), "no minute began during the run"
+    assert done.returncode == 1 and "PASS: check c2" not in done.stdout, done.stdout + done.stderr
+    assert "no task from the one-off schedule was seen" in done.stdout + done.stderr
+
+
+# ---- Codex re-check 4 (the CSO's ruling 2): every run of the C2 script is checked against the
+# ---- script's OWN record: what it printed, what it asked Scheduler for, and when.
+
+def a_script_changed(bench, old: str, new: str, file: str = "setup-check-c2.sh") -> None:
+    """Change the bench's own copy of the C2 launcher, or of its helper (never the
+    repository's): a fault, made on purpose, in the script under test."""
+    path = bench.repo / "infra" / "eval" / file
+    text = path.read_text()
+    assert text.count(old) == 1, old
+    path.write_text(text.replace(old, new))
+
+
+@pytest.mark.parametrize("how", ["start", "naive"])
+def test_a_script_that_prints_the_tasks_time_as_the_schedules_fails_the_check(bench, how):
+    """Codex re-check 4, finding 3. The script prints the time the TASK was given where it
+    says "the schedule's instant is". With a task whose time is wrong (its own start, or no
+    zone) the two lines then agree with each other, and the script still refuses the task,
+    so no test of a refusal noticed. The helper at 3ef9369 did: it compared that line with
+    its plan. Now the line is held to the instant the script asked Scheduler for."""
+    a_script_changed(bench, 'echo "check c2: the schedule\'s instant is            $INSTANT"',
+                     'echo "check c2: the schedule\'s instant is            $LITERAL"')
+    # Read as the base read it (re-check 5), the "no zone" case's line ends "(not a time with a
+    # zone)", whose last field does not parse: the run fails one step earlier, on that.
+    with pytest.raises(AssertionError, match="is not the instant it asked for|does not parse"):
+        run_c2(bench, "C2\n", how)
+    assert bench.last.returncode == 1                                 # the script did refuse the task: that was never in doubt
+
+
+def test_a_script_that_asks_for_two_minutes_fails_the_check_though_a_pause_hides_it_from_the_plan(bench, monkeypatch):
+    """Codex re-check 4, finding 2. The script asks for two minutes where its rule is three,
+    so its instant is a minute early. If a minute passes between the plan and the script's
+    reading of its clock (Codex paused the run for 39 seconds across a boundary), the early
+    instant IS the plan's, the task is found with the right time, and the script passes.
+    The pause is made here by a plan that is a minute old. The run is held to the script's
+    own rule, from the minute the script itself read its clock in: plus four, exactly."""
+    a_script_changed(bench, "MINUTES=3\n", "MINUTES=2\n")
+    plans = a_plan_made(monkeypatch, timedelta(minutes=1))
+    with pytest.raises(AssertionError, match="is not four minutes after the minute"):
+        run_c2(bench, "C2\n")
+    assert len(plans) == 1
+    assert bench.last.returncode == 0 and "PASS: check c2" in bench.last.stdout, "the script was meant to pass here: that is the fault"
+
+
+def test_a_script_that_asks_scheduler_for_another_instant_than_it_prints_fails_the_check(bench):
+    """The third member of finding 3's class: what the script PRINTS is right and what it
+    ASKS FOR is a minute later (the fault is in the bench's copy of the helper that writes
+    the request). The stand-in task comes at the printed instant, so the script passes.
+    The request the stand-in captured is held to the printed instant."""
+    a_script_changed(bench, '"ScheduleExpression": "at(" + local.strftime("%Y-%m-%dT%H:%M:%S") + ")"',
+                     '"ScheduleExpression": "at(" + (local + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S") + ")"',
+                     file="checks/launch.py")
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        run_c2(bench, "C2\n")
+    assert bench.last.returncode == 0 and "PASS: check c2" in bench.last.stdout, "the script was meant to pass here: that is the fault"
+
+
+# ---- Codex re-check 5 (the CSO's rulings 2 and 3 of 7 Dec 2026) ----------------------------------
+
+@pytest.mark.parametrize("how", ["start", None], ids=["the task's own start", "the right time"])
+def test_a_second_instant_line_after_a_tab_fails_the_check(bench, how):
+    """Codex re-check 5, finding 4 (hold (g)): the script prints a time after a TAB where it
+    says "the schedule's instant is", and then the right line. The check counted only lines
+    with spaces before the value, so it read the second line alone. 3ef9369's helper read the
+    value as the last field of every line that starts so, whatever the whitespace, and caught
+    it. Now a second line of the kind fails the run, whatever it says."""
+    a_script_changed(bench, 'echo "check c2: the schedule\'s instant is            $INSTANT"',
+                     'echo "check c2: the schedule\'s instant is\t$LITERAL"\n'
+                     'echo "check c2: the schedule\'s instant is            $INSTANT"')
+    with pytest.raises(AssertionError, match="more than one line"):
+        run_c2(bench, "C2\n", how)
+
+
+def test_one_instant_line_after_a_tab_is_read_and_held_to_the_request(bench):
+    """The same line alone, after a tab, with the task's own start in it: it is read, and it is
+    not the instant the script asked for."""
+    a_script_changed(bench, 'echo "check c2: the schedule\'s instant is            $INSTANT"',
+                     'echo "check c2: the schedule\'s instant is\t$LITERAL"')
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        run_c2(bench, "C2\n", "start")
+
+
+@pytest.mark.parametrize("old, new, says", [
+    ('echo "check c2: the schedule\'s instant is            $INSTANT"',
+     'echo "check c2: the schedule\'s instant is            ${INSTANT}x"', "does not parse"),
+    ('echo "check c2: the one-off schedule $NAME runs the live check schedule\'s own target, once, at $INSTANT"',
+     'echo "check c2: the one-off schedule $NAME runs the live check schedule\'s own target, once, at $INSTANT"\n'
+     'echo "check c2: the one-off schedule $NAME runs the live check schedule\'s own target, once, at $INSTANT"',
+     "more than one line"),
+], ids=["a value that does not parse", "the announcing line twice"])
+def test_a_diagnostic_line_that_cannot_be_one_fails_the_check(bench, old, new, says):
+    a_script_changed(bench, old, new)
+    with pytest.raises(AssertionError, match=says):
+        run_c2(bench, "C2\n")
+
+
+# ---- Codex re-check 6 (the CSO's ruling 1 of 7 Dec 2026) -------------------------------------------
+
+C2_VERDICT_FAIL = '[ "$VERDICT" = the_schedules_own_instant ] || fail "the scheduled time is not the schedule\'s own instant: $VERDICT"'
+C2_TWO_MINUTE_STOP = 'stop "the schedule\'s instant is no longer at least two minutes ahead. Nothing was made. Run C2 again."'
+
+
+@pytest.mark.parametrize("how", ["start", "naive"], ids=["the task's own start", "a time with no zone"])
+def test_a_run_that_says_nothing_was_made_after_its_create_fails_the_check(bench, how):
+    """Codex re-check 6, finding 1 (hold (g), since the base caught it): the script made its
+    schedule, and then said the two-minute stop, "Nothing was made. Run C2 again." (the fault:
+    the verdict's `fail` after the create replaced by that stop). 3ef9369's helper made a run
+    that said the two-minute stop again, four times, and raised; at 74db9cc nothing looked.
+    Every "Nothing was made." of the script comes before its create, so a run that says it
+    and asked for a schedule is the script's fault."""
+    a_script_changed(bench, C2_VERDICT_FAIL, '[ "$VERDICT" = the_schedules_own_instant ] || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="nothing was made"):
+        run_c2(bench, "C2\n", how)
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
+def test_another_nothing_was_made_moved_after_the_create_fails_the_check(bench):
+    """The same for any other stop that says "Nothing was made.": here the claims listing's,
+    put where the script stops because no task was seen (the RUNNING list is empty)."""
+    a_script_changed(bench, '[ -n "$TASK" ] || stop "no task from the one-off schedule was seen in ten minutes.',
+                     '[ -n "$TASK" ] || stop "the claims could not be listed. Nothing was made." || stop "no task from the one-off schedule was seen in ten minutes.')
+    with pytest.raises(AssertionError, match="nothing was made"):
+        run_c2(bench, "C2\n", list_running={"out": json.dumps({"taskArns": []})})
+
+
+def test_the_genuine_two_minute_stop_made_nothing_and_passes_the_check(bench):
+    """The control: the guard refuses before the create, as it does on a machine that slept.
+    The run says "Nothing was made.", asked for no schedule, and the check holds."""
+    refusing(bench, "ahead", 1)
+    done = run_c2(bench, "C2\n")
+    assert done.returncode == 1 and "no longer at least two minutes ahead. Nothing was made." in done.stderr
+    assert bench.did("aws", "scheduler", "create-schedule") == []
+
+
+# ---- Codex re-check 7 (the CSO's rulings 1 and 2 of 7 Dec 2026) ----------------------------------------
+
+C2_GUARD_SAYS = "the schedule's instant is no longer at least two minutes ahead. Nothing was made. Run C2 again."
+C2_LEDGER_STOP = 'listing ws7/ledger/ "$WORK/ledger.json" || stop "the ledger prefix could not be listed. Nothing was made. [error code: $(why)]"'
+C2_LEDGER_REFUSED = refusal("AccessDenied", "ListObjectsV2")
+C2_NO_TASK_STOP = '[ -n "$TASK" ] || stop "no task from the one-off schedule was seen in ten minutes.'
+C2_EITHER = "nothing was made|two-minute guard"
+
+
+def test_the_guard_message_with_a_line_break_after_the_create_fails_the_check(bench):
+    """Codex re-check 7, finding 1, its first case (hold (g)): after the create, a failure prints the
+    guard's whole message with a line break between "was" and "made.". The bench captured one create,
+    and the operator was told to run C2 again. 3ef9369's helper saw the guard's words, made the run
+    again four times and raised; at d361704 the check read "Nothing was made." only on one line."""
+    a_script_changed(bench, C2_VERDICT_FAIL, '[ "$VERDICT" = the_schedules_own_instant ] || '
+                     'stop "the schedule\'s instant is no longer at least two minutes ahead. Nothing was\nmade. Run C2 again."')
+    with pytest.raises(AssertionError, match=C2_EITHER):
+        run_c2(bench, "C2\n", "start")
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
+def test_the_guard_message_where_the_guard_did_not_refuse_fails_the_check(bench):
+    """Codex re-check 7, finding 1, its second case: the ledger listing is refused, and its stop prints
+    the guard's whole message before any instant was made. Nothing was made, so re-check 6's check
+    held; but the operator was told to retry for a timing problem. 3ef9369's helper made the run
+    again on the guard's words, four times, and raised."""
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="two-minute guard"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+    assert bench.did("aws", "scheduler", "create-schedule") == []
+
+
+def test_the_guard_message_with_a_break_inside_its_words_fails_the_check(bench):
+    """The same with a line break and a tab inside "two minutes": any run of spaces, tabs or newlines
+    counts as one space (the CSO's ruling 1 of 7 Dec 2026)."""
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || '
+                     'stop "the schedule\'s instant is no longer at least two\n\tminutes ahead. Nothing was made. Run C2 again."')
+    with pytest.raises(AssertionError, match="two-minute guard"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+
+
+def test_nothing_was_made_with_a_break_inside_it_after_the_create_fails_the_check(bench):
+    """The whitespace rule for "Nothing was made.": two spaces and a line break inside it, in another
+    stop moved after the create (no task was seen)."""
+    a_script_changed(bench, C2_NO_TASK_STOP, '[ -n "$TASK" ] || stop "the claims could not be listed. Nothing  was\nmade." || '
+                     'stop "no task from the one-off schedule was seen in ten minutes.')
+    with pytest.raises(AssertionError, match="nothing was made"):
+        run_c2(bench, "C2\n", list_running={"out": json.dumps({"taskArns": []})})
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_the_guard_message_after_the_create_fails_the_check_on_either_stream(bench, stream):
+    """The CSO's ruling 2 of 7 Dec 2026 (Codex re-check 7, finding 2): one after-create reproduction,
+    once on stdout and once on stderr (the script's fd 3), so that a check that reads only one stream
+    fails here."""
+    say = 'echo "' + C2_GUARD_SAYS + '"' + (" >&3" if stream == "stderr" else "")
+    a_script_changed(bench, C2_VERDICT_FAIL, '[ "$VERDICT" = the_schedules_own_instant ] || { ' + say + '; exit 1; }')
+    with pytest.raises(AssertionError, match=C2_EITHER):
+        run_c2(bench, "C2\n", "start")
+    other = "stderr" if stream == "stdout" else "stdout"
+    assert C2_GUARD_SAYS in getattr(bench.last, stream) and C2_GUARD_SAYS not in getattr(bench.last, other)
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
+def test_the_guard_message_counts_only_from_a_refusal_in_that_run(bench):
+    """The bench set the guard to refuse, but this run never reached it: the ledger listing's stop,
+    refused first, prints the guard's message."""
+    refusing(bench, "ahead", 1)
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="did not refuse in this run"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+
+
+def test_a_refusal_in_an_earlier_run_does_not_count_for_a_later_one(bench):
+    """The record is of THAT run: on one bench the guard refuses in a first run (the genuine stop);
+    in a second run the ledger listing's stop prints the guard's message, and the guard was never
+    reached. Added with the fix, for its record; it fails with the check of d361704 too."""
+    refusing(bench, "ahead", 1)
+    first = run_c2(bench, "C2\n")
+    assert first.returncode == 1 and C2_GUARD_SAYS in " ".join(first.stderr.split())
+    a_script_changed(bench, C2_LEDGER_STOP, 'listing ws7/ledger/ "$WORK/ledger.json" || ' + C2_TWO_MINUTE_STOP)
+    with pytest.raises(AssertionError, match="did not refuse in this run"):
+        run_c2(bench, "C2\n", ledger=C2_LEDGER_REFUSED)
+
+
+def test_the_guard_message_with_a_schedule_made_fails_the_check(bench):
+    """The guard refuses and says its words (here without "Nothing was made."), and the script makes
+    its schedule all the same."""
+    refusing(bench, "ahead", 1)
+    a_script_changed(bench, C2_TWO_MINUTE_STOP, 'echo "the schedule\'s instant is no longer at least two minutes ahead." >&3')
+    with pytest.raises(AssertionError, match="two-minute guard's message, and it had asked"):
+        run_c2(bench, "C2\n")
+    assert len(bench.did("aws", "scheduler", "create-schedule")) == 1
+
+
+def a_record(bench, tmp_path, at: datetime, expression: str | None = None, more: str = ""):
+    """A run's record, made by hand at an explicit time: the stand-in calls on either side of
+    the script's reading of its clock, the create-schedule request (the launcher's own, from
+    launch.c2_schedule at that time, or with `expression` in its place) and the line that
+    announces it. Returns (the run, the request)."""
+    name = f"discharge-eval-ws7-setup-c2-{at:%Y%m%dT%H%M%SZ}-0123456789abcdef"
+    made, instant = c2_made(tmp_path, live_check(), name=name, now=at)
+    if expression is not None:
+        made = dict(made, ScheduleExpression=expression)
+    bench.calls = [
+        {"tool": "aws", "args": ["scheduler", "get-schedule"], "rule": "live", "at": at.timestamp() - 0.2},
+        {"tool": "aws", "args": ["s3api", "list-objects-v2"], "rule": "claim", "at": at.timestamp() + 0.2},
+        {"tool": "aws", "args": ["scheduler", "create-schedule"], "rule": "create", "input": made, "at": at.timestamp() + 0.4},
+    ]
+    said = (f"Type C2 to make it: check c2: the one-off schedule {name} runs the live check schedule's own target, "
+            f"once, at {instant}\n") + more
+    return subprocess.CompletedProcess(["setup-check-c2.sh"], 0, said, ""), made
+
+
+def test_at_the_spring_change_a_local_time_that_does_not_exist_is_refused(bench, tmp_path):
+    """Codex re-check 5, finding 3 (P2 under decision D; fixed here). On 29 Mar 2026 Paris
+    goes from 02:00 to 03:00, so 02:30 does not exist there. The instant 01:30 UTC is 03:30 in
+    Paris, and that is what the launcher asks for. A request for 02:30 was read back as 01:30
+    UTC and accepted. The request is now compared as the string the instant gives in its zone."""
+    at = datetime(2026, 3, 29, 1, 26, 10, tzinfo=timezone.utc)
+    done, made = a_record(bench, tmp_path, at)
+    assert made["ScheduleExpression"] == "at(2026-03-29T03:30:00)" and made["ScheduleExpressionTimezone"] == "Europe/Paris"
+    c2_keeps_to_its_own_record(bench, done)                           # the launcher's own: accepted
+    done, _ = a_record(bench, tmp_path, at, "at(2026-03-29T02:30:00)")
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        c2_keeps_to_its_own_record(bench, done)
+
+
+def test_at_the_autumn_change_the_launchers_own_request_is_accepted(bench, tmp_path):
+    """On 25 Oct 2026 Paris goes from 03:00 back to 02:00, so 02:30 happens twice. The instant
+    01:30 UTC is the second 02:30, and the launcher asks for at(…02:30:00). Read back, that
+    string was taken as the FIRST 02:30 (00:30 UTC), and the launcher's correct request was
+    refused. (Which of the two Scheduler fires at is a question for the C2 script: a WS7
+    follow-up.)"""
+    at = datetime(2026, 10, 25, 1, 26, 10, tzinfo=timezone.utc)
+    done, made = a_record(bench, tmp_path, at)
+    assert made["ScheduleExpression"] == "at(2026-10-25T02:30:00)"
+    c2_keeps_to_its_own_record(bench, done)
+
+
+def test_on_an_ordinary_day_the_request_is_the_instant_in_its_zone_and_nothing_else(bench, tmp_path):
+    at = datetime(2026, 11, 30, 14, 0, 40, tzinfo=timezone.utc)
+    done, made = a_record(bench, tmp_path, at, more="check c2: the one-off schedule is gone (it deleted itself)\n")
+    assert made["ScheduleExpression"] == "at(2026-11-30T15:04:00)"
+    c2_keeps_to_its_own_record(bench, done)                           # and the clean-up's line is not an instant
+    done, _ = a_record(bench, tmp_path, at, "at(2026-11-30T15:05:00)")
+    with pytest.raises(AssertionError, match="is not the instant it asked for"):
+        c2_keeps_to_its_own_record(bench, done)
+
+
+def test_a_direct_run_of_the_c2_script_is_checked_too(bench):
+    """Not only run_c2: every run of the C2 script on this bench goes through the one check."""
+    a_script_changed(bench, "MINUTES=3\n", "MINUTES=2\n")
+    well_inside_a_minute()
+    with pytest.raises(AssertionError, match="is not four minutes after the minute"):
+        bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="C2\n")
+
+
+def test_a_run_whose_minute_cannot_be_bracketed_fails_and_says_so(bench):
+    """The minute the script read its clock in lies between two stand-in calls the bench
+    timed: the read of the live schedule (before) and the claims listing (after). If those
+    are in different minutes the run cannot be checked, and it FAILS: a false failure,
+    never a false pass. A real run is checked first; then the same run's record with the
+    claims listing moved a minute on; then with the name's time stamp from another moment."""
+    done = run_c2(bench, "C2\n")
+    assert done.returncode == 0
+    c2_keeps_to_its_own_record(bench, done)                           # the control: as it ran, it is checked and holds
+    at = next(i for i, call in enumerate(bench.calls) if call.get("rule") == "claim")
+    whole = [dict(call) for call in bench.calls]
+    bench.calls[at]["at"] += 60
+    with pytest.raises(AssertionError, match="cannot be checked"):
+        c2_keeps_to_its_own_record(bench, done)
+    bench.calls = whole
+    stamp = C2_NAMED.search(done.stdout).group(1)
+    other = (datetime.strptime(stamp, "%Y%m%dT%H%M%SZ") - timedelta(seconds=5)).strftime("%Y%m%dT%H%M%SZ")
+    retold = subprocess.CompletedProcess(done.args, 0, done.stdout.replace(stamp, other), done.stderr)
+    for call in bench.did("aws", "scheduler", "create-schedule"):
+        call["input"]["Name"] = call["input"]["Name"].replace(stamp, other)
+    with pytest.raises(AssertionError, match="is not from the moment the instant was made"):
+        c2_keeps_to_its_own_record(bench, retold)
+
+
+def test_the_bench_records_when_each_stand_in_is_called(bench):
+    before = time.time()
+    done = bench.run("setup-check-c2.sh", C2, c2_rules(), stdin="no\n")
+    assert done.returncode == 1 and len(bench.calls) == 5
+    times = [call["at"] for call in bench.calls]
+    assert all(type(at) is float for at in times) and times == sorted(times)
+    assert before <= times[0] and times[-1] <= time.time()
+
+
+@pytest.mark.parametrize("now, instant", [
+    ("14:00:59.999999", "14:04:00"), ("14:00:00.000000", "14:04:00"), ("14:00:00.000001", "14:04:00"),
+    ("14:01:00.000000", "14:05:00"), ("23:59:59.999999", "00:03:00"), ("23:56:59.999999", "00:00:00")])
+def test_c2s_instant_and_its_two_minute_guard_at_the_last_moment_of_a_minute(tmp_path, now, instant):
+    """The runs above are made well inside a minute, so the launcher's own arithmetic at the
+    end of one is tested here with explicit times, to the microsecond: the instant is the
+    first whole minute MORE than three minutes ahead, and the guard before the create is
+    "at least 120 seconds ahead", no less."""
+    at = datetime.strptime("2026-11-30T" + now, "%Y-%m-%dT%H:%M:%S.%f").replace(tzinfo=timezone.utc)
+    got = launch.parsed(c2_made(tmp_path, live_check(), now=at)[1])
+    assert got.strftime("%H:%M:%S") == instant and got.second == 0 and got.microsecond == 0
+    assert timedelta(minutes=3) < got - at <= timedelta(minutes=4)
+    text = got.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert launch.ahead(text, "120", now=at) is True
+    last = (got - timedelta(minutes=2)).replace(tzinfo=timezone.utc)          # the last moment the guard allows
+    assert launch.ahead(text, "120", now=last) is True
+    assert launch.ahead(text, "120", now=last - timedelta(microseconds=1)) is True   # the last microsecond of the minute before
+    assert launch.ahead(text, "120", now=last + timedelta(microseconds=1)) is False
+    assert launch.ahead(text, "120", now=last + timedelta(seconds=59, microseconds=999999)) is False
 
 
 def test_c2_makes_one_schedule_from_the_live_check_target_and_reads_the_time_from_the_task(bench):

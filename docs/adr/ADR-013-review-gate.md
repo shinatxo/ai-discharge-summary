@@ -8,14 +8,15 @@ eight findings, nine corrections (A to I) and the wording; and rulings on seven 
 while the first part was built. Ruling 1 of those seven replaced half of correction B
 (decision 10). Later the same day the author ruled on the nine findings of Codex's first review
 of pull request #21, and then on the items that fix left open; those rulings are in decisions 2,
-6, 7, 10, 15 and 16.
+6, 7, 10, 15 and 16. On 5 Dec 2026 the author ruled on the plan for the SPA and, as CSO, on every
+sentence it shows a clinician; those rulings are in "The SPA, as built".
 
 Built in three pull requests into `feat/agentic-pipeline`:
 
 1. `task/w10-review-api` — the review function, its role and routes, the dispatcher's
    Idempotency-Key check, and this ADR. **This is the part that is built.**
-2. `task/w10-review-ui` — the SPA. Not built yet. Where this ADR says "PR 2", the decision is
-   made and the code is not written.
+2. `task/w10-review-ui` — the SPA. **Built** (5 Dec 2026). Where this ADR says "PR 2", the
+   decision was made here and the code is described in "The SPA, as built".
 3. `task/w10-meds-wording` — two wording changes in the pipeline. Not built yet.
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
@@ -220,9 +221,22 @@ clinician's own advice, and ADR-009 (c) says the responsible clinician decides w
 patient is given.
 
 What still runs, in code: PART A's advice field must be readable (`advice_not_readable`
-otherwise), and PART C must carry the pinned line. One effect of the first check: advice with a
-line that reads as a heading (capitals and a colon, such as "FOLLOW UP:") is refused, because
-the gate's reader would stop there (accepted, ruling 6; the message is PR 2's). So the control for HAZ-03 (a fixed line, never
+otherwise), and PART C must carry the pinned line. The first check refuses advice on two
+conditions (accepted, ruling 6; the message is PR 2's), **and neither needs a colon**
+(corrected 5 Dec 2026: this ADR first said "capitals and a colon"):
+
+- **A line the reader takes as the next heading**, so it stops there and the rest of the advice
+  is cut off: a line that starts with four or more characters in capitals (letters, spaces,
+  `&`, `/`, `'`, `-`) followed by a colon **or by nothing else**. "FOLLOW UP: see the GP in 2
+  days." is refused, and so are "URGENT" and "DO NOT DRIVE" alone on a line. A line that starts
+  "Author:" does the same. "DO NOT DRIVE for 4 weeks." and "Follow up: see the GP." are not
+  refused.
+- **A line the reader takes as a second advice heading**: one that starts "Safety net",
+  "Safety-net" or "Safety netting", or "Patient", "Parent" or "Carer" followed by "advice", in
+  any letter case, with or without a colon. "Safety netting advice given to the patient's
+  daughter." is refused; "The patient advice leaflet was given." is not.
+
+So the control for HAZ-03 (a fixed line, never
 improvised) holds after an edit. The control for HAZ-01 (no advice the notes do not support)
 does not apply to an edit: after an edit the advice is the clinician's, not the model's.
 
@@ -313,11 +327,21 @@ list).
   whose notes hash differs from the receipt's answers 409 `idempotency_key_reused`, returns no
   job id and starts nothing. This replaces ADR-005's "the body is not compared" (a dated note
   there).
-- **Patient label (PR 2).** Typed by the clinician, kept in browser memory only, shown on every
-  document and in the session list. It is never sent, so it reaches no model, trace, audit item
-  or log.
-- **Notes-hash check (PR 2).** The browser hashes the notes it holds and refuses to show a
-  generation whose `input_sha256` differs. It hashes exactly what the dispatcher hashes: the
+- **Which key the SPA sends (PR 2; ruling of 5 Dec 2026).** The SPA keeps a key for one case
+  only: no answer came back (a network failure), where a retry with the same key and the same
+  notes cannot start a second generation. After any answered refusal the next attempt has a new
+  key: `idempotency_key_reused`; a 503 `worker_invoke_failed`, whose receipt would replay the
+  failure; and a 5xx nobody can read, after which the receipt may exist with no worker started,
+  so the same key would replay a job that never runs. The key also changes when the notes do.
+  After Codex round 1 (5 Dec 2026): the key is bound to the notes **and the label** (under a new
+  label the same key would open the first generation as another patient's), and it is also kept
+  after a 2xx that cannot be used, where the worker may have started.
+- **Patient label (PR 2).** Typed by the clinician, kept in browser memory only, shown on the
+  screen above every document and in the tab's list of generations. It is never sent, so it
+  reaches no model, trace, audit item or log, and it is in no copied, downloaded or printed text
+  (ruling W3, 5 Dec 2026).
+- **Notes-hash check (PR 2).** The browser hashes the notes when it sends them, keeps the hash
+  and not the notes, and refuses to show a generation whose `input_sha256` differs. It hashes exactly what the dispatcher hashes: the
   notes after Python's `str.strip()`, which is not JavaScript's `trim()` (correction E).
 - **Stale flag (PR 2).** At 60 minutes the screen shows the generation's age and label. A second
   flag shows when a newer generation exists in the same browser.
@@ -416,14 +440,399 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   `Update` inside a transaction, including that a condition's attributes count; a `REV#` item
   reaching the ledger; POST through CloudFront; a cross-user 404 arriving as JSON, given the
   distribution's 404 rewrite.
-- **Carried to PR 2:** copy and download keyed on `can_release` only, never on a final text
-  being present; `stale` handled as in decision 2; every refusal message for the CSO's wording
-  review; the SPA reads documents from the review view, not from the status endpoint's
+- **Carried to PR 2, and built there:** copy and download keyed on `can_release` only, never on
+  a final text being present; `stale` handled as in decision 2; every refusal message, worded by
+  the CSO; the SPA reads documents from the review view, not from the status endpoint's
   `outputs`, and shows which blocks of a document cannot be edited (`required_blocks`).
+- **Carried to the PR #21 follow-ups PR** (it changes `review_app.py`; PR 2 changes no file
+  under `src/`): the line range of each required block in the view, so the SPA can show a
+  protected block where it sits (today it can only name it); the dispatcher's failure on notes
+  that hold a lone surrogate (`_sha256(notes)` raises; the SPA refuses to send such notes).
+- **Not built:** a run-time check of a released text against the audit record. The view does
+  not carry `rev_final_sha256`; a test pins the downloaded bytes to it through the fixtures.
+- **To check on a deployed stack at W11, added by PR 2:** a print preview of a released and of
+  an unreleased document through CloudFront (jsdom applies no print media, so the tests read
+  the print rule as text).
+- **Owed, its own PR:** the SPA toolchain (vite 8, vitest 5.0.3 or later and the matching
+  `@vitejs/plugin-react`, with `npm audit` clean). It changes how the live SPA is built.
 - **Carried to PR 3:** 5a's `reconciliation_check` is not recomputed after a 5a edit. Nothing
   reads it until PR 3 adds the "notes disagree" note.
 - **The January clinician study** is not ruled out: the review screen renders from one JSON
   view. Nothing is built for it.
+
+## The SPA, as built (PR 2, 5 Dec 2026)
+
+`ui-spa/`. No file under `src/` changes, so nothing here moves `pipeline_version` or the review
+function. The plan delta and its rulings (a1 to a8, W1 to W14, c1 to c5, T1 to T11) and the
+rulings on the sixteen choices made while it was built are the author's, 5 Dec 2026.
+
+**One file of sentences.** Every sentence the gate shows a clinician is in
+`ui-spa/src/review/messages.json`, worded by the CSO. The SPA imports it and
+`tests/test_review_messages.py` reads it. That test walks the AST of `review_app.py` and
+`review_render.py` for every literal code in `Refuse(...)`, `ReviewError(...)` and every error
+body, and requires a sentence for each status and code, and no spare one. It does the same for
+the required blocks, both `REASON_` values, the eight warning kinds (the `_warn` calls and
+`MN.CHECK_OF`), the marks, the fail-safe reasons, the checks, the statuses and the tags, and it
+holds the limits a sentence quotes (120, 4,000, 60,000, 50,000) to the server's constants.
+
+**A refusal is read by HTTP status and code together** (ruling a4). The loader passes a
+`ReviewError`'s code on as 409, on GET and POST alike; a decision passes the same code on as
+422. A 409 `render_failed` means the generation cannot be reviewed and takes the
+`rerender_mismatch` sentence; a 422 `render_failed` is about the one change. Each sentence
+also says what the screen does next: no review screen (`closed`), read the view once and show
+what is recorded (`refresh`), or keep the editor (`stay`).
+
+**Nothing is sent twice.** After `stale`, `finalised`, a server failure or no answer at all the
+SPA reads the view once and shows it. What the clinician had typed is kept beside it,
+read-only, and is never sent. A draft is bound to the hash of the content it was typed
+against: when that hash changes, the draft is set aside the same way. Every editor starts again
+from the view after such a refresh, even when the view that comes back is the one already on
+screen (a decision that never reached the server). An edited medicines list is dropped, not
+kept: it is a list, not text, and the screen does not promise "unsent text" for it.
+
+**The one thing that is read again on request.** If a read of the view gets no answer, or the
+server fails it, the screen says so and offers "Try again". That sends one GET of the view and
+nothing else; a GET is safe to repeat. Nothing is read again by itself.
+
+**The gate** (decision 14). Copy and Download are rendered where the view's `can_release` is
+true and nowhere else: not where a final text exists, not where the generation is finalised.
+What leaves is the final text byte for byte. Print is default-deny: one rule hides everything,
+and only a released document's final text carries the marker that shows it.
+
+**The gate covers the app's own controls, and says so.** Text on the screen can still be
+selected and copied by hand, before review as after it (decision 14: blocking selection would
+push a clinician to click through). And **Reject needs no attestation tick**: the tick attests
+what is confirmed, and a rejection releases nothing.
+
+**What cannot be edited** (ruling a2). The view gives the names of a document's required
+blocks, not their lines, so the editor lists them, each by the label or heading the document
+prints ("the "NOTES CONFLICT" block"), and the server refuses a text without them. "Start this
+edit again" resets the editor to the generated text.
+
+**PART C under two statuses** (decision 15). While 5a says `not_documented` or
+`referenced_not_listed`, PART C cannot be confirmed or edited on the screen (it can still be
+rejected), and the screen says the way through is the medicines list. The two statuses are held by a test to the statuses
+whose PART C medicines box is a note to the clinician.
+
+**Why an entry is marked** (ruling T2). A fail-safe mark sets `citation_status` to
+`citation_unverified` even where the entry's citation verified, so on an entry with fail-safe
+reasons the screen shows the reason sentences and not "the source ... could not be verified".
+The view's citations carry no verified flag, so the screen calls them the draft's own
+citations. Checks are shown on any entry the draft wrote, marked or not. An entry the clinician
+confirmed unchanged keeps its checks and fail-safe reasons, under "Confirmed by you": the draft
+still says what it said, and they are why the entry was marked. An entry the clinician changed
+or added shows none: they describe values that are no longer there.
+
+**Warnings** (ruling a3). Each document lists its review warnings: the heading as the document
+prints it, the sentence number where there is one, and the kind in plain words, under "These
+are checks, not a complete list of problems.", which is shown with no warnings too.
+
+**HAZ-15.**
+
+- The patient label is typed by the clinician and held in React state. It is in no request,
+  no storage, no URL, no title and no message to another tab, and it is in no copied,
+  downloaded or printed text.
+- The browser hashes the notes as the dispatcher does (after Python's `str.strip()`: 29
+  characters, which include U+001C to U+001F and U+0085 and do not include U+FEFF) and keeps
+  the hash, not the notes. The check runs for each generation before its view is read. A
+  different hash and a missing `input_sha256` both mean the drafts are not shown; the list of
+  generations calls that "Not shown", not "Failed", because the generation did not fail.
+- If the browser cannot compute the hash, no generation is started: one that could never be
+  shown would be spend for nothing.
+- Editor state is keyed by job id (ruling a5): one generation's unsent text, open editor or
+  attestation tick is never shown or sent under another.
+- The stale flag shows at 60 minutes. The newer-generation flag crosses tabs through
+  `BroadcastChannel`, which carries a job id and a time and nothing else.
+- The list of generations belongs to the tab; a reload clears it.
+
+**The fixtures are real views.** `tests/build_review_views.py` drives the real review function
+on the invented generation of `tests/review_fixture.py` through each state the screen shows and
+writes `ui-spa/src/test/fixtures/review-views.json`, with the `REV#` items' final hashes and
+the notes-hash cases as Python computes them. A pytest test requires the committed file back
+from a fresh build, with the clock and every id fixed.
+
+### After Codex round 1 on PR #22 (5 Dec 2026)
+
+Codex's first review of the SPA found eleven P1 and three P2. The author ruled them as five
+classes; each is a rule the SPA now keeps.
+
+**A. What the clinician attests is exactly what is sent.**
+
+- A decision is built from what is on screen when the button is pressed. There is no draft that
+  is not on screen: typed text lives in an open editor. Closing the advice or a document editor
+  sets the text aside, read-only (captioned "This is what you typed. Check the screen above to
+  see whether it was saved."; until re-check 5 it read "Your unsent text is below. It was not
+  saved.", below); closing the
+  medicines editor discards its field edits and keeps the confirm ticks, which are always shown.
+  While an editor is open its button says what pressing it does: "Discard changes" on the
+  medicines list, "Close editor" on the advice and on a document.
+- Confirm sends the text shown. A document showing the clinician's edited final text is
+  confirmed again as an edit with exactly that text: an accept would put the generated draft
+  back. A document showing the generated text is an accept.
+- Any change to what is shown clears that unit's attestation tick. Any change to the unit's
+  base (its hash, the view's revision, a step unit's content) rebuilds the unit, tick included.
+- A draft is stored with the hashes it was typed against: a document's own and both step
+  units'. A step change can leave a document's rendered hash as it was (the case that showed
+  decision 6's finding), so all three are compared, on every view taken, the first one after a
+  return to the generation included.
+- A document can be edited only while `documents_open` is true (and PART C only when not
+  blocked). The discharge summary's editor is drawn below the two step units, never in their
+  place.
+- A decision that waits behind the lost-edits dialog is sent only if nothing changed meanwhile:
+  every other control is disabled while it waits, any change that still gets through cancels
+  it, any new view cancels it, and it is sent only at the revision and hash it was built on.
+
+**B. Every answer belongs to its request, and a superseded answer changes nothing.**
+
+- A status answer, a review view and a decision's answer are used only if their `job_id` is the
+  id that was asked for. A job id from the dispatcher is a ULID, and is never added to the
+  tab's list twice. Something that is not a ULID is an answer that cannot be read. An id the
+  list already holds cannot be a lost first attempt's generation (that one was never added), so
+  it is an answered anomaly: the next attempt has a new key.
+- An answer that arrives after its request was superseded (a switch to another generation, an
+  unmount, a newer request, a StrictMode re-run) changes no state, no draft, no list order and
+  no flag. A view never replaces one with a higher `review_rev`. The list of generations cannot
+  be used while POST /generate is in flight, and keeps the order the generations were started in.
+- The Idempotency-Key is bound to the notes **and the label**. Any change to either gives a new
+  key and takes the retry sentence down; the key reference holds the notes hash, never the notes.
+
+**C. Every sentence is true on the path that shows it.**
+
+- A view is read strictly. A value that decides what is sent or what is protected (a discharge
+  status, a tag, a recorded action, a clinician state, a required block name, a citation role)
+  must be one the SPA knows, or the view is unreadable and there is no review screen: the
+  screen says that it and the server are at different versions, and offers no "Try again",
+  because reading again cannot mend that. A value
+  that is only explained to the clinician (a warning kind or heading, a mark, a check, a
+  fail-safe reason) may be unknown: it is never shown as text and gets a fixed sentence. A line
+  id that is not well formed, and a model version or error code that is not a plain token, are
+  not shown. A test holds each of these sets and patterns to the server's own.
+- After a decision whose answer was lost, or that the server failed (a 5xx, or an answer nobody
+  can read: the server can fail after the write), the screen shows what is recorded and says
+  that it **cannot tell** whether the decision is part of it. Each case has its own sentence
+  ("The connection failed…", "The server did not answer clearly…"). There is no "not recorded"
+  (corrected by Codex re-check 1, below: this ADR first read an unchanged revision as "not
+  recorded") and no "recorded" (withdrawn after Codex re-check 2, below: this ADR first compared
+  the refreshed view with what was sent). Typed text is captioned as what was typed, with a
+  pointer to the screen. (Until Codex re-check 5 a second caption, "It was not saved", was used
+  where the server refused with a code that wrote nothing or the text was never sent; it is
+  withdrawn, below.) What a lost or refused decision
+  left behind stays on screen if the refresh shows the review finalised.
+- A 2xx from POST /generate that cannot be used is treated as no answer: the worker may have
+  started, nothing is claimed, and the key is kept.
+- A refusal with no code the SPA knows is read by its status: a 401 is "signed out", whatever
+  its body.
+- A reset notice names the decision it removed: confirmed or edited, or rejected.
+
+**D. No request is sent again by the browser.** Every request sets `redirect: 'error'`; a
+redirect is treated as no answer.
+
+**E. The lost-edits warning lists what would be lost.** It is a line diff in order: removed
+lines and moved lines as well as added ones, each said in words ("Removed:", "Added:") as well
+as shown struck through or underlined.
+
+### After Codex re-check 1 on PR #22 (5 Dec 2026)
+
+Codex's re-check at `1877bf9` found seven P1 and two P2, and CI was red. The author ruled them
+as eight rules (and the CI failure as its own). Each is a rule the SPA now keeps.
+
+1. **A tick is bound to what it was given against.** An entry's confirm tick is kept only while
+   the entry has the values that were on screen when it was ticked. Any change to the entry
+   clears it, removing the entry clears it, and closing the editor keeps it only if the restored
+   entry is the one that was ticked: a tick given against a changed dose never moves to the dose
+   that was discarded.
+2. **A view is taken only as the answer it claims to be, and it resets every tick.** A 201 is
+   taken only if it carries this generation's id and a revision greater than the one that was
+   sent; otherwise it is an answer nobody can read. Every view that is taken rebuilds every
+   unit, so the three attestation ticks are cleared, and it clears every entry tick it does not
+   itself record.
+3. **After a lost or failed answer the screen never says "not recorded".** A read can be
+   answered before the write it follows has committed, so a view that does not show a decision
+   shows nothing about it. A read that was ignored (an older revision) or superseded settles
+   nothing. That a decision was lost is kept with the generation BEFORE the view is read, so
+   leaving cannot lose it. (This rule also said when the screen may say "recorded": only when
+   every part of the decision is in a later view as sent. Re-check 2 found that a view cannot
+   show that, and the claim is withdrawn: see ruling 2 below.)
+4. **Only the two step blocks exist.** PART A's `blocks` must have exactly the two step keys,
+   each range two integers with `0 <= start_line < end_line <=` the number of lines in the text,
+   and the two ranges must not overlap; otherwise the view is at another version. The units are
+   drawn from the two known keys, never from the entries of the server's object.
+5. **Nothing changes while POST /generate is in flight.** The label and the notes are disabled,
+   and a change that still reaches them is ignored. A 5xx with none of the dispatcher's codes
+   (a gateway timeout) gets a new key, as ruled, and says what is known: the generation may
+   have started and will not appear in the list.
+6. **A replay keeps its first start time.** The time Generate was first pressed is kept with
+   the key; a retry that replays the same generation uses it for the list, the
+   newer-generation flag and what other tabs are told.
+7. **A draft is also bound to the unit's recorded decision.** A newer saved edit can leave all
+   three hashes as they were, so the decision (its seq and action) is stored with the draft, and
+   a newer one sets the draft aside. After a refusal or a lost answer EVERY open editor starts
+   again from the refreshed view, not only the decided unit's.
+8. **Fields are normalised before they are compared.** Whether a medicines change differs from
+   what is recorded (an accept or an edit, and whether the lost-edits warning is needed) is
+   decided on fields cleaned as the review function cleans them, so space typed at the ends of a
+   field is not a change. The fixtures carry the server's own cleaning of nineteen inputs.
+
+### After Codex re-check 2 on PR #22 (6 Dec 2026)
+
+Codex's second re-check at `e152bb1` found seven P1 and two P2, on holds (c), (e) and (g). The
+author ruled them (rulings 1 to 9 of 6 Dec 2026). One is a change of design.
+
+**The change of design: the screen never says that a decision whose answer was lost "was
+recorded".** Every round had found a fault in that claim. Proving it needs two facts a view does
+not carry: which request wrote the state on screen, and on what base. So after a lost answer, a
+failed answer or an answer nobody can read:
+
+- the unit gets the "cannot tell" sentence for its path, and the screen shows what is recorded;
+- what was typed stays beside it, captioned "This is what you typed. Check the screen above to
+  see whether it was saved.";
+- both stay until the unit is decided again from this screen;
+- no later view is compared with what was sent. The two "recorded" sentences are withdrawn.
+
+Unchanged: a 201 is the server saying it recorded the decision. (This round also kept a second
+caption, "It was not saved.", for an answered refusal that wrote nothing or text never sent, and
+took it away beside the same text recorded. Re-check 5 withdrew it: see below.)
+
+The other rules the SPA now keeps:
+
+1. **A step control shows its own step.** Two well-formed ranges can be the wrong way round, and
+   the advice would then be confirmed over the medicine lines. A view is read only if 5a's range
+   starts on the medications heading and 5b's on the safety-net heading, each exactly as
+   `review_render` renders it, and:
+   - 5a's range holds at least one more line. The rest is the medicines box, which the pipeline
+     prints from stored entries the view does not carry whole, so it is not checked;
+   - with advice the clinician edited, 5b's range is exactly the lines of `advice_text`, a blank
+     line, the pinned label line and the pinned line (or the pinned line alone, with no advice):
+     `review_render` builds that block from those and nothing else;
+   - with the draft's own advice, 5b's range is the pinned line alone, or ends with a blank line,
+     the pinned label line and the pinned line. The lines before are the draft's quotes with
+     their citations, which the view does not carry.
+
+   A view is never refused for what the clinician typed. The three server strings are in
+   `messages.json`, and pytest holds them, and the rule on every route, to `review_render`.
+2. (The change of design, above.)
+3. **A decision in flight is kept with the generation.** Before the POST is awaited, the SPA
+   stores that a decision on that unit is in flight, with what was typed for it. If the screen is
+   left before the answer comes, no screen will hear that answer. On return the typed text is
+   set aside, captioned as typed, never "It was not saved."; a medicines list is dropped. That
+   path has no sentence on the unit: "the connection failed" would not be true. The record goes
+   when the answer is heard in the mount that sent it, or when the unit is decided again.
+4. **One normalisation for what is sent.** A medicines field is sent as `null` exactly when the
+   server's own rule would empty it. JavaScript's `trim()` decides nothing that is sent or
+   compared with the server: it removes U+FEFF, which the server keeps, and a tick given against
+   that value was sent with another.
+5. **One entry, one row.** A view whose medicines entries repeat a non-null `entry_id` is not
+   read: the review function refuses such a list, so the view is not the server's, and one tick
+   on it would change two rows. No id can read as another row's key.
+6. **The view's own tick comes back with its values.** An entry the view records as confirmed
+   was confirmed with exactly the view's values. When the row has those values again (the editor
+   closed, a field typed back, the entry put back) it is confirmed again; with any other value
+   it is not. A tick the clinician gave in this session is still bound to what it was given
+   against (re-check 1, rule 1).
+
+Two readings were recorded with no change of code:
+
+- **An older view after a return.** The review function reads the record with a consistent
+  read, so a read made after a revision was seen cannot return an older one. The rule within a
+  mount (a view never replaces one with a higher revision) stays.
+- **A dispatch code at another status.** The dispatcher sends `dispatch_failed` only with 500
+  and `worker_invoke_failed` only with 503. Either code at any other status is an answer the
+  SPA cannot read, and gets the sentence that says only what is known. A test holds the two
+  pairs to the dispatcher's code.
+
+### After Codex re-check 3 on PR #22 (6 Dec 2026)
+
+Codex's third re-check at `94ab599` found four P1 and two P2. The author ruled them (decisions A
+and B, rulings 1 to 4 of 6 Dec 2026).
+
+**Decision A: what the SPA is held to.** A view whose own fields contradict each other (its
+text against its unit fields; an entry's state against its marks) is not something the SPA can
+be made safe against field by field: the SPA cannot check everything the server knows, and each
+round found another way the server could contradict itself. The place to stop that is the review
+function, which holds the whole draft. A finding that needs such a view is a follow-up, for the
+review function where the server can check it. Every other answer stays in scope for the SPA: an
+answer to another request, and a late, repeated, out-of-order, missing, refused or unreadable
+one.
+
+- **Not yet built (a follow-up for the review function):** the review function will check that
+  PART A's safety-net block shows the advice it records (5b's advice quotes, or the pinned line
+  alone exactly when there is no advice) and refuse the view otherwise. Until then a view whose
+  block and `advice_text` disagree, on the draft's own advice, is read by the SPA: its check of
+  that route is the heading and the pinned ending, as at re-check 2.
+
+Two rules the SPA now keeps:
+
+1. **A tick the clinician took off stays off.** If a recorded tick has a checkbox (a confirmed
+   entry that still carries a mark, which the review function never sends) and the clinician
+   unticks it, the untick is kept for that row until the clinician ticks it again or the editor
+   starts again from a new view. A field edit, a value typed back, the entry put back and
+   Discard changes do not bring the view's own tick back over it.
+2. **Every aside is made one way.** Text is set aside by one function, wherever it happens: an
+   editor closed, a refusal, a lost or failed answer, an answer not heard, a view that moves a
+   draft's base.
+   - Only a typed change is set aside. An editor whose text is still what it opened with sets
+     nothing aside, and never replaces text that was set aside before. An editor with a change
+     of the clinician's own replaces it.
+   - (Withdrawn at re-check 5 with the caption it served:) "It was not saved." is never said
+     beside the same text recorded, decided as the aside is made and against each later view.
+
+(Decision B is about the WS7 test helper for the C2 set-up check, which this PR also touches; it
+is recorded in the PR, not here.)
+
+### After Codex re-check 4 on PR #22 (6 Dec 2026)
+
+Codex's fourth re-check at `b003171` found three P1 and one P2. The author's rulings (1 to 3 of
+6 Dec 2026) apply decisions A and B and re-check 1's rule 3; no new decision was needed.
+
+**A text whose fate is unknown is never "not saved".** (Withdrawn at re-check 5 with the caption
+it served, and the record of unheard texts with it: see below.) The write of a decision can land after
+any read of the view. So a view that does not show a text says nothing about a text this screen
+sent and never heard the answer to.
+
+- For each unit the SPA keeps the texts it sent whose answer it did not hear: lost, a server
+  failure, an answer nobody can read, or never heard because the screen was left. Each is kept as
+  the server would store it for that unit, with the generation, so it survives leaving and
+  returning.
+- Text that is set aside and is one of them gets the caption that makes no claim, as text the
+  view holds does: when it is put in an editor again and the editor closed, when it is sent again
+  and refused, and when a view moves its editor's base.
+- A unit's texts are cleared by its next 201. That request was made at the newest revision, so an
+  earlier one either was recorded before it, and the 201's view shows it, or can never be
+  recorded, because its revision is behind.
+- A text the server refused with a code that wrote nothing is not kept: "It was not saved." is
+  true of it.
+
+**Not built (a follow-up for the SPA, P2 under decision A):** a tick the clinician took off is
+lifted by any refresh of the screen, a read that brought an older view and was ignored included.
+It should be lifted only by a view that is taken, or by a new tick. It needs an entry recorded as
+confirmed that still carries a mark, which the review function does not send.
+
+### After Codex re-check 5 on PR #22 (7 Dec 2026)
+
+Codex's fifth re-check at `8173e52` found four P1. The author made two decisions (C and D) and
+three rulings of 7 Dec 2026.
+
+**Decision C: the set-aside text makes no claim.** Each of the last three rounds found a new path
+on which "It was not saved." was said beside text that was saved: an answer to another request
+taken as this unit's, a decision still in flight, a write that lands after the read. Whether text
+was saved is a fact about the server that the screen cannot always know. So the caption stops
+claiming it, as "recorded" did at re-check 2:
+
+- every aside is captioned "This is what you typed. Check the screen above to see whether it was
+  saved.";
+- "Your unsent text is below. It was not saved." is withdrawn;
+- what served only the choice between the two captions is removed: the record of texts sent and
+  never heard, and the comparison of set-aside text with the view;
+- the rules about what is set aside stay: only a typed change; an editor as it opened sets
+  nothing aside and replaces nothing; a decision nothing was typed for leaves earlier text where
+  it is; leaving keeps what was typed; an aside stays until the unit's next 201, or until an
+  editor with a change of its own replaces it;
+- the unit sentences are unchanged, the refusal sentences included: they report the server's
+  answer to that request.
+
+(Decision D is about the WS7 test helper for the C2 set-up check, which this PR also touches: a
+fault the base's helper would also miss is a WS7 follow-up, not a hold on this PR. It is recorded
+in the PR, not here.)
 
 ## Considered and rejected
 

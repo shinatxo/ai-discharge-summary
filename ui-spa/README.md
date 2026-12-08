@@ -1,69 +1,133 @@
-# `ui-spa/` — slice 4b React + Amplify Auth SPA
+# `ui-spa/` — the SPA
 
-Vite + React + TypeScript single-page app that authenticates against the
-Cognito User Pool and talks to the slice-4b async API:
+Vite + React + TypeScript single-page app. It signs in against the Cognito User Pool and
+talks to the HTTP API on the same origin:
 
-- `POST /generate` (returns 202 + `job_id` immediately, dispatcher fires the
-  Bedrock worker asynchronously)
-- `GET /generations/{job_id}` (polled until status is terminal)
+- `POST /generate` — returns 202 and a `job_id`; the dispatcher starts the worker.
+- `GET /generations/{id}` — polled until the generation is complete, failed or expired.
+- `GET` and `POST /generations/{id}/review` — the clinician review gate (W10, ADR-013).
+  **This branch only.** Nothing on `feat/agentic-pipeline` is live before the W11 cut-over.
 
-This is **slice 4b's deliverable**. It runs locally against the deployed API.
-Slice 4c will move the build to S3 + CloudFront with a custom domain — the
-allow-listed origin in `infra/template.yaml`'s `CorsConfiguration` will be
-tightened then.
-
-## Prereqs
-
-- Node 20+
-- The discharge-audit stack deployed in eu-west-2 (see
-  `infra/SLICE_4B_SMOKE_TEST.md`)
-- A demo Cognito user (the slice 4a recipe creates one)
+The app is deployed by hand with the `discharge-web` stack. CI builds and tests it and does not
+deploy it.
 
 ## Run
+
+Node 22.
 
 ```bash
 cd ui-spa
 cp .env.example .env.local
 # Fill .env.local with the CFN stack outputs:
 #   VITE_USER_POOL_ID, VITE_USER_POOL_CLIENT_ID, VITE_API_BASE
-npm install
+npm ci
 npm run dev
 ```
 
-Open <http://localhost:5173/>, sign in with the demo user, paste a ward-round
-note, click **Generate drafts**.
+Open <http://localhost:5173/>, sign in with the demo user, type a patient label, paste
+synthetic ward-round notes, and press **Generate drafts**.
 
-## What you should see
+## Test and build
 
-- The "Submit" button POSTs to `/generate` with an `Idempotency-Key` header.
-- The response comes back in **&lt; 1 second** with `{job_id, status: "pending"}`.
-- The status panel begins polling `/generations/{job_id}`. While the worker
-  runs the Bedrock call (~20–25 s warm), the badge says **pending**.
-- When the worker finishes, the badge flips to **complete** and the three
-  outputs render in tabbed view — discharge summary, GP letter, patient
-  version — alongside the input + per-output SHA-256 hashes that match
-  what's in the audit table.
+```bash
+npm test        # vitest run: run mode only. No watch, no --ui, no --api, no browser mode.
+npm run build   # tsc -b (the app and its tests), then the bundle
+```
 
-## What the SPA does NOT do (yet)
+CI runs `npm ci`, `npm test` and `npm run build` in the `test` job.
 
-- The "I have reviewed and edited this output" checkbox + sign-off
-  transition (ADR-002's `draft -> reviewed_at` flip) — that's a later UI
-  slice.
-- The S3 + CloudFront hosting (slice 4c).
-- A custom Cognito sign-in screen — we use the
-  `@aws-amplify/ui-react` `Authenticator` drop-in, which handles
-  email/password, the new-password challenge, and TOTP MFA enrolment for
-  free (matching `MfaConfiguration: OPTIONAL + SOFTWARE_TOKEN_MFA` on the
-  User Pool).
+- The tests run in jsdom on **views the real review function returned**:
+  `src/test/fixtures/review-views.json` is built by `tests/build_review_views.py` (in the
+  repository root) from an invented generation, and a pytest test holds it to a fresh build.
+  Do not edit it by hand. To write it again after a deliberate change to the review API, see
+  CLAUDE.md (d).
+- jsdom applies no print media. The print rule is checked as text and by the marker in the
+  page; a real print preview is on the W11 live-check list.
 
-## Anti-spoof + idempotency, at the UI level
+## What the review screen does
 
-- Submit is disabled while a POST is in flight (single click → single
-  request).
-- The same `Idempotency-Key` is reused across retries of a given submission
-  (a network error then a re-click). It is regenerated on **Generate
-  another**.
-- The user's identity (`user_sub`) is taken from the verified JWT by the
-  dispatcher Lambda — the SPA does **not** send a user_sub in the body.
-  Even if the user tried to spoof one in browser devtools, the dispatcher
-  would ignore it.
+`docs/adr/ADR-013-review-gate.md` holds the decisions; "The SPA, as built" there is the summary.
+In short:
+
+- **Three documents, five decisions.** The medicines list (5a) and the safety-net advice (5b)
+  are decided where they sit in the discharge summary; then the discharge summary, the GP
+  letter and the patient version. Each decision is one request, with its own attestation.
+- **The gate.** Copy and Download exist only where the view says `can_release`. Before that
+  there is no control, no link and no clipboard call, and print shows nothing. What is
+  released is the clinician's final text, byte for byte, with no banner, label or review mark.
+  **The gate covers the app's own controls:** text on the screen can still be selected and
+  copied by hand, before review as after it (ADR-013 decision 14).
+- **Confirm needs an attestation tick; Reject does not.** The tick attests what is confirmed.
+  A rejection releases nothing.
+- **What is attested is what is sent.** A decision is built from what is on screen. Typed text
+  lives in an open editor; closing the editor sets it aside, read-only (a medicines edit is
+  discarded). A document that shows the clinician's edited text is confirmed again as that text.
+- **Every answer belongs to its request.** A status answer, a view and a decision's answer are
+  used only if they carry the job id that was asked for (and a decision's answer only if its
+  revision is beyond the one sent), and an answer that arrives after its request was superseded
+  changes nothing. No request follows a redirect.
+- **After a lost or failed answer the screen says "cannot tell".** It never says "recorded" and
+  never "not recorded": a view does not carry which request wrote what it shows. It shows what
+  is recorded, with what was typed beside it, until the unit is decided again from this screen.
+- **A decision in flight is kept with the generation.** If the screen is left before the answer
+  comes, what was typed is set aside on return.
+- **A step control shows its own step.** A view is read only if each of PART A's two block
+  ranges holds the block the server renders for that unit: its heading, and for the advice the
+  pinned line under its label. A view that repeats a medicine's id is not read either.
+- **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
+  changes: it was given against the values on screen. A tick the view itself records comes back
+  whenever the entry has the view's values again, unless the clinician took it off.
+- **Text is set aside one way, and its caption makes no claim.** Only what the clinician typed is
+  set aside: an editor that is still as it opened sets nothing aside and replaces nothing. Every
+  aside is captioned "This is what you typed. Check the screen above to see whether it was saved.":
+  whether it was saved is a fact about the server the screen cannot always know.
+- **One normalisation.** Whatever is sent or compared with the server is cleaned as the server
+  cleans it (Python's `strip()`), never with JavaScript's `trim()`.
+- **Documents come from the review view**, never from the status endpoint's `outputs`.
+- **Nothing is sent twice.** After a refusal that a refresh could explain, the app reads the
+  view once and shows what is recorded; what was typed is kept beside it, read-only. If a read
+  of the view gets no answer, "Try again" sends one more read and nothing else.
+- **The patient label stays in the tab.** It is in no request, storage, URL or title.
+- **The notes-hash check.** The app hashes the notes as the dispatcher does (after Python's
+  `str.strip()`, which is not `trim()`), keeps only the hash, and does not show a generation
+  whose `input_sha256` differs or is missing. If the browser cannot compute the hash, no
+  generation is started.
+- **Flags.** At 60 minutes the screen says how old the drafts are and for which label. A newer
+  generation in this browser is flagged; other tabs are told a job id and a time, nothing else.
+- **A reload clears the list of generations.** The label and the notes hash live in memory, so
+  an earlier generation cannot be opened after a reload. That is the accepted cost of keeping
+  no identifier at rest (ADR-013, "Considered and rejected").
+
+## Where things are
+
+| File | What |
+|---|---|
+| `src/review/messages.json` | Every sentence the gate shows, worded by the CSO. The SPA imports it and `tests/test_review_messages.py` holds it to the server's codes, blocks, warning kinds and limits. Change a sentence only on the CSO's ruling. |
+| `src/review/text.ts` | Picks a message by HTTP status **and** code, and fills it in. |
+| `src/review/notesHash.ts` | Python's `str.strip()` and the SHA-256 the dispatcher records. |
+| `src/review/ReviewScreen.tsx` | One generation's review: the view, one request per decision, the refresh after a refusal. |
+| `src/review/validate.ts` | Reads an answer strictly: the job id asked for, known values, expected types. |
+| `src/review/drafts.ts` | What is typed and not sent: held to every view; the lost-answer comparison; the line diff. |
+| `src/review/DocumentPanel.tsx` | One document: the draft, the editor, the decision, and the released text. |
+| `src/review/MedicinesUnit.tsx`, `AdviceUnit.tsx` | The two step units, inline in the discharge summary. |
+| `src/review/release.ts` | Copy and download. |
+| `src/review/newer.ts` | The newer-generation message between tabs. |
+| `src/components/GenerateForm.tsx`, `JobStatus.tsx` | The label and notes form; the status poll and the hash check. |
+| `src/api.ts` | The four calls. It keeps nothing of the status endpoint's `outputs`. |
+| `src/test/` | The harness, the in-memory `BroadcastChannel`, and the fixtures. |
+
+## Idempotency and identity
+
+- Submit is disabled while a request is in flight.
+- The `Idempotency-Key` is bound to the notes and the label (ADR-013 decision 13). The app
+  sends the same key again only where it cannot know whether the request reached the server:
+  no answer came back, or a 2xx came back that cannot be used. After any answered refusal, and
+  whenever the notes or the label change, the next attempt has a new key.
+- The user's identity is taken from the verified JWT by each Lambda. The app sends no user id.
+
+## Known
+
+- `npm audit` reports six dev-only packages that need vite 8 and vitest 5 to clear. None is in
+  the built bundle. The upgrade is its own task, because it changes how the live SPA is built.
+- A custom Cognito sign-in screen is not built: the app uses the `@aws-amplify/ui-react`
+  `Authenticator`.

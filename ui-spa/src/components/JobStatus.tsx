@@ -1,135 +1,157 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { getStatus, type StatusResponse } from '../api';
-import { OutputTabs } from './OutputTabs';
+import { getStatus } from '../api';
+import type { JobState } from '../api';
+import { checkNotesHash } from '../review/notesHash';
+import { ReviewScreen } from '../review/ReviewScreen';
+import { M, fmt, statusMessage } from '../review/text';
+import type { JobDrafts } from '../review/types';
+
+/** `not_shown`: the generation completed and was held back by the notes-hash check. That is
+ *  not a failure of the generation (CSO ruling 5, 5 Dec 2026). */
+export type ListState = 'generating' | 'ready' | 'complete' | 'failed' | 'expired' | 'not_shown';
+
+export interface Generation {
+  jobId: string;
+  label: string;
+  /** The hash this browser computed for the notes it sent; null if it could not. */
+  notesSha: string | null;
+  startedAt: number;
+  state: ListState;
+}
 
 interface Props {
-  jobId: string;
+  generation: Generation;
+  drafts: JobDrafts;
+  newerAt: number | null;
+  onState: (jobId: string, state: ListState) => void;
   onReset: () => void;
 }
 
+type Phase =
+  | { kind: 'pending' }
+  | { kind: 'review' }
+  | { kind: 'failed'; errorCode: string | null }
+  | { kind: 'message'; text: string };
+
 /**
- * Polls GET /generations/{jobId} until status is terminal (complete, failed,
- * or expired). Polling cadence ramps from 1s up to 4s to avoid hammering the
- * status endpoint during a longer Bedrock run, but stays responsive in the
- * common (warm) case where the job completes in ~20s.
+ * One generation: polls GET /generations/{jobId} until it is terminal, then opens the
+ * review.
  *
- *   Backoff: 1s, 1.5s, 2s, 2.5s, 3s, 3.5s, 4s, 4s, 4s, ...
+ * THE NOTES-HASH CHECK (HAZ-15; ADR-013 decision 13) runs here, for this job, BEFORE its
+ * review view is fetched: the drafts are shown only if the generation's `input_sha256`
+ * is the hash this browser computed for the notes it sent. A mismatch, a missing hash or
+ * a hash that could not be computed all mean the drafts are not shown.
  *
- * A hard ceiling of 5 minutes is enforced — if we haven't seen a terminal
- * state by then something is genuinely wrong (Lambda async retries have an
- * upper bound of ~6h but for a UI 5 minutes is plenty).
+ * The status endpoint's `outputs` are never read (api.ts does not keep them). A status
+ * answer is used only if its `job_id` is this generation's (api.ts).
+ *
+ * Polling ramps from 1s to 4s. A hard ceiling of 5 minutes is enforced.
  */
-export function JobStatus({ jobId, onReset }: Props) {
-  const [status, setStatus] = useState<StatusResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Props) {
+  const { jobId, notesSha } = generation;
+  const [phase, setPhase] = useState<Phase>({ kind: 'pending' });
+  const [retrying, setRetrying] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const startedAt = useRef<number>(Date.now());
-  const cancelled = useRef(false);
+  const [modelVersion, setModelVersion] = useState<string | null>(null);
+  const report = useRef(onState);
+  report.current = onState;
 
   useEffect(() => {
-    cancelled.current = false;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
+    const startedAt = Date.now();
     const HARD_CEILING_MS = 5 * 60 * 1000;
-    const tick = async () => {
-      if (cancelled.current) return;
-      try {
-        const next = await getStatus(jobId);
-        if (cancelled.current) return;
-        setStatus(next);
-        setElapsedSec(Math.floor((Date.now() - startedAt.current) / 1000));
-        if (next.status === 'complete' || next.status === 'failed'
-            || next.status === 'expired') {
-          return; // terminal; stop polling
+
+    const settle = (state: JobState, inputSha: string | null, errorCode: string | null) => {
+      if (state === 'complete') {
+        const check = checkNotesHash(notesSha, inputSha);
+        if (check === 'match') {
+          report.current(jobId, 'ready');
+          setPhase({ kind: 'review' });
+        } else {
+          report.current(jobId, 'not_shown');
+          setPhase({ kind: 'message', text: check === 'mismatch' ? M.screen.hash_mismatch : M.screen.hash_unchecked });
         }
-      } catch (e) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const err = e as any;
-        setError(err?.body?.message || err?.message || 'status check failed');
+      } else if (state === 'failed') {
+        report.current(jobId, 'failed');
+        setPhase({ kind: 'failed', errorCode });
+      } else {
+        report.current(jobId, 'expired');
+        setPhase({ kind: 'message', text: M.review.by_status['410'].outputs_unavailable.text });
       }
-      if (Date.now() - startedAt.current > HARD_CEILING_MS) {
-        setError('still pending after 5 minutes — give up and try again');
+    };
+
+    const tick = async () => {
+      if (cancelled) return;
+      const answer = await getStatus(jobId);
+      if (cancelled) return;
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+      if (answer.kind === 'ok') {
+        setRetrying(false);
+        setModelVersion(answer.body.model_version);
+        if (answer.body.status !== 'pending') {
+          settle(answer.body.status, answer.body.input_sha256, answer.body.error_code);
+          return;                                  // terminal; stop polling
+        }
+      } else if (answer.kind === 'refused' && statusMessage(answer.status, answer.code) !== undefined) {
+        // A refusal that ends the wait, read by its status first: a 401 is "signed out"
+        // with or without a code this app knows (Codex round 1, finding 11).
+        report.current(jobId, 'failed');
+        setPhase({ kind: 'message', text: statusMessage(answer.status, answer.code) as string });
+        return;
+      } else {
+        setRetrying(true);                         // a server failure or no answer: keep polling
+      }
+      if (Date.now() - startedAt > HARD_CEILING_MS) {
+        report.current(jobId, 'failed');
+        setPhase({ kind: 'message', text: M.screen.job_ceiling });
         return;
       }
       attempt += 1;
-      const delayMs = Math.min(1000 + attempt * 500, 4000);
-      setTimeout(tick, delayMs);
+      timer = setTimeout(tick, Math.min(1000 + attempt * 500, 4000));
     };
-    // First fetch is immediate (no initial delay; the 202 has only just landed
-    // but the worker may have completed by now if Bedrock was hot).
     void tick();
-    return () => { cancelled.current = true; };
-  }, [jobId]);
-
-  const isTerminal = status && (status.status === 'complete'
-                                || status.status === 'failed'
-                                || status.status === 'expired');
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [jobId, notesSha]);
 
   return (
     <div className="card">
       <div className="job-header">
         <div>
-          <h2>Generation status</h2>
-          <p className="muted">job: <code>{jobId}</code></p>
+          <h2>{M.screen.job_heading}</h2>
+          <p className="muted">{fmt(M.screen.job_reference, { id: jobId })}</p>
         </div>
-        <button className="secondary" onClick={onReset}>
-          {isTerminal ? 'Generate another' : 'Cancel & start new'}
-        </button>
+        <button className="secondary" onClick={onReset}>{M.buttons.another}</button>
       </div>
 
-      <p>
-        Elapsed: <strong>{elapsedSec}s</strong>
-        {' · '}
-        State:{' '}
-        <span className={`badge badge-${status?.status ?? 'pending'}`}>
-          {status?.status ?? 'pending'}
-        </span>
-        {status?.model_version && (
-          <>{' · '}<span className="muted">{status.model_version}</span></>
-        )}
-      </p>
+      {phase.kind === 'pending' && (
+        <>
+          <p>
+            {fmt(M.screen.job_elapsed, { n: elapsedSec })}
+            {modelVersion && <>{' · '}<span className="muted">{modelVersion}</span></>}
+          </p>
+          <p className="muted">{M.screen.job_pending}</p>
+          {retrying && <p className="warn">{M.screen.job_status_retry}</p>}
+        </>
+      )}
 
-      {error && <p className="error">{error}</p>}
-
-      {status?.status === 'pending' && (
-        <p className="muted">
-          Worker is running the Bedrock call. The dispatcher returned 202 in &lt;1s;
-          this poll cycle is what shows you the generation progress. (No 30s
-          cap, no ghost rows.)
+      {phase.kind === 'failed' && (
+        <p className="error-box" role="alert">
+          {/* The code is a reference, shown only if it is a plain token (api.ts). */}
+          {phase.errorCode === null ? M.screen.job_failed_no_code : fmt(M.screen.job_failed, { error_code: phase.errorCode })}
         </p>
       )}
 
-      {status?.status === 'complete' && status.outputs && (
-        <OutputTabs
-          outputs={status.outputs}
-          hashes={status.output_sha256}
-          parseOk={status.parse_ok}
-          inputSha256={status.input_sha256}
-        />
-      )}
+      {phase.kind === 'message' && <p className="error-box" role="alert">{phase.text}</p>}
 
-      {status?.status === 'failed' && (
-        <div className="error-box">
-          <p><strong>Generation failed.</strong></p>
-          <p>Error code: <code>{status.error_code}</code></p>
-          {status.error_message && (
-            <p className="muted">{status.error_message}</p>
-          )}
-          <p className="muted">
-            This row is recorded in the audit log with status=failed — the
-            audit log captures attempts, not just successes (slice 4a finding).
-          </p>
-        </div>
-      )}
-
-      {status?.status === 'expired' && (
-        <div className="error-box">
-          <p><strong>This draft has expired.</strong></p>
-          <p className="muted">
-            The transient outputs are kept for 24h then auto-cleaned by TTL.
-            The audit trail (hashes only) survives. Please regenerate.
-          </p>
-        </div>
+      {phase.kind === 'review' && (
+        <ReviewScreen jobId={jobId} label={generation.label} drafts={drafts} newerAt={newerAt}
+          onFinalised={() => report.current(jobId, 'complete')} />
       )}
     </div>
   );

@@ -53,9 +53,11 @@ REAL_GIT = shutil.which("git")
 ANY, REST = "*", "..."
 
 STUB = '''#!{python}
-import json, os, signal, sys
+import json, os, signal, sys, time
 tool, args = os.path.basename(sys.argv[0]), sys.argv[1:]
-entry = {{"tool": tool, "args": args}}
+# "at": when this stand-in was called, on the machine's clock. tests/test_eval_checks.py brackets
+# the minute in which the C2 launcher read its clock with it (Codex re-check 4, finding 2).
+entry = {{"tool": tool, "args": args, "at": time.time()}}
 if tool == "aws":
     entry["ignores_endpoints"] = os.environ.get("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS")
 if tool == "git":

@@ -20,9 +20,12 @@ For each fixture the gate on A + C (bar line 3), the non-English check (line 8) 
 on assembled C (line 11) must give the same result both ways, and each of the three must be
 able to FAIL on that fixture with the new notes in place (the positive controls).
 
-Full-C Flesch-Kincaid moves, because C holds more words. It is reported, never a bar
-(line 7 decides on prose FK, which does not move). Full-C FK is NOT comparable across this
-commit: a comparison uses one wording version.
+Prose Flesch-Kincaid, which decides bar line 7, must be the same both ways. Full-C FK
+moves, because C holds more words. It is a reported figure, never a bar, and it is NOT
+comparable across this change of wording, so nothing here asserts its value or its
+direction: a report-only figure must not be able to fail CI while every decided result
+is the same (Codex round 1 on PR #23, finding 4; Shina (author/CSO), 10 Dec 2026). The
+figures measured when this was built are in the pull request and in ADR-013.
 
 Invented fixtures only (tests/review_fixture.py). Never run on a saved batch record.
 """
@@ -50,12 +53,11 @@ BASE_NOTE = "[to be confirmed — source not verified]"          # the base word
 GOLD = {"age_group": {"value": "adult"}}
 VERDICTS = ("gate", "haz03_c", "non_english", "header", "title_ok", "fk_prose")
 
-# name -> (which notes PART C must carry, full-C FK at the base wording, full-C FK now).
-# The two FK figures are a record of the movement on these invented fixtures, not a bar.
+# name -> which notes PART C must carry.
 FIXTURES = {
-    "listed_failsafe": ((W2,), 4.36, 4.64),
-    "none_required_active": ((W2, W4), 4.04, 4.59),
-    "not_documented_active": ((W2, W4), 4.27, 4.78),
+    "listed_failsafe": (W2,),
+    "none_required_active": (W2, W4),
+    "not_documented_active": (W2, W4),
 }
 
 
@@ -83,7 +85,7 @@ def _record(name: str):
 
 def _score(rec, notes) -> dict:
     out = SP.score_record(rec, notes, GOLD, {})
-    return {k: out[k] for k in VERDICTS + ("fk_full",)}
+    return {k: out[k] for k in VERDICTS}
 
 
 def _base_wording(monkeypatch) -> None:
@@ -94,7 +96,7 @@ def _base_wording(monkeypatch) -> None:
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))
 def test_the_frozen_scorers_verdicts_are_the_same_with_the_new_notes_in_part_c(name, monkeypatch):
-    notes_in_c, fk_base, fk_new = FIXTURES[name]
+    notes_in_c = FIXTURES[name]
     rec, notes, outcome = _record(name)
     assert outcome.ok and outcome.bundle["gate"] == {"status": "clean", "ok": True}
     new_c = SP.assemble(rec)
@@ -117,8 +119,7 @@ def test_the_frozen_scorers_verdicts_are_the_same_with_the_new_notes_in_part_c(n
     assert new["gate"] == {"status": "clean", "ok": True} and new["haz03_c"] == "pass"
     assert new["non_english"] == {"decided": 0, "possible": 0}
     assert new["header"] == {"present": False, "expected": False} and new["title_ok"] is True
-    # Report only: full-C FK moves, and is not comparable across this commit.
-    assert (base["fk_full"], new["fk_full"]) == (fk_base, fk_new) and fk_new > fk_base
+    assert new["fk_prose"] == base["fk_prose"] and new["fk_prose"] is not None   # bar line 7's figure
 
 
 def _with_prose(rec, extra):
@@ -130,7 +131,7 @@ def _with_prose(rec, extra):
 @pytest.mark.parametrize("name", sorted(FIXTURES))
 def test_each_of_the_three_checks_can_fail_on_a_part_c_that_carries_the_new_notes(name):
     rec, notes, _ = _record(name)
-    assert all(note in SP.assemble(rec) for note in FIXTURES[name][0])
+    assert all(note in SP.assemble(rec) for note in FIXTURES[name])
     # bar line 3: a signpost the notes do not document, in step 7's prose
     assert _score(_with_prose(rec, "Call 999 if your chest hurts."), notes)["gate"] == {
         "status": "added_advice", "ok": False}

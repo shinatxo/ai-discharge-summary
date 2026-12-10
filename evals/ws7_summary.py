@@ -138,7 +138,7 @@ HAZ03_FIELD_SETS = {
 }
 ASSEMBLY_OUTCOMES = ("bundle", "rejected", "upstream_missing")         # score_assemble.py:148-163
 ASSEMBLY_STEPS = ("08a", "08b")                                        # score_assemble.py:156, :163
-# 8b raises `safety_net_gate_failed` on any other status (pipeline/assemble.py:606), so a
+# 8b raises `safety_net_gate_failed` on any other status (pipeline/assemble.py:627), so a
 # bundle's gate is one of these two.
 BUNDLE_GATE_STATUSES = ("clean", "documented_advice")
 GATE_FAILED = "safety_net_gate_failed"

@@ -83,6 +83,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 import review_record as REC
 import review_render as RR
+from pipeline.reconcile import reconciliation_check
 
 REGION = os.environ.get("AWS_REGION", "eu-west-2")
 AUDIT_TABLE_NAME = os.environ["AUDIT_TABLE_NAME"]
@@ -291,7 +292,10 @@ class State:
                 RR.UNIT_5A: {"sha256": self.hash[RR.UNIT_5A], "state": state(RR.UNIT_5A),
                              "edited": self.review["recon"] is not None,
                              "discharge_status": self.cur_5a["discharge_status"],
-                             "reconciliation_check": self.units["reconciliation"].get("reconciliation_check"),
+                             # Recomputed from the CURRENT list, by 5a's own function: never
+                             # the stored value, which describes the list before any edit.
+                             "reconciliation_check": reconciliation_check(
+                                 self.cur_5a["discharge_status"], self.cur_5a["entries"]),
                              "entries": entries, "unresolved": RR.unresolved(self.cur_5a)},
                 RR.UNIT_5B: {"sha256": self.hash[RR.UNIT_5B], "state": state(RR.UNIT_5B),
                              "edited": self.review["advice"] is not None,

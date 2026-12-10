@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "src" / "generate"))
 
 from pipeline import run_step  # noqa: E402
 from pipeline import orchestrate as O  # noqa: E402
+from pipeline.reconcile import reconciliation_check  # noqa: E402
 from pipeline.schemas import FIELD_NAMES  # noqa: E402
 
 USER = "1682f284-bf41-7032-aa6b-cognito00sub"
@@ -109,7 +110,9 @@ def reconciliation(status="listed") -> dict:
                         "model": {}},
               dh=[_cite("L004", "paracetamol 1g QDS")]),
     ]
-    return {"reconciliation": entries, "discharge_status": status, "reconciliation_check": "ok",
+    # What 5a itself would return for this status and these entries (its own function).
+    return {"reconciliation": entries, "discharge_status": status,
+            "reconciliation_check": reconciliation_check(status, entries),
             "dh_lines_unreconciled": [], "counts": {"entries": len(entries)}, "call": {"attempts": 1}}
 
 

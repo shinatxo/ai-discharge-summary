@@ -12,10 +12,11 @@ is NOT here yet — item 4.
                                           title + header + step 7's sections in order,
                                           code headings, both boxes filled
 
-Wording here is fixed text, decided by the CSO on 1 Nov 2026 (R4, R5, R5a; the two
-notes dated 10 Dec 2026 by that decision); change it only with a new CSO decision. Square-bracketed lines and notes are
-addressed to the reviewing clinician, not the patient: each names a gap to
-close before the leaflet is handed over.
+Wording here is fixed text, decided by the CSO on 1 Nov 2026 (R4, R5, R5a),
+NOTE_FAILSAFE and NOTE_STATUS_DISAGREES on 10 Dec 2026; change it only with a
+new CSO decision. Square-bracketed lines and notes are addressed to the
+reviewing clinician, not the patient: each names a gap to close before the
+leaflet is handed over.
 
 The title and section headings (titles below) are presentation, chosen by
 Claude in round 3 and listed in the round-3 summary for the CSO.

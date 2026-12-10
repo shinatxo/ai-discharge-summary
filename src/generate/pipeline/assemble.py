@@ -1,8 +1,8 @@
 """Steps 8a and 8b — assemble (ADR-009 step table row 8; [A1]-[A4], [A6]; WS1a step
 build piece 4; CSO decisions of 5 Nov 2026, A1-F2 with the 14:10 and 14:16 amendments).
 
-Code, no model, no AWS. Fixed wording below is CSO-approved (5 Nov 2026; the two lines
-dated 10 Dec 2026 by that decision); change it only with a new CSO decision.
+Code, no model, no AWS. Fixed wording below is CSO-approved (5 Nov 2026), FAILSAFE_MARK and
+NOTE_STATUS_DISAGREES on 10 Dec 2026; change any of it only with a new CSO decision.
 
   8a assemble_clinical  PART A and PART B as INTERNAL candidates: the header and
                         B's letterhead, the contradictions block (S5), the three

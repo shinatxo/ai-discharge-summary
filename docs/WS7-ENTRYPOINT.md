@@ -1137,7 +1137,7 @@ code inserts, not step 7's text, and they use no frozen file.
 | `assembly_rejected_08a`, `assembly_rejected_08b` | Rejections, by step |
 | `assembly_upstream_missing` | Rows with that outcome |
 | `assembly_gate_failed` | Rows rejected at 8b with `safety_net_gate_failed` |
-| `assembly_gate_clean`, `assembly_gate_documented_advice` | The gate status of each bundle. 8b rejects any other status (`src/generate/pipeline/assemble.py:606`) |
+| `assembly_gate_clean`, `assembly_gate_documented_advice` | The gate status of each bundle. 8b rejects any other status (`src/generate/pipeline/assemble.py:627`) |
 | `assembly_placeholders_left` | `summary.placeholders_left` |
 
 - **Rejections and step failures are published by step, not by code** (the author's ruling,

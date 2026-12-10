@@ -844,7 +844,7 @@ def test_p1_1_a_withheld_drug_whose_dh_cite_quotes_the_tto_is_not_shown_as_from_
     d = _drug("apixaban", "continued", [_c("dh", ["L004"], "apixaban 5mg BD")], dose="5mg", frequency="BD")
     e = _one(_run({"drugs": [d]}, inp=inp), "apixaban")
     _assert_kept_as_written(e, d, [B])
-    assert AS.med_line(e) == "- Apixaban 5mg BD — CONTINUED " + AS.UNVERIFIED_MARK
+    assert AS.med_line(e) == "- Apixaban 5mg BD — CONTINUED " + AS.FAILSAFE_MARK
     assert AS.NOTE_INFERRED not in AS.med_line(e)        # code never says "from drug history" for it
 
 
@@ -873,11 +873,11 @@ def test_p1_1_variant_a_withheld_entry_is_kept_beside_a_marked_changed_entry_for
     assert first["citation_status"] == "verified" and second["checks"][-1] == "duplicate_drug"
     box = AS.meds_box_a({"discharge_status": "listed", "reconciliation": out["reconciliation"]})
     assert box.splitlines() == ["- Apixaban 5mg BD — WITHHELD",
-                                "- Apixaban BD — CHANGED (was 5mg) " + AS.UNVERIFIED_MARK]
+                                "- Apixaban BD — CHANGED (was 5mg) " + AS.FAILSAFE_MARK]
     assert AS.meds_box_b({"discharge_status": "listed", "reconciliation": out["reconciliation"]}) == box
     assert RN.medicines_box({"discharge_status": "listed", "reconciliation": out["reconciliation"]}).splitlines() == [
         "- Apixaban — do not take this for now",
-        "- Apixaban twice a day — changed (was 5mg) " + RN.NOTE_UNVERIFIED]
+        "- Apixaban twice a day — changed (was 5mg) " + RN.NOTE_FAILSAFE]
     assert out["counts"]["failsafe_marked"] == 1
 
 
@@ -887,7 +887,7 @@ def test_p1_2_a_true_increase_with_a_clipped_discharge_quote_keeps_its_new_dose(
     e = _one(_run(p), "bisoprolol")
     _assert_kept_as_written(e, p["drugs"][0], [B])
     assert (e["tag"], e["dose"], e["previous"]) == ("increased", "5mg", {"dose": "2.5mg", "frequency": "OD"})
-    assert AS.med_line(e) == "- Bisoprolol 5mg OD — INCREASED (was 2.5mg OD) " + AS.UNVERIFIED_MARK
+    assert AS.med_line(e) == "- Bisoprolol 5mg OD — INCREASED (was 2.5mg OD) " + AS.FAILSAFE_MARK
 
 
 def test_p1_3_a_dose_inside_a_fraction_is_never_presented_as_checked():
@@ -903,7 +903,7 @@ def test_p1_3_a_dose_inside_a_fraction_is_never_presented_as_checked():
               dose="2 mg", frequency="nocte")
     e = _one(_run({"drugs": [d]}, inp=inp), "lorazepam")
     _assert_kept_as_written(e, d, [B])
-    assert AS.med_line(e) == "- Lorazepam 2 mg nocte — CONTINUED " + AS.UNVERIFIED_MARK
+    assert AS.med_line(e) == "- Lorazepam 2 mg nocte — CONTINUED " + AS.FAILSAFE_MARK
 
 
 def test_p1_4_a_two_drug_history_line_with_the_neighbour_omitted_lends_no_value():
@@ -915,7 +915,7 @@ def test_p1_4_a_two_drug_history_line_with_the_neighbour_omitted_lends_no_value(
     e = _one(out, "ramipril")
     _assert_kept_as_written(e, d, [B])
     assert [x["drug"] for x in out["reconciliation"]] == ["ramipril"]            # nothing added either
-    assert AS.med_line(e) == "- Ramipril 2.5mg OD — CONTINUED " + AS.UNVERIFIED_MARK
+    assert AS.med_line(e) == "- Ramipril 2.5mg OD — CONTINUED " + AS.FAILSAFE_MARK
 
 
 def test_p1_5_a_drug_name_clipped_from_inside_a_longer_one_is_not_shown_as_from_the_drug_history():
@@ -931,7 +931,7 @@ def test_p1_5_a_drug_name_clipped_from_inside_a_longer_one_is_not_shown_as_from_
               dose="30mg", frequency="QDS")
     e = _one(_run({"drugs": [d]}, inp=inp), "codeine")
     _assert_kept_as_written(e, d, [B])
-    assert AS.med_line(e) == "- Codeine 30mg QDS — CONTINUED " + AS.UNVERIFIED_MARK
+    assert AS.med_line(e) == "- Codeine 30mg QDS — CONTINUED " + AS.FAILSAFE_MARK
 
 
 @pytest.mark.parametrize("status", ["none_required", "not_documented"])
@@ -945,9 +945,11 @@ def test_p1_6_no_list_is_rebuilt_from_the_drug_history_where_none_is_documented(
     out = _run({"drugs": [d]}, inp=inp)
     e = _one(out, "ramipril")
     _assert_kept_as_written(e, d, [A1, A2, B])
-    assert out["reconciliation_check"] == "drugs_where_none_documented"   # still flagged; 8a / 8b do not act on it (W10)
+    assert out["reconciliation_check"] == "drugs_where_none_documented"
+    # Still listed and still released, and from W10 PR 3 (CSO, 10 Dec 2026) noted in 8a and 8b:
     box = AS.meds_box_a({"discharge_status": status, "reconciliation": out["reconciliation"]})
-    assert box.splitlines() == [AS.MED_STATUS[status], "- Ramipril 5mg OD — INCREASED " + AS.UNVERIFIED_MARK]
+    assert box.splitlines() == [AS.MED_STATUS[status], AS.NOTE_STATUS_DISAGREES,
+                                "- Ramipril 5mg OD — INCREASED " + AS.FAILSAFE_MARK]
 
 
 def test_known_limit_a_discharge_quote_clipped_inside_a_word_still_names_the_drug():
@@ -962,7 +964,10 @@ def test_known_limit_a_discharge_quote_clipped_inside_a_word_still_names_the_dru
     assert e["failsafe"] is None
 
 
-# --- what the clinician and the patient see: existing wording only (CSO item 6) --------------
+# --- what the clinician and the patient see: the fail-safe's own wording (CSO, 10 Dec 2026) ---
+#
+# Until W10 PR 3 a marked entry carried the unverified wording (CSO item 6, 3 Dec 2026). The
+# ruling of 10 Dec 2026 (W1, W2, R1) gives it its own, in place of that wording, once.
 
 def _marked(entry):
     (out,), _ = R.apply_failsafe([entry])
@@ -984,28 +989,28 @@ def _marked(entry):
     (dict(tag="withheld", dh=[DH]),
      "- Bisoprolol 5mg OD — WITHHELD ", "- Bisoprolol — do not take this for now "),
 ])
-def test_a_marked_entry_reads_as_written_with_the_existing_unverified_wording(kw, part_a, part_c):
+def test_a_marked_entry_reads_as_written_with_the_failsafe_wording(kw, part_a, part_c):
     e = _marked(_entry(**kw))
-    assert AS.med_line(e) == part_a + AS.UNVERIFIED_MARK
-    assert RN.medicine_line(e) == part_c + RN.NOTE_UNVERIFIED
+    assert AS.med_line(e) == part_a + AS.FAILSAFE_MARK
+    assert RN.medicine_line(e) == part_c + RN.NOTE_FAILSAFE
     # every row above is basis "documented": the fail-safe never INTRODUCES the inferred wording
     assert AS.NOTE_INFERRED not in AS.med_line(e) and RN.NOTE_INFERRED not in RN.medicine_line(e)
     box = AS.meds_box_b({"discharge_status": "listed", "reconciliation": [e]})
     assert box == AS.med_line(e)                                         # any doubt is always shown in B
 
 
-def test_a_marked_inferred_entry_keeps_the_models_inferred_note_and_gains_the_unverified_one():
+def test_a_marked_inferred_entry_keeps_the_models_inferred_note_and_gains_the_failsafe_one():
     # Codex re-check 1 (new 3). The fail-safe never introduces the inferred wording, but it
     # keeps it where the MODEL wrote basis inferred_from_dh: a marked inferred entry shows both.
     before = _entry(tag="increased", basis="inferred_from_dh", dose="7.5mg", previous=PREV, dh=[DH])
     e = _marked(before)
     _assert_only_marked(before, e, [A2])
-    a = "- Bisoprolol 7.5mg OD — INCREASED (was 5mg OD) " + AS.NOTE_INFERRED + " " + AS.UNVERIFIED_MARK
+    a = "- Bisoprolol 7.5mg OD — INCREASED (was 5mg OD) " + AS.NOTE_INFERRED + " " + AS.FAILSAFE_MARK
     assert AS.med_line(e) == a
     assert AS.meds_box_a({"discharge_status": "listed", "reconciliation": [e]}) == a
     assert AS.meds_box_b({"discharge_status": "listed", "reconciliation": [e]}) == a
     assert RN.medicine_line(e) == ("- Bisoprolol 7.5mg once a day — dose increased (was 5mg once a day) "
-                                   + RN.NOTE_INFERRED + " " + RN.NOTE_UNVERIFIED)
+                                   + RN.NOTE_INFERRED + " " + RN.NOTE_FAILSAFE)
 
 
 def test_a_marked_entrys_previous_dose_is_shown_only_after_was_never_as_its_current_dose():
@@ -1016,8 +1021,8 @@ def test_a_marked_entrys_previous_dose_is_shown_only_after_was_never_as_its_curr
     _assert_only_marked(before, e, [A2, B])
     assert (e["dose"], e["previous"], e["conflict"]) == (None, PREV, False)
     recon = {"discharge_status": "listed", "reconciliation": [e]}
-    part_a = "- Bisoprolol OD — INCREASED (was 5mg OD) " + AS.UNVERIFIED_MARK
-    part_c = "- Bisoprolol once a day — dose increased (was 5mg once a day) " + RN.NOTE_UNVERIFIED
+    part_a = "- Bisoprolol OD — INCREASED (was 5mg OD) " + AS.FAILSAFE_MARK
+    part_c = "- Bisoprolol once a day — dose increased (was 5mg once a day) " + RN.NOTE_FAILSAFE
     assert AS.med_line(e) == AS.meds_box_a(recon) == AS.meds_box_b(recon) == part_a
     assert RN.medicine_line(e) == RN.medicines_box(recon) == part_c
     for text in (AS.med_line(e), AS.meds_box_a(recon), AS.meds_box_b(recon), RN.medicine_line(e),
@@ -1029,7 +1034,7 @@ def test_a_marked_continued_entry_is_listed_in_part_b_not_counted_as_continued_u
     clean = _entry(drug="ramipril", dh=[_q("ramipril 5mg OD")], dis=[_q("TTO: ramipril 5mg OD", lines=("L009",))])
     entries, _ = R.apply_failsafe([_entry(dh=[DH], dis=[DIS_GENERIC]), clean])
     box = AS.meds_box_b({"discharge_status": "listed", "reconciliation": entries})
-    assert box.splitlines() == ["- Bisoprolol 5mg OD — CONTINUED " + AS.UNVERIFIED_MARK,
+    assert box.splitlines() == ["- Bisoprolol 5mg OD — CONTINUED " + AS.FAILSAFE_MARK,
                                 AS.B_CONTINUED.format(n=1, s="")]
 
 
@@ -1040,9 +1045,9 @@ def test_a_marked_conflict_entry_keeps_its_blank_field_and_carries_both_notes():
     _assert_only_marked(before, e, [B])
     assert (e["dose"], e["conflict"]) == (None, True) and counts == {"failsafe_marked": 1}
     assert AS.med_line(e) == ("- Warfarin OD — CHANGED (was 5mg OD) " + AS.NOTE_CONFLICT + " "
-                              + AS.UNVERIFIED_MARK)
+                              + AS.FAILSAFE_MARK)
     assert RN.medicine_line(e) == ("- Warfarin once a day — changed (was 5mg once a day) "
-                                   + RN.NOTE_CONFLICT + " " + RN.NOTE_UNVERIFIED)
+                                   + RN.NOTE_CONFLICT + " " + RN.NOTE_FAILSAFE)
 
 
 def test_a_marked_conflict_entry_keeps_a_disputed_value_the_model_supplied_with_both_notes():
@@ -1053,9 +1058,9 @@ def test_a_marked_conflict_entry_keeps_a_disputed_value_the_model_supplied_with_
     (e,), _ = R.apply_failsafe([before])
     _assert_only_marked(before, e, [B])
     assert AS.med_line(e) == ("- Warfarin 3mg OD — CHANGED (was 5mg OD) " + AS.NOTE_CONFLICT + " "
-                              + AS.UNVERIFIED_MARK)
+                              + AS.FAILSAFE_MARK)
     assert RN.medicine_line(e) == ("- Warfarin 3mg once a day — changed (was 5mg once a day) "
-                                   + RN.NOTE_CONFLICT + " " + RN.NOTE_UNVERIFIED)
+                                   + RN.NOTE_CONFLICT + " " + RN.NOTE_FAILSAFE)
 
 
 def test_known_limit_the_rule_checks_that_a_quote_names_the_drug_not_what_the_quote_says():

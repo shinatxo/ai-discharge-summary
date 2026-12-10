@@ -1364,6 +1364,13 @@ the invocation and are passed to steps as an argument; they are never traced (b)
   is **flagged, not repaired** — rendered as *"(source not verified — check the notes)"* beside the
   fact. Compose steps return sections with `fact_ids`, which carries the provenance trail to the
   output line (DoD 7).
+
+  > **Note, 10 Dec 2026 (W10 PR 3; `feat/agentic-pipeline` only, live from the W11 cut-over).**
+  > The decision above stands, and so does its wording for a citation that does not verify. One
+  > case now reads differently: a medicine entry that the step 5a fail-safe marked (ADR-012)
+  > carries *"(flagged by an automatic check — check the notes)"* in place of that wording,
+  > because such an entry is marked also where its citation verified. Decided by Shina
+  > (author/CSO), 10 Dec 2026; `docs/adr/ADR-013-review-gate.md`, "PR 3: the medicines wording".
 - **[A5] Parallelise 5a and 6.** Enabled by [A1]; takes ~11 s off the critical path.
 - **[A6] Traces store step inputs by reference to the notes, not as a copy of them** — (b).
 - **[A7] Retrieval is a named step.** DoD item 1 names *retrieval* among the minimum steps; the

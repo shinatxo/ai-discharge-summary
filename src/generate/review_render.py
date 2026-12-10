@@ -38,7 +38,7 @@ from pipeline import safety_net as SN
 from pipeline.compose import A_HEADINGS, B_HEADINGS
 from pipeline.compose_patient import BOXES as BOXES_7
 from pipeline.errors import StepError
-from pipeline.reconcile import NOT_ACTIVE
+from pipeline.reconcile import active_where_none_documented, failsafe_marked
 from pipeline.safety_net_gate import _ADVICE_HEADING, advice_block
 
 UNIT_5A = "reconcile_medications"
@@ -63,10 +63,9 @@ _FORBIDDEN = re.compile(r"[\[\]{}]")
 _PLACEHOLDER = re.compile(r"\{\{[^{}]*\}\}")
 _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLINICIAN REVIEW"
 
-# A discharge status that says there are no discharge medicines to list. It cannot stand
-# beside an active entry (5a's own rule: reconcile.py, drugs_where_none_documented).
-STATUS_WITHOUT_ACTIVE = ("none_required", "not_documented")
-# ... and the one status that says there IS a list: it cannot stand over no entry at all.
+# A discharge status that says there are no discharge medicines to list cannot stand
+# beside an active entry: 5a's own rule, reconcile.active_where_none_documented.
+# ... and the one status that says there IS a list cannot stand over no entry at all.
 STATUS_NEEDS_ENTRY = "listed"
 REASON_ACTIVE, REASON_EMPTY = "active_entry_under_no_list", "listed_without_entries"
 
@@ -120,7 +119,9 @@ def entry_marks(e: dict) -> list[str]:
         marks.append(MARK_CONFLICT)
     if e.get("basis") == "inferred_from_dh":
         marks.append(MARK_INFERRED)
-    if e.get("citation_status") != "verified":
+    # A fail-safe block is a mark whatever the citation_status beside it (CSO, 10 Dec
+    # 2026): the page prints the fail-safe's wording on that entry, so the gate holds it.
+    if e.get("citation_status") != "verified" or failsafe_marked(e):
         marks.append(MARK_UNVERIFIED)
     return marks
 
@@ -163,9 +164,11 @@ def status_conflict(content: dict) -> dict | None:
       referenced_not_listed           contradicts nothing: a pointer to a separate list
                                       can stand beside entries, or beside none."""
     status, entries = content["discharge_status"], content["entries"]
-    if status in STATUS_WITHOUT_ACTIVE:
-        active = [i for i, e in enumerate(entries) if e["tag"] not in NOT_ACTIVE]
-        return {"reason": REASON_ACTIVE, "entries": active} if active else None
+    # The pipeline's one function for this half (CSO, 10 Dec 2026, R2): the rule that
+    # refuses 5a here is the rule that prints the "disagree" note in A, B and C.
+    active = active_where_none_documented(status, entries)
+    if active:
+        return {"reason": REASON_ACTIVE, "entries": active}
     if status == STATUS_NEEDS_ENTRY and not entries:
         return {"reason": REASON_EMPTY, "entries": []}
     return None

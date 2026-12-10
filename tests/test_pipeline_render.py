@@ -58,7 +58,7 @@ def test_staff_notes_are_appended_in_a_fixed_order():
 
 
 def test_staff_notes_are_bracketed_and_carry_no_signpost():
-    texts = [R.NOTE_CONFLICT, R.NOTE_INFERRED, R.NOTE_UNVERIFIED,
+    texts = [R.NOTE_CONFLICT, R.NOTE_INFERRED, R.NOTE_UNVERIFIED, R.NOTE_FAILSAFE, R.NOTE_STATUS_DISAGREES,
              R.STATUS_LINES["not_documented"], R.STATUS_LINES["referenced_not_listed"]]
     for t in texts:
         assert t.startswith("[") and t.endswith("]") and not gate._SIGNPOST.search(t)

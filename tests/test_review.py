@@ -367,7 +367,8 @@ def test_confirming_every_marked_entry_is_recorded_as_edited_and_clears_the_mark
     for doc in RR.DOCS:
         text = v["units"][doc]["text"]
         assert text != outcome.bundle[doc]
-        for mark in (AS.NOTE_CONFLICT, AS.NOTE_INFERRED, AS.UNVERIFIED_MARK, "to be confirmed"):
+        for mark in (AS.NOTE_CONFLICT, AS.NOTE_INFERRED, AS.UNVERIFIED_MARK, AS.FAILSAFE_MARK,
+                     "automatic check", "to be confirmed"):
             assert mark not in text
     assert "- Ramipril 2.5mg OD — DECREASED (was 5mg)\n" in v["units"]["part_a"]["text"]
     assert "Continued unchanged: 2 medicines" in v["units"]["part_b"]["text"]

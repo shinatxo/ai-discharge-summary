@@ -939,7 +939,7 @@ and one more case in which the gate holds an entry.
 
 - `pipeline_version` changes, from
   `e9ffeaec0b020141ee8acdf1ea59d7288f8e17ed684d1569fef6b4ce2516c11e` to
-  `ccea82c75db295f1579833924151d48ef482bca0240f0e9d81e4d6893bbb194d`. A WS7 baseline frozen after
+  `430990138f9ab7e3c10c83a910fef7d97e5f174384ef42ce57f22da37f1a4195`. A WS7 baseline frozen after
   this change is keyed by the new value.
 - A hazard-log re-assessment entry is needed before this goes live at W11, and a safety case
   addendum if the CSO finds it changes clinical risk. Both are the CSO's.

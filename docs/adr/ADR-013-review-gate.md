@@ -962,6 +962,58 @@ and one more case in which the gate holds an entry.
 author, 10 Dec 2026). At W11 the model card takes the new wording wherever its v2.0 text
 describes the marks; today it quotes none.
 
+### After Codex round 1 on PR #23 (10 Dec 2026)
+
+Codex's first review at `d029d6f` found two P1 and two P2. The rulings are the author's
+(Shina, author/CSO), 10 Dec 2026. No pipeline file changes in this round, so `pipeline_version`
+stays as above.
+
+**Carried to the PR #21 follow-ups PR, not held here (findings 1 and 2).** Both are in code
+that PR 3 does not change, and both classes are older than PR 3.
+
+- **Finding 1: an earlier draft, sent again, can keep a removed medicine under the medicines
+  block.** A document's final text must hold each required block verbatim (decision 15). It
+  is not checked that the medicines section ENDS where the current 5a ends. Take a generation
+  under `none_required` with one active medicine. After a 5a edit removes that medicine, the
+  medicines block is the status line alone. The earlier draft of PART A or PART B holds that
+  line too, at the top of its longer block, so sent back as a hand edit it is accepted with W3
+  and the removed medicine still in it. `final_document` and `has_lines` are unchanged since
+  PR #21, and the class falls under the ruling of 4 Dec 2026 that free text next to a protected
+  block is allowed. The follow-ups PR already owns the required blocks' line ranges. It checks
+  where the medicines section ends against the current 5a, with Codex's regression test: the
+  earlier draft submitted after the last active medicine is removed.
+- **Finding 2: the text of a pipeline note inside a model-written 5a value.** A value the
+  model wrote (a frequency, say) can hold the text of one of the pipeline's fixed notes. The
+  line then prints that text twice, and when the entry is confirmed as written the copy inside
+  the value stays. A parenthesised one (the PART A and B marks) then passes PART C's final
+  check, which refuses square brackets only (decision 9). The old marks have had this exposure
+  since 5 Nov 2026, and PART C's final check is unchanged since PR #21; PR 3 adds W1 to the
+  strings. It is fixed as its class at the review boundary, outside the pipeline package:
+  (i) an entry whose model-written value holds any of the pipeline's fixed note strings cannot
+  be confirmed as written, only changed or removed; (ii) a clinician-typed value may not hold
+  one; (iii) PART C's final text holds none of them, the parenthesised PART A and B marks
+  included. One screen sentence is worded by the CSO then.
+
+**The version boundary (finding 3).** The review function re-renders the stored units with
+the code it is deployed with, and requires the released documents back byte for byte
+(decision 7). So a draft made by an earlier renderer cannot be reviewed after a deploy that
+changes rendering, as this PR does:
+
+- every review request for it is refused with `rerender_mismatch` (409). It fails closed:
+  nothing is reviewed and nothing is released from that draft;
+- the clinician starts a new generation. The screen says: "These drafts cannot be reviewed or
+  released. Start a new generation, or write the documents by hand.";
+- choosing the renderer by the draft's recorded `pipeline_version` is not built;
+- nothing is affected before W11, because no pipeline draft exists in production until the
+  cut-over. From then on, a deploy that changes rendering closes the review of the drafts made
+  before it. A draft lives 24 hours.
+
+**A report-only figure is not asserted (finding 4).** `tests/test_meds_wording_scorer.py` no
+longer holds the full-C FK values or requires the new one to be higher: a report-only figure
+could otherwise fail CI while every decided result was the same. The test keeps prose FK equal
+across the two wordings, and every decided verdict. The full-C figures above are a record of
+one measurement on three invented fixtures.
+
 ## Considered and rejected
 
 - **One write-once item per unit** (ADR-009 (c)'s key), with documents decided only after the

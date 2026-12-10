@@ -30,6 +30,14 @@
 - `pipeline/` — the steps (`run_step`), `orchestrate.py` (the only place the step order
   is written: 1 → 2 → 3 → 3b → 4 → 5b, then 5a ∥ 6, pre-flight, 7 beside 8a, then 8b), and
   the step prompts under `pipeline/prompts/`. Step 7v (ADR-010) is **not** run.
+- **Two rules about the medicines list are each one function in `pipeline/reconcile.py`**
+  (ADR-013, "PR 3: the medicines wording"), and every reader calls it. `failsafe_marked`: an
+  entry the 5a fail-safe marked reads "(flagged by an automatic check — check the notes)" in
+  PART A and B and "[to be confirmed — flagged by an automatic check]" in PART C, in place of
+  the "source not verified" wording. `active_where_none_documented`: where the discharge status
+  says there is nothing to list and an entry is active, a note that the two disagree is printed
+  directly under the status line in A, B and C, and 5a's `reconciliation_check` is
+  `drugs_where_none_documented`. The generation is still released; the review gate holds it.
 - **PART C is a draft for clinician review** (banner + reviewer warnings); checklist
   item 3 is NOT MET, and pipeline PART C ships at W11 only if it is ticked.
 - **Traces:** the worker needs a trace writer (checklist item 6, TraceTable). Until then
@@ -64,7 +72,9 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   A, B and C by the pipeline's own code (`assemble.assemble_clinical`,
   `render.assemble_part_c`), called from outside the package. On every request the unedited
   units must reproduce the released documents byte for byte, or the request fails closed
-  (`rerender_mismatch`).
+  (`rerender_mismatch`). Its marks and its status rule call the pipeline's two functions above,
+  and the view's `reconciliation_check` is computed from the current 5a content, never read
+  from the stored unit.
 - `review_record.py` — the `REV#` item and `check_clean`, the last check before a write: a
   string outside the fixed vocabulary is refused.
 - **Rules a caller meets:** both step units before any document (`unit_order`); 5a cannot be

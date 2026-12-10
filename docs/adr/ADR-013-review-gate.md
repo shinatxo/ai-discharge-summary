@@ -17,7 +17,8 @@ Built in three pull requests into `feat/agentic-pipeline`:
    Idempotency-Key check, and this ADR. **This is the part that is built.**
 2. `task/w10-review-ui` — the SPA. **Built** (5 Dec 2026). Where this ADR says "PR 2", the
    decision was made here and the code is described in "The SPA, as built".
-3. `task/w10-meds-wording` — two wording changes in the pipeline. Not built yet.
+3. `task/w10-meds-wording` — two wording changes in the pipeline. **Built** (10 Dec 2026): see
+   "PR 3: the medicines wording".
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
 behaviour (CLAUDE.md (h2)): it needs a hazard-log re-assessment entry, and a safety case addendum
@@ -243,7 +244,8 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
 ### 9. Marks
 
 - **5a cannot be accepted while an entry is marked** ("notes disagree", "inferred", "source not
-  verified"). Each marked entry is confirmed, changed or removed (`marks_unresolved` otherwise).
+  verified" or, from PR 3, "flagged by an automatic check" on an entry the fail-safe marked).
+  Each marked entry is confirmed, changed or removed (`marks_unresolved` otherwise).
 - **PART C cannot be final with a note to the clinician in it.** The rule is the class, not a
   list: PART C's final text may contain no square bracket (`clinician_note_in_part_c`). In the
   pipeline a square bracket is the mark of a note addressed to the reviewing clinician
@@ -380,7 +382,8 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
   belongs to 5a or 5b, where it is made and re-rendered.
 - **Not protected:** the "(source not verified — check the notes)" marks and "Not documented"
   in prose and header fields. The review exists to resolve those. A mark on a medicine line is
-  inside the medicines box and is cleared through 5a.
+  inside the medicines box and is cleared through 5a. So, from PR 3, is the note under the
+  medicines status line.
 - A block that code should have rendered and that cannot be found in the rendered document
   closes the generation (`rerender_mismatch`); it is never left unprotected.
 - The same check runs on a document accepted as rendered, where it always passes. A PART C
@@ -424,7 +427,8 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   revisited, kept out. The run stays fail-closed; the gate has no surface that shows a partial
   generation as partial.
 - **Items 11 and 12** (the "notes disagree" note where no discharge medicines are documented,
-  and the wording of "source not verified") are PR 3. They change the pipeline.
+  and the wording of "source not verified") are PR 3. They change the pipeline. **Built**
+  (10 Dec 2026): "PR 3: the medicines wording".
 
 ## Consequences
 
@@ -432,7 +436,8 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   HAZ-03 (decision 8), HAZ-06 and HAZ-09 (a clinician clears a mark), HAZ-11 (a new writer to the
   audit table), HAZ-12 (the translation header stays in PART C), HAZ-17 (PART C is corrected by
   hand), HAZ-19 (expiry is enforced on the review routes) and HAZ-24 (decision 7).
-- **`pipeline_version` does not change** in PR 1 or PR 2. PR 3 changes it.
+- **`pipeline_version` does not change** in PR 1 or PR 2. PR 3 changes it (the values are in
+  "PR 3: the medicines wording").
 - **Owed at W11, not edited now:** the DPIA (R-08; §3.3 for `REV#` and for edited text held 24
   hours; the worker-monitoring section for what `REV#` records about a clinician), the privacy
   notice, the model card (§8, §9) and the README.
@@ -456,7 +461,9 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
 - **Owed, its own PR:** the SPA toolchain (vite 8, vitest 5.0.3 or later and the matching
   `@vitejs/plugin-react`, with `npm audit` clean). It changes how the live SPA is built.
 - **Carried to PR 3:** 5a's `reconciliation_check` is not recomputed after a 5a edit. Nothing
-  reads it until PR 3 adds the "notes disagree" note.
+  reads it until PR 3 adds the "notes disagree" note. **Closed in PR 3** (10 Dec 2026): the
+  note is computed from the status and the entries and never read from the stored value, and
+  the view's `reconciliation_check` is computed from the current content.
 - **The January clinician study** is not ruled out: the review screen renders from one JSON
   view. Nothing is built for it.
 
@@ -517,6 +524,8 @@ whose PART C medicines box is a note to the clinician.
 **Why an entry is marked** (ruling T2). A fail-safe mark sets `citation_status` to
 `citation_unverified` even where the entry's citation verified, so on an entry with fail-safe
 reasons the screen shows the reason sentences and not "the source ... could not be verified".
+From PR 3 the documents make the same distinction: such an entry's line reads "flagged by an
+automatic check", not "source not verified".
 The view's citations carry no verified flag, so the screen calls them the draft's own
 citations. Checks are shown on any entry the draft wrote, marked or not. An entry the clinician
 confirmed unchanged keeps its checks and fail-safe reasons, under "Confirmed by you": the draft
@@ -834,6 +843,125 @@ claiming it, as "recorded" did at re-check 2:
 fault the base's helper would also miss is a WS7 follow-up, not a hold on this PR. It is recorded
 in the PR, not here.)
 
+## PR 3: the medicines wording (10 Dec 2026)
+
+`task/w10-meds-wording`: checklist items 11 and 12. Shina (author/CSO) ruled the wording and
+the rules R1 to R4 on 10 Dec 2026, before any code, and ruled on the plan the same day (the
+mark predicate, and the pin on a confirmed entry). It changes three files of the pipeline
+package (`reconcile.py`, `assemble.py`, `render.py`) and two of the review function
+(`review_render.py`, `review_app.py`). No step prompt, no schema and no SPA source changes.
+
+**The wording.** Fixed text: change it only with a new CSO decision.
+
+| | Where | Text |
+|---|---|---|
+| W1 | PART A and PART B, at the end of the medicine line of an entry the 5a fail-safe marked | (flagged by an automatic check — check the notes) |
+| W2 | PART C, on the same entry's line | [to be confirmed — flagged by an automatic check] |
+| W3 | PART A and PART B, directly under the medicines status line | [the line above and the medicines below disagree — confirm] |
+| W4 | PART C, directly under its medicines status line | [to be confirmed — the line above and the medicines below disagree] |
+
+**Item 12: a fail-safe mark has its own wording (R1).** Until now an entry the fail-safe marked
+(ADR-012) read "source not verified", also where its citation had verified. W1 and W2 go on an
+entry that holds a fail-safe block, whatever its reasons, in place of the unverified wording:
+one mark per entry, after the "notes disagree" and "inferred" notes, which keep their order.
+An entry whose citation did not verify and that holds no fail-safe block keeps "(source not
+verified — check the notes)" and "[to be confirmed — source not verified]". This is the key the
+review screen already uses (ruling T2).
+
+"Marked by the fail-safe" is one predicate, `reconcile.failsafe_marked` (the block is there),
+and every reader of it calls it: the A and B line (`assemble.med_line`), the C line
+(`render.medicine_line`), PART B's "Continued unchanged" count (`assemble._clean_continued`)
+and the gate's marks (`review_render.entry_marks`). The fail-safe always sets
+`citation_unverified` with its block, so the last two change nothing 5a can produce. They are
+there so that a stored entry holding a block beside a `verified` status could not print W1
+while PART B counted it as unchanged and the gate let 5a through.
+
+A confirmed, edited or added entry re-renders with no mark of either kind, because
+`recon_for_render` builds it fresh, with no fail-safe block. A test pins that.
+
+One difference is left, in a state 5a cannot produce: a fail-safe block with no reasons prints
+W1 on the page, and the screen, which keys on the reasons, shows its "unverified" sentence.
+
+**Item 11: the status line and the list disagree (R2).** W3 and W4 appear exactly when the
+discharge status is `none_required` or `not_documented` and at least one entry is active (any
+tag but stopped or withheld). It is 5a's own rule, and one function decides it,
+`reconcile.active_where_none_documented`. Every reader calls it:
+
+| Reader | What it does with the answer |
+|---|---|
+| 5a (`reconcile.reconciliation_check`) | `reconciliation_check` is `drugs_where_none_documented` |
+| 8a, PART A and PART B (`assemble.meds_box_a`, `meds_box_b`) | W3 under the status line |
+| PART C (`render.medicines_box`) | W4 under the status line |
+| the gate (`review_render.status_conflict`, its first half) | 5a is refused: `status_contradicts_entries` |
+| the review view (`review_app`) | `reconciliation_check`, from the current content |
+
+The note is computed from the status and the entries each time a box is rendered. It is never
+read from a stored `reconciliation_check`. It is never printed for `listed` or
+`referenced_not_listed`. Under `listed` with no entry the box prints its "not documented" line
+and no note.
+
+The generation is still released (ADR-012, "Known limits"): 8b does not fail the job. What
+stops the draft is the gate. 5a cannot be accepted, or sent back unchanged, while the status
+contradicts the list (decision 7), so no document can be decided while the note shows. The note
+is inside the medicines box, a required block (decision 15), so a hand edit cannot remove it.
+W4 is a bracketed note, so PART C cannot be final with it (decision 9).
+
+**The carried item (R4).** The review view's `reconciliation_check` is computed from the
+current 5a content with 5a's own function. The stored value describes the list before any edit
+and is no longer read; it is not rewritten either. 5a's own output does not change:
+`reconciliation_check` takes the same value as before on every input.
+
+**Unchanged (R3).** "(source not verified — check the notes)" on a contradiction row, on a
+header field and after a prose section; the note under a PART C section that draws on
+unverified facts; every other fixed line.
+
+**The frozen scorer.** None of the six files frozen at `76276c9` changes.
+`evals/score_patient.py` assembles PART C through `render.assemble_part_c`, so the PART C it
+scores carries W2 and W4. On invented fixtures the gate on A + C, the non-English check and
+HAZ-03 give the same result as on the same PART C in the base wording, and each of the three
+is shown to fail on those fixtures (`tests/test_meds_wording_scorer.py`). Prose FK, which
+decides bar line 7, does not move.
+
+**Full-C FK is not comparable across this commit.** PART C holds more words where a note is
+printed, so full-C FK rises: on the three invented fixtures from 4.36 to 4.64, from 4.04 to 4.59
+and from 4.27 to 4.78. It is a reported figure, never a bar. A comparison of full-C FK uses one
+wording version, as scorer v4's flag counts are not comparable across `76276c9`.
+
+**The other readers.** `evals/make_patient_sheets.py` and `evals/score_assemble.py` call the
+same code and print the new wording. `evals/score_meds.py` (D4) never reads 5a's
+`reconciliation_check`: its `drugs_where_none_documented` is its own finding, from the gold and
+the entries' tags. Nothing is claimed here about D4. The R1 tooling is unchanged and unwired;
+none of it imports these constants or functions.
+
+**Change control.** This is a change to the pipeline and to clinical behaviour: the wording on
+a medicine line the fail-safe marked, a new note in the medicines box of all three documents,
+and one more case in which the gate holds an entry.
+
+- `pipeline_version` changes, from
+  `e9ffeaec0b020141ee8acdf1ea59d7288f8e17ed684d1569fef6b4ce2516c11e` to
+  `ccea82c75db295f1579833924151d48ef482bca0240f0e9d81e4d6893bbb194d`. A WS7 baseline frozen after
+  this change is keyed by the new value.
+- A hazard-log re-assessment entry is needed before this goes live at W11, and a safety case
+  addendum if the CSO finds it changes clinical risk. Both are the CSO's.
+  `docs/WS4-HAZARD-LOG.md` and the safety case are not edited here. The hazards it bears on:
+  - **HAZ-04** (an unreviewed draft): a mark is a control only if it is read. W1 says what
+    made the mark; the gate holds 5a while the status and the list disagree.
+  - **HAZ-06** (fabrication of a safety-critical field): a medicine listed where the notes
+    document none is now noted in all three drafts. It is still released.
+  - **HAZ-09** (silent resolution of a contradiction): the draft's status line and its list
+    disagree. W3 and W4 say so and choose no side.
+  - **HAZ-13** (a rule scoped too narrowly): each of the two rules is one function with every
+    reader calling it. The limit stays that the note reads the status and the tags, not the
+    notes.
+  - **HAZ-17** (the patient version): PART C's notes to the clinician change. PART C cannot be
+    final while it carries one.
+- Nothing new is stored, and nothing new reaches the audit table, the trace or a log. The
+  documents hold new fixed strings. 5a's output is the same.
+
+**Not done.** The refactor of 8b's PART C half ("Considered and rejected") stays out (the
+author, 10 Dec 2026). At W11 the model card takes the new wording wherever its v2.0 text
+describes the marks; today it quotes none.
+
 ## Considered and rejected
 
 - **One write-once item per unit** (ADR-009 (c)'s key), with documents decided only after the
@@ -844,7 +972,8 @@ in the PR, not here.)
 - **Re-rendering in the browser.** A second copy of the clinical rendering rules, in another
   language.
 - **Refactoring 8b so its PART C half could be called.** It moves `pipeline_version` for no
-  change in behaviour. It can ride with PR 3.
+  change in behaviour. It can ride with PR 3. (It did not: PR 3 was kept to the wording, by the
+  author's decision of 10 Dec 2026.)
 - **Releasing each document as it is decided.** See decision 5.
 - **A patient label stored with the result.** It would catch a reload and another device, at
   the cost of an identifier at rest. The label stays in the browser.

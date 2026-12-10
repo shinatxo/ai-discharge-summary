@@ -100,6 +100,18 @@ where the model wrote basis `inferred_from_dh`. A marked inferred entry shows bo
 and PART B; "[to be confirmed — in the drug history, not on the discharge list]" and "[to be
 confirmed — source not verified]" in PART C.
 
+> **Note, 10 Dec 2026 (W10 PR 3; `feat/agentic-pipeline` only, live from the W11 cut-over).**
+> The wording on an entry the fail-safe marked has changed. Such an entry now reads "(flagged by
+> an automatic check — check the notes)" in PART A and PART B, and "[to be confirmed — flagged
+> by an automatic check]" in PART C, in place of the unverified wording and once per entry. A
+> marked inferred entry shows the inferred note, then that mark. The unverified wording stays
+> on an entry whose citation did not verify and that the fail-safe did not mark. PART B still
+> lists a marked `continued` entry on its own line and does not count it under "Continued
+> unchanged". Where "Consequences" and "Change control" below quote "source not verified" for
+> a marked entry, read the new wording. The fail-safe itself is unchanged: which entries it
+> marks, and that it only marks. Decided by Shina (author/CSO), 10 Dec 2026;
+> `ADR-013-review-gate.md`, "PR 3: the medicines wording".
+
 **In the trace.** Every entry carries `failsafe`. Step 5a's `counts` gains `failsafe_marked`.
 Its `entries_unverified` and `entries_flagged` still count the model's output, before the mark.
 The `checks` list still describes the model's output.
@@ -172,6 +184,11 @@ identical before and after.
 - **One wording for every mark** (for the W10 wording review). "Source not verified" is now
   shown for all three conditions, including where the quote verifies but does not name the
   drug, and where only the previous value is missing.
+
+  > **Note, 10 Dec 2026 (W10 PR 3).** Closed in part. A marked entry no longer says "source not
+  > verified": it says "flagged by an automatic check" (the note under "What the reader sees").
+  > The page still shows one wording for the three conditions. The review screen names the
+  > condition (ADR-013, "Why an entry is marked").
 - **Correct entries are marked too.** A5's four drugs and S1's aspirin are marked although the
   gold calls them documented. So is a correct entry whose drug the model writes under another
   name than the notes ("prednisolone" for "Pred", "isosorbide mononitrate" for "ISMN"), or
@@ -187,6 +204,17 @@ identical before and after.
   `reconciliation_check` is `drugs_where_none_documented`. Steps 8a and 8b do not act on that
   check. This is the root cause of Codex's P1 6. It is not fixed here; it is a follow-up for
   W10, with the "notes disagree, confirm" note already owed.
+
+  > **Note, 10 Dec 2026 (W10 PR 3).** Now noted, and still released. Where the status is
+  > `none_required` or `not_documented` and an entry is active, steps 8a and 8b print a note
+  > directly under the medicines status line: "[the line above and the medicines below disagree
+  > — confirm]" in PART A and PART B, and "[to be confirmed — the line above and the medicines
+  > below disagree]" in PART C. The job does not fail and the entry is still shown. The review
+  > gate refuses 5a until the status or the list is corrected (`status_contradicts_entries`),
+  > so no document can be decided while the note shows. One function decides it for 5a's
+  > `reconciliation_check`, for the three boxes and for the gate
+  > (`reconcile.active_where_none_documented`). Decided by Shina (author/CSO), 10 Dec 2026;
+  > `ADR-013-review-gate.md`, "PR 3: the medicines wording".
 - **Left as flags in the trace only.** A change tag with basis `inferred_from_dh` and a
   supporting discharge citation (it already carries the confirm note); a change tag with no
   drug-history citation; `conflict_one_side`, `previous_on_unchanged_tag`, `duplicate_drug`.

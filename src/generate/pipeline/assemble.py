@@ -1,8 +1,8 @@
 """Steps 8a and 8b — assemble (ADR-009 step table row 8; [A1]-[A4], [A6]; WS1a step
 build piece 4; CSO decisions of 5 Nov 2026, A1-F2 with the 14:10 and 14:16 amendments).
 
-Code, no model, no AWS. Fixed wording below is CSO-approved (5 Nov 2026); change it
-only with a new CSO decision.
+Code, no model, no AWS. Fixed wording below is CSO-approved (5 Nov 2026; the two lines
+dated 10 Dec 2026 by that decision); change it only with a new CSO decision.
 
   8a assemble_clinical  PART A and PART B as INTERNAL candidates: the header and
                         B's letterhead, the contradictions block (S5), the three
@@ -57,6 +57,7 @@ from .compose import (A_HEADINGS, B_HEADINGS, BOXES as BOXES_6, HELD_MARK, RESUS
 from .compose_patient import BOXES as BOXES_7, _DOSE, audience_for, patient_input, units
 from .errors import StepError
 from .guard import RULES as GUARD_RULES
+from .reconcile import active_where_none_documented, failsafe_marked
 from .route import FLAGGED_NOT_QUOTED
 from .safety_net_gate import _ADVICE_HEADING, advice_block, check as gate_check
 from .schemas import FIELD_NAMES
@@ -70,6 +71,9 @@ NOT_EXTRACTED = "Not extracted — check the notes"          # B1: documented, b
 INFERRED_MARK = "(inferred — not documented, confirm)"
 STATUS_INCONSISTENT = "(documentation status inconsistent — check the notes)"   # CSO 5 Nov 14:40
 UNVERIFIED_MARK = "(source not verified — check the notes)"                    # [A4]
+# On the medicine line of a 5a entry the fail-safe marked (ADR-012), IN PLACE OF
+# UNVERIFIED_MARK on that line. Wording: Shina (author/CSO), 10 Dec 2026 (W1).
+FAILSAFE_MARK = "(flagged by an automatic check — check the notes)"
 HELD_BACK_LINE = ("Held back — these facts concern resuscitation and are shown in the "
                   "RESUSCITATION STATUS box.")                                  # B3
 LANGUAGE_LINE = ("LANGUAGE: the notes record an interpreter or language need ({ids}) — arrange an "
@@ -92,6 +96,10 @@ MED_STATUS = {"not_documented": "Discharge medicines: not documented in these no
               "referenced_not_listed": "Discharge medicines: the notes refer to a separate list — attach it",
               "none_required": "No medicines required on discharge (as documented)"}
 MED_STATUSES = ("listed",) + tuple(MED_STATUS)
+# Directly under the status line where it says there is nothing to list and the list holds
+# an active entry (reconcile.active_where_none_documented). Wording: Shina (author/CSO),
+# 10 Dec 2026 (W3).
+NOTE_STATUS_DISAGREES = "[the line above and the medicines below disagree — confirm]"
 B_NO_CHANGES = "No changes to regular medicines."
 B_CONTINUED = "Continued unchanged: {n} medicine{s} — full list in the discharge summary."
 
@@ -280,7 +288,11 @@ def med_line(e: dict) -> str:
         notes.append(NOTE_CONFLICT)
     if e.get("basis") == "inferred_from_dh":
         notes.append(NOTE_INFERRED)
-    if e.get("citation_status") != "verified":
+    # One mark per entry, last (CSO, 10 Dec 2026, R1): the fail-safe's own wording on an
+    # entry it marked; the unverified wording only where there is no fail-safe block.
+    if failsafe_marked(e):
+        notes.append(FAILSAFE_MARK)
+    elif e.get("citation_status") != "verified":
         notes.append(UNVERIFIED_MARK)
     return "- " + _join(f"{what} — {change}", *notes)
 
@@ -292,14 +304,24 @@ def _status_line(recon: dict) -> str | None:
     return MED_STATUS.get(status)
 
 
-def meds_box_a(recon: dict) -> str:
+def _status_lines(recon: dict) -> list[str]:
+    """The status line, if this status prints one, and under it the note that it and the
+    list disagree (CSO, 10 Dec 2026, R2)."""
     head = _status_line(recon)
-    return "\n".join(([head] if head else []) + [med_line(e) for e in recon["reconciliation"]])
+    if head is None:
+        return []
+    if active_where_none_documented(recon["discharge_status"], recon["reconciliation"]):
+        return [head, NOTE_STATUS_DISAGREES]
+    return [head]
+
+
+def meds_box_a(recon: dict) -> str:
+    return "\n".join(_status_lines(recon) + [med_line(e) for e in recon["reconciliation"]])
 
 
 def _clean_continued(e: dict) -> bool:
     return (e.get("tag") == "continued" and not e.get("conflict") and e.get("basis") != "inferred_from_dh"
-            and e.get("citation_status") == "verified")
+            and e.get("citation_status") == "verified" and not failsafe_marked(e))
 
 
 def meds_box_b(recon: dict) -> str:
@@ -307,9 +329,8 @@ def meds_box_b(recon: dict) -> str:
     referred-out list keeps its status line; the continued count and "No changes" are
     printed only for a listed, non-empty list; an entry with any doubt is always shown."""
     status, entries = recon["discharge_status"], recon["reconciliation"]
-    head = _status_line(recon)
     if status != "listed" or not entries:
-        return "\n".join(([head] if head else []) + [med_line(e) for e in entries])
+        return "\n".join(_status_lines(recon) + [med_line(e) for e in entries])
     clean = [e for e in entries if _clean_continued(e)]
     shown = [e for e in entries if not _clean_continued(e)]
     out = [med_line(e) for e in shown]

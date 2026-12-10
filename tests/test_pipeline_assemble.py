@@ -541,15 +541,17 @@ def test_referred_out_list_shows_every_entry_and_no_count():
     ("none_required", "No medicines required on discharge (as documented)"),
     ("not_documented", "Discharge medicines: not documented in these notes"),
 ])
-def test_an_entry_beside_none_or_not_documented_keeps_both_lines(status, line):
+def test_an_entry_beside_none_or_not_documented_keeps_both_lines_and_says_they_disagree(status, line):
     # 5a m0.2 (Codex round 1, finding 1): where step 3 recorded no discharge medicines but
     # the notes say the patient is given something for after discharge, 5a lists it. A and
     # B (the GP letter) must show step 3's status line AND the entry: the disagreement is
     # visible only by printing both. Invented entry: a pack with no contents or directions.
     # The status lines are literals, not AS.MED_STATUS lookups, so that a swapped or
     # reworded label fails here (Codex re-check 1, finding 3).
+    # From W10 PR 3 (CSO, 10 Dec 2026, W3) the disagreement is also SAID, directly under the
+    # status line. The note is a literal too.
     entries = [_e("antibiotic pack", "new", dose=None, frequency=None)]
-    want = [line, "- Antibiotic pack — NEW"]
+    want = [line, "[the line above and the medicines below disagree — confirm]", "- Antibiotic pack — NEW"]
     assert AS.meds_box_a(make_recon(status, entries)).splitlines() == want
     assert AS.meds_box_b(make_recon(status, entries)).splitlines() == want
 

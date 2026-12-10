@@ -12,8 +12,8 @@ is NOT here yet — item 4.
                                           title + header + step 7's sections in order,
                                           code headings, both boxes filled
 
-Wording here is fixed text, decided by the CSO on 1 Nov 2026 (R4, R5, R5a);
-change it only with a new CSO decision. Square-bracketed lines and notes are
+Wording here is fixed text, decided by the CSO on 1 Nov 2026 (R4, R5, R5a; the two
+notes dated 10 Dec 2026 by that decision); change it only with a new CSO decision. Square-bracketed lines and notes are
 addressed to the reviewing clinician, not the patient: each names a gap to
 close before the leaflet is handed over.
 
@@ -26,6 +26,7 @@ from __future__ import annotations
 import re
 
 from .errors import StepError
+from .reconcile import active_where_none_documented, failsafe_marked
 
 AUDIENCES = ("adult", "parent_or_carer")
 
@@ -62,12 +63,19 @@ NAME_ONLY = ("stopped", "withheld")
 NOTE_CONFLICT = "[dose to be confirmed — the notes disagree]"
 NOTE_INFERRED = "[to be confirmed — in the drug history, not on the discharge list]"
 NOTE_UNVERIFIED = "[to be confirmed — source not verified]"
+# On the medicine line of a 5a entry the fail-safe marked (ADR-012), IN PLACE OF
+# NOTE_UNVERIFIED on that line. Wording: Shina (author/CSO), 10 Dec 2026 (W2).
+NOTE_FAILSAFE = "[to be confirmed — flagged by an automatic check]"
 STATUS_LINES = {
     "not_documented": "[Medicines: not recorded in these notes — add them before this leaflet is given.]",
     "referenced_not_listed": ("[The notes refer to a separate discharge medicines list — add it before this "
                               "leaflet is given.]"),
     "none_required": "The notes say no medicines are needed on discharge.",
 }
+# Directly under the status line where it says there is nothing to list and the list holds
+# an active entry (reconcile.active_where_none_documented). Wording: Shina (author/CSO),
+# 10 Dec 2026 (W4).
+NOTE_STATUS_DISAGREES = "[to be confirmed — the line above and the medicines below disagree]"
 
 # R5a, CSO 1 Nov 2026 — shorthand, matched on the WHOLE field (case-insensitive);
 # anything else is copied as written.
@@ -136,7 +144,11 @@ def medicine_line(e: dict) -> str:
         notes.append(NOTE_CONFLICT)
     if e.get("basis") == "inferred_from_dh":
         notes.append(NOTE_INFERRED)
-    if e.get("citation_status") != "verified":
+    # One note per entry, last (CSO, 10 Dec 2026, R1): the fail-safe's own wording on an
+    # entry it marked; the unverified wording only where there is no fail-safe block.
+    if failsafe_marked(e):
+        notes.append(NOTE_FAILSAFE)
+    elif e.get("citation_status") != "verified":
         notes.append(NOTE_UNVERIFIED)
     return "- " + _join(line, *notes)
 
@@ -152,7 +164,10 @@ def medicines_box(recon: dict) -> str:
     head = STATUS_LINES.get(status)
     if status == "listed" and not lines:
         head = STATUS_LINES["not_documented"]
-    return "\n".join(([head] if head else []) + lines)
+    top = [head] if head else []
+    if head and active_where_none_documented(status, entries):
+        top.append(NOTE_STATUS_DISAGREES)             # CSO, 10 Dec 2026, R2
+    return "\n".join(top + lines)
 
 
 def translation_header(language_lines: list, audience: str) -> str | None:

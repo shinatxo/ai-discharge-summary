@@ -366,8 +366,7 @@ def reconcile_medications(inp: dict, ctx: StepContext) -> dict:
     entries, failsafe_counts = apply_failsafe(entries)
     counts.update(failsafe_counts)
     status = facts["medications"]["discharge_status"]
-    check = ("ok" if status not in ("none_required", "not_documented")
-             or all(e["tag"] in NOT_ACTIVE for e in entries) else DRUGS_WHERE_NONE_DOCUMENTED)
+    check = reconciliation_check(status, entries)
     unreconciled = dh_lines_unreconciled(facts, entries)
     counts["dh_lines_unreconciled"] = len(unreconciled)
     return {
@@ -378,3 +377,39 @@ def reconcile_medications(inp: dict, ctx: StepContext) -> dict:
         "counts": counts,
         "call": call_block(ctx, prompt_sha256, resp, attempts),
     }
+
+
+# --- the status against the list, and "marked" (W10 items 11 and 12) ----------------------
+#
+# At the end of the file on purpose: tests/test_ws7_reserve.py and two WS7 documents cite
+# lines above by number.
+#
+# One function decides each rule, and every reader calls it (Shina (author/CSO), 10 Dec
+# 2026, rules R1, R2 and R4): 5a's reconciliation_check below, 8a's A and B medicines
+# boxes (assemble.py), PART C's box (render.py), the review gate's status rule and its
+# marks (review_render.py) and the review view (review_app.py). A reader that kept its own
+# copy could show a note the others do not, or miss one.
+
+STATUS_WITHOUT_LIST = ("none_required", "not_documented")
+
+
+def active_where_none_documented(status, entries) -> list[int]:
+    """The positions of the ACTIVE entries (any tag but stopped / withheld) under a
+    discharge status that says there is nothing to list; [] under any other status, and
+    where every entry is stopped or withheld. Not empty = the status line and the list
+    disagree. `entries` are 5a's entries or the review gate's rows: only `tag` is read.
+    Computed from the status and the entries each time, never read from a stored value."""
+    if status not in STATUS_WITHOUT_LIST:
+        return []
+    return [i for i, e in enumerate(entries) if e.get("tag") not in NOT_ACTIVE]
+
+
+def reconciliation_check(status, entries) -> str:
+    """5a's `reconciliation_check`: a fixed word, safe to trace and log."""
+    return DRUGS_WHERE_NONE_DOCUMENTED if active_where_none_documented(status, entries) else "ok"
+
+
+def failsafe_marked(e: dict) -> bool:
+    """True when the entry holds a fail-safe block (ADR-012), whatever its reasons and
+    whatever its citation_status: the one test of "the fail-safe marked this entry"."""
+    return e.get("failsafe") is not None

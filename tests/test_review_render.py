@@ -146,9 +146,9 @@ def test_a_block_code_should_have_rendered_and_did_not_closes_the_render(monkeyp
     for nth in range(expected):                 # whichever one is not found
         calls = []
 
-        def locate(doc_lines, block_lines, nth=nth, calls=calls):
+        def locate(doc_lines, block_lines, nth=nth, calls=calls, **how):
             calls.append(1)
-            return None if len(calls) == nth + 1 else real(doc_lines, block_lines)
+            return None if len(calls) == nth + 1 else real(doc_lines, block_lines, **how)
         monkeypatch.setattr(RR, "locate", locate)
         assert code(RR.render, i, step7) == "block_not_found", nth
 
@@ -598,9 +598,15 @@ MISSING = {   # name: (the required blocks in the view's order, the final text's
                   ["t"] + BOX_WITH_A_COPY + ["", H, P, "", "end"], None),
     "the_real_pair_gone_the_copy_in_the_box_does_not_count": (
         _blocks(("medications", BOX_WITH_A_COPY), ("held_back", [H, P])), ["t"] + BOX_WITH_A_COPY + ["", "end"], "held_back"),
-    "the_copy_in_a_second_pasted_box_does_not_count_either": (
+    # NOT caught, and recorded: the copy inside a SECOND box the clinician pasted. Each block is
+    # given its first place, as at render; the second box is free text (the 4 Dec residual).
+    "the_copy_in_a_second_pasted_box_is_the_recorded_residual": (
         _blocks(("medications", BOX_WITH_A_COPY), ("held_back", [H, P])),
-        ["t"] + BOX_WITH_A_COPY + ["", "x"] + BOX_WITH_A_COPY + ["", "end"], "held_back"),
+        ["t"] + BOX_WITH_A_COPY + ["", "x"] + BOX_WITH_A_COPY + ["", "end"], None),
+    "the_rendered_text_passes_when_typed_advice_copies_the_box": (
+        _blocks(("medications", ["Your medicines", "- A"]), ("pinned_line", PINNED_C),
+                ("safety_net", ["Advice and getting help", "Your medicines", "- A", "", PIN])),
+        ["t", "Your medicines", "- A", "", "Advice and getting help", "Your medicines", "- A", "", PIN, ""], None),
     "the_box_gone_the_real_pair_kept": (
         _blocks(("medications", BOX_WITH_A_COPY), ("held_back", [H, P])), ["t", H, P, "", "end"], "medications"),
     "reported_in_the_views_order_not_the_order_located": (

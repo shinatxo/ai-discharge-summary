@@ -417,16 +417,96 @@ def inputs_from(units: dict, templates: dict, generated_on: str) -> tuple[dict, 
         raise ReviewError("render_failed") from None
 
 
-def locate(doc_lines: list[str], block_lines: list[str]) -> list[str] | None:
-    """The document's OWN lines where a block is rendered, or None. Matching ignores space
-    at the ends of a line (a step-7 box section may carry some); what is returned, and so
-    what a final text must keep, is exactly what the document shows."""
-    want = [line.strip() for line in block_lines]
-    n = len(want)
+class Located(list):
+    """The document's own lines where a block was located. `start` is the index of the first."""
+    start = -1
+
+
+def _overlaps(start: int, end: int, taken) -> bool:
+    return any(start < e and s < end for s, e in taken)
+
+
+def occurrences(doc_lines: list[str], block_lines: list[str], *, taken=(), ends: bool = False,
+                exact: bool = False) -> list[int]:
+    """Where a block QUALIFIES in a document: the start of every run of lines that
+      - is the block (ignoring space at the ends of a line, or to the letter with `exact`);
+      - for a block that must end (`ends`), is followed by a blank line or by the end of the
+        text. The ending is part of choosing the place: a run that reads as the block and
+        does not end is not the block, and an earlier one never hides a later one that is;
+      - lies wholly outside `taken`, the (start, end) spans of other required blocks. A
+        required block is never found inside another one: a model-written 5a value can hold a
+        line break, and advice is typed, so the medicines box and the safety-net block can
+        carry lines that read as some other block (Codex round 1 on PR #24, P1 2 and P1 3)."""
+    want = list(block_lines) if exact else [line.strip() for line in block_lines]
+    n, out = len(want), []
     for i in range(len(doc_lines) - n + 1):
-        if [line.strip() for line in doc_lines[i:i + n]] == want:
-            return doc_lines[i:i + n]
-    return None
+        have = doc_lines[i:i + n] if exact else [line.strip() for line in doc_lines[i:i + n]]
+        if have != want:
+            continue
+        if ends and not (i + n == len(doc_lines) or blank(doc_lines[i + n])):
+            continue
+        if not _overlaps(i, i + n, taken):
+            out.append(i)
+    return out
+
+
+def locate(doc_lines: list[str], block_lines: list[str], *, taken=(), ends: bool = False,
+           exact: bool = False) -> Located | None:
+    """The document's OWN lines where a block is rendered, or None: the FIRST place it
+    qualifies (see `occurrences`). Matching ignores space at the ends of a line (a step-7 box
+    section may carry some) unless `exact`; what is returned, and so what a final text must
+    keep, is exactly what the document shows there."""
+    at = occurrences(doc_lines, block_lines, taken=taken, ends=ends, exact=exact)
+    if not at:
+        return None
+    found = Located(doc_lines[at[0]:at[0] + len(block_lines)])
+    found.start = at[0]
+    return found
+
+
+def location_order(blocks: list[dict]) -> list[int]:
+    """The order in which a document's required blocks are located, and counted in a final
+    text, as indices into `blocks`: the medicines box, then the safety-net block, then the
+    rest as listed.
+
+    Why those two first: they are the two required blocks that carry free text (5a's values,
+    one of which can hold a line break when the model wrote it; advice a clinician typed). A
+    copy of another block can sit inside one of them and nowhere else that code renders. Each
+    is located whole, by its full text, and every block after it is refused a place inside
+    it. Why the box before the safety-net block: the box comes first in PART A, B and C, so a
+    copy of the safety-net block inside the box is passed over, and a copy of the box inside
+    typed advice comes after the real box. (Document order for every block would mean
+    repeating 8a's layout here.)"""
+    first = {BLOCK_MEDS: 0, BLOCK_SAFETY_NET: 1}
+    return sorted(range(len(blocks)), key=lambda k: (first.get(blocks[k]["block"], 2), k))
+
+
+def _share_lines(a: str, b: str) -> bool:
+    """The one pair of required blocks that share a line by definition: PART C's pinned line
+    is the last line of PART C's advice section."""
+    return {a, b} == {BLOCK_PINNED, BLOCK_SAFETY_NET}
+
+
+def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
+    """The first required block (in the view's order) that a final text does not hold, or
+    None. The blocks are looked for exactly as `render` located them: in `location_order`,
+    each at the FIRST place where its lines stand to the letter, where it ends if it must, and
+    outside the places already given to the blocks before it. So the copy of a pointer inside
+    the medicines box is part of the box, not the pointer; and the rendered text itself always
+    passes, because this is the walk that located its blocks.
+
+    What it does not catch: a copy inside a SECOND copy of a block that the clinician pasted
+    elsewhere. That is the recorded residual of 4 Dec 2026 (a second list elsewhere in the
+    text)."""
+    held: list[tuple[int, int] | None] = [None] * len(required)
+    for k in location_order(required):
+        block = required[k]
+        taken = [span for j, span in enumerate(held)
+                 if span is not None and not _share_lines(block["block"], required[j]["block"])]
+        found = locate(doc_lines, block["lines"], taken=taken, ends=block["ends"], exact=True)
+        if found is not None:
+            held[k] = (found.start, found.start + len(block["lines"]))
+    return next((block["block"] for block, span in zip(required, held) if span is None), None)
 
 
 def has_lines(doc_lines: list[str], block_lines: list[str]) -> bool:
@@ -459,15 +539,12 @@ def blank(line: str) -> bool:
 
 
 def has_block(doc_lines: list[str], block: dict) -> bool:
-    """True when a required block is in the document: verbatim (has_lines) and, for a block
+    """True when ONE required block is in a document by itself: verbatim and, for a block
     that must end, followed by a blank line or by the end of the text. Any one such place
     is enough: a second, conflicting list elsewhere in the text is not refused here (the
-    recorded residual of 4 Dec 2026)."""
-    lines, n = block["lines"], len(block["lines"])
-    if not block["ends"]:
-        return has_lines(doc_lines, lines)
-    return any(doc_lines[i:i + n] == lines and (i + n == len(doc_lines) or blank(doc_lines[i + n]))
-               for i in range(len(doc_lines) - n + 1))
+    recorded residual of 4 Dec 2026). A final text is judged by `missing_block`, which also
+    keeps the blocks apart."""
+    return bool(occurrences(doc_lines, block["lines"], ends=block["ends"], exact=True))
 
 
 def _block(doc_lines: list[str], block_lines: list[str]) -> dict:
@@ -483,7 +560,9 @@ def render(inputs: dict, step7: dict) -> dict:
     {part_a, part_b, part_c, banner, c_body, warnings, blocks, required}. `blocks` are the
     line ranges (0-based, end exclusive) of the two step units inside PART A. `required`
     names, per document, the fixed safety blocks its final text must keep: each
-    {block, lines (the document's own), ends (must a blank line or the end follow it)}."""
+    {block, lines (the document's own), ends (must a blank line or the end follow it),
+    start (the index of its first line in the document; PART C's without the banner)}.
+    They are located in `location_order`, each outside the ones located before it."""
     try:
         clinical = AS.assemble_clinical(inputs)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
@@ -542,28 +621,32 @@ def render(inputs: dict, step7: dict) -> dict:
     }
     required = {}
     for doc, blocks in expected.items():
-        required[doc] = []
-        for name, text in blocks:
-            if text is None:
-                continue
-            lines = locate(doc_lines[doc], text.split("\n"))
+        lines_of = doc_lines[doc]
+        # (name, the block's lines, are they matched to the letter). The pointer to the
+        # resuscitation box, with its heading, is derived from step 6's decision like every
+        # block above it; its two lines are matched to the letter, as 8a prints them.
+        wanted = [(name, text.split("\n"), False) for name, text in blocks if text is not None]
+        wanted += [(BLOCK_HELD, [AS.label(heading), AS.HELD_BACK_LINE], True) for heading in pointers.get(doc, [])]
+        located: list[dict | None] = [None] * len(wanted)
+        for k in location_order([{"block": name} for name, _lines, _exact in wanted]):
+            name, block_lines, exact = wanted[k]
+            taken = [(b["start"], b["start"] + len(b["lines"])) for b in located
+                     if b is not None and not _share_lines(name, b["block"])]
+            lines = locate(lines_of, block_lines, taken=taken, ends=name in ENDING_BLOCKS, exact=exact)
             if lines is None:          # code should have rendered it: fail closed, never unprotected
                 raise ReviewError("block_not_found")
-            block = {"block": name, "lines": lines, "ends": name in ENDING_BLOCKS}
-            if not has_block(doc_lines[doc], block):     # ... and should have ended it
+            located[k] = {"block": name, "lines": list(lines), "ends": name in ENDING_BLOCKS, "start": lines.start}
+        # A pointer that is there and was not derived closes the render too: never fewer
+        # protected pointers than the document shows. Counted as they are located: the line
+        # to the letter, and not where it stands inside another required block (there it is
+        # that block's text — a medicine value that holds the line — and protected with it).
+        if doc in pointers:
+            others = [(b["start"], b["start"] + len(b["lines"])) for b in located if b["block"] != BLOCK_HELD]
+            shown = [i for i, line in enumerate(lines_of)
+                     if line == AS.HELD_BACK_LINE and not _overlaps(i, i + 1, others)]
+            if len(shown) != len(pointers[doc]):
                 raise ReviewError("block_not_found")
-            required[doc].append(block)
-        # The pointer to the resuscitation box, with its heading: derived from step 6's
-        # decision like every block above, and located TOGETHER with its heading. A pointer
-        # that should be there and is not closes the render; so does one that is there and
-        # was not derived — it is never left unprotected.
-        for heading in pointers.get(doc, []):
-            lines = locate(doc_lines[doc], [AS.label(heading), AS.HELD_BACK_LINE])
-            if lines is None:
-                raise ReviewError("block_not_found")
-            required[doc].append({"block": BLOCK_HELD, "lines": lines, "ends": False})
-        if doc in pointers and doc_lines[doc].count(AS.HELD_BACK_LINE) != len(pointers[doc]):
-            raise ReviewError("block_not_found")
+        required[doc] = located
     return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
             "warnings": warnings, "required": required,
             "blocks": {UNIT_5A: _block(a_lines, meds_block), UNIT_5B: _block(a_lines, advice_lines)}}
@@ -605,7 +688,10 @@ def final_document(doc: str, rendered: dict, text) -> str:
     The two blocks a review can change (ENDING_BLOCKS: the medicines box and the safety-net
     block) must also END where the rendered one ends: the line after the block is blank, or
     the text ends there. A line typed directly under one, or the blank line under it
-    deleted, is required_block_missing: the block's end is part of the block."""
+    deleted, is required_block_missing: the block's end is part of the block.
+
+    And each block must be there OUTSIDE the others (missing_block): lines that read as a
+    block and stand inside the medicines box or the safety-net block are that block's text."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
@@ -622,9 +708,9 @@ def final_document(doc: str, rendered: dict, text) -> str:
     if doc == "part_c" and (_BANNER_OPENING in final or "[" in final or "]" in final):
         raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
-    for block in rendered["required"][doc]:
-        if not has_block(final_lines, block):
-            raise ReviewError("required_block_missing", {"block": block["block"]})
+    missing = missing_block(final_lines, rendered["required"][doc])
+    if missing is not None:
+        raise ReviewError("required_block_missing", {"block": missing})
     return final
 
 

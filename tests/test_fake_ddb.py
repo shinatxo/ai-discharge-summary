@@ -113,3 +113,61 @@ def test_valid_writes_still_land_and_a_failed_condition_still_cancels_everything
                          ExpressionAttributeValues={":s": {"S": "failed"}, ":pending": {"S": "complete"}},
                          ConditionExpression="#st = :pending")
     assert fake_ddb.items[(T, "USER#u", "GEN#j")]["status"] == {"S": "failed"}
+
+
+# --- W10 follow-ups, PR A (11 Dec 2026): Codex re-check 1 on PR #21, the P3 on the plain update ---
+# CLASS: a condition the real service would reject or would find false, passed by the fake. A
+# plain update_item and a transaction Update validate and evaluate a condition through ONE path.
+
+@pytest.mark.parametrize("name", sorted(BAD_CONDITIONS))
+def test_a_plain_update_item_with_an_invalid_condition_raises_and_applies_nothing(fake_ddb, name):
+    before = seeded(fake_ddb)
+    kw = dict(TableName=T, Key=KEY, UpdateExpression="SET a = :a",
+              ExpressionAttributeValues={":a": {"S": "1"}})
+    kw.update(BAD_CONDITIONS[name])
+    with pytest.raises(AssertionError, match="FakeDynamoDB"):
+        fake_ddb.update_item(**kw)
+    assert fake_ddb.items == before
+
+
+CONDITIONS = {        # name -> (the condition, its names, the extra value it reads, does it hold on the seeded item)
+    "exists_and_it_does": ("attribute_exists(PK)", None, None, True),
+    "exists_and_it_does_not": ("attribute_exists(nope)", None, None, False),
+    "not_exists_and_it_does_not": ("attribute_not_exists(nope)", None, None, True),
+    "not_exists_and_it_does": ("attribute_not_exists(PK)", None, None, False),
+    "equal_and_it_is": ("#st = :was", {"#st": "status"}, {":was": {"S": "pending"}}, True),
+    "equal_and_it_is_not": ("#st = :was", {"#st": "status"}, {":was": {"S": "complete"}}, False),
+    "equal_on_a_missing_attribute": ("nope = :was", None, {":was": {"S": "pending"}}, False),
+    "equal_but_another_type": ("#st = :was", {"#st": "status"}, {":was": {"N": "1"}}, False),
+    "both_hold": ("attribute_exists(PK) AND #st = :was", {"#st": "status"}, {":was": {"S": "pending"}}, True),
+    "the_second_fails": ("attribute_exists(PK) AND #st = :was", {"#st": "status"}, {":was": {"S": "x"}}, False),
+    "the_first_fails": ("attribute_not_exists(status) AND attribute_exists(PK)", None, None, False),
+    "no_condition": (None, None, None, True),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CONDITIONS))
+@pytest.mark.parametrize("entry", ["update_item", "transact_write_items"])
+def test_a_condition_is_evaluated_the_same_way_by_both_entry_points(fake_ddb, name, entry):
+    condition, names, extra, holds = CONDITIONS[name]
+    before = seeded(fake_ddb)
+    op = {"TableName": T, "Key": KEY, "UpdateExpression": "SET a = :a",
+          "ExpressionAttributeValues": {":a": {"S": "1"}, **(extra or {})}}
+    if condition is not None:
+        op["ConditionExpression"] = condition
+    if names:
+        op["ExpressionAttributeNames"] = names
+    try:
+        if entry == "update_item":
+            fake_ddb.update_item(**op)
+        else:
+            fake_ddb.transact_write_items(TransactItems=[{"Update": op}])
+        failed = None
+    except Exception as exc:                       # botocore's ClientError, by its code
+        failed = exc.response["Error"]["Code"]
+    if holds:
+        assert failed is None and fake_ddb.items[(T, "USER#u", "GEN#j")]["a"] == {"S": "1"}
+    else:
+        assert failed == {"update_item": "ConditionalCheckFailedException",
+                          "transact_write_items": "TransactionCanceledException"}[entry]
+        assert fake_ddb.items == before

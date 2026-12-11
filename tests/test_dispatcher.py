@@ -18,8 +18,10 @@ The contracts the dispatcher MUST satisfy, restated as tests:
 
 from __future__ import annotations
 
+import copy
 import json
 
+import pytest
 from botocore.exceptions import ClientError
 
 from conftest import http_api_event
@@ -274,3 +276,215 @@ def test_the_refusal_is_logged_without_the_key_or_any_hash(load_dispatcher, fake
                                  headers={"idempotency-key": KEY}), None)
     assert "idempotency_key_reused" in caplog.text
     assert KEY not in caplog.text and "Invented" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# W10 follow-ups, PR A (11 Dec 2026; ADR-013 "The review follow-ups, PR A")
+# ---------------------------------------------------------------------------
+REQUEST_ID = "req-dispatch-0001"
+SECRET = "BED-7-QQ-Zyxa-Quvalim"
+OUTPUT_TYPE = "summary,gp_letter,patient"
+
+
+def _post_with_request_id(body=None, headers=None, request_id=REQUEST_ID):
+    evt = _post(body=body, headers=headers)
+    evt["requestContext"]["requestId"] = request_id
+    return evt
+
+
+def _aws(code, operation="X", **extra):
+    return ClientError({"Error": {"Code": code, "Message": f"refused for {SECRET}"}, **extra}, operation)
+
+
+# Follow-up 1. CLASS: a log line that carries an AWS error's free-form text. Members here: the
+# dispatcher's four log calls that take an AWS error. Each logs the event, API Gateway's request
+# id and the error's code, and nothing else.
+
+def _fail_transaction(app, fake_ddb, fake_lambda, monkeypatch):
+    def boom(**kw):
+        raise _aws("ProvisionedThroughputExceededException", "TransactWriteItems")
+    monkeypatch.setattr(fake_ddb, "transact_write_items", boom)
+    return {}, 500
+
+
+def _cancel_transaction(app, fake_ddb, fake_lambda, monkeypatch):
+    def boom(**kw):
+        raise _aws("TransactionCanceledException", "TransactWriteItems", CancellationReasons=[
+            {"Code": "ConditionalCheckFailed", "Message": f"The conditional request failed for {SECRET}"},
+            {"Code": "None"}])
+    monkeypatch.setattr(fake_ddb, "transact_write_items", boom)
+    return {}, 500
+
+
+def _fail_invoke(app, fake_ddb, fake_lambda, monkeypatch):
+    fake_lambda.next_error = _aws("TooManyRequestsException", "Invoke")
+    return {}, 503
+
+
+def _fail_idem_lookup(app, fake_ddb, fake_lambda, monkeypatch):
+    def boom(**kw):
+        raise _aws("InternalServerError", "GetItem")
+    monkeypatch.setattr(fake_ddb, "get_item", boom)
+    return {"idempotency-key": KEY}, 202
+
+
+def _fail_mark_failed(app, fake_ddb, fake_lambda, monkeypatch):
+    fake_lambda.next_error = _aws("TooManyRequestsException", "Invoke")
+
+    def boom(**kw):
+        raise _aws("RequestLimitExceeded", "UpdateItem")
+    monkeypatch.setattr(fake_ddb, "update_item", boom)
+    return {}, 503
+
+
+LOG_SITES = {      # name -> (how it is made to fail, the log lines it must leave)
+    "transaction_failed": (_fail_transaction, [("dispatch_transact_failed", "ProvisionedThroughputExceededException")]),
+    "transaction_cancelled": (_cancel_transaction, [("dispatch_transact_failed", "TransactionCanceledException")]),
+    "invoke_failed": (_fail_invoke, [("worker_invoke_failed", "TooManyRequestsException")]),
+    "idem_lookup_failed": (_fail_idem_lookup, [("idem_lookup_failed", "InternalServerError")]),
+    "mark_failed_failed": (_fail_mark_failed, [("worker_invoke_failed", "TooManyRequestsException"),
+                                               ("mark_failed_skipped", "RequestLimitExceeded")]),
+}
+
+
+@pytest.mark.parametrize("site", sorted(LOG_SITES))
+def test_an_aws_error_is_logged_as_its_code_and_the_request_id_never_its_text(
+        load_dispatcher, fake_ddb, fake_lambda, monkeypatch, caplog, site):
+    arrange, expected = LOG_SITES[site]
+    app = load_dispatcher()
+    headers, status = arrange(app, fake_ddb, fake_lambda, monkeypatch)
+    with caplog.at_level("DEBUG"):
+        resp = app.lambda_handler(_post_with_request_id(body={"notes": "Invented notes."}, headers=headers), None)
+    assert resp["statusCode"] == status
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.levelname == "ERROR"]
+    assert lines == [{"event": event, "request_id": REQUEST_ID, "aws_code": code} for event, code in expected]
+    assert SECRET not in caplog.text and SECRET not in resp["body"]
+
+
+def test_the_dispatchers_log_check_can_fire_positive_control(load_dispatcher, fake_ddb, fake_lambda, monkeypatch, caplog):
+    app = load_dispatcher()
+    _fail_invoke(app, fake_ddb, fake_lambda, monkeypatch)
+    monkeypatch.setattr(app, "_aws_code", lambda e: str(e.response["Error"]))      # the fault, put back
+    with caplog.at_level("DEBUG"):
+        app.lambda_handler(_post_with_request_id(body={"notes": "Invented notes."}), None)
+    assert SECRET in caplog.text
+
+
+@pytest.mark.parametrize("rid", [f"{SECRET} 01-02-1950", "x" * 65, "", None, ["a"], {"a": 1}, 7])
+def test_a_request_id_that_is_not_api_gateways_shape_is_logged_as_unavailable(
+        load_dispatcher, fake_ddb, fake_lambda, monkeypatch, caplog, rid):
+    app = load_dispatcher()
+    _fail_invoke(app, fake_ddb, fake_lambda, monkeypatch)
+    with caplog.at_level("DEBUG"):
+        app.lambda_handler(_post_with_request_id(body={"notes": "Invented notes."}, request_id=rid), None)
+    assert '"request_id": "unavailable"' in caplog.text
+    if isinstance(rid, str) and rid:
+        assert rid not in caplog.text
+
+
+def test_the_request_id_of_one_request_is_never_logged_for_the_next(load_dispatcher, fake_ddb, fake_lambda,
+                                                                     monkeypatch, caplog):
+    app = load_dispatcher()
+    app.lambda_handler(_post_with_request_id(body={"notes": "Invented notes."}, request_id="req-first"), None)
+    _fail_invoke(app, fake_ddb, fake_lambda, monkeypatch)
+    with caplog.at_level("DEBUG"):
+        caplog.clear()
+        app.lambda_handler(_post_with_request_id(body={"notes": "Invented notes."}, request_id=None), None)
+    assert "req-first" not in caplog.text and '"request_id": "unavailable"' in caplog.text
+
+
+# Follow-up 7, with the author's answer 5 and addition A. CLASS: a caller value that reaches a
+# string operation, an encode, a hash or a store unchecked. Members in the dispatcher: the body
+# (not a JSON object), `notes` (not a string; a string UTF-8 cannot encode, such as a lone
+# surrogate), `output_type` (anything but the one value this service makes) and the
+# Idempotency-Key header. Each is 400 bad_request, and NOTHING is written or started.
+
+def _raw(obj) -> str:
+    """The body as a browser would send it: JSON text, with any surrogate as a \\u escape."""
+    return json.dumps(obj)
+
+
+SURROGATES = {"lone_high": "\ud800", "lone_low": "\udfff", "reversed_pair": "\udc00\ud83d",
+              "inside_text": "5\ud83dmg"}
+CLINICAL_LOOKING = "Zyxa Quvalim, bed 7: zyxoprine 10mg ON stopped; cough and fever"     # invented
+REFUSED_BODIES = {
+    "body_is_an_array": _raw(["x"]),
+    "body_is_a_string": _raw("notes"),
+    "body_is_a_number": _raw(7),
+    "body_is_null": _raw(None),
+    "body_is_true": _raw(True),
+    "notes_is_a_number": _raw({"notes": 5}),
+    "notes_is_zero": _raw({"notes": 0}),
+    "notes_is_a_list": _raw({"notes": ["Invented notes."]}),
+    "notes_is_an_object": _raw({"notes": {"text": "Invented notes."}}),
+    "notes_is_true": _raw({"notes": True}),
+    "notes_is_null": _raw({"notes": None}),
+    **{f"notes_{name}": _raw({"notes": f"Invented notes {s} end."}) for name, s in SURROGATES.items()},
+    "output_type_is_a_number": _raw({"notes": "Invented notes.", "output_type": 5}),
+    "output_type_is_a_list": _raw({"notes": "Invented notes.", "output_type": [OUTPUT_TYPE]}),
+    "output_type_is_null": _raw({"notes": "Invented notes.", "output_type": None}),
+    "output_type_is_empty": _raw({"notes": "Invented notes.", "output_type": ""}),
+    "output_type_is_another_word": _raw({"notes": "Invented notes.", "output_type": "summary"}),
+    "output_type_in_capitals": _raw({"notes": "Invented notes.", "output_type": OUTPUT_TYPE.upper()}),
+    "output_type_is_a_long_string": _raw({"notes": "Invented notes.", "output_type": "x" * 100_000}),
+    "output_type_is_clinical_looking_text": _raw({"notes": "Invented notes.", "output_type": CLINICAL_LOOKING}),
+    "output_type_with_the_value_and_more": _raw({"notes": "Invented notes.",
+                                                 "output_type": OUTPUT_TYPE + "," + CLINICAL_LOOKING}),
+    **{f"output_type_{name}": _raw({"notes": "Invented notes.", "output_type": s})
+       for name, s in SURROGATES.items()},
+}
+
+
+@pytest.mark.parametrize("name", sorted(REFUSED_BODIES))
+def test_a_caller_value_of_the_wrong_kind_is_400_and_nothing_is_written_or_started(
+        load_dispatcher, fake_ddb, fake_lambda, caplog, name):
+    app = load_dispatcher()
+    with caplog.at_level("DEBUG"):
+        resp = app.lambda_handler(_post(body=REFUSED_BODIES[name], headers={"idempotency-key": KEY}), None)
+    body = json.loads(resp["body"])
+    assert (resp["statusCode"], body["ok"], body["error"]) == (400, False, "bad_request"), name
+    assert fake_ddb.items == {} and fake_ddb.transact_calls == [] and fake_ddb.put_calls == []
+    assert fake_lambda.invocations == []
+    for typed in (CLINICAL_LOOKING, "x" * 200):
+        assert typed not in resp["body"] and typed not in caplog.text
+
+
+@pytest.mark.parametrize("header", [5, ["a"], {"a": 1}, True])
+def test_an_idempotency_key_that_is_not_a_string_is_400(load_dispatcher, fake_ddb, fake_lambda, header):
+    app = load_dispatcher()
+    resp = app.lambda_handler(_post(body={"notes": "Invented notes."}, headers={"idempotency-key": header}), None)
+    assert resp["statusCode"] == 400 and json.loads(resp["body"])["error"] == "bad_request"
+    assert fake_ddb.items == {} and fake_lambda.invocations == []
+
+
+@pytest.mark.parametrize("sent", ["absent", OUTPUT_TYPE, f"  {OUTPUT_TYPE}\n"])
+def test_the_gen_row_stores_the_one_output_type_whatever_was_sent(load_dispatcher, fake_ddb, fake_lambda, sent):
+    app = load_dispatcher()
+    body = {"notes": "Invented notes."}
+    if sent != "absent":
+        body["output_type"] = sent
+    resp = app.lambda_handler(_post(body=body), None)
+    assert resp["statusCode"] == 202
+    gen = next(v for k, v in fake_ddb.items.items() if k[2].startswith("GEN#"))
+    assert gen["output_type"] == {"S": OUTPUT_TYPE} == {"S": app.OUTPUT_TYPE}
+
+
+def test_no_caller_string_is_stored_on_the_audit_rows(load_dispatcher, fake_ddb, fake_lambda):
+    """The audit table is hash-only (ADR-002). Of everything a caller sends, the rows the
+    dispatcher writes hold the Idempotency-Key (a checked UUID) and nothing else."""
+    app = load_dispatcher()
+    resp = app.lambda_handler(_post(body={"notes": CLINICAL_LOOKING, "output_type": OUTPUT_TYPE, "other": CLINICAL_LOOKING},
+                                    headers={"idempotency-key": KEY}), None)
+    assert resp["statusCode"] == 202
+    stored = json.dumps(copy.deepcopy(fake_ddb.items), default=str, sort_keys=True)
+    assert "Quvalim" not in stored and "zyxoprine" not in stored and KEY in stored
+
+
+def test_notes_with_a_real_astral_character_are_accepted(load_dispatcher, fake_ddb, fake_lambda):
+    """The control for the surrogate rows: a PAIR is one character and encodes."""
+    app = load_dispatcher()
+    raw = _raw({"notes": "Invented notes \U0001F600 end."})
+    assert "\\ud83d\\ude00" in raw
+    resp = app.lambda_handler(_post(body=raw), None)
+    assert resp["statusCode"] == 202
+    assert fake_lambda.invocations[0]["Payload"]["notes"] == "Invented notes \U0001F600 end."

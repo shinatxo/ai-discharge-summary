@@ -13,7 +13,7 @@ import json
 import re
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError
 
 import review_fixture as F
 from conftest import http_api_event
@@ -22,6 +22,7 @@ import review_record as REC  # noqa: E402  (review_fixture put src/generate on t
 import review_render as RR  # noqa: E402
 from pipeline import assemble as AS  # noqa: E402
 from pipeline import safety_net as SN  # noqa: E402
+from pipeline.reconcile import reconciliation_check  # noqa: E402
 
 U5A, U5B = RR.UNIT_5A, RR.UNIT_5B
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -1739,7 +1740,7 @@ CCF, VAL, TXC = "ConditionalCheckFailed", "ValidationError", "TransactionConflic
     (["None", TXC], False, (409, "stale")),
     ([TXC, "None"], False, (409, "stale")),
     ([CCF, "None"], False, (409, "review_record_exists")),         # the isolated REV# collision
-    ([CCF, "None", CCF], True, (409, "review_record_exists")),
+    ([CCF, "None", CCF], True, (500, "review_write_failed")),      # not isolated (PR A, follow-up 3; was record_exists)
     (["None", "None", CCF], True, (409, "finalised")),
     (["None", "None"], False, (500, "review_write_failed")),       # cancelled, for no reason given
     (["None", "ThrottlingError"], False, (500, "review_write_failed")),
@@ -1900,3 +1901,525 @@ def test_anything_the_checks_miss_is_a_fixed_500_never_an_integration_failure(ga
     assert resp["headers"]["cache-control"] == "no-store"
     assert fake_ddb.items == before
     assert F.SENTINEL_LABEL not in caplog.text and '"type": "TypeError"' in caplog.text
+
+
+# =================================================================================================
+# W10 follow-ups, PR A (11 Dec 2026; ADR-013 "The review follow-ups, PR A"). Eight items owed by
+# PR #21, PR #22 and PR #23, each as its class.
+# =================================================================================================
+
+# --- follow-up 1 ----------------------------------------------------------------------------------
+# CLASS: a log line that carries an AWS error's free-form text. The review function never did; its
+# lookup line now carries API Gateway's request id too, as the other two handlers' lines do.
+
+AWS_FAILURES = {
+    "client_error": (ClientError({"Error": {"Code": "ProvisionedThroughputExceededException",
+                                            "Message": f"table busy for {F.SENTINEL_LABEL}"}}, "GetItem"),
+                     "ProvisionedThroughputExceededException"),
+    "botocore_error": (EndpointConnectionError(endpoint_url=f"https://dynamodb.invalid/{F.SENTINEL_LABEL}"),
+                       "EndpointConnectionError"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(AWS_FAILURES))
+@pytest.mark.parametrize("table,owned", [(F.AUDIT, False), (F.RESULTS, True)])
+def test_a_failed_lookup_logs_the_request_id_and_the_code_and_the_job_only_once_it_is_the_callers(
+        gate, fake_ddb, monkeypatch, caplog, kind, table, owned):
+    app, _ = gate()
+    exc, aws_code = AWS_FAILURES[kind]
+    real = fake_ddb.get_item
+
+    def get_item(**kw):
+        if kw["TableName"] == table:
+            raise exc
+        return real(**kw)
+    monkeypatch.setattr(fake_ddb, "get_item", get_item)
+    with caplog.at_level("DEBUG"):
+        caplog.clear()
+        assert call(app, "GET")[:2] == (500, {"ok": False, "error": "lookup_failed"})
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.levelname == "ERROR"]
+    expected = {"event": "review_lookup_failed", "request_id": REQUEST_ID, "aws_code": aws_code}
+    if owned:
+        expected["job_id"] = F.JOB
+    assert lines == [expected]
+    assert F.SENTINEL_LABEL not in caplog.text
+
+
+# --- follow-up 3 ----------------------------------------------------------------------------------
+# CLASS: a combination of cancellation reasons. Every one has exactly ONE answer, written here as a
+# grid by hand (the author's table of 11 Dec 2026) and compared cell by cell with the code:
+#   E  500 review_write_failed      S  409 stale       L  413 review_state_too_large
+#   R  409 review_record_exists     F  409 finalised
+# Rows are REV#'s code and columns RES#'s, each in the order None, CCF, VAL, TXC; one grid per
+# GEN# code (GEN# reads None when the transaction is not flipping the row).
+
+ORDER4 = ("None", CCF, VAL, TXC)
+ANSWER = {"E": (500, "review_write_failed"), "S": (409, "stale"), "L": (413, "review_state_too_large"),
+          "R": (409, "review_record_exists"), "F": (409, "finalised")}
+GRID = {
+    "None": ("E S L S",
+             "R S L S",
+             "E E E E",
+             "S S L S"),
+    CCF:    ("F S L S",
+             "E S L S",
+             "E E E E",
+             "S S L S"),
+    VAL:    ("E E E E",
+             "E E E E",
+             "E E E E",
+             "E E E E"),
+    TXC:    ("S S L S",
+             "S S L S",
+             "E E E E",
+             "S S L S"),
+}
+CELLS = [(rev, res, gen) for gen in ORDER4 for rev in ORDER4 for res in ORDER4]
+
+
+def _cell(rev, res, gen):
+    return ANSWER[GRID[gen][ORDER4.index(rev)].split()[ORDER4.index(res)]]
+
+
+def _reasons(*codes):
+    return [{"Code": c} for c in codes]
+
+
+@pytest.mark.parametrize("rev,res,gen", CELLS)
+def test_every_combination_of_three_cancellation_reasons_has_the_answer_in_the_grid(load_review, rev, res, gen):
+    refusal = load_review()._cancelled(_reasons(rev, res, gen), flipping=True)
+    assert (refusal.status, refusal.code) == _cell(rev, res, gen)
+
+
+@pytest.mark.parametrize("rev,res", [(rev, res) for rev in ORDER4 for res in ORDER4])
+def test_every_combination_of_two_cancellation_reasons_has_the_answer_in_the_grid(load_review, rev, res):
+    refusal = load_review()._cancelled(_reasons(rev, res), flipping=False)
+    assert (refusal.status, refusal.code) == _cell(rev, res, "None")
+
+
+def test_the_grid_says_what_the_author_ruled():
+    answers = {c: _cell(*c) for c in CELLS}
+    assert len(CELLS) == 64 and set(answers.values()) == set(ANSWER.values())
+    by = lambda code: {c for c, a in answers.items() if a[1] == code}      # noqa: E731
+    # review_record_exists only when REV# is the only operation that failed; finalised only GEN#.
+    assert by("review_record_exists") == {(CCF, "None", "None")}
+    assert by("finalised") == {("None", "None", CCF)}
+    # 413 only when RES# is the only operation with a ValidationError.
+    assert by("review_state_too_large") == {(rev, VAL, gen) for rev in ORDER4 for gen in ORDER4
+                                            if VAL not in (rev, gen)}
+    # A ValidationError on REV# or on GEN# is 500, whatever RES# says.
+    assert all(answers[c] == ANSWER["E"] for c in CELLS if VAL in (c[0], c[2]))
+    # stale: the RES# condition failed, or a conflict anywhere; never beside a ValidationError.
+    assert by("stale") == {c for c in CELLS if VAL not in c and (c[1] == CCF or TXC in c)}
+    assert answers[("None", "None", "None")] == ANSWER["E"] and answers[(CCF, "None", CCF)] == ANSWER["E"]
+
+
+UNRECOGNISED = {"missing": {"Message": "no code"}, "null": {"Code": None}, "number": {"Code": 7},
+                "empty": {"Code": ""}, "list": {"Code": [CCF]}, "unknown_word": {"Code": "ThrottlingError"},
+                "lower_case": {"Code": "none"}, "not_an_object": CCF, "nothing": None}
+
+
+@pytest.mark.parametrize("name", sorted(UNRECOGNISED))
+@pytest.mark.parametrize("position", [0, 1, 2])
+@pytest.mark.parametrize("others", ORDER4)
+def test_a_reason_without_an_explicit_known_code_is_500_in_any_position_beside_anything(
+        load_review, name, position, others):
+    """Codex re-check 1: a missing Code used to be read as "this operation did not fail", so a
+    reason with no code beside a failed RES# condition answered `stale`."""
+    app = load_review()
+    for flipping in (False, True):
+        reasons = _reasons(*([others] * (3 if flipping else 2)))
+        if position >= len(reasons):
+            continue
+        reasons[position] = UNRECOGNISED[name]
+        refusal = app._cancelled(reasons, flipping=flipping)
+        assert (refusal.status, refusal.code) == (500, "review_write_failed"), (reasons, flipping)
+
+
+def test_a_rev_collision_beside_a_refused_flip_is_a_fixed_500_and_writes_nothing(gate, fake_ddb, monkeypatch):
+    """Through the handler: the REV# item is there AND the row is already marked reviewed, with the
+    revision as it was read. No refresh explains that, so the answer is not review_record_exists."""
+    app, _ = gate()
+    v = through_steps(app)
+    for doc in ("part_a", "part_b"):
+        _, v = post(app, v, doc, "accept")
+    key = (F.AUDIT, f"USER#{F.USER}", f"REV#{F.JOB}#part_c#01")
+
+    def both_at_once():
+        fake_ddb.items[key] = {"PK": {"S": key[1]}, "SK": {"S": key[2]}}
+        F.gen_row(fake_ddb)["draft"] = {"BOOL": False}
+    _before_the_write(fake_ddb, monkeypatch, both_at_once)
+    status, body = post(app, v, "part_c", "accept")
+    assert (status, body) == (500, {"ok": False, "error": "review_write_failed"})
+    assert "review_json" in F.res_row(fake_ddb) and F.res_row(fake_ddb)["review_rev"] == {"N": str(v["review_rev"])}
+
+
+# --- follow-up 5 ----------------------------------------------------------------------------------
+# CLASS: a regular-expression check of a caller-supplied value that `$` lets through with a final
+# newline. Here: the id in the path, on both endpoints and every method. The fixed 404, before any
+# read.
+
+@pytest.mark.parametrize("job", [F.JOB + "\n", "ZYXQVVZYXQVVZYXQVVZYXQVVZY\n", F.JOB + "\r\n"])
+def test_an_id_with_a_final_newline_is_the_fixed_404_before_any_read(gate, fake_ddb, load_status, caplog, job):
+    app, _ = gate()
+    reads = len(fake_ddb.get_calls)
+    with caplog.at_level("DEBUG"):
+        responses = _all_methods(app, job)
+        evt = http_api_event(F.USER, method="GET", path="/generations/{id}", path_params={"id": job})
+        responses.append(load_status().lambda_handler(evt, None))
+    assert [(r["statusCode"], json.loads(r["body"])) for r in responses] == [(404, GONE)] * 5
+    assert len(fake_ddb.get_calls) == reads
+    assert _echoes(job, responses, caplog) == []
+
+
+# --- follow-up 6 ----------------------------------------------------------------------------------
+# CLASS: a view whose `advice_text` is not the advice its documents show (Codex re-check 3 on PR #22,
+# finding 1; the author's ruling 1 of 6 Dec and answer 2 of 11 Dec 2026). The view is refused:
+#   the draft's own 5b ............... 409 advice_not_readable
+#   a stored 5b edit, on load ........ 409 not_reviewable
+#   at an edit ....................... 422 render_failed
+# The predicate's own table is in tests/test_review_render.py; these are the routes to it.
+
+def _change_stored_5b(fake_ddb, change):
+    res = F.res_row(fake_ddb)
+    units = json.loads(res["units_json"]["S"])
+    change(units["safety_net"])
+    res["units_json"] = {"S": json.dumps(units)}
+    return units
+
+
+def _advice(quote, line="L006"):
+    return {"fact_id": "documented_advice.0", "lines": [line], "quote": quote}
+
+
+STORED_ADVICE = {     # name: (the generation, the change to the stored 5b's `advice` list)
+    "advice_in_the_list_only": ({}, lambda sn: sn["advice"].append(_advice("double the dose if in pain"))),
+    "the_list_emptied": ({"advice": True}, lambda sn: sn["advice"].clear()),
+    "another_quote_in_the_list": ({"advice": True}, lambda sn: sn["advice"][0].update(quote="double the dose if in pain")),
+    "one_more_quote_in_the_list": ({"advice": True}, lambda sn: sn["advice"].append(_advice("and rest"))),
+    "the_quote_cleared": ({"advice": True}, lambda sn: sn["advice"][0].update(quote="")),
+}
+
+
+def _refused_everywhere(app, fake_ddb, status, code):
+    before = snapshot(fake_ddb)
+    assert call(app, "GET")[:2] == (status, {"ok": False, "error": code})
+    body = {"unit": U5B, "action": "accept", "review_rev": 0, "base_sha256": "0" * 64}
+    for unit, action, edit in ((U5B, "accept", None), (U5B, "edit", {"advice": "x"}), (U5B, "reject", None),
+                               (U5A, "edit", {"discharge_status": "listed", "entries": []}),
+                               ("part_a", "accept", None), ("part_c", "reject", None)):
+        b = dict(body, unit=unit, action=action)
+        if edit is not None:
+            b["edit"] = edit
+        assert call(app, "POST", b)[:2] == (status, {"ok": False, "error": code}), (unit, action)
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("name", sorted(STORED_ADVICE))
+def test_a_draft_whose_documents_do_not_show_the_advice_it_records_cannot_be_reviewed(gate, fake_ddb, name):
+    """The stored 5b's `advice` list (what the view records as advice_text) parts from its
+    `part_ab` and `part_c` (what the documents print). The documents still re-render byte for
+    byte, so nothing else refuses it: the unseen advice used to be approved with a 201."""
+    kw, change = STORED_ADVICE[name]
+    app, _ = gate(**kw)
+    assert call(app, "GET")[0] == 200                          # as generated: reviewable
+    _change_stored_5b(fake_ddb, change)
+    _refused_everywhere(app, fake_ddb, 409, "advice_not_readable")
+
+
+def _restore_documents(fake_ddb, units, templates_of):
+    """Make the stored documents and hashes agree with the (changed) stored units again."""
+    res = F.res_row(fake_ddb)
+    inputs, step7 = RR.inputs_from(units, json.loads(res["templates_json"]["S"]), res["generated_on"]["S"])
+    out = RR.render(inputs, step7)
+    hashes = json.loads(res["output_sha256_json"]["S"])
+    for doc in RR.DOCS:
+        res[RR.DOC_ATTRIBUTE[doc]] = {"S": out[doc]}
+        hashes[doc] = sha(out[doc])
+    res["output_sha256_json"] = {"S": json.dumps(hashes)}
+
+
+@pytest.mark.parametrize("field,shown", [
+    ("part_c", "double the dose if in pain\n\n" + SN.ADULT_LINE),                  # C alone shows other advice
+    ("part_c", SN.ADULT_LINE),                                                     # C alone shows none
+    ("part_ab", '- "double the dose if in pain" [L007]\n\n' + SN.AB_PINNED_LABEL + "\n" + SN.ADULT_LINE),
+    ("part_ab", "- Zyxoprine 10mg ON — CONTINUED\n\n" + SN.AB_PINNED_LABEL + "\n" + SN.ADULT_LINE),
+    ("part_ab", SN.ADULT_LINE),                                                    # A and B show none
+])
+def test_each_document_is_held_to_the_advice_part_c_as_well_as_part_a(gate, fake_ddb, field, shown):
+    """One document shows something else and the other still shows the recorded advice. The
+    stored documents and hashes are made consistent with the stored unit, so the byte-for-byte
+    re-render passes and only this check can refuse."""
+    app, _ = gate(advice=True)
+    units = _change_stored_5b(fake_ddb, lambda sn: sn.update({field: shown}))
+    _restore_documents(fake_ddb, units, None)
+    _refused_everywhere(app, fake_ddb, 409, "advice_not_readable")
+
+
+@pytest.mark.parametrize("kw", [{}, {"advice": True}], ids=["no_advice", "documented_advice"])
+def test_a_consistent_draft_is_reviewed_as_before_and_so_is_every_edit_of_its_advice(gate, fake_ddb, kw):
+    app, _ = gate(**kw)
+    v = view(app)
+    for advice in ("Rest at home.", "Rest.\n\nDrink fluids.", "", v["units"][U5B]["advice_text"], "Rest."):
+        status, v = post(app, v, U5B, "edit", {"advice": advice})
+        assert status == 201, v
+        assert v["units"][U5B]["advice_text"] == advice and view(app)["units"][U5B]["advice_text"] == advice
+
+
+def _wrong_render(part):
+    real = RR.safety_net_for_render
+
+    def wrong(stored, advice):
+        sn = real(stored, advice)
+        return dict(sn, **{part: sn[part].replace(advice, "Something else.")}) if advice else sn
+    return wrong
+
+
+@pytest.mark.parametrize("part", ["part_ab", "part_c"])
+def test_an_edit_whose_render_would_not_show_the_typed_advice_is_422_render_failed(gate, fake_ddb, monkeypatch, part):
+    """It cannot happen by construction (the block is built from the typed advice). So a fault
+    is simulated in the one function that builds it: the edit is refused, with the sentence
+    that is true of it, and nothing is written."""
+    app, _ = gate()
+    v = view(app)
+    monkeypatch.setattr(RR, "safety_net_for_render", _wrong_render(part))
+    before = snapshot(fake_ddb)
+    assert post(app, v, U5B, "edit", {"advice": "Rest at home."}) == (422, {"ok": False, "error": "render_failed"})
+    assert fake_ddb.items == before
+    assert call(app, "GET")[0] == 200                          # the draft itself is still reviewable
+
+
+@pytest.mark.parametrize("part", ["part_ab", "part_c"])
+def test_a_stored_edit_whose_render_does_not_show_it_closes_the_review_as_not_reviewable(
+        gate, fake_ddb, monkeypatch, part):
+    app, _ = gate()
+    v = view(app)
+    assert post(app, v, U5B, "edit", {"advice": "Rest at home."})[0] == 201
+    monkeypatch.setattr(RR, "safety_net_for_render", _wrong_render(part))
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+# --- follow-up 7 ----------------------------------------------------------------------------------
+# CLASS: a caller string that reaches an encode or a hash unchecked. A string UTF-8 cannot encode (a
+# lone surrogate, which JSON carries as an escape) is refused as the bad field it is: 422
+# edit_invalid with the field, or 400 bad_request for the body itself. Never the 500 backstop.
+
+SURROGATES = {"lone_high": "\ud800", "lone_low": "\udfff", "reversed_pair": "\udc00\ud83d",
+              "inside_text": "5\ud83dmg"}
+TEXT_FIELDS_5A = ("drug", "dose", "route", "frequency", "previous_dose", "previous_frequency")
+
+
+@pytest.mark.parametrize("shape", sorted(SURROGATES))
+@pytest.mark.parametrize("field", TEXT_FIELDS_5A)
+def test_a_5a_field_utf_8_cannot_encode_is_422_edit_invalid_with_its_field(gate, fake_ddb, field, shape):
+    app, _ = gate()
+    v = view(app)
+    edit = confirm_all(v)
+    edit["entries"][1][field] = "x " + SURROGATES[shape]
+    before = snapshot(fake_ddb)
+    assert post(app, v, U5A, "edit", edit) == (
+        422, {"ok": False, "error": "edit_invalid", "detail": {"entry": 1, "field": field}})
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("shape", sorted(SURROGATES))
+def test_a_set_valued_5a_field_utf_8_cannot_encode_is_refused_as_any_other_unknown_value(gate, fake_ddb, shape):
+    app, _ = gate()
+    v = view(app)
+    for field, detail in (("tag", {"entry": 1, "field": "tag"}), ("entry_id", {"entry": 1, "field": "entry_id"}),
+                          ("discharge_status", {"field": "discharge_status"})):
+        edit = confirm_all(v)
+        if field == "discharge_status":
+            edit[field] = SURROGATES[shape]
+        else:
+            edit["entries"][1][field] = SURROGATES[shape]
+        assert post(app, v, U5A, "edit", edit) == (422, {"ok": False, "error": "edit_invalid", "detail": detail})
+
+
+@pytest.mark.parametrize("shape", sorted(SURROGATES))
+def test_advice_and_a_document_utf_8_cannot_encode_are_422_edit_invalid_with_the_field(gate, fake_ddb, shape):
+    app, _ = gate()
+    v = view(app)
+    before = snapshot(fake_ddb)
+    assert post(app, v, U5B, "edit", {"advice": "Rest " + SURROGATES[shape]}) == (
+        422, {"ok": False, "error": "edit_invalid", "detail": {"field": "advice"}})
+    assert fake_ddb.items == before
+    v = through_steps(app)
+    before = snapshot(fake_ddb)
+    for doc in RR.DOCS:
+        text = v["units"][doc]["text"].replace("1 week", "1 week " + SURROGATES[shape])
+        assert text != v["units"][doc]["text"]
+        assert post(app, v, doc, "edit", {"text": text}) == (
+            422, {"ok": False, "error": "edit_invalid", "detail": {"field": "text"}}), doc
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("shape", sorted(SURROGATES))
+def test_a_top_level_field_or_a_body_utf_8_cannot_encode_is_400(gate, fake_ddb, shape):
+    app, _ = gate()
+    v = view(app)
+    before = snapshot(fake_ddb)
+    for field in ("unit", "action", "base_sha256"):
+        body = dict(_valid(v), **{field: SURROGATES[shape]})
+        assert call(app, "POST", body)[:2] == (400, {"ok": False, "error": "bad_request"}), field
+    # The body string itself: not an escape inside JSON, the character in the string.
+    raw = '{"unit": "' + SURROGATES[shape] + '"}'
+    assert call(app, "POST", raw)[:2] == (400, {"ok": False, "error": "bad_request"})
+    assert fake_ddb.items == before
+
+
+def test_a_real_astral_character_is_accepted_in_every_text_a_clinician_types(gate, fake_ddb):
+    """The control: a surrogate PAIR is one character. JSON carries it as two escapes."""
+    app, _ = gate()
+    v = view(app)
+    face = "\U0001F600"
+    assert json.dumps(face) == '"\\ud83d\\ude00"'
+    edit = confirm_all(v)
+    edit["entries"][1]["dose"] = "2.5mg " + face
+    status, v = post(app, v, U5A, "edit", edit)
+    assert status == 201 and v["units"][U5A]["entries"][1]["dose"] == "2.5mg " + face
+    status, v = post(app, v, U5B, "edit", {"advice": "Rest " + face})
+    assert status == 201 and v["units"][U5B]["advice_text"] == "Rest " + face
+    text = v["units"]["part_a"]["text"].replace("1 week", "1 week " + face)
+    status, v = post(app, v, "part_a", "edit", {"text": text})
+    assert status == 201 and v["units"]["part_a"]["final_text"] == text
+    assert rev(fake_ddb, "part_a", 1)["rev_final_sha256"] == {"S": sha(text)}
+
+
+# --- follow-up 8 ----------------------------------------------------------------------------------
+# CLASS (the author's ruling of 11 Dec 2026): a required block whose content a review can change
+# must END where the rendered one ends. That is `medications` and `safety_net`, in A, B and C.
+# Without it the block matches as the first lines of a longer, EARLIER block: a draft from before a
+# 5a or 5b edit, sent again as a hand edit, restored what the edit removed.
+
+def _clean_entries(*drugs):
+    base = F.reconciliation()["reconciliation"][0]              # amoxicillin, new, verified, no mark
+    return [dict(copy.deepcopy(base), entry_id=f"reconciliation.{i}", drug=drug) for i, drug in enumerate(drugs)]
+
+
+def _recon(status, entries):
+    return {"reconciliation": entries, "discharge_status": status,
+            "reconciliation_check": reconciliation_check(status, entries), "dh_lines_unreconciled": [],
+            "counts": {"entries": len(entries)}, "call": {"attempts": 1}}
+
+
+def _earlier_drafts_after(app, v0, edit_5a):
+    """The three documents as first drafted; then 5a is edited and 5b accepted."""
+    earlier = {d: v0["units"][d]["text"] for d in RR.DOCS}
+    status, v = post(app, v0, U5A, "edit", edit_5a)
+    assert status == 201, v
+    status, v = post(app, v, U5B, "accept")
+    assert status == 201, v
+    assert all(v["units"][d]["text"] != earlier[d] for d in RR.DOCS)
+    return earlier, v
+
+
+def test_codex_an_earlier_draft_cannot_restore_the_last_medicine_removed_under_none_required(gate, fake_ddb):
+    """Codex round 1 on PR #23, P1 1, as written: under none_required the only active medicine is
+    removed, so the medicines box is the status line alone. The earlier A and B hold that line
+    at the top of a longer box (the note that they disagree, and the medicine)."""
+    app, _ = gate(recon=_recon("none_required", _clean_entries("amoxicillin")))
+    earlier, v = _earlier_drafts_after(app, view(app), {"discharge_status": "none_required", "entries": []})
+    assert "MEDICATIONS:\n" + AS.MED_STATUS["none_required"] + "\n" + AS.NOTE_STATUS_DISAGREES + "\n- Amoxicillin" \
+        in earlier["part_a"]
+    assert "MEDICATIONS:\n" + AS.MED_STATUS["none_required"] + "\n\n" in v["units"]["part_a"]["text"]
+    before = snapshot(fake_ddb)
+    for doc in ("part_a", "part_b"):
+        assert post(app, v, doc, "edit", {"text": earlier[doc]}) == (
+            422, {"ok": False, "error": "required_block_missing", "detail": {"block": "medications"}}), doc
+    # PART C's earlier box holds the bracketed note that the two disagree: refused, as it was
+    # before this fix, by the rule that reads the whole text first.
+    assert post(app, v, "part_c", "edit", {"text": earlier["part_c"]}) == (
+        422, {"ok": False, "error": "clinician_note_in_part_c"})
+    assert fake_ddb.items == before
+    for doc in RR.DOCS:                                         # the current drafts are accepted
+        status, v = post(app, v, doc, "accept")
+        assert status == 201
+    assert "Amoxicillin" not in json.dumps([v["units"][d]["final_text"] for d in RR.DOCS])
+
+
+def test_an_earlier_draft_cannot_restore_the_last_of_two_medicines_in_a_b_or_c(gate, fake_ddb):
+    """The same class where PART C has no bracket to stop it: two unmarked medicines, the last removed."""
+    app, _ = gate(recon=_recon("listed", _clean_entries("amoxicillin", F.SENTINEL_DRUG)))
+    v0 = view(app)
+    earlier, v = _earlier_drafts_after(app, v0, {"discharge_status": "listed", "entries": rows_of(v0)[:1]})
+    before = snapshot(fake_ddb)
+    for doc in RR.DOCS:
+        assert "Zyxoprine" in earlier[doc] and "Zyxoprine" not in v["units"][doc]["text"]
+        assert post(app, v, doc, "edit", {"text": earlier[doc]}) == (
+            422, {"ok": False, "error": "required_block_missing", "detail": {"block": "medications"}}), doc
+    assert fake_ddb.items == before
+
+
+LONGER_ADVICE = {       # the advice whose block has the shorter advice's block as its first lines
+    "part_a": f"Rest at home.\n\n{SN.AB_PINNED_LABEL}\n{SN.ADULT_LINE}\nTake double the dose if it hurts.",
+    "part_b": f"Rest at home.\n\n{SN.AB_PINNED_LABEL}\n{SN.ADULT_LINE}\nTake double the dose if it hurts.",
+    "part_c": f"Rest at home.\n\n{SN.ADULT_LINE}\nTake double the dose if it hurts.",
+}
+
+
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_an_earlier_draft_cannot_restore_advice_removed_in_5b(gate, fake_ddb, doc):
+    """The safety-net block ends on the pinned line, but typed advice can hold the label and the
+    pinned line itself. So the shorter block was the first lines of the longer one."""
+    app, _ = gate()
+    v = through_steps(app)
+    status, long_v = post(app, v, U5B, "edit", {"advice": LONGER_ADVICE[doc]})
+    assert status == 201, long_v
+    earlier = long_v["units"][doc]["text"]
+    status, v = post(app, long_v, U5B, "edit", {"advice": "Rest at home."})
+    assert status == 201, v
+    assert "double the dose" in earlier and "double the dose" not in v["units"][doc]["text"]
+    before = snapshot(fake_ddb)
+    assert post(app, v, doc, "edit", {"text": earlier}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "safety_net"}})
+    assert fake_ddb.items == before
+    assert post(app, v, doc, "accept")[0] == 201
+
+
+@pytest.mark.parametrize("doc", RR.DOCS)
+@pytest.mark.parametrize("block", ["medications", "safety_net"])
+def test_text_cannot_be_typed_directly_under_a_block_a_review_can_change(gate, fake_ddb, doc, block):
+    app, v = _all_blocks(gate)
+    text, lines = v["units"][doc]["text"], _block_lines(app, doc, block)
+    box = "\n".join(lines)
+    assert text.count(box + "\n\n") == 1
+    refused = {"ok": False, "error": "required_block_missing", "detail": {"block": block}}
+    before = snapshot(fake_ddb)
+    # a line typed under its last line; and the blank line under it deleted (the author's answer 4)
+    assert post(app, v, doc, "edit", {"text": text.replace(box + "\n\n", box + "\nTyped under it.\n\n")}) == (422, refused)
+    assert post(app, v, doc, "edit", {"text": text.replace(box + "\n\n", box + "\n")}) == (422, refused)
+    assert fake_ddb.items == before
+    # ... and the two things that are still allowed: text below the blank line (the 4 Dec
+    # residual, recorded for the CSO) and spaces on that blank line.
+    for allowed in (text.replace(box + "\n\n", box + "\n\nTyped below the blank line.\n\n"),
+                    text.replace(box + "\n\n", box + "\n   \n")):
+        assert allowed != text
+        status, out = post(app, v, doc, "edit", {"text": allowed})
+        assert status == 201, out
+        v = out
+
+
+@pytest.mark.parametrize("doc,block", [("part_a", "contradictions"), ("part_b", "contradictions"),
+                                       ("part_a", "resuscitation_status"), ("part_a", "held_back"),
+                                       ("part_a", "identifiers_line"), ("part_c", "translation_header")])
+def test_a_block_no_review_can_change_may_still_have_text_typed_under_it(gate, fake_ddb, doc, block):
+    """Not in the class: these are fixed for the generation, so no earlier draft holds a longer
+    one. The contradictions block invites the clinician's conclusion in the text."""
+    app, v = _all_blocks(gate)
+    text, box = v["units"][doc]["text"], "\n".join(_block_lines(app, doc, block))
+    assert text.count(box + "\n") == 1
+    status, out = post(app, v, doc, "edit", {"text": text.replace(box + "\n", box + "\nTyped under it.\n")})
+    assert status == 201, out
+
+
+def test_a_document_cut_off_after_its_last_block_ends_at_the_end_of_the_text(gate, fake_ddb):
+    """The end of the text is an end. PART C's last block is its advice section."""
+    app, _ = gate()
+    v = through_steps(app)
+    c = v["units"]["part_c"]["text"]
+    assert c.endswith(SN.ADULT_LINE + "\n")
+    for text in (c, c.rstrip("\n"), c + "\n\n"):
+        status, out = post(app, v, "part_c", "edit", {"text": text})
+        assert status == 201, out
+        v = out

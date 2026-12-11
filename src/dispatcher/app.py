@@ -47,9 +47,19 @@ with 409 `idempotency_key_reused`: it returns no job_id and starts nothing, so a
 reused key can never hand back another patient's generation.
 
 W10 follow-ups (ADR-013, "The review follow-ups, PR A"; feature branch only):
-a log line never carries an AWS error's text. The four log calls that take an AWS
-error log the event, API Gateway's request id and the error's code - the error's
-`Message` and a transaction's `CancellationReasons` are free text that AWS writes.
+
+  - A log line never carries an AWS error's text. The four log calls that take an AWS
+    error log the event, API Gateway's request id and the error's code - the error's
+    `Message` and a transaction's `CancellationReasons` are free text that AWS writes.
+  - No caller value reaches a string operation, an encode, a hash or a store unchecked.
+    A body that is not a JSON object, `notes` that are not a string or that UTF-8 cannot
+    encode (a lone surrogate, which JSON carries as an escape), an `output_type` that is
+    not the one value this service makes, and an Idempotency-Key that is not a string
+    are each 400 `bad_request`; nothing is written and nothing is started.
+  - `output_type` is not caller text. It is absent, or exactly OUTPUT_TYPE; the GEN#
+    row stores that constant. Before this the row stored whatever string was sent, at
+    any length: a path for caller text into the hash-only audit table (ADR-002) and,
+    through its stream, into the WORM ledger.
 
 The execution role (see infra/template.yaml) is scoped to exactly:
   - dynamodb:PutItem / GetItem on the audit table (TransactWriteItems +
@@ -81,6 +91,9 @@ WORKER_FUNCTION_NAME = os.environ["WORKER_FUNCTION_NAME"]
 # (idempotency_key -> job_id); the GEN# job row itself never expires.
 IDEM_TTL_HOURS = int(os.environ.get("IDEM_TTL_HOURS", "24"))
 SCHEMA_VERSION = int(os.environ.get("SCHEMA_VERSION", "1"))
+# The one output this service makes: the three documents. Stored on the GEN# row as this
+# constant, never as what the caller sent.
+OUTPUT_TYPE = "summary,gp_letter,patient"
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -134,6 +147,17 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _encodable(text: str) -> bool:
+    """False for a string UTF-8 cannot encode: one holding a lone surrogate. JSON carries
+    a surrogate as a \\u escape and json.loads accepts it, so it must be refused before
+    the notes are hashed, not found by the hash raising."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 # UUIDs (any version) only - rejects anything funny in the Idempotency-Key.
 # We accept lowercase canonical with hyphens (Amplify/Stripe/etc. default).
 # Used with fullmatch only: `$` alone also matches before a final newline.
@@ -172,7 +196,7 @@ def _get_header(headers: dict, name: str) -> str:
     name_l = name.lower()
     for k, v in headers.items():
         if isinstance(k, str) and k.lower() == name_l:
-            return v or ""
+            return "" if v is None else v
     return ""
 
 
@@ -224,8 +248,19 @@ def lambda_handler(event, context):
     else:
         body_obj = {}
 
-    notes = (body_obj.get("notes") or "").strip()
-    output_type = (body_obj.get("output_type") or "summary,gp_letter,patient").strip()
+    # Types first: nothing the caller sent is used as a string, hashed or stored before it
+    # is known to be the string this service expects (W10 follow-ups, follow-up 7).
+    if not isinstance(body_obj, dict):
+        return _http_response(400, _bad_request("the body must be a JSON object"))
+    notes = body_obj.get("notes", "")
+    if not isinstance(notes, str):
+        return _http_response(400, _bad_request("'notes' must be a string"))
+    notes = notes.strip()
+    if "output_type" in body_obj:
+        sent = body_obj["output_type"]
+        if not isinstance(sent, str) or sent.strip() != OUTPUT_TYPE:
+            return _http_response(400, _bad_request("'output_type' is not a value this service accepts"))
+    output_type = OUTPUT_TYPE
 
     if not notes:
         return _http_response(400, _bad_request("'notes' is required and must be non-empty"))
@@ -235,12 +270,18 @@ def lambda_handler(event, context):
     if len(notes) > 50_000:
         return _http_response(413, {"ok": False, "error": "payload_too_large",
                                       "message": "'notes' exceeds 50000-char ceiling"})
+    if not _encodable(notes):
+        return _http_response(400, _bad_request("'notes' holds a character that cannot be encoded"))
 
     # Idempotency-Key is optional. If present it must be a UUID; if absent we
     # generate a per-request UUID purely to give the pending row a stable
     # client-visible key even though no idempotency check happens.
     headers = event.get("headers") or {}
-    raw_key = _get_header(headers, "idempotency-key").strip()
+    raw_key = _get_header(headers, "idempotency-key")
+    if not isinstance(raw_key, str):
+        return _http_response(400, _bad_request(
+            "Idempotency-Key must be a canonical UUID (8-4-4-4-12 hex)"))
+    raw_key = raw_key.strip()
     if raw_key:
         if not _is_valid_idempotency_key(raw_key):
             return _http_response(400, _bad_request(

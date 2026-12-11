@@ -476,7 +476,7 @@ def test_no_caller_string_is_stored_on_the_audit_rows(load_dispatcher, fake_ddb,
     resp = app.lambda_handler(_post(body={"notes": CLINICAL_LOOKING, "output_type": OUTPUT_TYPE, "other": CLINICAL_LOOKING},
                                     headers={"idempotency-key": KEY}), None)
     assert resp["statusCode"] == 202
-    stored = json.dumps(copy.deepcopy(fake_ddb.items), default=str, sort_keys=True)
+    stored = repr(copy.deepcopy(fake_ddb.items))
     assert "Quvalim" not in stored and "zyxoprine" not in stored and KEY in stored
 
 

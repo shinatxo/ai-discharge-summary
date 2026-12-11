@@ -267,10 +267,8 @@ class FakeDynamoDB:
             used_values.add(placeholder)
             out[attr] = values[placeholder]
         cond = condition or ""
-        # ... in a condition too, whether or not its terms are checked strictly.
-        for bare in re.findall(r"(?<![#:\w])[A-Za-z_]\w*", cond):
-            if bare.lower() in self.RESERVED_WORDS:
-                raise AssertionError(f"FakeDynamoDB: reserved word {bare!r} needs an alias")
+        # A condition's names go through resolve() too, so a bare reserved word is refused
+        # there as well: both entry points validate with strict_condition=True.
         if strict_condition and cond:
             for term in (t.strip() for t in cond.split(" AND ")):
                 m = next((x for x in (re.fullmatch(p, term) for p in self._CONDITION_TERMS) if x), None)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import json
 import re
 
@@ -2034,6 +2035,47 @@ def test_a_reason_without_an_explicit_known_code_is_500_in_any_position_beside_a
         reasons[position] = UNRECOGNISED[name]
         refusal = app._cancelled(reasons, flipping=flipping)
         assert (refusal.status, refusal.code) == (500, "review_write_failed"), (reasons, flipping)
+
+
+WRONG_COUNTS = [(False, 0), (False, 1), (False, 3), (False, 4), (True, 0), (True, 1), (True, 2), (True, 4)]
+
+
+@pytest.mark.parametrize("flipping,count", WRONG_COUNTS)
+def test_the_wrong_number_of_reasons_is_500_whatever_the_reasons_say(load_review, flipping, count):
+    """CLASS: a list of reasons that is not one per operation (two, or three when the row is
+    being flipped). Members: every wrong count from none to one too many, with EVERY combination
+    of the four known codes, and with a reason whose code is missing or is not a string in each
+    position. Each is 500 review_write_failed.
+
+    Why every combination: the answer is read from a table by the codes that are there. A short
+    list compares only its own codes and a long one only its first three, so without the count
+    check many of these would be given the answer of a well-formed list (`[CCF, None, None]`
+    when not flipping would be review_record_exists). A handful of rows can all be 500 by
+    accident; that is how the mutation "the number of reasons is not checked" (PR #21's N33)
+    survived until this test."""
+    app = load_review()
+    assert count != (3 if flipping else 2)
+    combinations = list(itertools.product(ORDER4, repeat=count))
+    assert len(combinations) == 4 ** count
+    for codes in combinations:
+        refusal = app._cancelled(_reasons(*codes), flipping=flipping)
+        assert (refusal.status, refusal.code) == (500, "review_write_failed"), (codes, flipping)
+    for position in range(count):                       # no reason to carry one when there are none
+        for others in ORDER4:
+            for name in ("missing", "number", "null"):
+                reasons = _reasons(*([others] * count))
+                reasons[position] = UNRECOGNISED[name]
+                refusal = app._cancelled(reasons, flipping=flipping)
+                assert (refusal.status, refusal.code) == (500, "review_write_failed"), (reasons, flipping)
+
+
+def test_the_wrong_count_table_holds_lists_a_well_formed_reading_would_answer_otherwise():
+    """The control for the table above: it is not 500 already. Read as a well-formed list (its
+    first two or three codes), a third or more of the over-long lists have another answer."""
+    for flipping, count in ((False, 3), (False, 4), (True, 4)):
+        read_as = [_cell(c[0], c[1], c[2] if flipping else "None") for c in itertools.product(ORDER4, repeat=count)]
+        assert sum(1 for a in read_as if a != ANSWER["E"]) * 3 >= len(read_as)
+    assert _cell(CCF, "None", "None") == ANSWER["R"] and _cell("None", CCF, "None") == ANSWER["S"]
 
 
 def test_a_rev_collision_beside_a_refused_flip_is_a_fixed_500_and_writes_nothing(gate, fake_ddb, monkeypatch):

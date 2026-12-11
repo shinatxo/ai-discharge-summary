@@ -400,13 +400,20 @@ def test_the_documents_show_the_advice_the_view_records_or_they_do_not(name):
 
 
 @pytest.mark.parametrize("name", ["draft_one_quote", "edited_one_line"])
-def test_part_b_is_checked_too_though_it_is_located_from_part_as_lines(name):
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_each_document_is_checked_by_itself_part_b_too_though_its_block_is_part_as_lines(name, doc):
+    """One document alone shows something else, or has no block to read: not shown. In a
+    real render PART B's block is located from PART A's lines; it is held to the rule anyway."""
     ab, c, advice_text, edited, _ = SHOWN[name]
+    assert RR.advice_shown(_rendered(ab, c), PIN, advice_text, edited=edited) is True
     rendered = _rendered(ab, c)
-    rendered["required"]["part_b"][0]["lines"] = ["SAFETY NET:", PIN]
+    rendered["required"][doc][0]["lines"] = [rendered["required"][doc][0]["lines"][0], PIN]
     assert RR.advice_shown(rendered, PIN, advice_text, edited=edited) is False
     rendered = _rendered(ab, c)
-    rendered["required"]["part_b"] = []                         # no block to read is not "shown"
+    rendered["required"][doc] = []                              # no block to read is not "shown"
+    assert RR.advice_shown(rendered, PIN, advice_text, edited=edited) is False
+    rendered = _rendered(ab, c)
+    rendered["required"][doc].append(dict(rendered["required"][doc][0]))      # nor are two
     assert RR.advice_shown(rendered, PIN, advice_text, edited=edited) is False
 
 

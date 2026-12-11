@@ -19,6 +19,12 @@ What does NOT run on an edited unit: the notes-anchored safety-net gate
 responsible clinician decides what advice a patient is given). The structural half still
 runs: PART A's advice field must be readable, and PART C must carry the pinned line.
 
+W10 follow-ups (ADR-013, "The review follow-ups, PR A"): every required block is located
+from the decision that made it, the "Held back" pointer included (`held_pointers`); a block
+a review can change must end where the rendered one ends (`ENDING_BLOCKS`, `has_block`);
+the documents must show the advice the view records (`advice_shown`); and no string a
+caller typed is hashed before it is known to be encodable (`encodable`).
+
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
 marks_unresolved, status_contradicts_entries, clinician_note_in_part_c,
@@ -334,6 +340,50 @@ def safety_net_for_render(stored: dict, advice: str | None) -> dict:
         return dict(stored, part_ab=pinned, part_c=pinned)
     return dict(stored, part_ab=advice + "\n\n" + SN.AB_PINNED_LABEL + "\n" + pinned,
                 part_c=advice + "\n\n" + pinned)
+
+
+# How 5b prints a documented quote in PART A and PART B: `- "<quote>" [<line ids>]`
+# (safety_net.select_safety_net). PART C prints the quote bare.
+_CITED = re.compile(r'- "(.*)" \[[^\[\]]*\]')
+
+
+def advice_shown(rendered: dict, pinned: str, advice_text: str, *, edited: bool) -> bool:
+    """True when every document SHOWS the advice the view records as `advice_text` (Codex
+    re-check 3 on PR #22, finding 1; the author's rulings of 6 and 11 Dec 2026). The view
+    says what the advice is in one field and prints it in three documents; a clinician who
+    confirms 5b is shown the documents. They must be the same advice:
+
+      PART A and PART B   the safety-net block is its heading and then: the pinned line
+                          alone, exactly when there is no advice; otherwise the advice
+                          lines, a blank line, the label line and the pinned line. A line of
+                          the draft's own advice is `- "<quote>" [<line ids>]` and the quote
+                          is the advice line; a line the clinician typed is printed as typed.
+      PART C              the advice section is its heading and then: the pinned line alone,
+                          exactly when there is no advice; otherwise the advice lines, a
+                          blank line and the pinned line.
+
+    The blocks are read where `render` located them. Matching ignores space at the ends of
+    a line, as `locate` does. Citations are not compared: the view does not carry them."""
+    want = [line.strip() for line in advice_text.split("\n")] if advice_text else []
+    for doc in DOCS:
+        found = [b["lines"] for b in rendered["required"][doc] if b["block"] == BLOCK_SAFETY_NET]
+        if len(found) != 1:
+            return False
+        body = [line.strip() for line in found[0][1:]]
+        tail = ["", pinned] if doc == "part_c" else ["", SN.AB_PINNED_LABEL, pinned]
+        if not want:
+            if body != [pinned]:
+                return False
+            continue
+        if len(body) != len(want) + len(tail) or body[len(want):] != tail:
+            return False
+        shown = body[:len(want)]
+        if doc != "part_c" and not edited:
+            cited = [_CITED.fullmatch(line) for line in shown]
+            shown = [m.group(1) if m else None for m in cited]
+        if shown != want:
+            return False
+    return True
 
 
 def content_5b(sn: dict) -> dict:

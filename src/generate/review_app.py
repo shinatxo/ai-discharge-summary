@@ -67,6 +67,13 @@ later read and is deleted by DynamoDB TTL.
 
 Logs carry ids, fixed codes and counts only: never text, never the reviewer's sub.
 
+ADVICE SHOWN. The view records the advice in one field (`advice_text`) and prints it in
+PART A, B and C. Every view must show, in each document, exactly the advice it records
+(review_render.advice_shown): the draft's quotes or the clinician's lines, and the pinned
+line alone exactly when there is no advice. Otherwise the view is refused: the draft's own
+5b -> 409 `advice_not_readable`; a stored 5b edit, on load -> 409 `not_reviewable`; at an
+edit -> 422 `render_failed`.
+
 CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. One that
 UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
 field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the body itself.
@@ -220,6 +227,11 @@ class State:
         try:
             self.gen_render = RR.generated(docs, item_hashes, self.units, templates, self.generated_on)
             self.inputs, self.step7 = RR.inputs_from(self.units, templates, self.generated_on)
+            # The draft's documents must show the advice the view records for it (ADVICE
+            # SHOWN, in the module docstring): else nobody can attest what they were shown.
+            if not RR.advice_shown(self.gen_render, self.units["safety_net"]["pinned_line"],
+                                   self.gen_advice, edited=False):
+                raise RR.ReviewError("advice_not_readable")
         except RR.ReviewError as exc:
             raise Refuse(409, exc.code) from None
         self.gen_hash = {RR.UNIT_5A: RR.sha256_json(self.gen_5a),
@@ -265,6 +277,12 @@ class State:
             inputs = dict(self.inputs, safety_net=sn,
                           reconciliation=RR.recon_for_render(self.units["reconciliation"], self.cur_5a))
             self.render = RR.render(inputs, self.step7)
+            # The same rule for a render made from an edit. It holds by construction (the
+            # block is built from the typed advice); if it ever did not, the change could not
+            # be built into the documents, which is what `render_failed` says. Not
+            # `advice_not_readable`: at an edit that code's sentence is about a heading line.
+            if not RR.advice_shown(self.render, sn["pinned_line"], self.cur_advice, edited=advice is not None):
+                raise RR.ReviewError("render_failed")
         self.hash = {RR.UNIT_5A: RR.sha256_json(self.cur_5a), RR.UNIT_5B: RR.sha256_json(RR.content_5b(sn))}
         self.hash.update({d: RR.sha256_text(self.render[d]) for d in RR.DOCS})
 

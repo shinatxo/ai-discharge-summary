@@ -588,6 +588,23 @@ def test_locate_chooses_the_first_candidate_that_qualifies_and_keeps_its_own_lin
         assert found == doc[start:start + len(block)] and found.start == start
 
 
+def test_the_pointer_pair_is_matched_to_the_letter_as_8a_prints_it(monkeypatch):
+    """An indented pair that stands OUTSIDE every block, before the real one (simulated: 8a
+    does not print one). The other blocks are located ignoring space at the line ends; the pair
+    is not, as the base scanned for the line itself. The real pair is the block."""
+    i, step7, _ = inputs(held=True)
+    real = AS._render_sections
+
+    def with_an_indented_pair(p, headings, comp, held_headings, fill):
+        out = real(p, headings, comp, held_headings, fill)
+        if p == "part_a" and "presenting_complaint" in headings:
+            return ["  TREATMENT:", "  " + AS.HELD_BACK_LINE, ""] + out
+        return out
+    monkeypatch.setattr(AS, "_render_sections", with_an_indented_pair)
+    out = RR.render(i, step7)
+    assert _held(out["required"]["part_a"]) == [["TREATMENT:", AS.HELD_BACK_LINE]]
+
+
 def _blocks(*named):
     return [{"block": n, "lines": lines, "ends": n in RR.ENDING_BLOCKS} for n, lines in named]
 

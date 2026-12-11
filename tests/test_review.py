@@ -2627,6 +2627,9 @@ STORED_AND_REFUSED = {       # name: a change to the honest stored review (r) th
     "advice_utf_8_cannot_encode": lambda r, v: r.update(advice="Rest \ud800"),
     "advice_not_as_the_function_stores_it": lambda r, v: r.update(advice="Rest at home.  \n"),
     "advice_with_a_heading_line": lambda r, v: r.update(advice="Rest.\nFOLLOW UP:\nCall the ward."),
+    # a retained step decision: its recorded action is the one its content would be given now
+    "5b_recorded_unchanged_but_the_advice_is_edited": lambda r, v: r["units"][U5B].update(action="accepted_unchanged"),
+    "5a_recorded_unchanged_but_the_list_is_edited": lambda r, v: r["units"][U5A].update(action="accepted_unchanged"),
     # a retained final text, and the decision it belongs to
     "final_not_a_string": _set_final("part_a", lambda t: 5),
     "final_null": _set_final("part_a", lambda t: None),
@@ -2789,6 +2792,38 @@ def test_codex_a_copy_of_the_advice_section_inside_a_medicine_does_not_close_the
         status, v = post(app, v, doc, "accept")
         assert status == 201
     assert v["finalised"] is True
+
+
+def test_a_copy_of_the_advice_section_that_ends_inside_a_medicine_is_still_the_boxs_text(gate, fake_ddb):
+    """Why the medicines box is located BEFORE the safety-net block: the copy inside the box is
+    followed by a spaces-only line, so it ends, and it comes first. Only the box being located
+    first, whole, keeps the copy from being taken for the section."""
+    app, outcome = gate(recon=_with_lines_inside("Advice and getting help", SN.ADULT_LINE, ""))
+    c = outcome.bundle["part_c"]
+    assert "\n  Advice and getting help\n  " + SN.ADULT_LINE + "\n  \n" in c
+    v = _steps_accepted(app)
+    assert _block_lines(app, "part_c", "safety_net") == ["Advice and getting help", SN.ADULT_LINE]
+    body = _body_of(v, "part_c")
+    without_the_real_one = body[:body.rindex("Advice and getting help\n")] + "Ask the ward.\n"
+    status, refused = post(app, v, "part_c", "edit", {"text": without_the_real_one})
+    assert (status, refused["error"]) == (422, "required_block_missing")
+    status, v = post(app, v, "part_c", "accept")
+    assert status == 201
+
+
+@pytest.mark.parametrize("doc,block", REQUIRED)
+def test_a_required_block_whose_lines_are_indented_is_not_the_block(gate, fake_ddb, doc, block):
+    """To the letter: in a final text a block's lines with space added at their ends are not
+    the block, although that is how a block is first located in a render."""
+    app, v = _all_blocks(gate)
+    text, lines = v["units"][doc]["text"], _block_lines(app, doc, block)
+    if (doc, block) == ("part_c", "safety_net"):
+        lines = lines[:2]
+    fixed = "\n".join(lines)
+    assert text.count(fixed) == 1
+    indented = text.replace(fixed, "\n".join("  " + line if line else line for line in lines))
+    status, body = post(app, v, doc, "edit", {"text": indented})
+    assert (status, body) == (422, {"ok": False, "error": "required_block_missing", "detail": {"block": block}})
 
 
 def test_typed_advice_that_copies_part_cs_medicines_box_does_not_stand_in_for_the_box(gate, fake_ddb):

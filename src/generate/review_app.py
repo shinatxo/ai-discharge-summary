@@ -74,6 +74,17 @@ line alone exactly when there is no advice. Otherwise the view is refused: the d
 5b -> 409 `advice_not_readable`; a stored 5b edit, on load -> 409 `not_reviewable`; at an
 edit -> 422 `render_failed`.
 
+STORED DECISIONS. A decision is stored with the hashes of what it was made on. Those bind
+it to the content; they do not show that the rules in force still allow it. So on every
+load, before anything stored is used, it is held to the rules exactly as a fresh request
+would be: the stored 5a edit (review_render.stored_5a), the stored advice (a string or
+null; stored_advice), and each decision that is still current — its recorded action, and
+for a document its final text against the current render (State.hold_retained). One that
+fails closes the review: 409 `not_reviewable`, on GET and POST alike, before and after the
+flip. A finalised review whose stored text fails is closed too: no view is served, so no
+final text and no `can_release` reach the SPA, and nothing can be copied or downloaded
+from it. The clinician starts a new generation.
+
 CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. One that
 UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
 field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the body itself.
@@ -236,13 +247,17 @@ class State:
             raise Refuse(409, exc.code) from None
         self.gen_hash = {RR.UNIT_5A: RR.sha256_json(self.gen_5a),
                          RR.UNIT_5B: RR.sha256_json(RR.content_5b(self.units["safety_net"]))}
+        # STORED DECISIONS (the module docstring): everything this function stored is held to
+        # the rules in force, as a fresh request would be, before any of it is used.
         try:
-            self.set_edits(self.review["recon"], self.review["advice"])
-        except (RR.ReviewError, KeyError, TypeError):
-            raise Refuse(409, "not_reviewable") from None
-        try:
+            recon, advice = self.review["recon"], self.review["advice"]
+            if recon is not None:
+                RR.stored_5a(self.gen_5a, recon)
+            RR.stored_advice(advice)
+            self.set_edits(recon, advice)
             self.drop_stale()
-        except (KeyError, TypeError, AttributeError):
+            self.hold_retained()
+        except (RR.ReviewError, KeyError, TypeError, AttributeError, ValueError):
             raise Refuse(409, "not_reviewable") from None
 
     def step_hashes(self) -> list[str]:
@@ -265,6 +280,45 @@ class State:
         self.review["units"] = {u: d for u, d in self.review["units"].items() if self.is_current(u, d)}
         self.review["finals"] = {d: t for d, t in self.review["finals"].items()
                                  if d in self.review["units"]}
+
+    def hold_retained(self) -> None:
+        """Hold every RETAINED decision to the rules in force (Codex round 1 on PR #24, P1 1).
+        A decision's hashes bind it to the content it was made on; they say nothing about
+        whether the rules still allow it. So, for each decision `drop_stale` kept:
+          a step decision that is not a rejection   its recorded action is the one this
+                                                    content would be given now, and 5a's
+                                                    content passes check_5a;
+          a document decision that is not one       it has a final text; `final_document`
+                                                    accepts that text against the current
+                                                    render (the required blocks, where they
+                                                    end, PART C's rules) and returns it
+                                                    unchanged; and its recorded action is the
+                                                    one that text would be given now;
+          a rejection                               it has no final text.
+        Raises ReviewError (or a KeyError / TypeError on a malformed state): the caller
+        closes the review."""
+        decisions, finals = self.review["units"], self.review["finals"]
+        for unit in RR.STEP_UNITS:
+            d = decisions.get(unit)
+            if d is None or d["action"] == REC.REJECTED:
+                continue
+            if d["action"] != (REC.ACCEPTED if self.hash[unit] == self.gen_hash[unit] else REC.EDITED):
+                raise RR.ReviewError("edit_invalid", {"field": "edit"})
+            if unit == RR.UNIT_5A:
+                RR.check_5a(self.cur_5a)
+        for doc in RR.DOCS:
+            d = decisions.get(doc)
+            if d is None:
+                continue
+            if d["action"] == REC.REJECTED:
+                if doc in finals:
+                    raise RR.ReviewError("edit_invalid", {"field": "text"})
+                continue
+            text = finals[doc]
+            if not isinstance(text, str) or RR.final_document(doc, self.render, text) != text:
+                raise RR.ReviewError("edit_invalid", {"field": "text"})
+            if d["action"] != (REC.ACCEPTED if text == RR.generated_body(doc, self.render) else REC.EDITED):
+                raise RR.ReviewError("edit_invalid", {"field": "text"})
 
     def set_edits(self, recon, advice) -> None:
         """Take a (possibly new) pair of step edits as current and re-render from them."""

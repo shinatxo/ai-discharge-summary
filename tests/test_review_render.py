@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
@@ -695,3 +696,48 @@ def test_the_citation_pattern_is_the_pipelines_line_id_and_what_5b_prints():
         sn = SN.select_safety_net({"facts": facts, "flags": []})
         printed = sn["part_ab"].split("\n")[0]
         assert RR._CITED.fullmatch(printed) and RR._CITED.fullmatch(printed).group(1) == sn["advice"][0]["quote"], printed
+
+
+# --- P1 1: what the function stores, it accepts back -----------------------------------------------
+# Holding a stored edit to the rules must never close an honest review: whatever apply_5a_edit and
+# clean_advice produce, stored_5a and stored_advice return unchanged, after the JSON round trip
+# the review state takes.
+
+def _edit_shapes(generated):
+    rows = [dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"], confirmed=True) for e in generated["entries"]]
+    added = {"entry_id": None, "drug": "zyxoprine", "tag": "new", "dose": "5mg", "route": None, "frequency": "OD",
+             "previous_dose": None, "previous_frequency": None}
+    return {
+        "every_mark_confirmed": {"discharge_status": "listed", "entries": rows},
+        "a_dose_changed": {"discharge_status": "listed", "entries": [dict(rows[0], dose="250mg")] + rows[1:]},
+        "a_marked_entry_changed_not_confirmed": {"discharge_status": "listed",
+                                                 "entries": [rows[0], dict(rows[1], dose="5mg", confirmed=False)] + rows[2:]},
+        "one_added": {"discharge_status": "listed", "entries": rows + [added]},
+        "all_but_one_removed": {"discharge_status": "listed", "entries": rows[:1]},
+        "reordered": {"discharge_status": "listed", "entries": rows[::-1]},
+        "none_and_none_required": {"discharge_status": "none_required", "entries": []},
+        "referred_to_a_separate_list": {"discharge_status": "referenced_not_listed", "entries": rows},
+        "only_added_entries": {"discharge_status": "listed", "entries": [added, dict(added, drug="quvalimab", tag="stopped")]},
+        "values_with_outer_space": {"discharge_status": "listed", "entries": [dict(rows[0], dose="  250mg  ")] + rows[1:]},
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_edit_shapes(RR.generated_5a(F.reconciliation()))))
+def test_every_5a_edit_the_function_stores_is_accepted_back_unchanged(name):
+    generated = RR.generated_5a(F.reconciliation())
+    content = RR.apply_5a_edit(generated, _edit_shapes(generated)[name])
+    stored = json.loads(json.dumps(content, ensure_ascii=False))
+    assert RR.stored_5a(generated, stored) == content == stored
+
+
+@pytest.mark.parametrize("typed", ["Rest at home.", "Rest.\n\nDrink fluids.  \n  Call the ward if worse.", "   ", "",
+                                   "Rest \U0001F600", "x" * RR.MAX_ADVICE_CHARS])
+def test_every_advice_the_function_stores_is_accepted_back_unchanged(typed):
+    stored = json.loads(json.dumps(RR.clean_advice(typed), ensure_ascii=False))
+    assert RR.stored_advice(stored) == stored
+    assert RR.stored_advice(None) is None
+
+
+@pytest.mark.parametrize("stored", [False, True, 0, 7, [], ["Rest."], {}, {"advice": "Rest."}])
+def test_stored_advice_that_is_not_a_string_or_null_is_refused(stored):
+    assert code(RR.stored_advice, stored) == "edit_invalid"

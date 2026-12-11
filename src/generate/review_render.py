@@ -280,6 +280,41 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     return content
 
 
+def stored_5a(generated: dict, stored) -> dict:
+    """A STORED 5a edit, held to the rules in force exactly as a fresh request would be
+    (Codex round 1 on PR #24, P1 1). The stored content is turned back into the edit a
+    clinician would send for it and put through `apply_5a_edit`: the types, each text field
+    (its length, its characters, that it can be encoded), the tags and the status, every
+    generated entry confirmed, changed or removed, and `check_5a`. What comes out must be the
+    stored content to the letter; anything else is not content this function would store."""
+    if not isinstance(stored, dict) or set(stored) != {"discharge_status", "entries"} \
+            or not isinstance(stored["entries"], list):
+        raise ReviewError("edit_invalid", {"field": "edit"})
+    rows = []
+    for i, e in enumerate(stored["entries"]):
+        if not isinstance(e, dict) or set(e) != set(VALUE_FIELDS) | {"entry_id", "marks", "clinician"}:
+            raise _field_error(i, "entry")
+        row = dict({f: e[f] for f in VALUE_FIELDS}, entry_id=e["entry_id"])
+        if e["clinician"] == "confirmed":
+            row["confirmed"] = True
+        rows.append(row)
+    content = apply_5a_edit(generated, {"discharge_status": stored["discharge_status"], "entries": rows})
+    if content != stored:
+        raise ReviewError("edit_invalid", {"field": "edit"})
+    return content
+
+
+def stored_advice(stored) -> str | None:
+    """STORED advice, held to the rules in force: null (the draft's own advice), or a string
+    that `clean_advice` accepts and returns unchanged. Anything else — false, a list, an
+    object, text this function would not store — is refused (Codex round 1, P1 1 and P2 5)."""
+    if stored is None:
+        return None
+    if not isinstance(stored, str) or clean_advice(stored) != stored:
+        raise ReviewError("edit_invalid", {"field": "advice"})
+    return stored
+
+
 def recon_for_render(stored: dict, content: dict) -> dict:
     """Review content -> the 5a shape 8a and the PART C box read. A generated entry the
     clinician did not touch is passed as stored. An entry the clinician confirmed, edited

@@ -64,6 +64,10 @@ later read and is deleted by DynamoDB TTL.
 
 Logs carry ids, fixed codes and counts only: never text, never the reviewer's sub.
 
+CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. One that
+UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
+field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the body itself.
+
 Fixed error codes: unauthenticated, method_not_allowed, not_found, not_complete,
 outputs_unavailable, not_reviewable, rerender_mismatch, bad_request, payload_too_large,
 stale, finalised, unit_order, review_limit, marks_unresolved, status_contradicts_entries,
@@ -344,6 +348,8 @@ def _load(sub: str, job_id: str, seen: dict) -> State:
 def _parse_body(event) -> dict:
     raw = event.get("body")
     if isinstance(raw, str):
+        if not RR.encodable(raw):        # the body string itself; a field's escape is the field's
+            raise Refuse(400, "bad_request")
         if len(raw.encode("utf-8")) > MAX_BODY_BYTES:
             raise Refuse(413, "payload_too_large")
         try:

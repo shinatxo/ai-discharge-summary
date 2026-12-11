@@ -110,6 +110,18 @@ def _has_control(text: str, allow_newline: bool) -> bool:
     return any((ord(c) < 32 and not (allow_newline and c == "\n")) or ord(c) == 127 for c in text)
 
 
+def encodable(text: str) -> bool:
+    """False for a string UTF-8 cannot encode: one that holds a lone surrogate. JSON carries
+    a surrogate as an escape and json.loads accepts it, so every string a caller typed is
+    held to this BEFORE it is hashed or stored: the refusal is the bad field's own
+    (edit_invalid), never an exception out of sha256_text (W10 follow-ups, follow-up 7)."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 # --- 5a: the reconciliation as review content ---------------------------------------------
 
 def entry_marks(e: dict) -> list[str]:
@@ -194,7 +206,7 @@ def _text_field(raw, index: int, field: str, required: bool):
             raise _field_error(index, field)
         return None
     if not isinstance(raw, str) or len(raw) > MAX_FIELD_CHARS or _has_control(raw, False) \
-            or _FORBIDDEN.search(raw):
+            or _FORBIDDEN.search(raw) or not encodable(raw):
         raise _field_error(index, field)
     value = _clean(raw)
     if required and value is None:
@@ -300,7 +312,7 @@ def generated_advice(sn: dict) -> str:
 
 def clean_advice(raw) -> str:
     if not isinstance(raw, str) or len(raw) > MAX_ADVICE_CHARS or _has_control(raw, True) \
-            or _FORBIDDEN.search(raw):
+            or _FORBIDDEN.search(raw) or not encodable(raw):
         raise ReviewError("edit_invalid", {"field": "advice"})
     return "\n".join(line.rstrip() for line in raw.strip().split("\n"))
 
@@ -485,7 +497,7 @@ def final_document(doc: str, rendered: dict, text) -> str:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
         if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS or _has_control(text, True) \
-                or _PLACEHOLDER.search(text):
+                or _PLACEHOLDER.search(text) or not encodable(text):
             raise ReviewError("edit_invalid", {"field": "text"})
         final = text
         if doc == "part_c" and final.startswith(rendered["banner"]):

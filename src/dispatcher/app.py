@@ -55,7 +55,10 @@ W10 follow-ups (ADR-013, "The review follow-ups, PR A"; feature branch only):
     A body that is not a JSON object, `notes` that are not a string or that UTF-8 cannot
     encode (a lone surrogate, which JSON carries as an escape), an `output_type` that is
     not the one value this service makes, and an Idempotency-Key that is not a string
-    are each 400 `bad_request`; nothing is written and nothing is started.
+    are each 400 `bad_request`; nothing is written and nothing is started. A header that is
+    present with a null value is not a string. A body json.loads cannot parse is 400 too,
+    whatever it raises. The checks on `notes` run in this order: a string, not empty after
+    the strip, encodable, then the length.
   - `output_type` is not caller text. It is absent, or exactly OUTPUT_TYPE; the GEN#
     row stores that constant. Before this the row stored whatever string was sent, at
     any length: a path for caller text into the hash-only audit table (ADR-002) and,
@@ -189,15 +192,21 @@ def _http_response(status: int, body: dict) -> dict:
     }
 
 
-def _get_header(headers: dict, name: str) -> str:
-    """HTTP API v2 lower-cases header keys, but be tolerant just in case."""
+_MISSING = object()
+
+
+def _get_header(headers: dict, name: str):
+    """The header's value AS SENT, or _MISSING when there is no such header. HTTP API v2
+    lower-cases header keys, but be tolerant just in case. A header that is present with a
+    value that reads as nothing (null, 0, an empty list) is NOT missing: the caller decides
+    what such a value is, by its type."""
     if not isinstance(headers, dict):
-        return ""
+        return _MISSING
     name_l = name.lower()
     for k, v in headers.items():
         if isinstance(k, str) and k.lower() == name_l:
-            return "" if v is None else v
-    return ""
+            return v
+    return _MISSING
 
 
 # -----------------------------------------------------------------------------
@@ -241,7 +250,10 @@ def lambda_handler(event, context):
     if isinstance(body_raw, str):
         try:
             body_obj = json.loads(body_raw) if body_raw else {}
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
+            # Everything json.loads raises on a str: JSONDecodeError (a ValueError), a plain
+            # ValueError for an integer over the interpreter's digit limit, and
+            # RecursionError for a body nested too deep.
             return _http_response(400, _bad_request("body was a string but not valid JSON"))
     elif isinstance(body_raw, dict):
         body_obj = body_raw
@@ -262,22 +274,27 @@ def lambda_handler(event, context):
             return _http_response(400, _bad_request("'output_type' is not a value this service accepts"))
     output_type = OUTPUT_TYPE
 
+    # The order of the checks on `notes`: a string (above); not empty after the strip;
+    # encodable; then the length. Notes that cannot be encoded are refused as that, whatever
+    # their length (Codex round 1 on PR #24, P3 8).
     if not notes:
         return _http_response(400, _bad_request("'notes' is required and must be non-empty"))
+    if not _encodable(notes):
+        return _http_response(400, _bad_request("'notes' holds a character that cannot be encoded"))
 
     # Defensive ceiling on the notes payload - keeps a typo'd 50MB paste from
     # turning into a runaway Bedrock bill. (Slice 4b: documented size limit.)
     if len(notes) > 50_000:
         return _http_response(413, {"ok": False, "error": "payload_too_large",
                                       "message": "'notes' exceeds 50000-char ceiling"})
-    if not _encodable(notes):
-        return _http_response(400, _bad_request("'notes' holds a character that cannot be encoded"))
 
     # Idempotency-Key is optional. If present it must be a UUID; if absent we
     # generate a per-request UUID purely to give the pending row a stable
     # client-visible key even though no idempotency check happens.
     headers = event.get("headers") or {}
     raw_key = _get_header(headers, "idempotency-key")
+    if raw_key is _MISSING:
+        raw_key = ""              # the absent-key default: only for a header that is not there
     if not isinstance(raw_key, str):
         return _http_response(400, _bad_request(
             "Idempotency-Key must be a canonical UUID (8-4-4-4-12 hex)"))

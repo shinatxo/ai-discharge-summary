@@ -226,6 +226,9 @@ class FakeDynamoDB:
         return True
 
     # --- helpers ------------------------------------------------------------
+    # DynamoDB's reserved words that this code base's items use as attribute names. NOT the
+    # full list (a follow-up): these two are the ones a test here could name bare by mistake.
+    RESERVED_WORDS = frozenset({"status", "ttl"})
     _CONDITION_TERMS = (r"attribute_(?:not_)?exists\(([#\w]+)\)", r"([#\w]+) = (:\w+)")
 
     def _assignments(self, expr, values, names, condition=None, *, strict_condition=False) -> dict:
@@ -246,6 +249,10 @@ class FakeDynamoDB:
                     raise AssertionError(f"FakeDynamoDB: unknown name alias {name!r}")
                 used_names.add(name)
                 return names[name]
+            # A reserved word needs an alias (#st): DynamoDB rejects it bare, in an update
+            # expression and in a condition (Codex round 1 on PR #24, P3 9).
+            if name.lower() in self.RESERVED_WORDS:
+                raise AssertionError(f"FakeDynamoDB: reserved word {name!r} needs an alias")
             return name
 
         for clause in body[4:].split(","):
@@ -260,6 +267,10 @@ class FakeDynamoDB:
             used_values.add(placeholder)
             out[attr] = values[placeholder]
         cond = condition or ""
+        # ... in a condition too, whether or not its terms are checked strictly.
+        for bare in re.findall(r"(?<![#:\w])[A-Za-z_]\w*", cond):
+            if bare.lower() in self.RESERVED_WORDS:
+                raise AssertionError(f"FakeDynamoDB: reserved word {bare!r} needs an alias")
         if strict_condition and cond:
             for term in (t.strip() for t in cond.split(" AND ")):
                 m = next((x for x in (re.fullmatch(p, term) for p in self._CONDITION_TERMS) if x), None)

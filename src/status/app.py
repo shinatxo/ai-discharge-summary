@@ -40,6 +40,8 @@ W10 follow-ups (ADR-013, "The review follow-ups, PR A"; feature branch only):
   - A LOG LINE NEVER CARRIES AN AWS ERROR'S TEXT. A failed read logs one line: the event,
     API Gateway's request id and the error's code. The error's `Message` is free text
     that AWS writes; nothing has shown it to be free of the caller's input.
+  - THE ID IN THE PATH IS CHECKED WITH `fullmatch`. `match` with a `$` passes a final
+    newline, and that id then reached DynamoDB before its 404.
 """
 
 import json
@@ -64,6 +66,7 @@ _ddb = boto3.client("dynamodb", region_name=REGION)
 # ULIDs are 26 chars of Crockford base32 (excludes I, L, O, U). A tight regex
 # saves us from passing arbitrary path values into a GetItem - defensive
 # (DynamoDB would reject them anyway, but failing fast is friendlier).
+# Used with fullmatch only: `$` alone also matches before a final newline.
 _ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 # API Gateway's own request id. Logged only in this shape; the same pattern as the
 # dispatcher's and the review function's (tests/test_handler_source.py holds the three).
@@ -138,7 +141,7 @@ def lambda_handler(event, context):
     job_id = path_params.get("id")
 
     # Defensive: reject anything that isn't a ULID before hitting DDB.
-    if not isinstance(job_id, str) or not _ULID_RE.match(job_id):
+    if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
         return _not_found_response()
 
     # --- 1) Read the GEN# row -------------------------------------------------

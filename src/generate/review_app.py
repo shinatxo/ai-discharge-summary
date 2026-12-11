@@ -43,6 +43,8 @@ CALLER INPUT IN A REFUSAL. Until a generation has been read under the caller's o
 the id in the path is just text the caller typed: it could be a name. So the 404 body is
 one fixed object that does not echo it, and a log line carries the API request id, never
 the path value. Only after the GEN# row is found does a log line name the job id.
+The id is checked with `fullmatch` (`match` with a `$` passes a final newline), so a
+malformed id takes that 404 before any read.
 
 PRECEDENCE. A request behind the stored revision is `stale` whatever else is true (an
 identical retry is behind it); then `finalised`; then a hash that is behind is `stale`.
@@ -561,7 +563,7 @@ def lambda_handler(event, context):
     method = http.get("method") if http.get("method") in ("GET", "POST") else "other"
     job_id = (event.get("pathParameters") or {}).get("id")
     try:
-        if not isinstance(job_id, str) or not _ULID_RE.match(job_id):
+        if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
             raise Refuse(404, "not_found")
         if method == "GET":
             response = _http(200, _load(sub, job_id, seen).view())

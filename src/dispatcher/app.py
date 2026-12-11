@@ -136,6 +136,7 @@ def _sha256(text: str) -> str:
 
 # UUIDs (any version) only - rejects anything funny in the Idempotency-Key.
 # We accept lowercase canonical with hyphens (Amplify/Stripe/etc. default).
+# Used with fullmatch only: `$` alone also matches before a final newline.
 _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 )
@@ -144,7 +145,7 @@ _UUID_RE = re.compile(
 def _is_valid_idempotency_key(key: str) -> bool:
     if not isinstance(key, str):
         return False
-    return bool(_UUID_RE.match(key.strip().lower()))
+    return bool(_UUID_RE.fullmatch(key.strip().lower()))
 
 
 def _bad_request(message: str):

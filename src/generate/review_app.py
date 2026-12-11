@@ -145,12 +145,29 @@ def _aws_code(exc) -> str:
     return type(exc).__name__
 
 
+class _LookupFailed(Exception):
+    """A read failed. `aws_code` is the service's code or the exception's type name."""
+
+    def __init__(self, aws_code: str):
+        super().__init__(aws_code)
+        self.aws_code = aws_code
+
+
 def _get_item(table: str, sub: str, sk: str):
     try:
         return _ddb.get_item(TableName=table, Key={"PK": {"S": f"USER#{sub}"}, "SK": {"S": sk}},
                              ConsistentRead=True).get("Item")
     except (ClientError, BotoCoreError) as exc:
-        logger.error(json.dumps({"event": "review_lookup_failed", "aws_code": _aws_code(exc)}))
+        raise _LookupFailed(_aws_code(exc)) from None
+
+
+def _lookup(table: str, sub: str, sk: str, seen: dict):
+    """_get_item, with a failure logged as the other two handlers log theirs: the event,
+    API Gateway's request id, the error's code — and the job id only once `seen` has it."""
+    try:
+        return _get_item(table, sub, sk)
+    except _LookupFailed as failed:
+        logger.error(json.dumps({"event": "review_lookup_failed", **seen, "aws_code": failed.aws_code}))
         raise Refuse(500, "lookup_failed") from None
 
 
@@ -308,13 +325,13 @@ class State:
 
 
 def _load(sub: str, job_id: str, seen: dict) -> State:
-    gen = _get_item(AUDIT_TABLE_NAME, sub, f"GEN#{job_id}")
+    gen = _lookup(AUDIT_TABLE_NAME, sub, f"GEN#{job_id}", seen)
     if not gen:
         raise Refuse(404, "not_found")
     seen["job_id"] = job_id          # the caller's own generation: from here a log may name it
     if (gen.get("status") or {}).get("S") != "complete":
         raise Refuse(409, "not_complete")
-    res = _get_item(RESULTS_TABLE_NAME, sub, f"RES#{job_id}")
+    res = _lookup(RESULTS_TABLE_NAME, sub, f"RES#{job_id}", seen)
     if not res:
         raise Refuse(410, "outputs_unavailable")
     return State(job_id, res, gen, int(time.time()))

@@ -374,6 +374,22 @@ def has_lines(doc_lines: list[str], block_lines: list[str]) -> bool:
     return any(doc_lines[i:i + n] == block_lines for i in range(len(doc_lines) - n + 1))
 
 
+def held_pointers(comp: dict) -> dict[str, list[str]]:
+    """The headings under which 8a prints the "Held back" pointer, per document, in the
+    order it prints them. DERIVED from step 6's decision, never found by reading what 8a
+    printed (W10 follow-ups, follow-up 2): a heading that step 6 says was held back
+    (a `section_held_back` check) and that has no section.
+
+    This REPEATS 8a's condition (`assemble.build_clinical` computes `held_heads` inline
+    and `_render_sections` applies `not secs and h in held_headings`), because neither can
+    be called for this alone. tests/test_review_render.py runs the real 8a over every shape
+    of composition and fails when the two part."""
+    held = {(c["part"], c["heading"]) for c in comp["checks"] if c.get("check") == "section_held_back"}
+    have = {(s["part"], s["heading"]) for s in comp["sections"]}
+    return {part: [h for h in headings if (part, h) in held and (part, h) not in have]
+            for part, headings in (("part_a", A_HEADINGS), ("part_b", B_HEADINGS))}
+
+
 def _block(doc_lines: list[str], block_lines: list[str]) -> dict:
     n = len(block_lines)
     hits = [i for i in range(len(doc_lines) - n + 1) if doc_lines[i:i + n] == block_lines]
@@ -414,6 +430,7 @@ def render(inputs: dict, step7: dict) -> dict:
         meds_b = AS.label("medications") + "\n" + AS.meds_box_b(recon)
         meds_c = RN.HEADINGS[audience]["medicines"] + "\n" + RN.medicines_box(recon)
         advice_c = RN.HEADINGS[audience]["safety_net"] + "\n" + sn["part_c"]
+        pointers = held_pointers(comp)
     except StepError as exc:
         raise ReviewError("render_failed", {"step_code": exc.code}) from None
     except (KeyError, TypeError, AttributeError, ValueError):
@@ -452,10 +469,17 @@ def render(inputs: dict, step7: dict) -> dict:
             if lines is None:          # code should have rendered it: fail closed, never unprotected
                 raise ReviewError("block_not_found")
             required[doc].append({"block": name, "lines": lines})
-        # The pointer to the resuscitation box, wherever 8a printed it, with its heading.
-        for i, line in enumerate(doc_lines[doc]):
-            if line == AS.HELD_BACK_LINE and doc != "part_c":
-                required[doc].append({"block": BLOCK_HELD, "lines": doc_lines[doc][max(i - 1, 0):i + 1]})
+        # The pointer to the resuscitation box, with its heading: derived from step 6's
+        # decision like every block above, and located TOGETHER with its heading. A pointer
+        # that should be there and is not closes the render; so does one that is there and
+        # was not derived — it is never left unprotected.
+        for heading in pointers.get(doc, []):
+            lines = locate(doc_lines[doc], [AS.label(heading), AS.HELD_BACK_LINE])
+            if lines is None:
+                raise ReviewError("block_not_found")
+            required[doc].append({"block": BLOCK_HELD, "lines": lines})
+        if doc in pointers and doc_lines[doc].count(AS.HELD_BACK_LINE) != len(pointers[doc]):
+            raise ReviewError("block_not_found")
     return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
             "warnings": warnings, "required": required,
             "blocks": {UNIT_5A: _block(a_lines, meds_block), UNIT_5B: _block(a_lines, advice_lines)}}

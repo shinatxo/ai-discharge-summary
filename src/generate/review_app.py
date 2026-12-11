@@ -375,7 +375,7 @@ def _parse_body(event) -> dict:
             raise Refuse(413, "payload_too_large")
         try:
             raw = json.loads(raw) if raw else {}
-        except ValueError:
+        except (ValueError, RecursionError):     # all json.loads raises on a str (a deep body too)
             raise Refuse(400, "bad_request") from None
     if not isinstance(raw, dict) or not set(raw) <= {"unit", "action", "review_rev", "base_sha256", "edit"}:
         raise Refuse(400, "bad_request")
@@ -487,7 +487,7 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
     if len(state_json.encode("utf-8")) > MAX_STATE_BYTES or st.base_bytes + grown > RESULTS_ITEM_MAX_BYTES:
         raise Refuse(413, "review_state_too_large")
 
-    _write(sub, job_id, sk, attrs, state_json, st.review_rev, now_iso if flip else None)
+    _write(sub, job_id, sk, attrs, state_json, st.review_rev, now_iso if flip else None, seen)
     st.review_rev += 1
     if flip:
         st.draft = False
@@ -497,11 +497,11 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
 
 
 def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_rev: int,
-           flip_at: str | None) -> None:
+           flip_at: str | None, seen: dict) -> None:
     """One transaction: the REV# item (created, never changed), the review state on RES#
     (only on an existing item at the revision that was read; `ttl` was checked when the
     row was read and is never named here), and — for the last document decision — the
-    draft -> reviewed flip on GEN#."""
+    draft -> reviewed flip on GEN#. `seen` is what a log line may say about the request."""
     pk = {"S": f"USER#{sub}"}
     names = sorted(attrs)
     rev_lock = "attribute_not_exists(review_rev)" if review_rev == 0 else "review_rev = :expected"
@@ -534,15 +534,19 @@ def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_
         if code == "TransactionCanceledException":
             refusal = _cancelled(exc.response.get("CancellationReasons"), flipping=bool(flip_at))
             if refusal.status >= 500:
-                logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id,
-                                         "aws_code": code}))
+                _log_write_failed(seen, code)
             raise refusal from None
-        logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id, "aws_code": code}))
+        _log_write_failed(seen, code)
         raise Refuse(500, "review_write_failed") from None
     except BotoCoreError as exc:
-        logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id,
-                                 "aws_code": _aws_code(exc)}))
+        _log_write_failed(seen, _aws_code(exc))
         raise Refuse(500, "review_write_failed") from None
+
+
+def _log_write_failed(seen: dict, aws_code: str) -> None:
+    """The lookup line's shape: the event, API Gateway's request id, the job id (`seen` has it:
+    the generation is the caller's by the time anything is written) and the error's code."""
+    logger.error(json.dumps({"event": "review_write_failed", **seen, "aws_code": aws_code}))
 
 
 # The answer to a cancelled transaction, by the reason DynamoDB gives for each operation:

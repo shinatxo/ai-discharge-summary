@@ -48,10 +48,13 @@ malformed id takes that 404 before any read.
 
 PRECEDENCE. A request behind the stored revision is `stale` whatever else is true (an
 identical retry is behind it); then `finalised`; then a hash that is behind is `stale`.
-A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#): the
-RES# item too large -> 413; the RES# condition or a conflict -> stale; only the REV#
-item existing -> review_record_exists; only the flip refused -> finalised. Anything
-this code does not recognise is review_write_failed, never `stale`.
+A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#), from
+ONE table (_CANCELLED): every combination of reasons has exactly one answer. A validation
+error on REV# or GEN# -> review_write_failed; on RES# alone, the item is too large -> 413;
+the RES# condition or a conflict -> stale; the REV# item existing and NOTHING else ->
+review_record_exists; the flip refused and nothing else -> finalised. A reason without an
+explicit known code, the wrong number of reasons and every other combination is
+review_write_failed, never `stale`.
 
 EXPIRY. The RES# item is read with its `ttl`: missing, not an integer or past -> 410, on
 GET and POST alike (unlike the status endpoint, a row with no ttl is refused). The RES#
@@ -524,29 +527,52 @@ def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_
         raise Refuse(500, "review_write_failed") from None
 
 
+# The answer to a cancelled transaction, by the reason DynamoDB gives for each operation:
+# (REV#, RES#, GEN#) -> the refusal. The FIRST row that matches is the answer; `_ANY` is any
+# of the four known codes; anything no row matches is 500 review_write_failed. GEN# reads
+# "None" when the transaction was not flipping the row. The author's table of 11 Dec 2026
+# (ADR-013, "The review follow-ups, PR A"); tests/test_review.py holds every cell of it.
+# Each answer is a Refuse written out with its two literals, so that the test which reads
+# every (status, code) this file can send (tests/test_review_messages.py) reads these too.
+_NONE, _FAILED, _VALIDATION, _CONFLICT = "None", "ConditionalCheckFailed", "ValidationError", "TransactionConflict"
+_REASON_CODES = (_NONE, _FAILED, _VALIDATION, _CONFLICT)
+_ANY = "*"
+_CANCELLED = (
+    # A REV# or GEN# update is fixed names and small typed values: a validation error there
+    # is a fault, whatever RES# says.
+    ((_VALIDATION, _ANY, _ANY), lambda: Refuse(500, "review_write_failed")),
+    ((_ANY, _ANY, _VALIDATION), lambda: Refuse(500, "review_write_failed")),
+    # The RES# update is `SET review_json = <S>, review_rev = <N>`: the one validation error
+    # it can meet is the item passing 400 KB. A shorter edit is the way through.
+    ((_ANY, _VALIDATION, _ANY), lambda: Refuse(413, "review_state_too_large")),
+    # The revision moved or the row is gone, or another transaction held an item: a refresh
+    # shows what is recorded.
+    ((_ANY, _FAILED, _ANY), lambda: Refuse(409, "stale")),
+    ((_CONFLICT, _ANY, _ANY), lambda: Refuse(409, "stale")),
+    ((_ANY, _CONFLICT, _ANY), lambda: Refuse(409, "stale")),
+    ((_ANY, _ANY, _CONFLICT), lambda: Refuse(409, "stale")),
+    # Each of these only when it is the ONE operation that failed.
+    ((_FAILED, _NONE, _NONE), lambda: Refuse(409, "review_record_exists")),   # write-once, and only that
+    ((_NONE, _NONE, _FAILED), lambda: Refuse(409, "finalised")),              # already marked reviewed
+)
+
+
 def _cancelled(reasons, *, flipping: bool) -> Refuse:
     """A cancelled transaction wrote NOTHING. Which refusal it is depends on which
     operation failed and why — one reason per operation, in order: REV#, RES#, GEN#.
+    Every operation must carry an explicit code this function knows: a reason with no
+    `Code`, or one that is not a string, is NOT read as "this operation did not fail".
     `stale` is only ever the answer when a refresh would help."""
-    failed, validation, conflict = "ConditionalCheckFailed", "ValidationError", "TransactionConflict"
-    expected = 3 if flipping else 2
-    codes = [(r.get("Code") if isinstance(r, dict) else None) or "None" for r in reasons or []]
-    if len(codes) != expected or any(c not in ("None", failed, validation, conflict) for c in codes):
+    if not isinstance(reasons, list) or len(reasons) != (3 if flipping else 2):
         return Refuse(500, "review_write_failed")
-    rev, res = codes[0], codes[1]
-    gen = codes[2] if flipping else "None"
-    if res == validation:
-        # The RES# update is `SET review_json = <S>, review_rev = <N>` with fixed names and
-        # typed values: the one validation error it can meet is the item passing 400 KB.
-        return Refuse(413, "review_state_too_large")
-    if validation in codes:
+    codes = [r.get("Code") if isinstance(r, dict) else None for r in reasons]
+    if any(not isinstance(c, str) or c not in _REASON_CODES for c in codes):
         return Refuse(500, "review_write_failed")
-    if res == failed or conflict in codes:
-        return Refuse(409, "stale")                   # the revision moved, or the row is gone
-    if rev == failed:
-        return Refuse(409, "review_record_exists")    # write-once, and only that
-    if gen == failed:
-        return Refuse(409, "finalised")               # the row is already marked reviewed
+    if not flipping:
+        codes.append(_NONE)
+    for pattern, refusal in _CANCELLED:
+        if all(want in (_ANY, have) for want, have in zip(pattern, codes)):
+            return refusal()
     return Refuse(500, "review_write_failed")
 
 

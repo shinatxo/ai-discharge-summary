@@ -19,6 +19,9 @@ Built in three pull requests into `feat/agentic-pipeline`:
    decision was made here and the code is described in "The SPA, as built".
 3. `task/w10-meds-wording` — two wording changes in the pipeline. **Built** (10 Dec 2026): see
    "PR 3: the medicines wording".
+4. `task/w10-review-followups` — the follow-ups the first three owed to the review function,
+   server side only. **Built** (11 Dec 2026): see "The review follow-ups, PR A". Two follow-ups
+   that change the view and the SPA go in the pull request after it.
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
 behaviour (CLAUDE.md (h2)): it needs a hazard-log re-assessment entry, and a safety case addendum
@@ -83,7 +86,9 @@ conflict is `stale`, even if the `REV#` item also exists; the `REV#` item existi
 else is `review_record_exists`; the flip refused and nothing else is `finalised`. A
 cancellation this code does not recognise is `review_write_failed`, never `stale`: `stale`
 tells the client that refreshing will help. An exception nothing foresaw is a fixed 500
-(`review_error`), and its message is never returned or logged.
+(`review_error`), and its message is never returned or logged. (Amended 11 Dec 2026: every
+combination of reasons now has one answer, from one table, and a reason with no explicit code is
+`review_write_failed`. The table is in "The review follow-ups, PR A".)
 
 The plan said an identical retry would answer 200. It does not: a retry is behind the revision
 and answers `stale`, and the refreshed view shows the decision that was recorded. One path is
@@ -389,6 +394,11 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
 - The same check runs on a document accepted as rendered, where it always passes. A PART C
   edit that is only the banner is refused as empty: every check is on the text that would be
   released.
+- **A block a review can change must end where the rendered one ends** (11 Dec 2026; "The
+  review follow-ups, PR A", follow-up 8). That is the medicines box and the safety-net block, in
+  A, B and C. In a final text the line after such a block is blank (empty, or spaces only), or
+  the text ends there. A line typed directly under one, or the blank line under it deleted, is
+  `required_block_missing`: the block's end is part of the block.
 - **A consequence for PART C.** For two discharge statuses the medicines box in PART C is a note
   to the clinician ("add them before this leaflet is given"): `not_documented` and
   `referenced_not_listed`. That note cannot be deleted from PART C (it is the medicines box)
@@ -453,6 +463,8 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   under `src/`): the line range of each required block in the view, so the SPA can show a
   protected block where it sits (today it can only name it); the dispatcher's failure on notes
   that hold a lone surrogate (`_sha256(notes)` raises; the SPA refuses to send such notes).
+  **The lone surrogate is closed** in "The review follow-ups, PR A" (11 Dec 2026). **The line
+  range is carried** to the pull request after it, which changes the view and the SPA.
 - **Not built:** a run-time check of a released text against the audit record. The view does
   not carry `rev_final_sha256`; a test pins the downloaded bytes to it through the fixtures.
 - **To check on a deployed stack at W11, added by PR 2:** a print preview of a released and of
@@ -767,7 +779,8 @@ one.
   PART A's safety-net block shows the advice it records (5b's advice quotes, or the pinned line
   alone exactly when there is no advice) and refuse the view otherwise. Until then a view whose
   block and `advice_text` disagree, on the draft's own advice, is read by the SPA: its check of
-  that route is the heading and the pinned ending, as at re-check 2.
+  that route is the heading and the pinned ending, as at re-check 2. **Built** (11 Dec 2026):
+  "The review follow-ups, PR A", follow-up 6. The SPA's check is unchanged.
 
 Two rules the SPA now keeps:
 
@@ -981,7 +994,8 @@ that PR 3 does not change, and both classes are older than PR 3.
   PR #21, and the class falls under the ruling of 4 Dec 2026 that free text next to a protected
   block is allowed. The follow-ups PR already owns the required blocks' line ranges. It checks
   where the medicines section ends against the current 5a, with Codex's regression test: the
-  earlier draft submitted after the last active medicine is removed.
+  earlier draft submitted after the last active medicine is removed. **Built** (11 Dec 2026):
+  "The review follow-ups, PR A", follow-up 8.
 - **Finding 2: the text of a pipeline note inside a model-written 5a value.** A value the
   model wrote (a frequency, say) can hold the text of one of the pipeline's fixed notes. The
   line then prints that text twice, and when the entry is confirmed as written the copy inside
@@ -992,7 +1006,8 @@ that PR 3 does not change, and both classes are older than PR 3.
   (i) an entry whose model-written value holds any of the pipeline's fixed note strings cannot
   be confirmed as written, only changed or removed; (ii) a clinician-typed value may not hold
   one; (iii) PART C's final text holds none of them, the parenthesised PART A and B marks
-  included. One screen sentence is worded by the CSO then.
+  included. One screen sentence is worded by the CSO then. **Not built in PR A** (it needs that
+  wording): carried to the pull request after it.
 
 **The version boundary (finding 3).** The review function re-renders the stored units with
 the code it is deployed with, and requires the released documents back byte for byte
@@ -1013,6 +1028,145 @@ longer holds the full-C FK values or requires the new one to be higher: a report
 could otherwise fail CI while every decided result was the same. The test keeps prose FK equal
 across the two wordings, and every decided verdict. The full-C figures above are a record of
 one measurement on three invented fixtures.
+
+## The review follow-ups, PR A (11 Dec 2026)
+
+`task/w10-review-followups`. Eight follow-ups that PR #21, PR #22 and PR #23 owed to the review
+function, each fixed as its class, on the server side only. Shina (author/CSO) split the owed
+list into two pull requests on 11 Dec 2026, approved the plan for this one the same day, and
+ruled on six points of it, on one cell of a table, and on four additions. No file under
+`src/generate/pipeline/` or `ui-spa/` changes. The review view keeps its shape, and every refusal
+uses a code that already had a sentence.
+
+**Not in this pull request, carried to the next (it changes the view and the SPA and needs CSO
+wording):** the text of a pipeline note inside a model-written 5a value (PR #23 round 1,
+finding 2); the line range of each required block in the view (PR #22, ruling a2); and a clearer
+sentence for the blank line under a block (follow-up 8 below).
+
+### The eight
+
+1. **A log line never carries an AWS error's text** (Codex re-check 1 on PR #21). The status
+   handler's two reads and the dispatcher's four log calls logged the service's error whole,
+   with its free-form `Message` (and, for a cancelled transaction, each reason's). Each now logs
+   one line: the event, API Gateway's request id and the error's code. The request id is logged
+   only in its one shape, the same pattern in the three handlers, else `unavailable`. The review
+   function's lookup line already held only the code; it gains the request id.
+2. **The "Held back" pointer is located from the decision that made it** (Codex re-check 1). It
+   was found by scanning what 8a printed, so a pointer 8a failed to print was not required. It is
+   now derived from step 6's `section_held_back` checks, for a heading with no section, and
+   located together with its heading. A derived pointer that is not there closes the render
+   (`block_not_found`); so does a pointer the document shows that was not derived. The condition
+   repeats 8a's, because 8a's cannot be called for this alone; a test runs the real 8a over ten
+   shapes of composition and fails when the two part. The other ten blocks were already derived
+   from their decisions.
+3. **Every combination of cancellation reasons has one answer** (Codex re-check 1; the author's
+   table). Each operation must carry an explicit, known code: a reason with no code is no longer
+   read as "did not fail". The table is below.
+4. **The test fake's plain update validates and evaluates a condition as a transaction does**
+   (Codex re-check 1). It had passed conditions DynamoDB would reject or find false.
+5. **Every regular-expression check of a caller-supplied value is a `fullmatch`** (Codex
+   re-check 1). `match` with a `$` passed an id with a final newline, which then reached
+   DynamoDB before its 404. The patterns' text is unchanged.
+6. **The documents show the advice the view records** (Codex re-check 3 on PR #22, finding 1;
+   the author's rulings of 6 and 11 Dec 2026). The view states the advice in `advice_text` and
+   prints it in PART A, B and C. In each document the block must show exactly that advice: the
+   draft's quotes (each printed in A and B as a quoted line with its citation) or the clinician's
+   lines, and the pinned line alone exactly when there is no advice. Otherwise the view is
+   refused. PART C is held to it as well as PART A (the author's answer 2), and PART B, whose
+   block is PART A's lines.
+7. **No caller value reaches a string operation, an encode, a hash or a store unchecked** (the
+   author's ruling a8 of 5 Dec, and answer 5 and addition A of 11 Dec 2026). A string UTF-8
+   cannot encode (a lone surrogate, which JSON carries as an escape) is refused as the bad field
+   it is. In the dispatcher a body that is not a JSON object, `notes` or an `output_type` that
+   is not a string, and an Idempotency-Key that is not a string, are refused too.
+8. **A block a review can change must end where the rendered one ends** (Codex round 1 on
+   PR #23, finding 1; the author's rulings of 10 and 11 Dec 2026). See decision 15. The class is
+   the medicines box and the safety-net block, in A, B and C: typed advice can hold the label
+   line and the pinned line, so the safety-net block could be matched as the first lines of a
+   longer, earlier one just as the medicines box could.
+
+### The refusals
+
+Every code and every sentence existed before this pull request.
+
+| Case | Status and code | The screen says |
+|---|---|---|
+| The draft's documents do not show its advice (6) | 409 `advice_not_readable` | "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand." |
+| A stored advice edit that its render does not show, on load (6) | 409 `not_reviewable` | the same sentence |
+| An advice edit whose render would not show it (6). It holds by construction. | 422 `render_failed` | "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand." |
+| A pointer, or the end of a box, that the draft's render does not have (2, 8) | 409 `rerender_mismatch` | "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand." |
+| The same, in a render made from an edit (2, 8) | 422 `block_not_found` | "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand." |
+| A final text whose medicines box or safety-net block does not end (8) | 422 `required_block_missing`, block `medications` or `safety_net` | "The {block} is missing or changed. Put it back exactly as it was, or press "Start this edit again"." |
+| A cancelled write that no row of the table explains (3) | 500 `review_write_failed` | "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation." |
+| An id with a final newline (5) | 404 `not_found` | "This generation was not found." |
+| A 5a field, the advice or a document that UTF-8 cannot encode (7) | 422 `edit_invalid`, with the field | the field's own sentence: "... cannot be saved ..." |
+| A review request body that UTF-8 cannot encode (7) | 400 `bad_request` | "The app sent something the server did not accept. Nothing was saved. Reload the page." |
+| The dispatcher: a body, `notes`, `output_type` or key it cannot use (7, A) | 400 `bad_request` | "The app sent something the server did not accept. Nothing was generated. Reload the page." |
+| The status endpoint: a read that failed (B) | 500 `lookup_failed` | "The status could not be checked. Trying again." |
+
+The three `edit_invalid` sentences are true of an unencodable string and do not name that reason,
+as they do not name a control character. Deleting only the blank line under a medicines box or a
+safety-net block is refused with the `required_block_missing` sentence: it counts as true,
+because the block's end is part of the block (the author's answer 4). A sentence that names the
+blank line is carried to the next pull request's wording review.
+
+### The cancellation table (follow-up 3)
+
+One reason per operation, in the order `REV#`, `RES#`, `GEN#`; `GEN#` reads `None` when the
+transaction was not flipping the row. The codes are `None`, `ConditionalCheckFailed` (CCF),
+`ValidationError` (VAL) and `TransactionConflict` (TXC). The first rule that matches is the
+answer:
+
+1. The wrong number of reasons, or any reason without one of those four codes: 500
+   `review_write_failed`.
+2. VAL on `REV#` or on `GEN#`: 500 `review_write_failed`, whatever `RES#` says.
+3. VAL on `RES#` (so on `RES#` alone): 413 `review_state_too_large`.
+4. CCF on `RES#`, or TXC on any operation: 409 `stale`.
+5. CCF on `REV#` and nothing else: 409 `review_record_exists`.
+6. CCF on `GEN#` and nothing else: 409 `finalised`.
+7. Anything else: 500 `review_write_failed`. That includes no operation failing, and CCF on
+   `REV#` and on `GEN#` together (it answered `review_record_exists` until this change).
+
+### Two additions (the author, 11 Dec 2026)
+
+- **A. `output_type` is not caller text.** The dispatcher stored it on the `GEN#` row as sent,
+  at any length. That was a path for caller text into the hash-only audit table (ADR-002) and,
+  through its stream, into the WORM ledger. It is now absent, or exactly
+  `summary,gp_letter,patient` after the strip; anything else is 400 `bad_request`, and the row
+  stores the constant. The SPA never sends it. The same code is on `main`, so the live stack has
+  this path until the W11 cut-over; the author records it on `main` as a known issue.
+- **B. A failed read at the status endpoint is never "expired".** A failed read of the `RES#`
+  item was answered as status `expired`. Both of that handler's reads, for a `ClientError` and
+  for a `BotoCoreError`, now answer 500 `lookup_failed`. `expired` is kept for an item that is
+  missing or past its `ttl`.
+
+### What this does not change
+
+- **The residual of 4 Dec 2026, restated for follow-up 8.** A final text must hold each protected
+  block verbatim, and the medicines box and the safety-net block must now also end. It is still
+  not refused when the text holds a second, conflicting list or advice elsewhere: a stale box
+  left in place above a correct one, or a medicine typed below the blank line under the box.
+  Requiring a heading to appear once would catch the first case, but its refusal sentence
+  ("missing or changed") would be untrue there, so it needs CSO wording. Recorded for the CSO's
+  W11 hazard-log entry.
+- **Recorded, not fixed:** the dispatcher does not catch `BotoCoreError`, so the Lambda runtime
+  logs botocore's traceback (to W11's logging hygiene); the status handler and the dispatcher
+  log `user_sub` (to W11, the DPIA's worker-monitoring section); the test fake's plain update
+  raises `ResourceNotFoundException` for a missing item, where DynamoDB would create it or fail
+  the condition (to the next change to `tests/conftest.py`).
+- **The worker's invoke payload.** 50,000 characters of notes outside ASCII become about 300 KB
+  once JSON-escaped. The dispatcher invokes the worker asynchronously, and the limit for an
+  asynchronous `Invoke` is 1 MB (raised from 256 KB on 24 Oct 2025; the Lambda API reference for
+  `Invoke`). It fits. A payload over 256 KB is billed as extra requests.
+
+### Change control
+
+Clinical behaviour (CLAUDE.md (h2): the review gate). It needs a hazard-log re-assessment entry
+before it goes live at W11. It bears on HAZ-04 (follow-ups 2, 3, 6 and 8), HAZ-01 and HAZ-03
+(6), HAZ-06 (8), HAZ-02 (2), HAZ-24 (2 and 6) and, weakly, HAZ-14 (7). Follow-ups 1 and 5 and
+the two additions are about what the logs and the audit table hold and about a true answer:
+the DPIA's ground. Follow-up 4 is test code. `pipeline_version` does not change:
+`430990138f9ab7e3c10c83a910fef7d97e5f174384ef42ce57f22da37f1a4195`.
 
 ## Considered and rejected
 

@@ -83,15 +83,30 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   no entry); PART C's final text has no draft banner and no
   square bracket (`clinician_note_in_part_c`); a document's final text keeps, verbatim, every
   block code rendered from 5a, 5b or the notes' facts, and the lines completed in the record
-  (`required_block_missing`; ADR-013, decision 15); a request behind the stored revision or hash is
+  (`required_block_missing`; ADR-013, decision 15), and the medicines box and the safety-net
+  block must also end where the rendered one ends (a blank line or the end of the text after
+  them); a request behind the stored revision or hash is
   refused (`stale`); after the flip every decision is refused (`finalised`); a missing, expired
   or `ttl`-less `RES#` item is 410.
+- **A view must show the advice it records.** In PART A, B and C the safety-net block is exactly
+  the advice in `advice_text` (the draft's quotes, or the clinician's lines), and the pinned line
+  alone exactly when there is none. A draft that fails this cannot be reviewed
+  (`advice_not_readable`).
+- **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
+  (`edit_invalid` with the field), never by an exception.
+- **A cancelled write** is answered from one table, one reason per operation; a reason without
+  an explicit known code is `review_write_failed` (ADR-013, "The review follow-ups, PR A").
 - **A hand-edited document is dropped by any change to 5a's or 5b's content**, even when its
   rendered text did not change: its final text was typed against the earlier content.
 - **Nothing the caller typed is repeated before it is known to be theirs:** the 404 is one
-  fixed body without the id, and a refusal is logged with API Gateway's request id.
+  fixed body without the id, and a refusal is logged with API Gateway's request id. The id is
+  checked with `fullmatch`, so one with a final newline takes that 404 before any read.
+- **A log line never carries an AWS error's text:** a failed read or write is logged as the
+  event, the request id and the error's code. The status endpoint and the dispatcher keep the
+  same rule.
 - **The status endpoint** still serves the generated documents after a review. It labels them
-  `outputs_label: unreviewed_generated_draft` and gives `review_path`.
+  `outputs_label: unreviewed_generated_draft` and gives `review_path`. A read that fails there is
+  500 `lookup_failed`, never `expired`.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

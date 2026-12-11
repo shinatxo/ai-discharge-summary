@@ -117,22 +117,19 @@ class FakeDynamoDB:
         key = (TableName, pk, sk)
         # Strict (W10, Codex round 1 finding 9): every assignment and every placeholder is
         # checked before anything is applied. DynamoDB rejects these requests; so does this.
+        # ONE path with a transaction Update (W10 follow-ups, PR A; Codex re-check 1 on PR #21):
+        # the condition is validated by the same strict check and evaluated by the same
+        # evaluator. A term the fake does not know is an error here too, never ignored.
         assignments = self._assignments(UpdateExpression, ExpressionAttributeValues or {},
-                                        ExpressionAttributeNames or {}, ConditionExpression)
+                                        ExpressionAttributeNames or {}, ConditionExpression,
+                                        strict_condition=True)
         if key not in self.items:
             self._raise("ResourceNotFoundException", "no item")
-        if ConditionExpression:
-            # Tiny matcher for "#st = :pending" - enough for our worker tests.
-            if "#st = :pending" in ConditionExpression:
-                current_status = self.items[key].get("status", {}).get("S")
-                expected = (ExpressionAttributeValues or {}).get(":pending", {}).get("S")
-                if current_status != expected:
-                    self._raise("ConditionalCheckFailedException", "wrong status")
-            # attribute_not_exists(<attr>) clauses (piece 5: the worker's claim on
-            # pipeline_version). AND-ed with the status check above.
-            for attr in re.findall(r"attribute_not_exists\((\w+)\)", ConditionExpression):
-                if attr in self.items[key]:
-                    self._raise("ConditionalCheckFailedException", "attribute exists")
+        if not self._condition_holds({"TableName": TableName, "Key": Key,
+                                      "ConditionExpression": ConditionExpression,
+                                      "ExpressionAttributeNames": ExpressionAttributeNames,
+                                      "ExpressionAttributeValues": ExpressionAttributeValues}):
+            self._raise("ConditionalCheckFailedException", "the condition did not hold")
         self.items[key].update(assignments)
         return {"Attributes": dict(self.items[key])}
 
@@ -202,9 +199,9 @@ class FakeDynamoDB:
         return {}
 
     def _condition_holds(self, upd) -> bool:
-        """A strict evaluator for a transaction Update's ConditionExpression: terms joined
-        by AND, each one attribute_exists(x), attribute_not_exists(x) or `x = :v`.
-        Anything else is an error, never ignored."""
+        """A strict evaluator for an Update's ConditionExpression, in a transaction or as a
+        plain update_item: terms joined by AND, each one attribute_exists(x),
+        attribute_not_exists(x) or `x = :v`. Anything else is an error, never ignored."""
         expr = upd.get("ConditionExpression")
         if expr is None:
             return True

@@ -498,9 +498,12 @@ def _confirmed_inputs(**kw):
     return i, step7
 
 
-@pytest.mark.parametrize("heading,token", [("medicines", "{{MEDICATIONS}}"), ("safety_net", "{{SAFETY_NET}}")])
-def test_part_cs_spaces_only_line_under_a_box_is_an_end_at_render_and_in_the_final_text(heading, token):
-    """C's case: step 7's box section is the token and may carry space around it."""
+@pytest.mark.parametrize("heading,token,after", [("medicines", "{{MEDICATIONS}}", "   "),
+                                                 ("safety_net", "{{SAFETY_NET}}", "")])
+def test_part_cs_spaces_only_line_under_a_box_is_an_end_at_render_and_in_the_final_text(heading, token, after):
+    """C's case: step 7's box section is the token and may carry space around it. Under the
+    medicines box that leaves a spaces-only line. The advice section is the last thing in
+    PART C, where the same spaces are trimmed with the end of the document: the text ends."""
     i, step7 = _confirmed_inputs(advice=True)
     next(s for s in step7["sections"] if s["heading"] == heading)["text"] = token + "\n   "
     out = RR.render(i, step7)
@@ -509,13 +512,13 @@ def test_part_cs_spaces_only_line_under_a_box_is_an_end_at_render_and_in_the_fin
                  if b["block"] == {"medicines": RR.BLOCK_MEDS, "safety_net": RR.BLOCK_SAFETY_NET}[heading])
     lines, n = out["c_body"].split("\n"), len(block["lines"])
     at = next(k for k in range(len(lines)) if lines[k:k + n] == block["lines"])
-    assert lines[at + n] == "   "                               # spaces only: that IS the end
+    assert lines[at + n] == after and (after == "   " or at + n == len(lines) - 1)
     assert RR.final_document("part_c", out, None) == out["c_body"]
     box = "\n".join(block["lines"])
     kept = out["c_body"].replace("1 week", "7 days")
     assert kept != out["c_body"] and RR.final_document("part_c", out, kept) == kept
-    typed_under = out["c_body"].replace(box + "\n   ", box + "\nAnd double it.")
-    assert typed_under != out["c_body"]
+    typed_under = out["c_body"].replace(box + "\n" + after, box + "\nAnd double it.\n")
+    assert typed_under != out["c_body"] and box + "\nAnd double it." in typed_under
     with pytest.raises(RR.ReviewError) as refused:
         RR.final_document("part_c", out, typed_under)
     assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": block["block"]})

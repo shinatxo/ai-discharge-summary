@@ -2383,20 +2383,29 @@ def test_text_cannot_be_typed_directly_under_a_block_a_review_can_change(gate, f
     app, v = _all_blocks(gate)
     text, lines = v["units"][doc]["text"], _block_lines(app, doc, block)
     box = "\n".join(lines)
-    assert text.count(box + "\n\n") == 1
     refused = {"ok": False, "error": "required_block_missing", "detail": {"block": block}}
     before = snapshot(fake_ddb)
-    # a line typed under its last line; and the blank line under it deleted (the author's answer 4)
-    assert post(app, v, doc, "edit", {"text": text.replace(box + "\n\n", box + "\nTyped under it.\n\n")}) == (422, refused)
-    assert post(app, v, doc, "edit", {"text": text.replace(box + "\n\n", box + "\n")}) == (422, refused)
+    if (doc, block) == ("part_c", "safety_net"):
+        # PART C ends with its advice section: what follows the block is the end of the text.
+        assert text.endswith(box + "\n")
+        not_allowed = [text + "Typed under it.\n"]
+        allowed = [text + "\nTyped below a blank line.\n", text + "   \n\nTyped below a spaces-only line.\n"]
+    else:
+        assert text.count(box + "\n\n") == 1
+        # a line typed under its last line; and the blank line under it deleted (the author's answer 4)
+        not_allowed = [text.replace(box + "\n\n", box + "\nTyped under it.\n\n"), text.replace(box + "\n\n", box + "\n")]
+        # ... and what is still allowed: text below the blank line (the 4 Dec residual, recorded
+        # for the CSO) and spaces on that blank line.
+        allowed = [text.replace(box + "\n\n", box + "\n\nTyped below the blank line.\n\n"),
+                   text.replace(box + "\n\n", box + "\n   \n")]
+    for edited in not_allowed:
+        assert edited != text
+        assert post(app, v, doc, "edit", {"text": edited}) == (422, refused)
     assert fake_ddb.items == before
-    # ... and the two things that are still allowed: text below the blank line (the 4 Dec
-    # residual, recorded for the CSO) and spaces on that blank line.
-    for allowed in (text.replace(box + "\n\n", box + "\n\nTyped below the blank line.\n\n"),
-                    text.replace(box + "\n\n", box + "\n   \n")):
-        assert allowed != text
-        status, out = post(app, v, doc, "edit", {"text": allowed})
-        assert status == 201, out
+    for edited in allowed:
+        assert edited != text
+        status, out = post(app, v, doc, "edit", {"text": edited})
+        assert status == 201 and out["units"][doc]["state"]["action"] == "edited", out
         v = out
 
 

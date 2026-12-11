@@ -82,6 +82,12 @@ BLOCK_HELD, BLOCK_IDENTIFIERS = "held_back", "identifiers_line"
 BLOCK_RE, BLOCK_SIGN_OFF = "re_line", "sign_off"
 BLOCK_NAMES = (BLOCK_IDENTIFIERS, BLOCK_RE, BLOCK_LANGUAGE, BLOCK_TRANSLATION, BLOCK_CONFLICTS,
                BLOCK_RESUS, BLOCK_HELD, BLOCK_MEDS, BLOCK_PINNED, BLOCK_SAFETY_NET, BLOCK_SIGN_OFF)
+# The blocks whose content a review can change (5a re-renders the medicines box, 5b the
+# safety-net block, in A, B and C). Each must END where the rendered one ends (the author's
+# ruling of 11 Dec 2026): without that, the current block is also the first lines of a longer
+# EARLIER one, and a draft from before the edit, sent again as a hand edit, restored what the
+# edit removed (Codex round 1 on PR #23, P1 1). The other blocks are fixed for a generation.
+ENDING_BLOCKS = (BLOCK_MEDS, BLOCK_SAFETY_NET)
 
 # Section keys a `changed` summary may name (fixed words; never text).
 SECTION_HEADER, SECTION_CONFLICTS = "header", "contradictions"
@@ -390,6 +396,24 @@ def held_pointers(comp: dict) -> dict[str, list[str]]:
             for part, headings in (("part_a", A_HEADINGS), ("part_b", B_HEADINGS))}
 
 
+def blank(line: str) -> bool:
+    """Empty, or spaces only: the one meaning of "blank", at render and in a final text.
+    (PART C's case: step 7's box section is the token and may carry space around it.)"""
+    return line.strip(" ") == ""
+
+
+def has_block(doc_lines: list[str], block: dict) -> bool:
+    """True when a required block is in the document: verbatim (has_lines) and, for a block
+    that must end, followed by a blank line or by the end of the text. Any one such place
+    is enough: a second, conflicting list elsewhere in the text is not refused here (the
+    recorded residual of 4 Dec 2026)."""
+    lines, n = block["lines"], len(block["lines"])
+    if not block["ends"]:
+        return has_lines(doc_lines, lines)
+    return any(doc_lines[i:i + n] == lines and (i + n == len(doc_lines) or blank(doc_lines[i + n]))
+               for i in range(len(doc_lines) - n + 1))
+
+
 def _block(doc_lines: list[str], block_lines: list[str]) -> dict:
     n = len(block_lines)
     hits = [i for i in range(len(doc_lines) - n + 1) if doc_lines[i:i + n] == block_lines]
@@ -402,7 +426,8 @@ def render(inputs: dict, step7: dict) -> dict:
     """8a, then PART C as 8b assembles it, then the 8b checks that need no notes. Returns
     {part_a, part_b, part_c, banner, c_body, warnings, blocks, required}. `blocks` are the
     line ranges (0-based, end exclusive) of the two step units inside PART A. `required`
-    names, per document, the fixed safety blocks its final text must keep."""
+    names, per document, the fixed safety blocks its final text must keep: each
+    {block, lines (the document's own), ends (must a blank line or the end follow it)}."""
     try:
         clinical = AS.assemble_clinical(inputs)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
@@ -468,7 +493,10 @@ def render(inputs: dict, step7: dict) -> dict:
             lines = locate(doc_lines[doc], text.split("\n"))
             if lines is None:          # code should have rendered it: fail closed, never unprotected
                 raise ReviewError("block_not_found")
-            required[doc].append({"block": name, "lines": lines})
+            block = {"block": name, "lines": lines, "ends": name in ENDING_BLOCKS}
+            if not has_block(doc_lines[doc], block):     # ... and should have ended it
+                raise ReviewError("block_not_found")
+            required[doc].append(block)
         # The pointer to the resuscitation box, with its heading: derived from step 6's
         # decision like every block above, and located TOGETHER with its heading. A pointer
         # that should be there and is not closes the render; so does one that is there and
@@ -477,7 +505,7 @@ def render(inputs: dict, step7: dict) -> dict:
             lines = locate(doc_lines[doc], [AS.label(heading), AS.HELD_BACK_LINE])
             if lines is None:
                 raise ReviewError("block_not_found")
-            required[doc].append({"block": BLOCK_HELD, "lines": lines})
+            required[doc].append({"block": BLOCK_HELD, "lines": lines, "ends": False})
         if doc in pointers and doc_lines[doc].count(AS.HELD_BACK_LINE) != len(pointers[doc]):
             raise ReviewError("block_not_found")
     return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
@@ -516,7 +544,12 @@ def final_document(doc: str, rendered: dict, text) -> str:
     the LANGUAGE line and the translation header), and the fixed lines completed in the
     patient record (the identifiers line, PART B's "Re:" line and sign-off). Each must
     still be there verbatim, as whole lines (required_block_missing). A document that
-    needs one of them changed is rejected and written by hand."""
+    needs one of them changed is rejected and written by hand.
+
+    The two blocks a review can change (ENDING_BLOCKS: the medicines box and the safety-net
+    block) must also END where the rendered one ends: the line after the block is blank, or
+    the text ends there. A line typed directly under one, or the blank line under it
+    deleted, is required_block_missing: the block's end is part of the block."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
@@ -534,7 +567,7 @@ def final_document(doc: str, rendered: dict, text) -> str:
         raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
     for block in rendered["required"][doc]:
-        if not has_lines(final_lines, block["lines"]):
+        if not has_block(final_lines, block):
             raise ReviewError("required_block_missing", {"block": block["block"]})
     return final
 

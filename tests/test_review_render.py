@@ -758,3 +758,33 @@ def test_every_advice_the_function_stores_is_accepted_back_unchanged(typed):
 @pytest.mark.parametrize("stored", [False, True, 0, 7, [], ["Rest."], {}, {"advice": "Rest."}])
 def test_stored_advice_that_is_not_a_string_or_null_is_refused(stored):
     assert code(RR.stored_advice, stored) == "edit_invalid"
+
+
+NEEDED_KEYS = RR.VALUE_FIELDS + ("entry_id", "clinician")
+
+
+@pytest.mark.parametrize("key", NEEDED_KEYS)
+def test_a_stored_entry_without_a_key_the_edit_is_rebuilt_from_is_a_refusal_not_a_key_error(key):
+    """The keys stored_5a needs to turn stored content back into an edit. Without one it
+    refuses with its own error; it does not fall over on the lookup."""
+    generated = RR.generated_5a(F.reconciliation())
+    stored = json.loads(json.dumps(RR.apply_5a_edit(generated, _edit_shapes(generated)["every_mark_confirmed"])))
+    del stored["entries"][1][key]
+    with pytest.raises(RR.ReviewError) as refused:
+        RR.stored_5a(generated, stored)
+    assert (refused.value.code, refused.value.detail) == ("edit_invalid", {"entry": 1, "field": "entry"})
+
+
+@pytest.mark.parametrize("change", [lambda e: e.update(note="x"), lambda e: e.pop("marks"),
+                                    lambda e: e.update(marks=["inferred"]), lambda e: e.update(checks=[])],
+                         ids=["an_extra_key", "no_marks", "a_mark_put_back", "another_extra_key"])
+def test_a_stored_entry_with_any_other_difference_is_refused_by_the_comparison(change):
+    """An extra key, or the marks missing or changed: the edit can still be rebuilt, and what
+    apply_5a_edit gives back is not the stored content to the letter. That comparison is what
+    refuses these; no separate check of the key set does."""
+    generated = RR.generated_5a(F.reconciliation())
+    stored = json.loads(json.dumps(RR.apply_5a_edit(generated, _edit_shapes(generated)["every_mark_confirmed"])))
+    change(stored["entries"][1])
+    with pytest.raises(RR.ReviewError) as refused:
+        RR.stored_5a(generated, stored)
+    assert (refused.value.code, refused.value.detail) == ("edit_invalid", {"field": "edit"})

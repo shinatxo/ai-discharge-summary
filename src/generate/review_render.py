@@ -296,7 +296,9 @@ def stored_5a(generated: dict, stored) -> dict:
         raise ReviewError("edit_invalid", {"field": "edit"})
     rows = []
     for i, e in enumerate(stored["entries"]):
-        if not isinstance(e, dict) or set(e) != set(VALUE_FIELDS) | {"entry_id", "marks", "clinician"}:
+        # Only what is needed to rebuild the edit is asked for here. An entry with any other
+        # key, or without its marks, is refused below: it is not what comes back out.
+        if not isinstance(e, dict) or not set(VALUE_FIELDS) | {"entry_id", "clinician"} <= set(e):
             raise _field_error(i, "entry")
         row = dict({f: e[f] for f in VALUE_FIELDS}, entry_id=e["entry_id"])
         if e["clinician"] == "confirmed":

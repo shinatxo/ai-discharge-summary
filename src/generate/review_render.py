@@ -41,6 +41,7 @@ import re
 from pipeline import assemble as AS
 from pipeline import render as RN
 from pipeline import safety_net as SN
+from pipeline import validate as VL
 from pipeline.compose import A_HEADINGS, B_HEADINGS
 from pipeline.compose_patient import BOXES as BOXES_7
 from pipeline.errors import StepError
@@ -342,9 +343,13 @@ def safety_net_for_render(stored: dict, advice: str | None) -> dict:
                 part_c=advice + "\n\n" + pinned)
 
 
-# How 5b prints a documented quote in PART A and PART B: `- "<quote>" [<line ids>]`
-# (safety_net.select_safety_net). PART C prints the quote bare.
-_CITED = re.compile(r'- "(.*)" \[[^\[\]]*\]')
+# How 5b prints a documented quote in PART A and PART B (safety_net.select_safety_net and its
+# _span): `- "<quote>" [L007]`, or `- "<quote>" [L007–L009]` for a quote across lines — the first
+# and the last line id, joined by an en dash. PART C prints the quote bare. The line id is the
+# pipeline's own (validate._LINE_ID, the id step 3 verifies a citation against); nothing else may
+# stand in the brackets (Codex round 1 on PR #24, P2 4).
+_ID = VL._LINE_ID.pattern.lstrip("^").rstrip("$")
+_CITED = re.compile(r'- "(.*)" \[' + _ID + "(?:–" + _ID + r")?\]")
 
 
 def advice_shown(rendered: dict, pinned: str, advice_text: str, *, edited: bool) -> bool:
@@ -363,7 +368,8 @@ def advice_shown(rendered: dict, pinned: str, advice_text: str, *, edited: bool)
                           blank line and the pinned line.
 
     The blocks are read where `render` located them. Matching ignores space at the ends of
-    a line, as `locate` does. Citations are not compared: the view does not carry them."""
+    a line, as `locate` does. A draft's citation must have 5b's syntax (_CITED); WHICH lines
+    it cites is not compared: the view does not carry them."""
     want = [line.strip() for line in advice_text.split("\n")] if advice_text else []
     for doc in DOCS:
         found = [b["lines"] for b in rendered["required"][doc] if b["block"] == BLOCK_SAFETY_NET]

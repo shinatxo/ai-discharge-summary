@@ -141,7 +141,7 @@ CONDITIONS = {        # name -> (the condition, its names, the extra value it re
     "equal_but_another_type": ("#st = :was", {"#st": "status"}, {":was": {"N": "1"}}, False),
     "both_hold": ("attribute_exists(PK) AND #st = :was", {"#st": "status"}, {":was": {"S": "pending"}}, True),
     "the_second_fails": ("attribute_exists(PK) AND #st = :was", {"#st": "status"}, {":was": {"S": "x"}}, False),
-    "the_first_fails": ("attribute_not_exists(status) AND attribute_exists(PK)", None, None, False),
+    "the_first_fails": ("attribute_not_exists(#st) AND attribute_exists(PK)", {"#st": "status"}, None, False),
     "no_condition": (None, None, None, True),
 }
 
@@ -171,3 +171,52 @@ def test_a_condition_is_evaluated_the_same_way_by_both_entry_points(fake_ddb, na
         assert failed == {"update_item": "ConditionalCheckFailedException",
                           "transact_write_items": "TransactionCanceledException"}[entry]
         assert fake_ddb.items == before
+
+
+# --- Codex round 1 on PR #24, P3 9 (11 Dec 2026) -------------------------------------------------
+# CLASS: an expression DynamoDB rejects because it names a reserved word without an alias. The
+# fake knows the two this code base meets, `status` and `ttl` (in any case); the full list is a
+# follow-up. A bare one is an error in a condition and in an update expression, for a plain update
+# and in a transaction, and nothing is applied.
+
+RESERVED = {
+    "status_in_exists": dict(ConditionExpression="attribute_exists(status)"),
+    "status_in_not_exists": dict(ConditionExpression="attribute_not_exists(status)"),
+    "status_compared": dict(ConditionExpression="status = :a"),
+    "status_in_capitals": dict(ConditionExpression="attribute_exists(STATUS)"),
+    "ttl_in_a_condition": dict(ConditionExpression="attribute_exists(PK) AND attribute_exists(ttl)"),
+    "ttl_compared": dict(ConditionExpression="ttl = :a"),
+    "status_set": dict(UpdateExpression="SET status = :a"),
+    "ttl_set": dict(UpdateExpression="SET a = :a, ttl = :a"),
+    "ttl_set_in_capitals": dict(UpdateExpression="SET TTL = :a"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(RESERVED))
+@pytest.mark.parametrize("entry", ["update_item", "transact_write_items"])
+def test_a_reserved_word_without_an_alias_is_refused_by_both_entry_points(fake_ddb, name, entry):
+    before = seeded(fake_ddb)
+    op = {"TableName": T, "Key": KEY, "UpdateExpression": "SET a = :a",
+          "ExpressionAttributeValues": {":a": {"S": "1"}}}
+    op.update(RESERVED[name])
+    with pytest.raises(AssertionError, match="FakeDynamoDB: reserved word"):
+        if entry == "update_item":
+            fake_ddb.update_item(**op)
+        else:
+            fake_ddb.transact_write_items(TransactItems=[{"Update": op}])
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("entry", ["update_item", "transact_write_items"])
+def test_the_same_names_behind_an_alias_are_accepted(fake_ddb, entry):
+    seeded(fake_ddb)
+    op = {"TableName": T, "Key": KEY, "UpdateExpression": "SET #st = :done, #t = :n",
+          "ExpressionAttributeNames": {"#st": "status", "#t": "ttl", "#was": "status"},
+          "ExpressionAttributeValues": {":done": {"S": "complete"}, ":n": {"N": "1"}, ":p": {"S": "pending"}},
+          "ConditionExpression": "attribute_not_exists(#t) AND #was = :p"}
+    if entry == "update_item":
+        fake_ddb.update_item(**op)
+    else:
+        fake_ddb.transact_write_items(TransactItems=[{"Update": op}])
+    assert fake_ddb.items[(T, "USER#u", "GEN#j")]["status"] == {"S": "complete"}
+    assert fake_ddb.items[(T, "USER#u", "GEN#j")]["ttl"] == {"N": "1"}

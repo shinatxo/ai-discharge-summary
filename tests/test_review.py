@@ -2474,3 +2474,423 @@ def test_a_document_cut_off_after_its_last_block_ends_at_the_end_of_the_text(gat
         status, out = post(app, v, "part_c", "edit", {"text": text})
         assert status == 201, out
         v = out
+
+
+# =================================================================================================
+# Codex round 1 on PR #24 (at 0030ba7), 11 Dec 2026. The rulings are Shina's (author/CSO), the same
+# day; ADR-013, "After Codex round 1 on PR #24".
+# =================================================================================================
+
+# --- P1 1 (with P2 5) -----------------------------------------------------------------------------
+# CLASS: a stored decision that the rules in force would refuse, kept because it was stored. On
+# load EVERY stored decision is held to the rules exactly as a fresh request would be: the stored
+# 5a content (types, each field, the marks, the status), the stored advice (a string or null, then
+# the advice rules), each retained final text (final_document against the current render) and each
+# retained decision's shape. One that fails closes the review: 409 not_reviewable.
+
+def _review(fake_ddb):
+    return json.loads(F.res_row(fake_ddb)["review_json"]["S"])
+
+
+def _store_review(fake_ddb, review):
+    F.res_row(fake_ddb)["review_json"] = {"S": json.dumps(review, ensure_ascii=False, separators=(",", ":"))}
+
+
+def _store_document_decision(fake_ddb, v, doc, text, action="edited"):
+    """Write a document decision as the review function stores one: bound to the current
+    render and to both step units. It stands for a decision saved before a rule changed."""
+    review = _review(fake_ddb)
+    seq = review["seqs"].get(doc, 0) + 1
+    review["seqs"][doc] = seq
+    review["units"][doc] = {"seq": seq, "action": action, "bound": v["units"][doc]["sha256"],
+                            "steps": [v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]}
+    review["finals"][doc] = text
+    _store_review(fake_ddb, review)
+
+
+def test_codex_a_saved_document_cannot_release_a_medicine_5a_removed(gate, fake_ddb):
+    """Codex's case. A PART A edit is saved under the base's rules after 5a removed the last
+    medicine: the earlier draft, which the head refuses when it is sent (follow-up 8). The
+    stored hashes still match, because they bind the decision to the rendered draft. The saved
+    text must not survive the rule: it used to be released after B and C were accepted."""
+    app, _ = gate(recon=_recon("none_required", _clean_entries("amoxicillin")))
+    earlier, v = _earlier_drafts_after(app, view(app), {"discharge_status": "none_required", "entries": []})
+    assert post(app, v, "part_a", "edit", {"text": earlier["part_a"]})[0] == 422      # a fresh request: refused
+    _store_document_decision(fake_ddb, v, "part_a", earlier["part_a"])                   # the same text, saved
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    # ... and with the review already finalised around it: still no view, so nothing is released.
+    for doc in ("part_b", "part_c"):
+        _store_document_decision(fake_ddb, v, doc, _body_of(v, doc), action="accepted_unchanged")
+    review = _review(fake_ddb)
+    review["finalised_at"] = "2026-12-11T10:00:00+00:00"
+    _store_review(fake_ddb, review)
+    F.gen_row(fake_ddb)["draft"] = {"BOOL": False}
+    status, body, _resp = call(app, "GET")
+    assert (status, body) == (409, {"ok": False, "error": "not_reviewable"})
+    assert "can_release" not in json.dumps(body) and "Amoxicillin" not in json.dumps(body)
+
+
+def _body_of(v, doc):
+    """What a document accepted as rendered releases: its text, and for PART C without the banner."""
+    text = v["units"][doc]["text"]
+    if doc == "part_c":
+        banner = v["units"]["part_c"]["banner"]
+        assert text.startswith(banner)
+        text = text[len(banner):].lstrip("\n")
+    return text
+
+
+def test_a_saved_document_that_passes_the_rules_in_force_is_kept_and_released(gate, fake_ddb):
+    """The control: holding a stored decision to the rules does not close an honest review."""
+    app, _ = gate()
+    v = through_steps(app)
+    edited = v["units"]["part_a"]["text"].replace("1 week", "7 days")
+    _store_document_decision(fake_ddb, v, "part_a", edited)
+    _store_document_decision(fake_ddb, v, "part_b", _body_of(v, "part_b"), action="accepted_unchanged")
+    v = view(app)
+    assert v["units"]["part_a"]["state"]["action"] == "edited" and v["units"]["part_a"]["final_text"] == edited
+    status, v = post(app, v, "part_c", "accept")
+    assert status == 201 and v["finalised"] is True and all(v["units"][d]["can_release"] for d in RR.DOCS)
+    assert view(app)["units"]["part_a"]["final_text"] == edited          # and after the flip, on a fresh read
+
+
+def _honest_review(gate, fake_ddb):
+    """A review in progress with one of everything stored: an edited 5a, an edited 5b, an
+    edited PART A and a PART B accepted as rendered."""
+    app, _ = gate()
+    v = through_steps(app)
+    status, v = post(app, v, U5B, "edit", {"advice": "Rest at home."})
+    assert status == 201
+    status, v = post(app, v, "part_a", "edit", {"text": v["units"]["part_a"]["text"].replace("1 week", "7 days")})
+    assert status == 201
+    status, v = post(app, v, "part_b", "accept")
+    assert status == 201
+    return app, v
+
+
+def _entry(r, i):
+    return r["recon"]["entries"][i]
+
+
+def _set_final(doc, change):
+    def apply(r, v):
+        r["finals"][doc] = change(r["finals"][doc])
+    return apply
+
+
+def _store_c(text, action="edited"):
+    def apply(r, v):
+        r["seqs"]["part_c"] = 1
+        r["units"]["part_c"] = {"seq": 1, "action": action, "bound": v["units"]["part_c"]["sha256"],
+                                "steps": [v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]}
+        r["finals"]["part_c"] = text(v) if callable(text) else text
+    return apply
+
+
+MEDS_BOX_A = "MEDICATIONS:\n- Amoxicillin 500mg TDS — NEW\n"
+STORED_AND_REFUSED = {       # name: a change to the honest stored review (r) that the rules in force refuse
+    # the stored 5a content
+    "5a_not_an_object": lambda r, v: r.update(recon="listed"),
+    "5a_entries_not_a_list": lambda r, v: r["recon"].update(entries={"0": "x"}),
+    "5a_an_entry_not_an_object": lambda r, v: r["recon"]["entries"].__setitem__(0, "amoxicillin"),
+    "5a_an_extra_key": lambda r, v: r["recon"].update(note="x"),
+    "5a_an_entry_with_an_extra_key": lambda r, v: _entry(r, 0).update(note="x"),
+    "5a_an_entry_without_a_field": lambda r, v: _entry(r, 0).pop("route"),
+    "5a_a_field_that_is_a_number": lambda r, v: _entry(r, 0).update(dose=500),
+    "5a_a_field_with_a_square_bracket": lambda r, v: _entry(r, 0).update(dose="[500mg]"),
+    "5a_a_field_with_a_line_break": lambda r, v: _entry(r, 0).update(dose="500mg\nGP ACTIONS:"),
+    "5a_a_field_over_the_limit": lambda r, v: _entry(r, 0).update(dose="x" * (RR.MAX_FIELD_CHARS + 1)),
+    "5a_a_field_utf_8_cannot_encode": lambda r, v: _entry(r, 0).update(dose="5\ud83dmg"),
+    "5a_a_field_not_stripped": lambda r, v: _entry(r, 0).update(dose=" 500mg "),
+    "5a_an_empty_drug": lambda r, v: _entry(r, 0).update(drug=""),
+    "5a_an_unknown_tag": lambda r, v: _entry(r, 0).update(tag="doubled"),
+    "5a_an_unknown_status": lambda r, v: r["recon"].update(discharge_status="sometimes"),
+    "5a_a_status_that_contradicts_the_list": lambda r, v: r["recon"].update(discharge_status="none_required"),
+    "5a_listed_over_no_entry": lambda r, v: r["recon"].update(entries=[]),
+    "5a_a_mark_left_on_an_entry": lambda r, v: _entry(r, 1).update(marks=["notes_disagree"], clinician=None),
+    "5a_an_unknown_entry_id": lambda r, v: _entry(r, 0).update(entry_id="reconciliation.99"),
+    "5a_the_same_entry_twice": lambda r, v: r["recon"]["entries"].append(dict(_entry(r, 0))),
+    "5a_an_unknown_clinician_state": lambda r, v: _entry(r, 1).update(clinician="approved"),
+    "5a_edited_with_the_generated_values": lambda r, v: _entry(r, 0).update(clinician="edited"),
+    "5a_added_but_with_an_id": lambda r, v: _entry(r, 0).update(clinician="added"),
+    "5a_confirmed_but_a_mark_kept": lambda r, v: _entry(r, 1).update(marks=["notes_disagree"]),
+    "5a_too_many_entries": lambda r, v: r["recon"]["entries"].extend(
+        [dict(_entry(r, 0), entry_id=None, drug=f"zyx{i}", clinician="added") for i in range(RR.MAX_ENTRIES)]),
+    # the stored advice (P2 5: a string or null)
+    "advice_false": lambda r, v: r.update(advice=False),
+    "advice_a_list": lambda r, v: r.update(advice=[]),
+    "advice_an_object": lambda r, v: r.update(advice={}),
+    "advice_a_number": lambda r, v: r.update(advice=7),
+    "advice_with_a_square_bracket": lambda r, v: r.update(advice="See [the] leaflet"),
+    "advice_with_a_control_character": lambda r, v: r.update(advice="Rest\tat home."),
+    "advice_over_the_limit": lambda r, v: r.update(advice="x" * (RR.MAX_ADVICE_CHARS + 1)),
+    "advice_utf_8_cannot_encode": lambda r, v: r.update(advice="Rest \ud800"),
+    "advice_not_as_the_function_stores_it": lambda r, v: r.update(advice="Rest at home.  \n"),
+    "advice_with_a_heading_line": lambda r, v: r.update(advice="Rest.\nFOLLOW UP:\nCall the ward."),
+    # a retained final text, and the decision it belongs to
+    "final_not_a_string": _set_final("part_a", lambda t: 5),
+    "final_null": _set_final("part_a", lambda t: None),
+    "final_missing_for_a_decision_that_released_one": lambda r, v: r["finals"].pop("part_a"),
+    "final_without_the_medicines_box": _set_final("part_a", lambda t: t.replace("MEDICATIONS:", "MEDICINES:")),
+    "final_with_a_line_typed_under_the_box": _set_final(
+        "part_a", lambda t: t.replace("— CONTINUED\n\nALLERGIES:", "— CONTINUED\n- Zyxoprine 20mg ON — NEW\n\nALLERGIES:")),
+    "final_without_the_blank_line_under_the_box": _set_final(
+        "part_a", lambda t: t.replace("— CONTINUED\n\nALLERGIES:", "— CONTINUED\nALLERGIES:")),
+    "final_with_a_placeholder": _set_final("part_a", lambda t: t + "{{MEDICATIONS}}\n"),
+    "final_with_a_control_character": _set_final("part_a", lambda t: t + "bell\x07\n"),
+    "final_over_the_limit": _set_final("part_a", lambda t: t + "x" * RR.MAX_DOCUMENT_CHARS + "\n"),
+    "final_empty": _set_final("part_a", lambda t: ""),
+    "final_utf_8_cannot_encode": _set_final("part_a", lambda t: t + "\ud800\n"),
+    "final_not_as_the_function_stores_it": _set_final("part_a", lambda t: t.rstrip("\n")),
+    "accepted_unchanged_but_the_text_differs": _set_final("part_b", lambda t: t + "PS: thank you.\n"),
+    "edited_but_the_text_is_the_rendered_text": lambda r, v: r["finals"].update(part_a=v["units"]["part_a"]["text"]),
+    "rejected_but_a_final_text_is_kept": lambda r, v: r["units"]["part_b"].update(action="rejected"),
+    "part_c_with_a_note_to_the_clinician": _store_c(lambda v: _body_of(v, "part_c") + "[check this]\n"),
+    "part_c_with_its_banner": _store_c(lambda v: v["units"]["part_c"]["text"].replace("1 week", "7 days")),
+    "part_c_without_its_pinned_line": _store_c(lambda v: _body_of(v, "part_c").replace(SN.ADULT_LINE, "Come back.")),
+}
+
+
+@pytest.mark.parametrize("name", sorted(STORED_AND_REFUSED))
+def test_a_stored_decision_the_rules_in_force_refuse_closes_the_review(gate, fake_ddb, name):
+    app, v = _honest_review(gate, fake_ddb)
+    review = _review(fake_ddb)
+    before = json.dumps(review, sort_keys=True)
+    STORED_AND_REFUSED[name](review, v)
+    assert json.dumps(review, sort_keys=True) != before, "the change did nothing"
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+def test_the_honest_stored_review_is_read_and_each_part_of_it_is_kept(gate, fake_ddb):
+    """The control for the table above."""
+    app, v0 = _honest_review(gate, fake_ddb)
+    v = view(app)
+    assert v == v0
+    assert {u: (v["units"][u]["state"] or {}).get("action") for u in RR.UNITS} == {
+        U5A: "edited", U5B: "edited", "part_a": "edited", "part_b": "accepted_unchanged", "part_c": None}
+    assert v["units"][U5B]["advice_text"] == "Rest at home." and "7 days" in v["units"]["part_a"]["final_text"]
+    review = _review(fake_ddb)
+    _store_c(lambda v: _body_of(v, "part_c").replace("1 week", "7 days"))(review, v)     # a good PART C edit, stored
+    _store_review(fake_ddb, review)
+    assert view(app)["units"]["part_c"]["state"]["action"] == "edited"
+
+
+def test_a_stored_decision_that_is_no_longer_current_is_dropped_not_judged(gate, fake_ddb):
+    """Only a RETAINED decision is held to the rules. One whose hash is behind is dropped with
+    its final text, as before, whatever that text holds."""
+    app, v = _honest_review(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["units"]["part_a"]["bound"] = "0" * 64
+    review["finals"]["part_a"] = "{{X}} [anything]\x07"
+    _store_review(fake_ddb, review)
+    v = view(app)
+    assert v["units"]["part_a"]["state"] is None and v["units"]["part_a"]["final_text"] is None
+    assert v["units"]["part_b"]["state"]["action"] == "accepted_unchanged"
+
+
+def test_a_stored_5a_acceptance_is_held_to_the_marks_rule_in_force(gate, fake_ddb):
+    """A stored `accepted_unchanged` on a list that still carries a mark: a fresh accept is
+    refused (marks_unresolved), so the stored one does not stand either."""
+    app, _ = gate()
+    v = view(app)
+    assert v["units"][U5A]["unresolved"] and post(app, v, U5A, "accept")[1]["error"] == "marks_unresolved"
+    status, v = post(app, v, U5B, "accept")
+    assert status == 201
+    review = _review(fake_ddb)
+    review["seqs"][U5A] = 1
+    review["units"][U5A] = {"seq": 1, "action": "accepted_unchanged", "bound": v["units"][U5A]["sha256"]}
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+# --- P1 2 and P1 3 ---------------------------------------------------------------------------------
+# CLASS: a required block found inside another required block, or found where it does not qualify.
+# A model-written 5a value can hold a line break (the facts schema's fields are plain strings), so
+# the medicines box can carry lines that read as another block. The same goes for advice a
+# clinician typed. A required block is located, and counted in a final text, only OUTSIDE the
+# other required blocks, and a block that must end only where it ends.
+
+def _with_lines_inside(*lines, indent="  "):
+    """One unmarked medicine whose frequency holds extra lines: they print inside the medicines
+    box, each as a whole line, in A, B and C."""
+    inside = "".join("\n" + indent + line for line in lines)
+    entries = _clean_entries("amoxicillin")
+    entries[0]["frequency"] = "TDS" + inside + "\n" + indent + "daily"
+    return _recon("listed", entries)
+
+
+def _steps_accepted(app):
+    v = view(app)
+    for unit in (U5A, U5B):
+        status, v = post(app, v, unit, "accept")
+        assert status == 201, v
+    return v
+
+
+GP_POINTER = ["GP ACTIONS:", AS.HELD_BACK_LINE]
+
+
+@pytest.mark.parametrize("indent", ["  ", ""], ids=["an_indented_copy", "an_exact_copy"])
+def test_codex_a_copy_of_the_pointer_inside_a_medicine_does_not_stand_in_for_the_real_one(gate, fake_ddb, indent):
+    """Codex P1 2. PART B's GP-actions heading and its "Held back" pointer are copied inside a
+    5a value. The copy was located in place of the genuine pair, so the genuine pair could be
+    deleted (the base refused that: required_block_missing)."""
+    app, outcome = gate(held=True, recon=_with_lines_inside(*GP_POINTER, indent=indent))
+    b = outcome.bundle["part_b"]
+    assert b.count("\n" + indent + GP_POINTER[0] + "\n" + indent + GP_POINTER[1] + "\n") == (2 if indent == "" else 1)
+    assert b.count("\nGP ACTIONS:\n" + AS.HELD_BACK_LINE + "\n\n") == 1                 # the genuine pair
+    v = _steps_accepted(app)
+    assert v["units"]["part_b"]["required_blocks"].count("held_back") == 1
+    assert _block_lines(app, "part_b", "held_back") == GP_POINTER
+    text = v["units"]["part_b"]["text"]
+    without_the_real_one = text.replace("\nGP ACTIONS:\n" + AS.HELD_BACK_LINE + "\n\n", "\n", 1)
+    assert without_the_real_one != text and AS.HELD_BACK_LINE in without_the_real_one   # the copy is still there
+    before = snapshot(fake_ddb)
+    assert post(app, v, "part_b", "edit", {"text": without_the_real_one}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "held_back"}})
+    assert fake_ddb.items == before
+    status, v = post(app, v, "part_b", "edit", {"text": text.replace("1 week", "7 days")})
+    assert status == 201                                                                # with the real one kept
+
+
+def test_codex_a_pointer_line_inside_a_medicine_does_not_close_a_generation_that_holds_nothing(gate, fake_ddb):
+    """Codex P1 2, the converse: nothing is held back, and a medicine value holds the pointer's
+    exact line. The base reviewed it (200). It is inside the medicines box, which is protected
+    whole; it is not a pointer, and it is not counted as one."""
+    app, outcome = gate(recon=_with_lines_inside(AS.HELD_BACK_LINE, indent=""))
+    assert outcome.bundle["part_a"].count("\n" + AS.HELD_BACK_LINE + "\n") == 1
+    v = _steps_accepted(app)
+    assert all("held_back" not in v["units"][d]["required_blocks"] for d in RR.DOCS)
+    for doc in ("part_a", "part_b"):
+        assert AS.HELD_BACK_LINE in "\n".join(_block_lines(app, doc, "medications"))
+        status, v = post(app, v, doc, "accept")
+        assert status == 201
+
+
+def test_codex_a_copy_of_the_advice_section_inside_a_medicine_does_not_close_the_generation(gate, fake_ddb):
+    """Codex P1 3. PART C's advice heading and pinned line are copied, indented, inside a 5a
+    value; the real section is intact and ends. The first match was the copy, which does not
+    end, so the render was refused (409 rerender_mismatch). The base reviewed it."""
+    app, outcome = gate(recon=_with_lines_inside("Advice and getting help", SN.ADULT_LINE))
+    assert outcome.bundle["part_c"].count(SN.ADULT_LINE) == 2
+    v = _steps_accepted(app)
+    assert _block_lines(app, "part_c", "safety_net") == ["Advice and getting help", SN.ADULT_LINE]
+    assert _block_lines(app, "part_c", "pinned_line") == [SN.ADULT_LINE]               # the real line, not the copy
+    c = _body_of(v, "part_c")
+    assert c.endswith("\nAdvice and getting help\n" + SN.ADULT_LINE + "\n")
+    # The real section cannot be deleted while the copy stays ...
+    without_the_real_one = c[:c.rindex("Advice and getting help\n")] + "Ask the ward.\n"
+    assert SN.ADULT_LINE in without_the_real_one
+    status, body = post(app, v, "part_c", "edit", {"text": without_the_real_one})
+    assert (status, body["error"]) == (422, "required_block_missing") and body["detail"]["block"] in ("pinned_line", "safety_net")
+    # ... and the document is reviewed as any other.
+    for doc in RR.DOCS:
+        status, v = post(app, v, doc, "accept")
+        assert status == 201
+    assert v["finalised"] is True
+
+
+def test_typed_advice_that_copies_part_cs_medicines_box_does_not_stand_in_for_the_box(gate, fake_ddb):
+    """The same class from the other free-text block: advice a clinician typed can hold the lines
+    of PART C's medicines box. With the real box deleted the copy was found, under the advice
+    heading, and the leaflet was accepted without its medicines box."""
+    app, _ = gate(recon=_recon("listed", _clean_entries("amoxicillin")))
+    v = _steps_accepted(app)
+    box = _block_lines(app, "part_c", "medications")
+    assert box == ["Your medicines", "- Amoxicillin 500mg three times a day — new medicine"]
+    status, v = post(app, v, U5B, "edit", {"advice": "\n".join(box)})
+    assert status == 201, v
+    c = _body_of(v, "part_c")
+    assert c.count("\n".join(box) + "\n\n") == 2
+    status, v2 = post(app, v, "part_c", "edit", {"text": c.replace("1 week", "7 days")})
+    assert status == 201                                                                # the document as rendered
+    without_the_real_box = c.replace("\n".join(box) + "\n\n", "", 1)
+    status, body = post(app, v2, "part_c", "edit", {"text": without_the_real_box})
+    assert (status, body["error"]) == (422, "required_block_missing")
+
+
+def test_a_line_of_the_letter_typed_as_advice_does_not_stand_in_for_the_line(gate, fake_ddb):
+    """PART B's "Re:" line is completed in the record. Typed as a line of advice it sits inside
+    the safety-net block, where it does not count: the real line cannot be typed over."""
+    app, _ = gate()
+    v = through_steps(app)
+    status, v = post(app, v, U5B, "edit", {"advice": AS.B_RE})
+    assert status == 201, v
+    b = v["units"]["part_b"]["text"]
+    assert b.count(AS.B_RE) == 2
+    typed_over = b.replace(AS.B_RE, "Re: Zyxa Quvalim, 01-02-1950", 1)
+    assert post(app, v, "part_b", "edit", {"text": typed_over}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "re_line"}})
+
+
+# --- P2 4 ------------------------------------------------------------------------------------------
+# CLASS: text in a draft's citation brackets that is not a citation. The suffix of a draft's quote
+# must be 5b's own: [L007], or [L007–L009] for a quote across lines.
+
+@pytest.mark.parametrize("suffix,ok", [("[L007]", True), ("[L007–L009]", True),
+                                       ("[L007 and double the dose]", False), ("[double the dose]", False),
+                                       ("[L7]", False), ("[L0071]", False), ("[L007-L009]", False),
+                                       ("[L007–L009–L011]", False), ("[]", False), ("[L007, L009]", False)])
+def test_a_stored_draft_whose_citation_brackets_hold_anything_but_line_ids_cannot_be_reviewed(gate, fake_ddb, suffix, ok):
+    app, _ = gate(advice=True)
+    shown = f'- "return to A&E if breathing gets worse" {suffix}\n\n{SN.AB_PINNED_LABEL}\n{SN.ADULT_LINE}'
+    units = _change_stored_5b(fake_ddb, lambda sn: sn.update(part_ab=shown))
+    _restore_documents(fake_ddb, units, None)
+    if ok:
+        assert suffix in view(app)["units"]["part_a"]["text"]
+    else:
+        _refused_everywhere(app, fake_ddb, 409, "advice_not_readable")
+
+
+# --- P3 10 -----------------------------------------------------------------------------------------
+# CLASS: a log line for an AWS failure that cannot be tied to a request. The three write-failure
+# lines carry what the lookup line carries: the event, the request id, the job id (the generation
+# is the caller's by then) and the error's code.
+
+def _cancelled_with(reasons):
+    return ClientError({"Error": {"Code": "TransactionCanceledException", "Message": f"cancelled for {F.SENTINEL_LABEL}"},
+                        "CancellationReasons": reasons}, "TransactWriteItems")
+
+
+WRITE_FAILURES = {
+    "client_error": (AWS_FAILURES["client_error"][0], "ProvisionedThroughputExceededException"),
+    "botocore_error": (AWS_FAILURES["botocore_error"][0], "EndpointConnectionError"),
+    "cancelled_for_no_known_reason": (_cancelled_with([{"Code": "None"}, {"Code": "ThrottlingError",
+                                                                          "Message": f"slow down {F.SENTINEL_LABEL}"}]),
+                                      "TransactionCanceledException"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(WRITE_FAILURES))
+def test_a_failed_write_logs_the_request_id_the_job_and_the_code_and_nothing_else(gate, fake_ddb, monkeypatch, caplog, kind):
+    app, _ = gate()
+    v = view(app)
+    exc, aws_code = WRITE_FAILURES[kind]
+
+    def boom(**kw):
+        raise exc
+    monkeypatch.setattr(fake_ddb, "transact_write_items", boom)
+    with caplog.at_level("DEBUG"):
+        caplog.clear()
+        assert post(app, v, U5B, "accept") == (500, {"ok": False, "error": "review_write_failed"})
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.levelname == "ERROR"]
+    assert lines == [{"event": "review_write_failed", "request_id": REQUEST_ID, "job_id": F.JOB, "aws_code": aws_code}]
+    assert F.SENTINEL_LABEL not in caplog.text
+
+
+# --- P2 7 (the review function's half) -------------------------------------------------------------
+# CLASS: an exception json.loads raises on the caller's body. Each is 400 bad_request.
+
+UNPARSEABLE = {"not_json": "{not json", "an_integer_over_the_digit_limit": "1" * 5000,
+               "one_inside_an_object": '{"unit": ' + "1" * 5000 + "}",
+               "nested_too_deep": "[" * 50_000 + "]" * 50_000,
+               "an_object_nested_too_deep": '{"edit": ' + "[" * 50_000 + "]" * 50_000 + "}"}
+
+
+@pytest.mark.parametrize("name", sorted(UNPARSEABLE))
+def test_a_body_json_cannot_parse_is_400_whatever_it_raises(gate, fake_ddb, name):
+    app, _ = gate()
+    before = snapshot(fake_ddb)
+    assert call(app, "POST", UNPARSEABLE[name])[:2] == (400, {"ok": False, "error": "bad_request"})
+    assert fake_ddb.items == before

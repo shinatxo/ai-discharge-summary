@@ -545,3 +545,147 @@ def test_the_heading_order_the_pointers_are_derived_in_is_8as():
     from pipeline.compose import PART_HEADINGS
     assert RR.A_HEADINGS == PART_HEADINGS["part_a"] and RR.B_HEADINGS == PART_HEADINGS["part_b"]
     assert PART_HEADINGS["part_b"][0] == "opening"         # 8a renders B's opening first, then the rest in order
+
+
+# =================================================================================================
+# Codex round 1 on PR #24 (at 0030ba7), 11 Dec 2026; ADR-013, "After Codex round 1 on PR #24"
+# =================================================================================================
+
+# --- P1 2 and P1 3: where a required block is located ---------------------------------------------
+# CLASS: a required block found inside another required block, or found where it does not qualify.
+# `locate` chooses the FIRST candidate that (a) is outside every block already located, and (b)
+# for a block that must end, is followed by a blank line or the end of the text. What it returns
+# is that candidate's own lines, and where it starts.
+
+H, P = "GP ACTIONS:", "the pointer line."
+LOCATE = {    # name: (document, block, taken, ends, exact, the start expected or None)
+    "the_first_match_ignoring_end_space": (["x", "  " + H + " ", " " + P, H, P], [H, P], [], False, False, 1),
+    "exact_lines_only": (["x", "  " + H + " ", " " + P, H, P], [H, P], [], False, True, 3),
+    "a_candidate_inside_a_located_block_is_passed_over": (["x", "  " + H, "  " + P, "y", H, P], [H, P], [(0, 4)], False, False, 4),
+    "one_that_only_overlaps_its_first_line_too": (["x", H, P, "y", H, P], [H, P], [(0, 2)], False, False, 4),
+    "one_that_only_overlaps_its_last_line_too": (["x", H, P, "y", H, P], [H, P], [(2, 4)], False, False, 4),
+    "a_block_that_ends_before_it_does_not_overlap": (["x", H, P, "y"], [H, P], [(0, 1), (3, 4)], False, False, 1),
+    "every_candidate_inside_located_blocks": (["x", H, P, H, P], [H, P], [(1, 5)], False, False, None),
+    "the_first_candidate_does_not_end_the_second_does": ([H, P, "more", H, P, "", "t"], [H, P], [], True, False, 3),
+    "ends_at_the_end_of_the_text": ([H, P, "more", H, P], [H, P], [], True, False, 3),
+    "ends_on_a_spaces_only_line": ([H, P, "more", H, P, "   ", "t"], [H, P], [], True, False, 3),
+    "no_candidate_ends": ([H, P, "more", H, P, "t"], [H, P], [], True, False, None),
+    "the_one_that_ends_is_inside_a_located_block": ([H, P, "more", H, P, ""], [H, P], [(3, 6)], True, False, None),
+    "an_indented_one_that_ends_is_chosen_with_its_own_lines": (["  " + H, "  " + P, "", H, P, "t"], [H, P], [], True, False, 0),
+    "not_there": (["x", H, "y", P], [H, P], [], False, False, None),
+    "a_block_longer_than_the_document": ([H], [H, P], [], False, False, None),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LOCATE))
+def test_locate_chooses_the_first_candidate_that_qualifies_and_keeps_its_own_lines(name):
+    doc, block, taken, ends, exact, start = LOCATE[name]
+    found = RR.locate(doc, block, taken=taken, ends=ends, exact=exact)
+    if start is None:
+        assert found is None
+    else:
+        assert found == doc[start:start + len(block)] and found.start == start
+
+
+def _blocks(*named):
+    return [{"block": n, "lines": lines, "ends": n in RR.ENDING_BLOCKS} for n, lines in named]
+
+
+BOX_WITH_A_COPY = ["MEDICATIONS:", "- Amoxicillin 500mg TDS", H, P, "daily — NEW"]
+ADVICE_C, PINNED_C = ["Advice and getting help", "Rest.", "", PIN], [PIN]
+MISSING = {   # name: (the required blocks in the view's order, the final text's lines, the block reported missing)
+    "all_there": (_blocks(("medications", BOX_WITH_A_COPY), ("held_back", [H, P])),
+                  ["t"] + BOX_WITH_A_COPY + ["", H, P, "", "end"], None),
+    "the_real_pair_gone_the_copy_in_the_box_does_not_count": (
+        _blocks(("medications", BOX_WITH_A_COPY), ("held_back", [H, P])), ["t"] + BOX_WITH_A_COPY + ["", "end"], "held_back"),
+    "the_copy_in_a_second_pasted_box_does_not_count_either": (
+        _blocks(("medications", BOX_WITH_A_COPY), ("held_back", [H, P])),
+        ["t"] + BOX_WITH_A_COPY + ["", "x"] + BOX_WITH_A_COPY + ["", "end"], "held_back"),
+    "the_box_gone_the_real_pair_kept": (
+        _blocks(("medications", BOX_WITH_A_COPY), ("held_back", [H, P])), ["t", H, P, "", "end"], "medications"),
+    "reported_in_the_views_order_not_the_order_located": (
+        _blocks(("re_line", ["Re: x"]), ("held_back", [H, P]), ("medications", BOX_WITH_A_COPY)), ["t"], "re_line"),
+    "the_pinned_line_counts_as_the_last_line_of_the_advice_section": (
+        _blocks(("medications", ["Your medicines", "- A"]), ("pinned_line", PINNED_C), ("safety_net", ADVICE_C)),
+        ["Your medicines", "- A", ""] + ADVICE_C + [""], None),
+    "the_pinned_line_inside_the_medicines_box_does_not_count": (
+        _blocks(("medications", ["Your medicines", "- A", PIN, "daily"]), ("pinned_line", PINNED_C), ("safety_net", ADVICE_C)),
+        ["Your medicines", "- A", PIN, "daily", "", "Ask the ward.", ""], "pinned_line"),
+    "the_advice_section_inside_the_medicines_box_does_not_count": (
+        _blocks(("medications", ["Your medicines", "- A"] + ADVICE_C + ["", "daily"]), ("pinned_line", PINNED_C),
+                ("safety_net", ADVICE_C)),
+        ["Your medicines", "- A"] + ADVICE_C + ["", "daily", "", "end", PIN, ""], "safety_net"),
+    "the_box_copied_inside_typed_advice_is_the_box_and_the_section_is_then_missing": (
+        _blocks(("medications", ["Your medicines", "- A"]), ("pinned_line", PINNED_C),
+                ("safety_net", ["Advice and getting help", "Your medicines", "- A", "", PIN])),
+        ["t", "Advice and getting help", "Your medicines", "- A", "", PIN, ""], "safety_net"),
+    "a_fixed_line_typed_as_advice_does_not_count": (
+        _blocks(("re_line", ["Re: x"]), ("safety_net", ["SAFETY NET:", "Re: x", "", LABEL, PIN])),
+        ["Re: Zyxa Quvalim", "SAFETY NET:", "Re: x", "", LABEL, PIN, ""], "re_line"),
+    "a_block_that_must_end_and_does_not": (
+        _blocks(("medications", ["MEDICATIONS:", "- A"])), ["MEDICATIONS:", "- A", "- B", ""], "medications"),
+    "two_pointers_each_its_own_pair": (
+        _blocks(("held_back", ["TREATMENT:", P]), ("held_back", ["FOLLOW UP:", P])),
+        ["TREATMENT:", P, "", "FOLLOW UP:", "text", ""], "held_back"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(MISSING))
+def test_a_required_block_counts_in_a_final_text_only_outside_the_other_required_blocks(name):
+    required, lines, missing = MISSING[name]
+    assert RR.missing_block(lines, required) == missing
+
+
+def test_the_order_blocks_are_located_in_the_two_free_text_blocks_first():
+    """The medicines box, then the safety-net block, then the rest as the view lists them. A copy
+    of any other block can only sit inside one of those two (a 5a value, typed advice), and the
+    box comes before the safety-net block in A, B and C."""
+    names = ["identifiers_line", "contradictions", "medications", "pinned_line", "safety_net", "held_back", "held_back"]
+    order = RR.location_order(_blocks(*((n, [n]) for n in names)))
+    assert [names[i] for i in order] == ["medications", "safety_net", "identifiers_line", "contradictions",
+                                         "pinned_line", "held_back", "held_back"]
+    assert order == [2, 4, 0, 1, 3, 5, 6]
+
+
+def test_in_every_real_render_the_blocks_are_located_apart_except_part_cs_pinned_line():
+    for kw in ({}, {"advice": True, "held": True, "language": True, "resus_documented": True,
+                    "contradiction": [F._cite("L004", "ramipril 5mg OD"), F._cite("L005", "ramipril 2.5mg OD")]}):
+        i, step7, _ = inputs(**kw)
+        out = RR.render(i, step7)
+        for doc in RR.DOCS:
+            body = (out["c_body"] if doc == "part_c" else out[doc]).split("\n")
+            assert RR.missing_block(body, out["required"][doc]) is None
+            spans = [(b["block"], b["start"], b["start"] + len(b["lines"])) for b in out["required"][doc]]
+            for b in out["required"][doc]:
+                assert body[b["start"]:b["start"] + len(b["lines"])] == b["lines"]
+            for x in spans:
+                for y in spans:
+                    if x is not y and x[1] < y[2] and y[1] < x[2]:
+                        assert {x[0], y[0]} == {"pinned_line", "safety_net"} and doc == "part_c", (doc, x, y)
+
+
+# --- P2 4: the citation after a draft's quote is 5b's own ------------------------------------------
+
+CITED_ROWS = {   # the suffix printed after the quote in A and B -> does the block show the advice
+    "[L007]": True, "[L007–L009]": True, "[L007 and double the dose]": False, "[double the dose]": False,
+    "[L7]": False, "[L0071]": False, "[L007-L009]": False, "[L007–L009–L011]": False, "[]": False,
+    "[L007, L009]": False, "[l007]": False, "[L007] [L008]": False,
+}
+
+
+@pytest.mark.parametrize("suffix", sorted(CITED_ROWS))
+def test_a_drafts_quote_must_be_followed_by_5bs_own_citation_and_nothing_else(suffix):
+    ab = [f'- "{QUOTE}" {suffix}'] + AB_TAIL
+    assert RR.advice_shown(_rendered(ab, [QUOTE] + C_TAIL), PIN, QUOTE, edited=False) is CITED_ROWS[suffix]
+
+
+def test_the_citation_pattern_is_the_pipelines_line_id_and_what_5b_prints():
+    from pipeline import validate as VL
+    assert VL._LINE_ID.pattern == r"^L\d{3}$"                    # the id step 3 verifies a citation against
+    assert RR._CITED.pattern == r'- "(.*)" \[L\d{3}(?:–L\d{3})?\]'
+    for lines in (["L007"], ["L007", "L008"], ["L007", "L008", "L009"]):
+        facts = F.facts(advice=True)
+        facts["documented_advice"][0]["cites"][0]["lines"] = lines
+        sn = SN.select_safety_net({"facts": facts, "flags": []})
+        printed = sn["part_ab"].split("\n")[0]
+        assert RR._CITED.fullmatch(printed) and RR._CITED.fullmatch(printed).group(1) == sn["advice"][0]["quote"], printed

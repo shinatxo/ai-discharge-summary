@@ -488,3 +488,71 @@ def test_notes_with_a_real_astral_character_are_accepted(load_dispatcher, fake_d
     resp = app.lambda_handler(_post(body=raw), None)
     assert resp["statusCode"] == 202
     assert fake_lambda.invocations[0]["Payload"]["notes"] == "Invented notes \U0001F600 end."
+
+
+# ---------------------------------------------------------------------------
+# Codex round 1 on PR #24 (at 0030ba7), 11 Dec 2026; ADR-013, "After Codex round 1 on PR #24"
+# ---------------------------------------------------------------------------
+# P2 6. CLASS: an Idempotency-Key header that is present and is not a string. null is one: the
+# absent-key default is for a header that is MISSING, not for a value that reads as nothing.
+
+@pytest.mark.parametrize("header", [None, 0, False, 0.0, [], {}, 5, ["a"], {"a": 1}, True],
+                         ids=["null", "zero", "false", "zero_float", "empty_list", "empty_object", "number", "list",
+                              "object", "true"])
+@pytest.mark.parametrize("name", ["idempotency-key", "Idempotency-Key"])
+def test_a_present_idempotency_key_that_is_not_a_string_is_400_null_included(load_dispatcher, fake_ddb, fake_lambda,
+                                                                             header, name):
+    app = load_dispatcher()
+    resp = app.lambda_handler(_post(body={"notes": "Invented notes."}, headers={name: header}), None)
+    assert resp["statusCode"] == 400 and json.loads(resp["body"])["error"] == "bad_request"
+    assert fake_ddb.items == {} and fake_ddb.transact_calls == [] and fake_lambda.invocations == []
+
+
+@pytest.mark.parametrize("headers", [None, {}, {"content-type": "application/json"}, {"idempotency-key": ""},
+                                     {"idempotency-key": "   "}],
+                         ids=["no_headers", "empty_headers", "another_header", "an_empty_string", "spaces"])
+def test_a_missing_or_empty_idempotency_key_still_starts_a_job_without_one(load_dispatcher, fake_ddb, fake_lambda, headers):
+    app = load_dispatcher()
+    resp = app.lambda_handler(_post(body={"notes": "Invented notes."}, headers=headers), None)
+    assert resp["statusCode"] == 202 and len(fake_lambda.invocations) == 1
+
+
+# P2 7. CLASS: an exception json.loads raises on the caller's body. On a str it raises
+# JSONDecodeError (a ValueError), a plain ValueError for an integer over the interpreter's digit
+# limit, and RecursionError for a body nested too deep. Each is 400 bad_request; nothing is
+# written or started.
+UNPARSEABLE = {
+    "not_json": "{not json",
+    "an_integer_over_the_digit_limit": "1" * 5000,
+    "one_inside_the_object": '{"notes": ' + "1" * 5000 + "}",
+    "nested_too_deep": "[" * 50_000 + "]" * 50_000,
+    "notes_nested_too_deep": '{"notes": ' + "[" * 50_000 + "]" * 50_000 + "}",
+}
+
+
+@pytest.mark.parametrize("name", sorted(UNPARSEABLE))
+def test_a_body_json_cannot_parse_is_400_whatever_it_raises(load_dispatcher, fake_ddb, fake_lambda, name):
+    app = load_dispatcher()
+    resp = app.lambda_handler(_post(body=UNPARSEABLE[name], headers={"idempotency-key": KEY}), None)
+    assert resp["statusCode"] == 400 and json.loads(resp["body"])["error"] == "bad_request"
+    assert fake_ddb.items == {} and fake_ddb.transact_calls == [] and fake_lambda.invocations == []
+
+
+# P3 8. The order of the checks on `notes`: a string; not empty after the strip; encodable; then
+# the length. So notes that are over the limit AND cannot be encoded are refused as what they are
+# (400 bad_request), not as too long.
+@pytest.mark.parametrize("notes,status,error", [
+    ("x" * 50_000, 202, None),
+    ("x" * 50_001, 413, "payload_too_large"),
+    ("x" * 49_999 + "\ud800", 400, "bad_request"),                 # at the limit, not encodable
+    ("x" * 50_000 + "\ud800", 400, "bad_request"),                 # over the limit AND not encodable
+    ("\ud800" + "x" * 60_000, 400, "bad_request"),
+    ("   " + "x" * 50_000 + "\n", 202, None),                      # the strip comes before the length
+], ids=["at_the_limit", "over_the_limit", "at_the_limit_unencodable", "over_the_limit_unencodable",
+        "far_over_unencodable", "over_only_by_outer_space"])
+def test_notes_are_checked_for_encoding_before_length(load_dispatcher, fake_ddb, fake_lambda, notes, status, error):
+    app = load_dispatcher()
+    resp = app.lambda_handler(_post(body=json.dumps({"notes": notes})), None)
+    assert resp["statusCode"] == status
+    if error:
+        assert json.loads(resp["body"])["error"] == error and fake_ddb.items == {} and fake_lambda.invocations == []

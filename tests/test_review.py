@@ -2634,6 +2634,7 @@ STORED_AND_REFUSED = {       # name: a change to the honest stored review (r) th
     "final_not_a_string": _set_final("part_a", lambda t: 5),
     "final_null": _set_final("part_a", lambda t: None),
     "final_missing_for_a_decision_that_released_one": lambda r, v: r["finals"].pop("part_a"),
+    "final_missing_for_a_document_accepted_as_rendered": lambda r, v: r["finals"].pop("part_b"),
     "final_without_the_medicines_box": _set_final("part_a", lambda t: t.replace("MEDICATIONS:", "MEDICINES:")),
     "final_with_a_line_typed_under_the_box": _set_final(
         "part_a", lambda t: t.replace("— CONTINUED\n\nALLERGIES:", "— CONTINUED\n- Zyxoprine 20mg ON — NEW\n\nALLERGIES:")),

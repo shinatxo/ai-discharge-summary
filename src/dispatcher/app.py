@@ -46,6 +46,11 @@ first used with. A replay whose notes hash differs from the receipt's is refused
 with 409 `idempotency_key_reused`: it returns no job_id and starts nothing, so a
 reused key can never hand back another patient's generation.
 
+W10 follow-ups (ADR-013, "The review follow-ups, PR A"; feature branch only):
+a log line never carries an AWS error's text. The four log calls that take an AWS
+error log the event, API Gateway's request id and the error's code - the error's
+`Message` and a transaction's `CancellationReasons` are free text that AWS writes.
+
 The execution role (see infra/template.yaml) is scoped to exactly:
   - dynamodb:PutItem / GetItem on the audit table (TransactWriteItems +
     idempotency-hit lookup) - no Delete, no Scan,
@@ -54,6 +59,7 @@ The execution role (see infra/template.yaml) is scoped to exactly:
   - write to this function's own log group.
 """
 
+import contextvars
 import hashlib
 import json
 import logging
@@ -87,6 +93,25 @@ _lambda = boto3.client("lambda", region_name=REGION)
 # -----------------------------------------------------------------------------
 # Small helpers
 # -----------------------------------------------------------------------------
+# API Gateway's own request id. Logged only in this shape; the same pattern as the
+# status endpoint's and the review function's (tests/test_handler_source.py holds
+# the three). The handler sets it first thing on every request, so a line can never
+# carry the id of the request before.
+_REQUEST_ID = re.compile(r"[A-Za-z0-9_=-]{1,64}")
+_request_id = contextvars.ContextVar("request_id", default="unavailable")
+
+
+def _aws_code(exc) -> str:
+    """An AWS error as a fixed word: the service's error code. Never its message."""
+    return exc.response.get("Error", {}).get("Code") or "Unknown"
+
+
+def _log_aws_error(event: str, exc) -> None:
+    """The ONE way this function logs an AWS error: the event, the request id, the code."""
+    logger.error(json.dumps({"event": event, "request_id": _request_id.get(),
+                             "aws_code": _aws_code(exc)}))
+
+
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # excludes I, L, O, U
 
 
@@ -167,12 +192,14 @@ def lambda_handler(event, context):
         }
     """
     started = time.time()
+    rc = event.get("requestContext") or {}
+    rid = rc.get("requestId")
+    _request_id.set(rid if isinstance(rid, str) and _REQUEST_ID.fullmatch(rid) else "unavailable")
 
     # API Gateway HTTP API v2 always sets event['requestContext']['http'].
     # If this handler is invoked any other way (a future EventBridge rule, a
     # console "Test" button) we want to fail closed rather than process a
     # body whose identity we cannot verify.
-    rc = event.get("requestContext") or {}
     if not isinstance(rc.get("http"), dict):
         # No HTTP context -> no JWT context -> no trusted user_sub. Refuse.
         return _http_response(401, {"ok": False, "error": "unauthenticated",
@@ -286,8 +313,7 @@ def lambda_handler(event, context):
                 return _idempotency_replay_response(user_sub, existing, started, input_hash)
             # If we can't find the existing record but a collision happened,
             # something is wrong - fall through to error.
-        logger.error("dispatch_transact_failed: %s reasons=%s",
-                     code, exc.response.get("CancellationReasons"))
+        _log_aws_error("dispatch_transact_failed", exc)
         return _http_response(500, {"ok": False, "error": "dispatch_failed",
                                       "message": code or "Unknown"})
 
@@ -314,7 +340,7 @@ def lambda_handler(event, context):
         # Mark the row as failed so polling returns honest status. The IDEM#
         # row stays - a retry with the same key will replay this failure
         # rather than start a duplicate Bedrock run.
-        logger.error("worker_invoke_failed: %s", exc.response.get("Error", {}))
+        _log_aws_error("worker_invoke_failed", exc)
         _mark_failed(user_sub, job_id, "worker_invoke_failed",
                      exc.response.get("Error", {}).get("Code", "Unknown"))
         return _http_response(503, {"ok": False, "error": "worker_invoke_failed",
@@ -420,7 +446,7 @@ def _lookup_idem(user_sub: str, idempotency_key: str):
             ConsistentRead=True,
         )
     except ClientError as exc:
-        logger.error("idem_lookup_failed: %s", exc.response.get("Error", {}))
+        _log_aws_error("idem_lookup_failed", exc)
         return None
     item = idem_resp.get("Item")
     if not item:
@@ -498,4 +524,4 @@ def _mark_failed(user_sub: str, job_id: str, error_code: str, error_message: str
         )
     except ClientError as exc:
         # Already terminal, or row missing - log and move on.
-        logger.error("mark_failed_skipped: %s", exc.response.get("Error", {}))
+        _log_aws_error("mark_failed_skipped", exc)

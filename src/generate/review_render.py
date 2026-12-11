@@ -24,6 +24,10 @@ from the decision that made it, the "Held back" pointer included (`held_pointers
 a review can change must end where the rendered one ends (`ENDING_BLOCKS`, `has_block`);
 the documents must show the advice the view records (`advice_shown`); and no string a
 caller typed is hashed before it is known to be encodable (`encodable`).
+After Codex round 1 on PR #24: a required block is never found inside another one, and
+only where it qualifies (`occurrences`, `locate`, `location_order`, `missing_block`); and a
+stored 5a edit and stored advice are held to the rules in force (`stored_5a`,
+`stored_advice`).
 
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,

@@ -399,6 +399,10 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
   A, B and C. In a final text the line after such a block is blank (empty, or spaces only), or
   the text ends there. A line typed directly under one, or the blank line under it deleted, is
   `required_block_missing`: the block's end is part of the block.
+- **A required block is never found inside another one** (11 Dec 2026; "After Codex round 1 on
+  PR #24"). The medicines box and the safety-net block carry free text, which can read as
+  another block. Each block is located, and counted in a final text, outside the blocks located
+  before it.
 - **A consequence for PART C.** For two discharge statuses the medicines box in PART C is a note
   to the clinician ("add them before this leaflet is given"): `not_documented` and
   `referenced_not_listed`. That note cannot be deleted from PART C (it is the medicines box)
@@ -1050,7 +1054,8 @@ sentence for the blank line under a block (follow-up 8 below).
    with its free-form `Message` (and, for a cancelled transaction, each reason's). Each now logs
    one line: the event, API Gateway's request id and the error's code. The request id is logged
    only in its one shape, the same pattern in the three handlers, else `unavailable`. The review
-   function's lookup line already held only the code; it gains the request id.
+   function's lookup line already held only the code; it gains the request id. (Its three
+   write-failure lines gained it after Codex round 1, below.)
 2. **The "Held back" pointer is located from the decision that made it** (Codex re-check 1). It
    was found by scanning what 8a printed, so a pointer 8a failed to print was not required. It is
    now derived from step 6's `section_held_back` checks, for a heading with no section, and
@@ -1138,7 +1143,7 @@ answer:
 - **B. A failed read at the status endpoint is never "expired".** A failed read of the `RES#`
   item was answered as status `expired`. Both of that handler's reads, for a `ClientError` and
   for a `BotoCoreError`, now answer 500 `lookup_failed`. `expired` is kept for an item that is
-  missing or past its `ttl`.
+  missing or past its `ttl`, or whose `ttl` is present but is not an integer (fail closed).
 
 ### What this does not change
 
@@ -1167,6 +1172,109 @@ before it goes live at W11. It bears on HAZ-04 (follow-ups 2, 3, 6 and 8), HAZ-0
 the two additions are about what the logs and the audit table hold and about a true answer:
 the DPIA's ground. Follow-up 4 is test code. `pipeline_version` does not change:
 `430990138f9ab7e3c10c83a910fef7d97e5f174384ef42ce57f22da37f1a4195`.
+
+### After Codex round 1 on PR #24 (11 Dec 2026)
+
+Codex's first review at `0030ba7` found three P1, four P2 and three P3 ("Do not merge"). The
+rulings are the author's (Shina, author/CSO), 11 Dec 2026. Cowork checked the three P1 against the
+code and each was there as Codex described. No file under `src/generate/pipeline/` or `ui-spa/`
+changes, no code and no sentence is new, and `pipeline_version` stays as above.
+
+**A stored decision is held to the rules in force on load (P1 1, with P2 5).** A decision is
+stored with the hashes of what it was made on. Those bind it to the content; they do not show
+that the rules still allow it. A PART A edit saved before follow-up 8, holding a medicine that 5a
+had since removed, kept its place and was released once B and C were accepted, although the same
+text sent fresh was refused. Now, on every load and before anything stored is used:
+
+- the stored 5a edit is turned back into the edit a clinician would send for it and put through
+  the same function as a fresh edit (the types, each field's length and characters and that it
+  can be encoded, the tags and the status, every marked entry confirmed, changed or removed, and
+  the status rule). What comes out must be the stored content to the letter;
+- the stored advice is a string or null (false, a list and an object used to be read as "no
+  advice"), and a string that the advice rules accept and return unchanged;
+- each decision that is still current is held too: its recorded action is the one its content
+  would be given now; a 5a decision that is not a rejection passes the marks and status rules; a
+  document decision that is not a rejection has a final text, which is accepted against the
+  current render (the required blocks, where they end, PART C's rules) and returned unchanged; a
+  rejection has no final text.
+
+A stored decision that fails closes the review: `409 not_reviewable`, "These drafts cannot be
+reviewed or released. Start a new generation, or write the documents by hand.", on GET and POST
+alike. A decision that is no longer current is dropped, as before, and is not judged.
+
+- **A review that is already finalised** (the row's `draft` is false) and whose stored text fails
+  gets the same 409. No view is served, so no final text and no `can_release` reach the SPA: the
+  screen shows that sentence and nothing can be copied or downloaded from that review. The audit
+  record is unchanged: the `REV#` items and `draft = false` still say what was decided. The
+  status endpoint still serves the generated drafts, labelled as unreviewed. The clinician
+  starts a new generation.
+- **The same holds at any later deploy that tightens a rule.** A review in progress, or a
+  finalised one inside its 24 hours, whose stored state no longer passes is closed. Nothing is
+  live before W11.
+
+**Where a required block is located (P1 2 and P1 3).** A model-written 5a value can hold a line
+break (the facts schema's fields are plain strings), and advice is typed. So the medicines box
+and the safety-net block can carry lines that read as another required block. The locator took
+the first run of matching lines, ignoring space at the line ends, and checked the ending
+afterwards. Three failures followed: an indented copy of PART B's GP-actions heading and pointer
+inside a 5a value was located in place of the genuine pair, which could then be deleted; a
+pointer line inside a medicine, with nothing held back, closed a reviewable generation; and an
+indented copy of PART C's advice heading and pinned line inside a 5a value was chosen first, did
+not end, and closed a reviewable generation. The rule now, at render and in a final text alike:
+
+1. **One order.** The medicines box is located first, then the safety-net block, then the rest
+   as the view lists them. Those two are the required blocks that carry free text, so a copy of
+   another block can sit inside one of them and nowhere else that code renders; and the box comes
+   before the safety-net block in A, B and C, so a copy of the safety-net block inside the box is
+   passed over, and a copy of the box inside typed advice comes after the real box. (Document
+   order for every block would mean repeating 8a's layout in the review function.)
+2. **Outside the blocks already located.** A candidate that overlaps one is passed over.
+3. **Where it ends.** For a block that must end, a candidate qualifies only if the line after it
+   is blank or the text ends there. The ending is checked while the candidate is chosen, and the
+   lines kept are that candidate's own.
+4. **The "Held back" pairs** are matched to the letter, as 8a prints them, and the pointer lines
+   are counted the same way: outside the other required blocks. A pointer line inside a medicine
+   is the box's text, protected with the box, and is not a pointer.
+5. **One pair of blocks shares a line by definition** and is exempt: PART C's pinned line is the
+   last line of PART C's advice section.
+6. **In a final text, the same walk.** Each block is given the first place where its lines stand
+   to the letter, where it ends if it must, outside the places given to the blocks before it. The
+   block reported missing is the first in the view's order. The rendered text always passes,
+   because this is the walk that located its blocks.
+
+The same class from typed advice is closed with it: a copy of PART C's medicines box, or of
+PART B's "Re:" line, typed as advice no longer stands in for the real one.
+
+- **Not caught, and recorded with the residual of 4 Dec 2026:** a copy inside a *second* copy of
+  a block that the clinician pasted elsewhere in the text.
+- **Carried to the next pull request:** the same imitation inside model-written step-7 prose, as
+  a copy before the real block (the locator takes the first place that qualifies). It predates
+  this pull request. It goes with its root, a model-written 5a value that holds a line break,
+  under the class of PR #23's finding 2.
+
+**The other seven.**
+
+- **P2 4, the citation suffix.** The documents-show-the-advice check accepted anything in the
+  brackets after a draft's quote. The suffix must be 5b's own: `[L007]`, or `[L007–L009]` for a
+  quote across lines (the first and the last line id, joined by an en dash; the pattern is
+  `- "(.*)" \[L\d{3}(?:–L\d{3})?\]`, built from the pipeline's line id). Which lines are cited is
+  still not compared.
+- **P2 6, the Idempotency-Key.** A header that is present with a value that is not a string,
+  null included, is `400 bad_request`. The absent-key default applies only when the header is
+  missing.
+- **P2 7, a body JSON cannot parse.** On a string `json.loads` raises `JSONDecodeError` (a
+  `ValueError`), a plain `ValueError` for an integer over the interpreter's digit limit, and
+  `RecursionError` for a body nested too deep. Each is `400 bad_request`, in the dispatcher and
+  in the review function.
+- **P3 8, the order of the checks on the notes:** a string; not empty after the strip; encodable;
+  then the length. Notes that are too long and cannot be encoded are `400 bad_request`.
+- **P3 9, the test fake** refuses `status` and `ttl` without an alias, in a condition and in an
+  update expression: both are DynamoDB reserved words. The full reserved-word list is a
+  follow-up for the next change to `tests/conftest.py`.
+- **P3 10, two descriptions.** The three `review_write_failed` log lines now carry the request
+  id and the job id with the error's code, as the lookup line does. And at the status endpoint
+  `expired` covers three cases, not two: a `RES#` item that is missing, one past its `ttl`, and
+  one whose `ttl` is present but is not an integer (fail closed).
 
 ## Considered and rejected
 

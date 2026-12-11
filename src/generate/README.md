@@ -92,6 +92,13 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   the advice in `advice_text` (the draft's quotes, or the clinician's lines), and the pinned line
   alone exactly when there is none. A draft that fails this cannot be reviewed
   (`advice_not_readable`).
+- **A stored decision is held to the rules in force.** On every load the stored 5a edit, the
+  stored advice and each decision that is still current (with its final text) are checked as a
+  fresh request would be. One that fails closes the review (`not_reviewable`), before and after
+  the flip (ADR-013, "After Codex round 1 on PR #24").
+- **A required block is never found inside another one.** The medicines box is located first,
+  then the safety-net block, then the rest, each outside the ones before it and, if it must
+  end, only where it ends; a final text is checked by the same walk.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
   (`edit_invalid` with the field), never by an exception.
 - **A cancelled write** is answered from one table, one reason per operation; a reason without
@@ -101,12 +108,14 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
 - **Nothing the caller typed is repeated before it is known to be theirs:** the 404 is one
   fixed body without the id, and a refusal is logged with API Gateway's request id. The id is
   checked with `fullmatch`, so one with a final newline takes that 404 before any read.
-- **A log line never carries an AWS error's text:** a failed read or write is logged as the
-  event, the request id and the error's code. The status endpoint and the dispatcher keep the
-  same rule.
+- **A log line never carries an AWS error's text:** a failed read (`review_lookup_failed`) or
+  write (`review_write_failed`) is logged as the event, API Gateway's request id, the job id once
+  the generation is known to be the caller's, and the error's code. The status endpoint and the
+  dispatcher keep the same rule.
 - **The status endpoint** still serves the generated documents after a review. It labels them
   `outputs_label: unreviewed_generated_draft` and gives `review_path`. A read that fails there is
-  500 `lookup_failed`, never `expired`.
+  500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, past its
+  `ttl`, or whose `ttl` is present but not an integer.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

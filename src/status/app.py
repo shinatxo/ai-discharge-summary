@@ -36,7 +36,8 @@ W10 follow-ups (ADR-013, "The review follow-ups, PR A"; feature branch only):
 
   - A FAILED READ IS NEVER "EXPIRED". Either read (the GEN# row, the RES# item) failing
     for either reason (a ClientError, a BotoCoreError) answers 500 `lookup_failed`. Only
-    a RES# item that is missing or past its ttl is `expired`.
+    a RES# item that is missing, past its ttl, or whose ttl is present but is not an
+    integer (fail closed) is `expired`.
   - A LOG LINE NEVER CARRIES AN AWS ERROR'S TEXT. A failed read logs one line: the event,
     API Gateway's request id and the error's code. The error's `Message` is free text
     that AWS writes; nothing has shown it to be free of the caller's input.

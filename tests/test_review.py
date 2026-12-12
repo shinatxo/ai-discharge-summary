@@ -3407,6 +3407,38 @@ def test_the_shape_of_a_document_decision_is_what_this_function_stores(gate, fak
     assert not app._is_document_decision(stored[U5A]) and not app._is_document_decision(stored[U5B])    # a step's has no `steps`
 
 
+GOOD_STEP_DECISION = {"seq": 1, "action": "edited", "bound": "a" * 64}
+NOT_A_STEP_DECISION = {       # Codex re-check 3, P2: a step unit's decision as stored is exactly seq, action and bound
+    "null": None, "an_empty_object": {}, "a_string": "edited", "a_number": 1, "true": True, "a_list": [GOOD_STEP_DECISION],
+    "a_documents_decision": dict(GOOD_DECISION),
+    "no_seq": {k: v for k, v in GOOD_STEP_DECISION.items() if k != "seq"},
+    "no_action": {k: v for k, v in GOOD_STEP_DECISION.items() if k != "action"},
+    "no_bound": {k: v for k, v in GOOD_STEP_DECISION.items() if k != "bound"},
+    "one_field_more": dict(GOOD_STEP_DECISION, note="x"),
+    "seq_0": dict(GOOD_STEP_DECISION, seq=0), "seq_below_0": dict(GOOD_STEP_DECISION, seq=-1), "seq_100": dict(GOOD_STEP_DECISION, seq=100),
+    "seq_true": dict(GOOD_STEP_DECISION, seq=True), "seq_a_string": dict(GOOD_STEP_DECISION, seq="1"),
+    "seq_a_fraction": dict(GOOD_STEP_DECISION, seq=1.0), "seq_null": dict(GOOD_STEP_DECISION, seq=None),
+    "an_action_the_record_does_not_know": dict(GOOD_STEP_DECISION, action="approved"), "action_null": dict(GOOD_STEP_DECISION, action=None),
+    "bound_short": dict(GOOD_STEP_DECISION, bound="a" * 63), "bound_in_capitals": dict(GOOD_STEP_DECISION, bound="A" * 64),
+    "bound_null": dict(GOOD_STEP_DECISION, bound=None), "bound_a_number": dict(GOOD_STEP_DECISION, bound=5),
+}
+
+
+def test_the_shape_of_a_step_units_decision_is_what_this_function_stores(gate, fake_ddb):
+    app, _ = gate()
+    for action in ("accepted_unchanged", "edited", "rejected"):
+        assert app._is_step_decision(dict(GOOD_STEP_DECISION, action=action)) is True
+    assert app._is_step_decision(dict(GOOD_STEP_DECISION, seq=99)) is True
+    for name, value in NOT_A_STEP_DECISION.items():
+        assert app._is_step_decision(value) is False, name
+    v = through_steps(app)
+    status, v = post(app, v, U5B, "reject")
+    assert status == 201, v
+    stored = _review(fake_ddb)["units"]
+    assert app._is_step_decision(stored[U5A]) and app._is_step_decision(stored[U5B])
+    assert stored[U5B]["action"] == "rejected" and not app._is_document_decision(stored[U5A])
+
+
 def test_a_final_text_under_a_document_whose_decision_is_no_longer_current_is_dropped_with_it(gate, fake_ddb):
     """Not in the class, and unchanged: the function itself leaves this state behind when a deploy
     changes a render. The decision is dropped with its text and is not judged (round 1's ruling)."""
@@ -3812,7 +3844,7 @@ def test_every_review_state_the_function_stores_is_read_back_by_the_stricter_rea
         stored = _review(fake_ddb)
         assert all(d["seq"] == stored["seqs"][u] for u, d in stored["units"].items()), stored
         assert all(type(n) is int and 1 <= n <= REC.MAX_SEQ and u in RR.UNITS for u, n in stored["seqs"].items())
-        assert all(app._is_decision(u, d) for u, d in stored["units"].items())
+        assert all((app._is_document_decision if u in RR.DOCS else app._is_step_decision)(d) for u, d in stored["units"].items())
         _same_on_the_next_read(app, v)
-    assert v["finalised"] is True and _review(fake_ddb)["seqs"] == {U5A: 2, U5B: 5, "part_a": 4, "part_b": 4, "part_c": 1}
+    assert v["finalised"] is True and _review(fake_ddb)["seqs"] == {U5A: 2, U5B: 5, "part_a": 5, "part_b": 4, "part_c": 1}
 

@@ -31,6 +31,18 @@ The execution role (see infra/template.yaml) is scoped to exactly:
   - write to this function's own log group.
 There is deliberately NO PutItem / UpdateItem / DeleteItem on either table -
 the status endpoint is strictly read-only.
+
+W10 follow-ups (ADR-013, "The review follow-ups, PR A"; feature branch only):
+
+  - A FAILED READ IS NEVER "EXPIRED". Either read (the GEN# row, the RES# item) failing
+    for either reason (a ClientError, a BotoCoreError) answers 500 `lookup_failed`. Only
+    a RES# item that is missing, past its ttl, or whose ttl is present but is not an
+    integer (fail closed) is `expired`.
+  - A LOG LINE NEVER CARRIES AN AWS ERROR'S TEXT. A failed read logs one line: the event,
+    API Gateway's request id and the error's code. The error's `Message` is free text
+    that AWS writes; nothing has shown it to be free of the caller's input.
+  - THE ID IN THE PATH IS CHECKED WITH `fullmatch`. `match` with a `$` passes a final
+    newline, and that id then reached DynamoDB before its 404.
 """
 
 import json
@@ -40,7 +52,7 @@ import re
 import time
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 # --- configuration --------------------------------------------------------
 REGION = os.environ.get("AWS_REGION", "eu-west-2")
@@ -55,12 +67,46 @@ _ddb = boto3.client("dynamodb", region_name=REGION)
 # ULIDs are 26 chars of Crockford base32 (excludes I, L, O, U). A tight regex
 # saves us from passing arbitrary path values into a GetItem - defensive
 # (DynamoDB would reject them anyway, but failing fast is friendlier).
+# Used with fullmatch only: `$` alone also matches before a final newline.
 _ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+# API Gateway's own request id. Logged only in this shape; the same pattern as the
+# dispatcher's and the review function's (tests/test_handler_source.py holds the three).
+_REQUEST_ID = re.compile(r"[A-Za-z0-9_=-]{1,64}")
 
 # What `outputs` are, whatever the row's `draft` flag says (ADR-013; Codex round 1,
 # finding 4). The same word the review view uses for a document's `text`.
 OUTPUTS_LABEL = "unreviewed_generated_draft"
 NOT_FOUND_BODY = {"ok": False, "error": "not_found", "message": "no such generation for this user"}
+
+
+class _LookupFailed(Exception):
+    """A read failed. `aws_code` is the service's error code or the exception's type name:
+    fixed words, never the error's message."""
+
+    def __init__(self, aws_code: str):
+        super().__init__(aws_code)
+        self.aws_code = aws_code
+
+
+def _aws_code(exc) -> str:
+    if isinstance(exc, ClientError):
+        return exc.response.get("Error", {}).get("Code", "Unknown")
+    return type(exc).__name__
+
+
+def _read(table: str, user_sub: str, sk: str, event: str, request_id: str):
+    """One consistent GetItem under the caller's own key. Returns the item or None; raises
+    _LookupFailed after logging the event, the request id and the error's code - only."""
+    try:
+        return _ddb.get_item(TableName=table, Key={"PK": {"S": f"USER#{user_sub}"}, "SK": {"S": sk}},
+                             ConsistentRead=True).get("Item")
+    except (ClientError, BotoCoreError) as exc:
+        logger.error(json.dumps({"event": event, "request_id": request_id, "aws_code": _aws_code(exc)}))
+        raise _LookupFailed(_aws_code(exc)) from None
+
+
+def _lookup_failed_response(failed: _LookupFailed) -> dict:
+    return _http_response(500, {"ok": False, "error": "lookup_failed", "message": failed.aws_code})
 
 
 def _http_response(status: int, body: dict) -> dict:
@@ -89,30 +135,24 @@ def lambda_handler(event, context):
         return _http_response(401, {"ok": False, "error": "unauthenticated",
                                       "message": "no verified sub claim on request"})
 
+    rid = rc.get("requestId")
+    request_id = rid if isinstance(rid, str) and _REQUEST_ID.fullmatch(rid) else "unavailable"
+
     path_params = event.get("pathParameters") or {}
     job_id = path_params.get("id")
 
     # Defensive: reject anything that isn't a ULID before hitting DDB.
-    if not isinstance(job_id, str) or not _ULID_RE.match(job_id):
+    if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
         return _not_found_response()
 
     # --- 1) Read the GEN# row -------------------------------------------------
+    # Strong read (in _read) - the client is polling for a state change, weak
+    # consistency would extend tail latency in the "just flipped to complete" window.
     try:
-        job_resp = _ddb.get_item(
-            TableName=AUDIT_TABLE_NAME,
-            Key={"PK": {"S": f"USER#{user_sub}"},
-                 "SK": {"S": f"GEN#{job_id}"}},
-            # Strong read - the client is polling for a state change, weak
-            # consistency would extend tail latency in the "just flipped to
-            # complete" window.
-            ConsistentRead=True,
-        )
-    except ClientError as exc:
-        logger.error("status_audit_get_failed: %s", exc.response.get("Error", {}))
-        return _http_response(500, {"ok": False, "error": "lookup_failed",
-                                      "message": exc.response.get("Error", {}).get("Code", "Unknown")})
+        job_item = _read(AUDIT_TABLE_NAME, user_sub, f"GEN#{job_id}", "status_audit_get_failed", request_id)
+    except _LookupFailed as failed:
+        return _lookup_failed_response(failed)
 
-    job_item = job_resp.get("Item")
     if not job_item:
         # Either the job doesn't exist OR it exists for a different user_sub.
         # Same response either way - we don't confirm/deny existence.
@@ -134,7 +174,11 @@ def lambda_handler(event, context):
         # Pull outputs from the transient ResultsTable. The outputs are NOT in
         # the audit table by design (ADR-002 keeps audit hash-only); they live
         # in a TTL'd delivery buffer.
-        outputs = _read_outputs(user_sub, job_id)
+        try:
+            outputs = _read_outputs(user_sub, job_id, request_id)
+        except _LookupFailed as failed:
+            # The read failed: that is not "the drafts have expired" (addition B, 11 Dec 2026).
+            return _lookup_failed_response(failed)
         if outputs is None:
             # The audit row says complete but the results row is gone (TTL
             # expired) or never written. Surface this as a distinct state so
@@ -166,23 +210,14 @@ def lambda_handler(event, context):
     return _http_response(200, response)
 
 
-def _read_outputs(user_sub: str, job_id: str):
+def _read_outputs(user_sub: str, job_id: str, request_id: str):
     """Fetch the three outputs from the transient ResultsTable.
 
     Returns the {summary, gp_letter, patient} dict, or None if the row is
-    missing (e.g. TTL has cleaned it up after 24h).
+    missing (e.g. TTL has cleaned it up after 24h). A read that FAILS raises
+    _LookupFailed: None means the row is gone, never that it could not be read.
     """
-    try:
-        resp = _ddb.get_item(
-            TableName=RESULTS_TABLE_NAME,
-            Key={"PK": {"S": f"USER#{user_sub}"},
-                 "SK": {"S": f"RES#{job_id}"}},
-            ConsistentRead=True,
-        )
-    except ClientError as exc:
-        logger.error("status_results_get_failed: %s", exc.response.get("Error", {}))
-        return None
-    item = resp.get("Item")
+    item = _read(RESULTS_TABLE_NAME, user_sub, f"RES#{job_id}", "status_results_get_failed", request_id)
     if not item:
         return None
     # An expired row is treated as gone. DynamoDB TTL deletion is best-effort -

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 
+import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
+
 from conftest import http_api_event
 
 
@@ -242,3 +245,101 @@ def test_no_outputs_no_label(load_status, fake_ddb):
     _seed_complete(fake_ddb, with_outputs=False)
     body = json.loads(app.lambda_handler(_get(), None)["body"])
     assert body["status"] == "expired" and "outputs" not in body and "outputs_label" not in body
+
+
+# ---------------------------------------------------------------------------
+# W10 follow-ups, PR A (11 Dec 2026; ADR-013 "The review follow-ups, PR A")
+# ---------------------------------------------------------------------------
+# Follow-up 1 and addition B. CLASS: a failed read in this handler. Members: its two reads (the
+# GEN# row, the RES# item) and both kinds of failure (a ClientError, a BotoCoreError). Each answers
+# 500 lookup_failed, never "expired", and logs ONE line: the event, API Gateway's request id and
+# the error's code. Never the error's free-form text.
+REQUEST_ID = "req-status-0001"
+SECRET = "BED-7-QQ-Zyxa-Quvalim"
+AUDIT, RESULTS = "discharge-audit-audit", "discharge-audit-results"
+FAILURES = {
+    "client_error": (ClientError({"Error": {"Code": "ProvisionedThroughputExceededException",
+                                            "Message": f"table busy for {SECRET}"}}, "GetItem"),
+                     "ProvisionedThroughputExceededException"),
+    "botocore_error": (EndpointConnectionError(endpoint_url=f"https://dynamodb.invalid/{SECRET}"),
+                       "EndpointConnectionError"),
+}
+READS = {AUDIT: "status_audit_get_failed", RESULTS: "status_results_get_failed"}
+
+
+def _get_with_request_id(request_id=REQUEST_ID, **kw):
+    evt = _get(**kw)
+    evt["requestContext"]["requestId"] = request_id
+    return evt
+
+
+def _fail_reads_of(fake_ddb, monkeypatch, table, exc):
+    real = fake_ddb.get_item
+
+    def get_item(**kw):
+        if kw["TableName"] == table:
+            raise exc
+        return real(**kw)
+    monkeypatch.setattr(fake_ddb, "get_item", get_item)
+
+
+@pytest.mark.parametrize("table", sorted(READS))
+@pytest.mark.parametrize("kind", sorted(FAILURES))
+def test_a_failed_read_is_500_lookup_failed_and_logs_the_code_and_the_request_id_only(
+        load_status, fake_ddb, monkeypatch, caplog, table, kind):
+    exc, code = FAILURES[kind]
+    _seed_complete(fake_ddb)
+    app = load_status()
+    _fail_reads_of(fake_ddb, monkeypatch, table, exc)
+    with caplog.at_level("DEBUG"):
+        resp = app.lambda_handler(_get_with_request_id(), None)
+    assert resp["statusCode"] == 500
+    assert json.loads(resp["body"]) == {"ok": False, "error": "lookup_failed", "message": code}
+    assert "expired" not in resp["body"] and "outputs" not in resp["body"]
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.levelname == "ERROR"]
+    assert lines == [{"event": READS[table], "request_id": REQUEST_ID, "aws_code": code}]
+    assert SECRET not in caplog.text and SECRET not in resp["body"]
+
+
+def test_the_failed_read_check_can_fire_positive_control(load_status, fake_ddb, monkeypatch, caplog):
+    """The sentinel IS in the error: a handler that logged the error whole would show it."""
+    exc, _code = FAILURES["client_error"]
+    assert SECRET in str(exc.response) and SECRET in str(FAILURES["botocore_error"][0])
+    _seed_complete(fake_ddb)
+    app = load_status()
+    _fail_reads_of(fake_ddb, monkeypatch, AUDIT, exc)
+    monkeypatch.setattr(app, "_aws_code", lambda e: str(e.response["Error"]))      # the fault, put back
+    with caplog.at_level("DEBUG"):
+        app.lambda_handler(_get_with_request_id(), None)
+    assert SECRET in caplog.text
+
+
+def test_a_missing_or_expired_results_item_is_still_expired_only_a_failed_read_is_not(load_status, fake_ddb):
+    """The partner of the table above: "expired" is kept for the row that is really gone."""
+    _seed_complete(fake_ddb, with_outputs=False)
+    body = json.loads(load_status().lambda_handler(_get_with_request_id(), None)["body"])
+    assert body["status"] == "expired" and body["error"] == "outputs_unavailable"
+
+
+@pytest.mark.parametrize("rid", [f"{SECRET} 01-02-1950", "x" * 65, "", None, ["a"], {"a": 1}, 7])
+def test_a_request_id_that_is_not_api_gateways_shape_is_logged_as_unavailable(
+        load_status, fake_ddb, monkeypatch, caplog, rid):
+    _seed_complete(fake_ddb)
+    app = load_status()
+    _fail_reads_of(fake_ddb, monkeypatch, AUDIT, FAILURES["client_error"][0])
+    with caplog.at_level("DEBUG"):
+        app.lambda_handler(_get_with_request_id(request_id=rid), None)
+    assert '"request_id": "unavailable"' in caplog.text
+    if isinstance(rid, str) and rid:
+        assert rid not in caplog.text
+
+
+# Follow-up 5. CLASS: a regular-expression check of a caller-supplied value that `$` lets through
+# with a final newline. Here: the id in the path. It takes the fixed 404 BEFORE any read.
+@pytest.mark.parametrize("job_id", [JOB_ID + "\n", "ZYXQVVZYXQVVZYXQVVZYXQVVZY\n", JOB_ID + "\n\n", "\n" + JOB_ID])
+def test_an_id_with_a_newline_is_the_fixed_404_before_any_read(load_status, fake_ddb, job_id):
+    _seed_complete(fake_ddb)
+    app = load_status()
+    resp = app.lambda_handler(_get(job_id=job_id), None)
+    assert resp["statusCode"] == 404 and json.loads(resp["body"]) == NOT_FOUND
+    assert fake_ddb.get_calls == []

@@ -43,13 +43,18 @@ CALLER INPUT IN A REFUSAL. Until a generation has been read under the caller's o
 the id in the path is just text the caller typed: it could be a name. So the 404 body is
 one fixed object that does not echo it, and a log line carries the API request id, never
 the path value. Only after the GEN# row is found does a log line name the job id.
+The id is checked with `fullmatch` (`match` with a `$` passes a final newline), so a
+malformed id takes that 404 before any read.
 
 PRECEDENCE. A request behind the stored revision is `stale` whatever else is true (an
 identical retry is behind it); then `finalised`; then a hash that is behind is `stale`.
-A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#): the
-RES# item too large -> 413; the RES# condition or a conflict -> stale; only the REV#
-item existing -> review_record_exists; only the flip refused -> finalised. Anything
-this code does not recognise is review_write_failed, never `stale`.
+A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#), from
+ONE table (_CANCELLED): every combination of reasons has exactly one answer. A validation
+error on REV# or GEN# -> review_write_failed; on RES# alone, the item is too large -> 413;
+the RES# condition or a conflict -> stale; the REV# item existing and NOTHING else ->
+review_record_exists; the flip refused and nothing else -> finalised. A reason without an
+explicit known code, the wrong number of reasons and every other combination is
+review_write_failed, never `stale`.
 
 EXPIRY. The RES# item is read with its `ttl`: missing, not an integer or past -> 410, on
 GET and POST alike (unlike the status endpoint, a row with no ttl is refused). The RES#
@@ -61,6 +66,50 @@ that expired between the read and the write. That row keeps its ttl, is refused 
 later read and is deleted by DynamoDB TTL.
 
 Logs carry ids, fixed codes and counts only: never text, never the reviewer's sub.
+
+ADVICE SHOWN. The view records the advice in one field (`advice_text`) and prints it in
+PART A, B and C. Every view must show, in each document, exactly the advice it records
+(review_render.advice_shown): the draft's quotes or the clinician's lines, and the pinned
+line alone exactly when there is no advice. Otherwise the view is refused: the draft's own
+5b -> 409 `advice_not_readable`; a stored 5b edit, on load -> 409 `not_reviewable`; at an
+edit -> 422 `render_failed`.
+
+STORED DECISIONS. A decision is stored with the hashes of what it was made on. Those bind
+it to the content; they do not show that the rules in force still allow it. So on every
+load, before anything stored is used, it is held to the rules exactly as a fresh request
+would be: the stored 5a edit (review_render.stored_5a), the stored advice (a string or
+null; stored_advice), and each decision that is still current — its recorded action, and
+for a document its final text (State.hold_retained). A stored final text is judged BY THE
+PATH THAT MADE IT (review_render.stored_final): an accepted document holds the rendered
+text, which may hold what no typed edit may; an edit is stored with the one final newline
+the server adds. So the load accepts everything this function stores. A final text is
+stored only under a document that has a decision, in the shape this function stores one
+(State.hold_final_keys; a decision that is well formed and out of date is dropped with its
+text, as before). One that
+fails closes the review: 409 `not_reviewable`, on GET and POST alike, before and after the
+flip. A finalised review whose stored text fails is closed too: no view is served, so no
+final text and no `can_release` reach the SPA, and nothing can be copied or downloaded
+from it. The clinician starts a new generation.
+What is read back is what this function can store (Codex re-check 3 on PR #24, P2): the
+sequence counters are whole numbers from 1 to 99 under a unit's key (State.hold_counters);
+a decision that is kept, or that a final text is stored under, has exactly the fields this
+function stores, and its number is its unit's counter (State.as_stored). A decision
+numbered 100 closes the review. The same class, by the author's rulings of about 15:55:
+the stored state has exactly its seven keys; `finalised_at` is null or the time the flip
+writes, and then the flip's conditions hold of what is stored (State.hold_finalised); and a
+stored 5a edit or stored advice is never the draft itself, which is stored as null.
+After Codex re-check 4 (the ruling of about 17:15) the stored state AS A WHOLE is held to
+the invariants the write paths keep: the version is the whole number 1; the state and its
+revision are stored together; the counters add up to the revision; a document's counter
+means both step units' counters; a stored edit means its unit's counter; `finalised_at` is
+not null exactly when all five units hold a decision as stored and the flip's conditions
+hold of them; a final text stands only under a decision that is not a rejection. Not
+checked, because it needs another row: anything against the audit table (the `draft` flag,
+`reviewed_at`, the REV# items a counter stands for).
+
+CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. One that
+UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
+field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the body itself.
 
 Fixed error codes: unauthenticated, method_not_allowed, not_found, not_complete,
 outputs_unavailable, not_reviewable, rerender_mismatch, bad_request, payload_too_large,
@@ -76,7 +125,7 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -145,18 +194,92 @@ def _aws_code(exc) -> str:
     return type(exc).__name__
 
 
+class _LookupFailed(Exception):
+    """A read failed. `aws_code` is the service's code or the exception's type name."""
+
+    def __init__(self, aws_code: str):
+        super().__init__(aws_code)
+        self.aws_code = aws_code
+
+
 def _get_item(table: str, sub: str, sk: str):
     try:
         return _ddb.get_item(TableName=table, Key={"PK": {"S": f"USER#{sub}"}, "SK": {"S": sk}},
                              ConsistentRead=True).get("Item")
     except (ClientError, BotoCoreError) as exc:
-        logger.error(json.dumps({"event": "review_lookup_failed", "aws_code": _aws_code(exc)}))
+        raise _LookupFailed(_aws_code(exc)) from None
+
+
+def _lookup(table: str, sub: str, sk: str, seen: dict):
+    """_get_item, with a failure logged as the other two handlers log theirs: the event,
+    API Gateway's request id, the error's code — and the job id only once `seen` has it."""
+    try:
+        return _get_item(table, sub, sk)
+    except _LookupFailed as failed:
+        logger.error(json.dumps({"event": "review_lookup_failed", **seen, "aws_code": failed.aws_code}))
         raise Refuse(500, "lookup_failed") from None
 
 
 def _empty_review() -> dict:
     return {"v": STATE_VERSION, "recon": None, "advice": None, "seqs": {}, "units": {}, "finals": {},
             "finalised_at": None}
+
+
+def _is_flip_time(value) -> bool:
+    """A time exactly as the flip writes one (`_now_iso`): a string that reads as a UTC time
+    and is that time's own isoformat. So not "x", not 5, not true; not a time ending in Z,
+    in another zone or with no zone; not three decimals where isoformat prints six or none."""
+    if not isinstance(value, str):
+        return False
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return at.utcoffset() == timedelta(0) and at.isoformat() == value
+
+
+def _steps_decided(units: dict) -> bool:
+    return all(units.get(u, {}).get("action") in (REC.ACCEPTED, REC.EDITED) for u in RR.STEP_UNITS)
+
+
+def _flips(units: dict) -> bool:
+    """THE flip's conditions, on a review's decisions: both step units decided and not
+    rejected, all three documents decided, at least one of them not rejected. `_post` asks
+    this of the decisions it is about to store; the load asks it of a stored state that says
+    it is finalised (State.hold_finalised). One function, so the two cannot part."""
+    docs = [units.get(d) for d in RR.DOCS]
+    return _steps_decided(units) and all(docs) and any(d["action"] != REC.REJECTED for d in docs)
+
+
+def _is_sha256(value) -> bool:
+    return isinstance(value, str) and _HEX64.fullmatch(value) is not None
+
+
+def _is_seq(n) -> bool:
+    """A sequence number as `_post` stores one, for a decision or as a unit's counter: a whole
+    number from 1 to REC.MAX_SEQ. (`_post` answers `review_limit` past it, and
+    review_record.sort_key refuses the key.) Not true, not 1.0: `type` is exact."""
+    return type(n) is int and 1 <= n <= REC.MAX_SEQ
+
+
+def _is_step_decision(d) -> bool:
+    """The shape of a step unit's decision as `_post` stores it: exactly seq, action and
+    bound. (A document's has its steps as well: _is_document_decision.)"""
+    return (isinstance(d, dict) and set(d) == {"seq", "action", "bound"}
+            and _is_seq(d["seq"])
+            and d["action"] in REC.ACTIONS
+            and _is_sha256(d["bound"]))
+
+
+def _is_document_decision(d) -> bool:
+    """The shape of a document decision as `_post` stores it — nothing about whether it is
+    current (State.is_current) or allowed (State.hold_retained)."""
+    return (isinstance(d, dict) and set(d) == {"seq", "action", "bound", "steps"}
+            and _is_seq(d["seq"])
+            and d["action"] in REC.ACTIONS
+            and _is_sha256(d["bound"])
+            and isinstance(d["steps"], list) and len(d["steps"]) == len(RR.STEP_UNITS)
+            and all(_is_sha256(h) for h in d["steps"]))
 
 
 class State:
@@ -180,8 +303,12 @@ class State:
             docs = {d: res[RR.DOC_ATTRIBUTE[d]]["S"] for d in RR.DOCS}
             self.review_rev = int(res["review_rev"]["N"]) if "review_rev" in res else 0
             self.review = json.loads(res["review_json"]["S"]) if "review_json" in res else _empty_review()
-            if self.review.get("v") != STATE_VERSION:
-                raise ValueError("state version")
+            # One update writes the state and its revision, and the first revision is 1.
+            if ("review_json" in res) != ("review_rev" in res) or ("review_rev" in res and self.review_rev < 1):
+                raise ValueError("a review state without its revision, a revision without its state, or a revision below 1")
+            v = self.review.get("v")
+            if type(v) is not int or v != STATE_VERSION or set(self.review) != set(_empty_review()):
+                raise ValueError("state version, or not exactly the state's keys")
             self.gen_5a = RR.generated_5a(self.units["reconciliation"])
             self.gen_advice = RR.generated_advice(self.units["safety_net"])
         except (KeyError, TypeError, ValueError, AttributeError):
@@ -194,18 +321,44 @@ class State:
         try:
             self.gen_render = RR.generated(docs, item_hashes, self.units, templates, self.generated_on)
             self.inputs, self.step7 = RR.inputs_from(self.units, templates, self.generated_on)
+            # The draft's documents must show the advice the view records for it (ADVICE
+            # SHOWN, in the module docstring): else nobody can attest what they were shown.
+            if not RR.advice_shown(self.gen_render, self.units["safety_net"]["pinned_line"],
+                                   self.gen_advice, edited=False):
+                raise RR.ReviewError("advice_not_readable")
         except RR.ReviewError as exc:
             raise Refuse(409, exc.code) from None
         self.gen_hash = {RR.UNIT_5A: RR.sha256_json(self.gen_5a),
                          RR.UNIT_5B: RR.sha256_json(RR.content_5b(self.units["safety_net"]))}
+        # STORED DECISIONS (the module docstring): everything this function stored is held to
+        # the rules in force, as a fresh request would be, before any of it is used.
         try:
-            self.set_edits(self.review["recon"], self.review["advice"])
-        except (RR.ReviewError, KeyError, TypeError):
-            raise Refuse(409, "not_reviewable") from None
-        try:
+            recon, advice = self.review["recon"], self.review["advice"]
+            if recon is not None:
+                RR.stored_5a(self.gen_5a, recon)
+            RR.stored_advice(advice)
+            # An edit that is the draft is stored as null (`_decide_step`): one stored as an
+            # edit is not a state this function stores (the ruling of 12 Dec 2026, decision 5).
+            # (Null is neither: it has another hash, and it is not a string.)
+            if self.is_draft_5a(recon) or self.is_draft_advice(advice):
+                raise RR.ReviewError("edit_invalid", {"field": "edit"})
+            self.set_edits(recon, advice)
+            self.hold_counters()
+            self.hold_finalised()
+            self.hold_final_keys()
             self.drop_stale()
-        except (KeyError, TypeError, AttributeError):
+            self.hold_retained()
+        except (RR.ReviewError, KeyError, TypeError, AttributeError, ValueError):
             raise Refuse(409, "not_reviewable") from None
+
+    def is_draft_5a(self, content: dict) -> bool:
+        """Is this 5a content the draft's? THE comparison: `_decide_step` stores null for an
+        edit that is, and the load refuses one stored as an edit."""
+        return RR.sha256_json(content) == self.gen_hash[RR.UNIT_5A]
+
+    def is_draft_advice(self, text: str) -> bool:
+        """Is this advice the draft's? The same, for 5b."""
+        return text == self.gen_advice
 
     def step_hashes(self) -> list[str]:
         return [self.hash[u] for u in RR.STEP_UNITS]
@@ -228,6 +381,129 @@ class State:
         self.review["finals"] = {d: t for d, t in self.review["finals"].items()
                                  if d in self.review["units"]}
 
+    def hold_counters(self) -> None:
+        """The sequence counters, as `_post` stores them (Codex re-check 3 on PR #24, P2): one
+        per unit that has been decided, each a whole number from 1 to REC.MAX_SEQ. Before
+        anything is dropped — a counter is never dropped. Anything else closes the review: a
+        counter of 100, of 0, true, a string; a key that is no unit. (`seqs` missing, or not
+        an object, has no items to read: a KeyError or an AttributeError, and the caller
+        closes the review.)
+
+        And what the counters must agree with (Codex re-check 4, findings 3 and 4; the
+        author's ruling of 12 Dec 2026, about 17:15 — the stored state as a whole is one the
+        writer's history can produce):
+          the revision   the counters add up to it: every write raises one counter and the
+                         revision together, and a reset keeps the counters;
+          the order      a counter for a document means a counter for both step units: a
+                         document is decided only when both are decided (`unit_order`);
+          an edit        a stored 5a edit means a 5a counter, stored advice a 5b counter:
+                         the write that stores an edit is a decision on that unit."""
+        seqs = self.review["seqs"]
+        if any(unit not in RR.UNITS or not _is_seq(n) for unit, n in seqs.items()):
+            raise RR.ReviewError("edit_invalid", {"field": "seq"})
+        if sum(seqs.values()) != self.review_rev:
+            raise RR.ReviewError("edit_invalid", {"field": "review_rev"})
+        if any(doc in seqs for doc in RR.DOCS) and not all(unit in seqs for unit in RR.STEP_UNITS):
+            raise RR.ReviewError("edit_invalid", {"field": "seq"})
+        if (self.review["recon"] is not None and RR.UNIT_5A not in seqs) \
+                or (self.review["advice"] is not None and RR.UNIT_5B not in seqs):
+            raise RR.ReviewError("edit_invalid", {"field": "edit"})
+
+    def hold_finalised(self) -> None:
+        """`finalised_at` is null, or exactly what the flip writes (the author's ruling of 12
+        Dec 2026, about 15:55: decision 4): the time of that write as `_now_iso` prints it,
+        AND the flip's conditions hold of the decisions AS STORED (`_flips`, the function
+        `_post` asks) — before anything is dropped, so that a decision a later deploy puts
+        out of date does not close a review that was finalised properly. "x", 5, true, a
+        time with a document undecided: none is a state this function stores. (Before this,
+        any value that was not empty made the view say `finalised`, with `can_release`.)
+
+        Both directions, and of DECISIONS (Codex re-check 4, findings 1 and 2; the ruling of
+        about 17:15). `flipped`: each of the five units the flip counts holds a decision as
+        stored — its unit's shape, numbered by its counter (as_stored); its hashes may have
+        gone stale — and the flip's conditions hold of them. A placeholder (true, an object
+        with an invented action) is no decision, so it never satisfies the flip. Then:
+        finalised_at is not null exactly when `flipped`. The converse is judged within the
+        stored review; the audit row is not compared (it is read separately)."""
+        units, at = self.review["units"], self.review["finalised_at"]
+        flipped = all(self.as_stored(u, units.get(u)) for u in RR.UNITS) and _flips(units)
+        if (at is not None) != flipped or not (at is None or _is_flip_time(at)):
+            raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
+
+    def as_stored(self, unit: str, d) -> bool:
+        """Is `d` a decision as `_post` stores one for this unit: its shape (a document's or
+        a step unit's), and its number the unit's counter? One write sets both, and a
+        decision is only ever replaced by the next or dropped, so a stored decision is never
+        behind its counter or ahead of it."""
+        shaped = _is_document_decision if unit in RR.DOCS else _is_step_decision
+        return shaped(d) and d["seq"] == self.review["seqs"].get(unit)
+
+    def hold_final_keys(self) -> None:
+        """A final text is stored only for a document that has a DECISION (Codex re-check 1
+        on PR #24, P2 3; re-check 2, P2 3). Before anything is dropped: a `finals` entry
+        under a step unit's key, under a key that is no unit, or under a document whose
+        decision is missing or is not a decision as this function stores one closes the
+        review. A decision as stored (as_stored): an object of exactly seq (a whole number
+        from 1 to REC.MAX_SEQ, and the document's counter — re-check 3, P2), action (one the
+        record knows), bound (a sha256) and steps (the two step hashes). Null, an empty
+        object, a string, an object with a field missing or one more, a decision numbered
+        100: none of them is a decision, and a text under it is a text under nothing.
+
+        And the decision is not a rejection, current or stale (re-check 4; the ruling of
+        about 17:15): a rejection takes the document's text away in the same write.
+
+        (A WELL-FORMED decision that is not a rejection and whose hashes are behind is not
+        refused here: it is dropped next, with its text.)"""
+        decisions, finals = self.review["units"], self.review["finals"]
+        if any(key not in RR.DOCS or not self.as_stored(key, decisions.get(key))
+               or decisions[key]["action"] == REC.REJECTED for key in finals):
+            raise RR.ReviewError("edit_invalid", {"field": "text"})
+
+    def hold_retained(self) -> None:
+        """Hold every RETAINED decision to the rules in force (Codex round 1 on PR #24, P1 1).
+        A decision's hashes bind it to the content it was made on; they say nothing about
+        whether the rules still allow it. So, for each decision `drop_stale` kept:
+          a step decision that is not a rejection   its recorded action is the one this
+                                                    content would be given now, and 5a's
+                                                    content passes check_5a;
+          a document decision that is not one       it has a final text, and that text is
+                                                    what its recorded action stores
+                                                    (review_render.stored_final): the
+                                                    rendered text for accepted_unchanged,
+                                                    the canonical form of an edit for
+                                                    edited — judged by the path that made
+                                                    it, not as if it had just been typed;
+          a rejection                               it has no final text (held before the
+                                                    drop: hold_final_keys).
+        And every decision kept is a decision AS STORED (as_stored; Codex re-check 3 on PR
+        #24, P2: what the reader accepts is exactly what the writer can store). A step
+        unit's and a rejected document's are held here; a document's with a final text was
+        held before anything was dropped (hold_final_keys).
+        Raises ReviewError (or a KeyError / TypeError on a malformed state): the caller
+        closes the review."""
+        decisions, finals = self.review["units"], self.review["finals"]
+        for unit in RR.STEP_UNITS:
+            d = decisions.get(unit)
+            if d is None:
+                continue
+            if not self.as_stored(unit, d):
+                raise RR.ReviewError("edit_invalid", {"field": "seq"})
+            if d["action"] == REC.REJECTED:
+                continue
+            if d["action"] != (REC.ACCEPTED if self.hash[unit] == self.gen_hash[unit] else REC.EDITED):
+                raise RR.ReviewError("edit_invalid", {"field": "edit"})
+            if unit == RR.UNIT_5A:
+                RR.check_5a(self.cur_5a)
+        for doc in RR.DOCS:
+            d = decisions.get(doc)
+            if d is None:
+                continue
+            if d["action"] == REC.REJECTED:      # (it has no final text: hold_final_keys, before the drop)
+                if not self.as_stored(doc, d):
+                    raise RR.ReviewError("edit_invalid", {"field": "seq"})
+                continue
+            RR.stored_final(doc, self.render, d["action"], finals[doc])
+
     def set_edits(self, recon, advice) -> None:
         """Take a (possibly new) pair of step edits as current and re-render from them."""
         self.cur_5a = recon if recon is not None else self.gen_5a
@@ -239,6 +515,12 @@ class State:
             inputs = dict(self.inputs, safety_net=sn,
                           reconciliation=RR.recon_for_render(self.units["reconciliation"], self.cur_5a))
             self.render = RR.render(inputs, self.step7)
+            # The same rule for a render made from an edit. It holds by construction (the
+            # block is built from the typed advice); if it ever did not, the change could not
+            # be built into the documents, which is what `render_failed` says. Not
+            # `advice_not_readable`: at an edit that code's sentence is about a heading line.
+            if not RR.advice_shown(self.render, sn["pinned_line"], self.cur_advice, edited=advice is not None):
+                raise RR.ReviewError("render_failed")
         self.hash = {RR.UNIT_5A: RR.sha256_json(self.cur_5a), RR.UNIT_5B: RR.sha256_json(RR.content_5b(sn))}
         self.hash.update({d: RR.sha256_text(self.render[d]) for d in RR.DOCS})
 
@@ -247,8 +529,7 @@ class State:
         return bool(self.review.get("finalised_at")) or not self.draft
 
     def steps_decided(self) -> bool:
-        return all(self.review["units"].get(u, {}).get("action") in (REC.ACCEPTED, REC.EDITED)
-                   for u in RR.STEP_UNITS)
+        return _steps_decided(self.review["units"])
 
     def view(self) -> dict:
         decisions = self.review["units"]
@@ -308,13 +589,13 @@ class State:
 
 
 def _load(sub: str, job_id: str, seen: dict) -> State:
-    gen = _get_item(AUDIT_TABLE_NAME, sub, f"GEN#{job_id}")
+    gen = _lookup(AUDIT_TABLE_NAME, sub, f"GEN#{job_id}", seen)
     if not gen:
         raise Refuse(404, "not_found")
     seen["job_id"] = job_id          # the caller's own generation: from here a log may name it
     if (gen.get("status") or {}).get("S") != "complete":
         raise Refuse(409, "not_complete")
-    res = _get_item(RESULTS_TABLE_NAME, sub, f"RES#{job_id}")
+    res = _lookup(RESULTS_TABLE_NAME, sub, f"RES#{job_id}", seen)
     if not res:
         raise Refuse(410, "outputs_unavailable")
     return State(job_id, res, gen, int(time.time()))
@@ -325,11 +606,13 @@ def _load(sub: str, job_id: str, seen: dict) -> State:
 def _parse_body(event) -> dict:
     raw = event.get("body")
     if isinstance(raw, str):
+        if not RR.encodable(raw):        # the body string itself; a field's escape is the field's
+            raise Refuse(400, "bad_request")
         if len(raw.encode("utf-8")) > MAX_BODY_BYTES:
             raise Refuse(413, "payload_too_large")
         try:
             raw = json.loads(raw) if raw else {}
-        except ValueError:
+        except (ValueError, RecursionError):     # all json.loads raises on a str (a deep body too)
             raise Refuse(400, "bad_request") from None
     if not isinstance(raw, dict) or not set(raw) <= {"unit", "action", "review_rev", "base_sha256", "edit"}:
         raise Refuse(400, "bad_request")
@@ -349,14 +632,14 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
     if unit == RR.UNIT_5A:
         if action == "edit":
             content = RR.apply_5a_edit(st.gen_5a, edit)
-            recon = None if RR.sha256_json(content) == st.gen_hash[unit] else content
+            recon = None if st.is_draft_5a(content) else content
         elif action == "accept":
             RR.check_5a(st.cur_5a)       # no mark left, no status that contradicts an entry
     elif action == "edit":
         if not isinstance(edit, dict) or set(edit) != {"advice"}:
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
         text = RR.clean_advice(edit["advice"])
-        advice = None if text == st.gen_advice else text
+        advice = None if st.is_draft_advice(text) else text
     if action == "edit":
         st.set_edits(recon, advice)                     # re-render; raises on an unusable edit
         st.review["recon"], st.review["advice"] = recon, advice
@@ -423,8 +706,7 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
     st.review["units"][unit] = {"seq": seq, "action": decision["action"], "bound": decision["bound"]}
     if unit in RR.DOCS:
         st.review["units"][unit]["steps"] = st.step_hashes()
-    docs = [st.review["units"].get(d) for d in RR.DOCS]
-    flip = (st.steps_decided() and all(docs) and any(d["action"] != REC.REJECTED for d in docs))
+    flip = _flips(st.review["units"])
     if flip:
         st.review["finalised_at"] = now_iso
 
@@ -441,7 +723,7 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
     if len(state_json.encode("utf-8")) > MAX_STATE_BYTES or st.base_bytes + grown > RESULTS_ITEM_MAX_BYTES:
         raise Refuse(413, "review_state_too_large")
 
-    _write(sub, job_id, sk, attrs, state_json, st.review_rev, now_iso if flip else None)
+    _write(sub, job_id, sk, attrs, state_json, st.review_rev, now_iso if flip else None, seen)
     st.review_rev += 1
     if flip:
         st.draft = False
@@ -451,11 +733,11 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
 
 
 def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_rev: int,
-           flip_at: str | None) -> None:
+           flip_at: str | None, seen: dict) -> None:
     """One transaction: the REV# item (created, never changed), the review state on RES#
     (only on an existing item at the revision that was read; `ttl` was checked when the
     row was read and is never named here), and — for the last document decision — the
-    draft -> reviewed flip on GEN#."""
+    draft -> reviewed flip on GEN#. `seen` is what a log line may say about the request."""
     pk = {"S": f"USER#{sub}"}
     names = sorted(attrs)
     rev_lock = "attribute_not_exists(review_rev)" if review_rev == 0 else "review_rev = :expected"
@@ -488,40 +770,67 @@ def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_
         if code == "TransactionCanceledException":
             refusal = _cancelled(exc.response.get("CancellationReasons"), flipping=bool(flip_at))
             if refusal.status >= 500:
-                logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id,
-                                         "aws_code": code}))
+                _log_write_failed(seen, code)
             raise refusal from None
-        logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id, "aws_code": code}))
+        _log_write_failed(seen, code)
         raise Refuse(500, "review_write_failed") from None
     except BotoCoreError as exc:
-        logger.error(json.dumps({"event": "review_write_failed", "job_id": job_id,
-                                 "aws_code": _aws_code(exc)}))
+        _log_write_failed(seen, _aws_code(exc))
         raise Refuse(500, "review_write_failed") from None
+
+
+def _log_write_failed(seen: dict, aws_code: str) -> None:
+    """The lookup line's shape: the event, API Gateway's request id, the job id (`seen` has it:
+    the generation is the caller's by the time anything is written) and the error's code."""
+    logger.error(json.dumps({"event": "review_write_failed", **seen, "aws_code": aws_code}))
+
+
+# The answer to a cancelled transaction, by the reason DynamoDB gives for each operation:
+# (REV#, RES#, GEN#) -> the refusal. The FIRST row that matches is the answer; `_ANY` is any
+# of the four known codes; anything no row matches is 500 review_write_failed. GEN# reads
+# "None" when the transaction was not flipping the row. The author's table of 11 Dec 2026
+# (ADR-013, "The review follow-ups, PR A"); tests/test_review.py holds every cell of it.
+# Each answer is a Refuse written out with its two literals, so that the test which reads
+# every (status, code) this file can send (tests/test_review_messages.py) reads these too.
+_NONE, _FAILED, _VALIDATION, _CONFLICT = "None", "ConditionalCheckFailed", "ValidationError", "TransactionConflict"
+_REASON_CODES = (_NONE, _FAILED, _VALIDATION, _CONFLICT)
+_ANY = "*"
+_CANCELLED = (
+    # A REV# or GEN# update is fixed names and small typed values: a validation error there
+    # is a fault, whatever RES# says.
+    ((_VALIDATION, _ANY, _ANY), lambda: Refuse(500, "review_write_failed")),
+    ((_ANY, _ANY, _VALIDATION), lambda: Refuse(500, "review_write_failed")),
+    # The RES# update is `SET review_json = <S>, review_rev = <N>`: the one validation error
+    # it can meet is the item passing 400 KB. A shorter edit is the way through.
+    ((_ANY, _VALIDATION, _ANY), lambda: Refuse(413, "review_state_too_large")),
+    # The revision moved or the row is gone, or another transaction held an item: a refresh
+    # shows what is recorded.
+    ((_ANY, _FAILED, _ANY), lambda: Refuse(409, "stale")),
+    ((_CONFLICT, _ANY, _ANY), lambda: Refuse(409, "stale")),
+    ((_ANY, _CONFLICT, _ANY), lambda: Refuse(409, "stale")),
+    ((_ANY, _ANY, _CONFLICT), lambda: Refuse(409, "stale")),
+    # Each of these only when it is the ONE operation that failed.
+    ((_FAILED, _NONE, _NONE), lambda: Refuse(409, "review_record_exists")),   # write-once, and only that
+    ((_NONE, _NONE, _FAILED), lambda: Refuse(409, "finalised")),              # already marked reviewed
+)
 
 
 def _cancelled(reasons, *, flipping: bool) -> Refuse:
     """A cancelled transaction wrote NOTHING. Which refusal it is depends on which
     operation failed and why — one reason per operation, in order: REV#, RES#, GEN#.
+    Every operation must carry an explicit code this function knows: a reason with no
+    `Code`, or one that is not a string, is NOT read as "this operation did not fail".
     `stale` is only ever the answer when a refresh would help."""
-    failed, validation, conflict = "ConditionalCheckFailed", "ValidationError", "TransactionConflict"
-    expected = 3 if flipping else 2
-    codes = [(r.get("Code") if isinstance(r, dict) else None) or "None" for r in reasons or []]
-    if len(codes) != expected or any(c not in ("None", failed, validation, conflict) for c in codes):
+    if not isinstance(reasons, list) or len(reasons) != (3 if flipping else 2):
         return Refuse(500, "review_write_failed")
-    rev, res = codes[0], codes[1]
-    gen = codes[2] if flipping else "None"
-    if res == validation:
-        # The RES# update is `SET review_json = <S>, review_rev = <N>` with fixed names and
-        # typed values: the one validation error it can meet is the item passing 400 KB.
-        return Refuse(413, "review_state_too_large")
-    if validation in codes:
+    codes = [r.get("Code") if isinstance(r, dict) else None for r in reasons]
+    if any(not isinstance(c, str) or c not in _REASON_CODES for c in codes):
         return Refuse(500, "review_write_failed")
-    if res == failed or conflict in codes:
-        return Refuse(409, "stale")                   # the revision moved, or the row is gone
-    if rev == failed:
-        return Refuse(409, "review_record_exists")    # write-once, and only that
-    if gen == failed:
-        return Refuse(409, "finalised")               # the row is already marked reviewed
+    if not flipping:
+        codes.append(_NONE)
+    for pattern, refusal in _CANCELLED:
+        if all(want in (_ANY, have) for want, have in zip(pattern, codes)):
+            return refusal()
     return Refuse(500, "review_write_failed")
 
 
@@ -544,7 +853,7 @@ def lambda_handler(event, context):
     method = http.get("method") if http.get("method") in ("GET", "POST") else "other"
     job_id = (event.get("pathParameters") or {}).get("id")
     try:
-        if not isinstance(job_id, str) or not _ULID_RE.match(job_id):
+        if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
             raise Refuse(404, "not_found")
         if method == "GET":
             response = _http(200, _load(sub, job_id, seen).view())

@@ -69,8 +69,10 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
      no write names it, and it is not on the role's whitelist);
   3. for the last document decision, `draft = false` and `reviewed_at` on the `GEN#` row.
 - `review_render.py` — the rules and the re-render. An edit to 5a or 5b is rendered into PART
-  A, B and C by the pipeline's own code (`assemble.assemble_clinical`,
-  `render.assemble_part_c`), called from outside the package. On every request the unedited
+  A, B and C by the pipeline's own code, called from outside the package: the two side
+  functions `assemble.clinical_with_spans` and `render.part_c_with_spans`, which return the
+  documents `assemble_clinical` and `assemble_part_c` return (one layout each) and, beside
+  them, where each protected block stands. On every request the unedited
   units must reproduce the released documents byte for byte, or the request fails closed
   (`rerender_mismatch`). Its marks and its status rule call the pipeline's two functions above,
   and the view's `reconciliation_check` is computed from the current 5a content, never read
@@ -83,15 +85,64 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   no entry); PART C's final text has no draft banner and no
   square bracket (`clinician_note_in_part_c`); a document's final text keeps, verbatim, every
   block code rendered from 5a, 5b or the notes' facts, and the lines completed in the record
-  (`required_block_missing`; ADR-013, decision 15); a request behind the stored revision or hash is
+  (`required_block_missing`; ADR-013, decision 15), and the medicines box and the safety-net
+  block must also end where the rendered one ends (a blank line or the end of the text after
+  them); a request behind the stored revision or hash is
   refused (`stale`); after the flip every decision is refused (`finalised`); a missing, expired
   or `ttl`-less `RES#` item is 410.
+- **A view must show the advice it records.** In PART A, B and C the safety-net block is exactly
+  the advice in `advice_text` (the draft's quotes, or the clinician's lines), and the pinned line
+  alone exactly when there is none. A draft that fails this cannot be reviewed
+  (`advice_not_readable`).
+- **A stored decision is held to the rules in force.** On every load the stored 5a edit, the
+  stored advice and each decision that is still current (with its final text) are checked. One
+  that fails closes the review (`not_reviewable`), before and after the flip. A stored final
+  text is judged by the path that made it: the rendered text for a document accepted as
+  rendered, the canonical form of an edit for an edited one. So the load accepts everything
+  the function stores. A final text is stored only under a document that has a decision in
+  the shape this function stores one: `seq`, `action`, `bound`, `steps`
+  (ADR-013, "After Codex round 1 on PR #24" and the two re-checks after it).
+- **What is read back is what the function can store.** The sequence counters are whole numbers
+  from 1 to 99 under a unit's key; a decision that is kept, or that a final text is stored
+  under, has exactly the fields the function stores, and its number is its unit's counter. A
+  stored decision numbered 100 closes the review. The stored state has exactly its seven keys.
+  `finalised_at` is null or the time the flip writes, and then the flip's conditions hold of
+  what is stored. A stored 5a edit or stored advice is never the draft itself: the function
+  stores null for an edit that changes nothing (ADR-013, "After Codex re-check 3 on PR #24").
+- **The stored state as a whole is one the function's own writes can produce.** The counters
+  add up to the revision; a document's counter means both step units' counters; a stored edit
+  means its unit's counter; `finalised_at` is not null exactly when all five units hold a
+  decision as stored and the flip's conditions hold of them; a final text never stands under
+  a rejection. What needs the audit row is not checked (ADR-013, "After Codex re-check 4 on
+  PR #24", which has the table).
+- **A required block stands where the layout code put it** (ADR-013, "After Codex re-check 2 on
+  PR #24: the anchored-block design"). At render no block is searched for: 8a and PART C's
+  assembly report each protected block's lines, and the review checks the lines there and
+  fails closed (`block_not_found`) if they are not the block. PART C's pinned line is the last
+  line of its advice section. A final text must hold the blocks to the letter **in the order
+  they were rendered**, each after the one before it ends; a block moved out of that order is
+  refused. A refusal names the first block with no place of its own, or, if every block has
+  one, the first that cannot follow the blocks before it. It names PART C's pinned line in
+  place of the advice section only when the section's other lines stand at a place that
+  shares no line with another protected block. The "Held back" pointers must stand in the order
+  they were derived in.
+- **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
+  (`edit_invalid` with the field), never by an exception.
+- **A cancelled write** is answered from one table, one reason per operation; a reason without
+  an explicit known code is `review_write_failed` (ADR-013, "The review follow-ups, PR A").
 - **A hand-edited document is dropped by any change to 5a's or 5b's content**, even when its
   rendered text did not change: its final text was typed against the earlier content.
 - **Nothing the caller typed is repeated before it is known to be theirs:** the 404 is one
-  fixed body without the id, and a refusal is logged with API Gateway's request id.
+  fixed body without the id, and a refusal is logged with API Gateway's request id. The id is
+  checked with `fullmatch`, so one with a final newline takes that 404 before any read.
+- **A log line never carries an AWS error's text:** a failed read (`review_lookup_failed`) or
+  write (`review_write_failed`) is logged as the event, API Gateway's request id, the job id once
+  the generation is known to be the caller's, and the error's code. The status endpoint and the
+  dispatcher keep the same rule.
 - **The status endpoint** still serves the generated documents after a review. It labels them
-  `outputs_label: unreviewed_generated_draft` and gives `review_path`.
+  `outputs_label: unreviewed_generated_draft` and gives `review_path`. A read that fails there is
+  500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, past its
+  `ttl`, or whose `ttl` is present but not an integer.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

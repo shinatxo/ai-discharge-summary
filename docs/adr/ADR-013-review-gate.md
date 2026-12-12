@@ -19,6 +19,9 @@ Built in three pull requests into `feat/agentic-pipeline`:
    decision was made here and the code is described in "The SPA, as built".
 3. `task/w10-meds-wording` — two wording changes in the pipeline. **Built** (10 Dec 2026): see
    "PR 3: the medicines wording".
+4. `task/w10-review-followups` — the follow-ups the first three owed to the review function,
+   server side only. **Built** (11 Dec 2026): see "The review follow-ups, PR A". Two follow-ups
+   that change the view and the SPA go in the pull request after it.
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
 behaviour (CLAUDE.md (h2)): it needs a hazard-log re-assessment entry, and a safety case addendum
@@ -83,7 +86,9 @@ conflict is `stale`, even if the `REV#` item also exists; the `REV#` item existi
 else is `review_record_exists`; the flip refused and nothing else is `finalised`. A
 cancellation this code does not recognise is `review_write_failed`, never `stale`: `stale`
 tells the client that refreshing will help. An exception nothing foresaw is a fixed 500
-(`review_error`), and its message is never returned or logged.
+(`review_error`), and its message is never returned or logged. (Amended 11 Dec 2026: every
+combination of reasons now has one answer, from one table, and a reason with no explicit code is
+`review_write_failed`. The table is in "The review follow-ups, PR A".)
 
 The plan said an identical retry would answer 200. It does not: a retry is behind the revision
 and answers `stale`, and the refreshed view shows the decision that was recorded. One path is
@@ -195,7 +200,9 @@ decision.
 - **Documents.** Free text, one document at a time.
 - **The re-render** runs in the review function, in `src/generate/review_render.py`. That file
   is outside the `pipeline` package, so `pipeline_version` does not move. It calls
-  `assemble.assemble_clinical` (8a) and `render.assemble_part_c` unchanged.
+  `assemble.assemble_clinical` (8a) and `render.assemble_part_c` unchanged. (Since 12 Dec 2026
+  it calls the two side functions that return the same documents and, beside them, where each
+  protected block stands: "After Codex re-check 2 on PR #24", below.)
 - **About ten lines of 8b are repeated there**: the PART C marking and banner. 8b cannot be
   called, because it needs the notes for the safety-net gate.
 - **Byte for byte, or fail closed** (correction F). On every request the function re-renders the
@@ -389,6 +396,19 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
 - The same check runs on a document accepted as rendered, where it always passes. A PART C
   edit that is only the banner is refused as empty: every check is on the text that would be
   released.
+- **A block a review can change must end where the rendered one ends** (11 Dec 2026; "The
+  review follow-ups, PR A", follow-up 8). That is the medicines box and the safety-net block, in
+  A, B and C. In a final text the line after such a block is blank (empty, or spaces only), or
+  the text ends there. A line typed directly under one, or the blank line under it deleted, is
+  `required_block_missing`: the block's end is part of the block.
+- **A required block is never found inside another one** (11 Dec 2026; "After Codex round 1 on
+  PR #24"). The medicines box and the safety-net block carry free text, which can read as
+  another block. Each block is located, and counted in a final text, outside the others. Since
+  12 Dec 2026 ("After Codex re-check 1 on PR #24") the blocks are placed together, by search: a
+  text qualifies when an arrangement of all of them exists.
+  **Replaced the same day** ("After Codex re-check 2 on PR #24: the anchored-block design"): at
+  render no block is searched for at all, because the code that lays a document out reports
+  where it put each one; and a final text must hold the blocks in the order they were rendered.
 - **A consequence for PART C.** For two discharge statuses the medicines box in PART C is a note
   to the clinician ("add them before this leaflet is given"): `not_documented` and
   `referenced_not_listed`. That note cannot be deleted from PART C (it is the medicines box)
@@ -453,6 +473,8 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   under `src/`): the line range of each required block in the view, so the SPA can show a
   protected block where it sits (today it can only name it); the dispatcher's failure on notes
   that hold a lone surrogate (`_sha256(notes)` raises; the SPA refuses to send such notes).
+  **The lone surrogate is closed** in "The review follow-ups, PR A" (11 Dec 2026). **The line
+  range is carried** to the pull request after it, which changes the view and the SPA.
 - **Not built:** a run-time check of a released text against the audit record. The view does
   not carry `rev_final_sha256`; a test pins the downloaded bytes to it through the fixtures.
 - **To check on a deployed stack at W11, added by PR 2:** a print preview of a released and of
@@ -767,7 +789,8 @@ one.
   PART A's safety-net block shows the advice it records (5b's advice quotes, or the pinned line
   alone exactly when there is no advice) and refuse the view otherwise. Until then a view whose
   block and `advice_text` disagree, on the draft's own advice, is read by the SPA: its check of
-  that route is the heading and the pinned ending, as at re-check 2.
+  that route is the heading and the pinned ending, as at re-check 2. **Built** (11 Dec 2026):
+  "The review follow-ups, PR A", follow-up 6. The SPA's check is unchanged.
 
 Two rules the SPA now keeps:
 
@@ -981,7 +1004,8 @@ that PR 3 does not change, and both classes are older than PR 3.
   PR #21, and the class falls under the ruling of 4 Dec 2026 that free text next to a protected
   block is allowed. The follow-ups PR already owns the required blocks' line ranges. It checks
   where the medicines section ends against the current 5a, with Codex's regression test: the
-  earlier draft submitted after the last active medicine is removed.
+  earlier draft submitted after the last active medicine is removed. **Built** (11 Dec 2026):
+  "The review follow-ups, PR A", follow-up 8.
 - **Finding 2: the text of a pipeline note inside a model-written 5a value.** A value the
   model wrote (a frequency, say) can hold the text of one of the pipeline's fixed notes. The
   line then prints that text twice, and when the entry is confirmed as written the copy inside
@@ -992,7 +1016,8 @@ that PR 3 does not change, and both classes are older than PR 3.
   (i) an entry whose model-written value holds any of the pipeline's fixed note strings cannot
   be confirmed as written, only changed or removed; (ii) a clinician-typed value may not hold
   one; (iii) PART C's final text holds none of them, the parenthesised PART A and B marks
-  included. One screen sentence is worded by the CSO then.
+  included. One screen sentence is worded by the CSO then. **Not built in PR A** (it needs that
+  wording): carried to the pull request after it.
 
 **The version boundary (finding 3).** The review function re-renders the stored units with
 the code it is deployed with, and requires the released documents back byte for byte
@@ -1013,6 +1038,703 @@ longer holds the full-C FK values or requires the new one to be higher: a report
 could otherwise fail CI while every decided result was the same. The test keeps prose FK equal
 across the two wordings, and every decided verdict. The full-C figures above are a record of
 one measurement on three invented fixtures.
+
+## The review follow-ups, PR A (11 Dec 2026)
+
+`task/w10-review-followups`. Eight follow-ups that PR #21, PR #22 and PR #23 owed to the review
+function, each fixed as its class, on the server side only. Shina (author/CSO) split the owed
+list into two pull requests on 11 Dec 2026, approved the plan for this one the same day, and
+ruled on six points of it, on one cell of a table, and on four additions. No file under
+`src/generate/pipeline/` or `ui-spa/` changes. The review view keeps its shape, and every refusal
+uses a code that already had a sentence.
+
+**Not in this pull request, carried to the next (it changes the view and the SPA and needs CSO
+wording):** the text of a pipeline note inside a model-written 5a value (PR #23 round 1,
+finding 2); the line range of each required block in the view (PR #22, ruling a2); and a clearer
+sentence for the blank line under a block (follow-up 8 below).
+
+### The eight
+
+1. **A log line never carries an AWS error's text** (Codex re-check 1 on PR #21). The status
+   handler's two reads and the dispatcher's four log calls logged the service's error whole,
+   with its free-form `Message` (and, for a cancelled transaction, each reason's). Each now logs
+   one line: the event, API Gateway's request id and the error's code. The request id is logged
+   only in its one shape, the same pattern in the three handlers, else `unavailable`. The review
+   function's lookup line already held only the code; it gains the request id. (Its three
+   write-failure lines gained it after Codex round 1, below.)
+2. **The "Held back" pointer is located from the decision that made it** (Codex re-check 1). It
+   was found by scanning what 8a printed, so a pointer 8a failed to print was not required. It is
+   now derived from step 6's `section_held_back` checks, for a heading with no section, and
+   located together with its heading. A derived pointer that is not there closes the render
+   (`block_not_found`); so does a pointer the document shows that was not derived. The condition
+   repeats 8a's, because 8a's cannot be called for this alone; a test runs the real 8a over ten
+   shapes of composition and fails when the two part. The other ten blocks were already derived
+   from their decisions.
+3. **Every combination of cancellation reasons has one answer** (Codex re-check 1; the author's
+   table). Each operation must carry an explicit, known code: a reason with no code is no longer
+   read as "did not fail". The table is below.
+4. **The test fake's plain update validates and evaluates a condition as a transaction does**
+   (Codex re-check 1). It had passed conditions DynamoDB would reject or find false.
+5. **Every regular-expression check of a caller-supplied value is a `fullmatch`** (Codex
+   re-check 1). `match` with a `$` passed an id with a final newline, which then reached
+   DynamoDB before its 404. The patterns' text is unchanged.
+6. **The documents show the advice the view records** (Codex re-check 3 on PR #22, finding 1;
+   the author's rulings of 6 and 11 Dec 2026). The view states the advice in `advice_text` and
+   prints it in PART A, B and C. In each document the block must show exactly that advice: the
+   draft's quotes (each printed in A and B as a quoted line with its citation) or the clinician's
+   lines, and the pinned line alone exactly when there is no advice. Otherwise the view is
+   refused. PART C is held to it as well as PART A (the author's answer 2), and PART B, whose
+   block is PART A's lines.
+7. **No caller value reaches a string operation, an encode, a hash or a store unchecked** (the
+   author's ruling a8 of 5 Dec, and answer 5 and addition A of 11 Dec 2026). A string UTF-8
+   cannot encode (a lone surrogate, which JSON carries as an escape) is refused as the bad field
+   it is. In the dispatcher a body that is not a JSON object, `notes` or an `output_type` that
+   is not a string, and an Idempotency-Key that is not a string, are refused too.
+8. **A block a review can change must end where the rendered one ends** (Codex round 1 on
+   PR #23, finding 1; the author's rulings of 10 and 11 Dec 2026). See decision 15. The class is
+   the medicines box and the safety-net block, in A, B and C: typed advice can hold the label
+   line and the pinned line, so the safety-net block could be matched as the first lines of a
+   longer, earlier one just as the medicines box could.
+
+### The refusals
+
+Every code and every sentence existed before this pull request.
+
+| Case | Status and code | The screen says |
+|---|---|---|
+| The draft's documents do not show its advice (6) | 409 `advice_not_readable` | "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand." |
+| A stored advice edit that its render does not show, on load (6) | 409 `not_reviewable` | the same sentence |
+| An advice edit whose render would not show it (6). It holds by construction. | 422 `render_failed` | "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand." |
+| A pointer, or the end of a box, that the draft's render does not have (2, 8) | 409 `rerender_mismatch` | "These drafts cannot be reviewed or released. Start a new generation, or write the documents by hand." |
+| The same, in a render made from an edit (2, 8) | 422 `block_not_found` | "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand." |
+| A final text whose medicines box or safety-net block does not end (8) | 422 `required_block_missing`, block `medications` or `safety_net` | "The {block} is missing or changed. Put it back exactly as it was, or press "Start this edit again"." |
+| A cancelled write that no row of the table explains (3) | 500 `review_write_failed` | "Something went wrong on the server. The screen shows what is recorded. Try again; if it keeps happening, start a new generation." |
+| An id with a final newline (5) | 404 `not_found` | "This generation was not found." |
+| A 5a field, the advice or a document that UTF-8 cannot encode (7) | 422 `edit_invalid`, with the field | the field's own sentence: "... cannot be saved ..." |
+| A review request body that UTF-8 cannot encode (7) | 400 `bad_request` | "The app sent something the server did not accept. Nothing was saved. Reload the page." |
+| The dispatcher: a body, `notes`, `output_type` or key it cannot use (7, A) | 400 `bad_request` | "The app sent something the server did not accept. Nothing was generated. Reload the page." |
+| The status endpoint: a read that failed (B) | 500 `lookup_failed` | "The status could not be checked. Trying again." |
+
+The three `edit_invalid` sentences are true of an unencodable string and do not name that reason,
+as they do not name a control character. Deleting only the blank line under a medicines box or a
+safety-net block is refused with the `required_block_missing` sentence: it counts as true,
+because the block's end is part of the block (the author's answer 4). A sentence that names the
+blank line is carried to the next pull request's wording review.
+
+### The cancellation table (follow-up 3)
+
+One reason per operation, in the order `REV#`, `RES#`, `GEN#`; `GEN#` reads `None` when the
+transaction was not flipping the row. The codes are `None`, `ConditionalCheckFailed` (CCF),
+`ValidationError` (VAL) and `TransactionConflict` (TXC). The first rule that matches is the
+answer:
+
+1. The wrong number of reasons, or any reason without one of those four codes: 500
+   `review_write_failed`.
+2. VAL on `REV#` or on `GEN#`: 500 `review_write_failed`, whatever `RES#` says.
+3. VAL on `RES#` (so on `RES#` alone): 413 `review_state_too_large`.
+4. CCF on `RES#`, or TXC on any operation: 409 `stale`.
+5. CCF on `REV#` and nothing else: 409 `review_record_exists`.
+6. CCF on `GEN#` and nothing else: 409 `finalised`.
+7. Anything else: 500 `review_write_failed`. That includes no operation failing, and CCF on
+   `REV#` and on `GEN#` together (it answered `review_record_exists` until this change).
+
+### Two additions (the author, 11 Dec 2026)
+
+- **A. `output_type` is not caller text.** The dispatcher stored it on the `GEN#` row as sent,
+  at any length. That was a path for caller text into the hash-only audit table (ADR-002) and,
+  through its stream, into the WORM ledger. It is now absent, or exactly
+  `summary,gp_letter,patient` after the strip; anything else is 400 `bad_request`, and the row
+  stores the constant. The SPA never sends it. The same code is on `main`, so the live stack has
+  this path until the W11 cut-over; the author records it on `main` as a known issue.
+- **B. A failed read at the status endpoint is never "expired".** A failed read of the `RES#`
+  item was answered as status `expired`. Both of that handler's reads, for a `ClientError` and
+  for a `BotoCoreError`, now answer 500 `lookup_failed`. `expired` is kept for an item that is
+  missing or past its `ttl`, or whose `ttl` is present but is not an integer (fail closed).
+
+### What this does not change
+
+- **The residual of 4 Dec 2026, restated for follow-up 8.** A final text must hold each protected
+  block verbatim, and the medicines box and the safety-net block must now also end. It is still
+  not refused when the text holds a second, conflicting list or advice elsewhere: a stale box
+  left in place above a correct one, or a medicine typed below the blank line under the box.
+  Requiring a heading to appear once would catch the first case, but its refusal sentence
+  ("missing or changed") would be untrue there, so it needs CSO wording. Recorded for the CSO's
+  W11 hazard-log entry.
+- **Recorded, not fixed:** the dispatcher does not catch `BotoCoreError`, so the Lambda runtime
+  logs botocore's traceback (to W11's logging hygiene); the status handler and the dispatcher
+  log `user_sub` (to W11, the DPIA's worker-monitoring section); the test fake's plain update
+  raises `ResourceNotFoundException` for a missing item, where DynamoDB would create it or fail
+  the condition (to the next change to `tests/conftest.py`).
+- **The worker's invoke payload.** 50,000 characters of notes outside ASCII become about 300 KB
+  once JSON-escaped. The dispatcher invokes the worker asynchronously, and the limit for an
+  asynchronous `Invoke` is 1 MB (raised from 256 KB on 24 Oct 2025; the Lambda API reference for
+  `Invoke`). It fits. A payload over 256 KB is billed as extra requests.
+
+### Change control
+
+Clinical behaviour (CLAUDE.md (h2): the review gate). It needs a hazard-log re-assessment entry
+before it goes live at W11. It bears on HAZ-04 (follow-ups 2, 3, 6 and 8), HAZ-01 and HAZ-03
+(6), HAZ-06 (8), HAZ-02 (2), HAZ-24 (2 and 6) and, weakly, HAZ-14 (7). Follow-ups 1 and 5 and
+the two additions are about what the logs and the audit table hold and about a true answer:
+the DPIA's ground. Follow-up 4 is test code. `pipeline_version` does not change:
+`430990138f9ab7e3c10c83a910fef7d97e5f174384ef42ce57f22da37f1a4195`.
+(So it stood until re-check 2 on this pull request. The anchored-block design changes two files
+of the pipeline, and `pipeline_version` with them: "After Codex re-check 2 on PR #24", below.)
+
+### After Codex round 1 on PR #24 (11 Dec 2026)
+
+Codex's first review at `0030ba7` found three P1, four P2 and three P3 ("Do not merge"). The
+rulings are the author's (Shina, author/CSO), 11 Dec 2026. Cowork checked the three P1 against the
+code and each was there as Codex described. No file under `src/generate/pipeline/` or `ui-spa/`
+changes, no code and no sentence is new, and `pipeline_version` stays as above.
+
+**A stored decision is held to the rules in force on load (P1 1, with P2 5).** A decision is
+stored with the hashes of what it was made on. Those bind it to the content; they do not show
+that the rules still allow it. A PART A edit saved before follow-up 8, holding a medicine that 5a
+had since removed, kept its place and was released once B and C were accepted, although the same
+text sent fresh was refused. Now, on every load and before anything stored is used:
+
+- the stored 5a edit is turned back into the edit a clinician would send for it and put through
+  the same function as a fresh edit (the types, each field's length and characters and that it
+  can be encoded, the tags and the status, every marked entry confirmed, changed or removed, and
+  the status rule). What comes out must be the stored content to the letter;
+- the stored advice is a string or null (false, a list and an object used to be read as "no
+  advice"), and a string that the advice rules accept and return unchanged;
+- each decision that is still current is held too: its recorded action is the one its content
+  would be given now; a 5a decision that is not a rejection passes the marks and status rules; a
+  document decision that is not a rejection has a final text, which is accepted against the
+  current render (the required blocks, where they end, PART C's rules) and returned unchanged; a
+  rejection has no final text. (Amended by re-check 1, below: a stored final text is judged by
+  the path that made it, not as a typed edit.)
+
+A stored decision that fails closes the review: `409 not_reviewable`, "These drafts cannot be
+reviewed or released. Start a new generation, or write the documents by hand.", on GET and POST
+alike. A decision that is no longer current is dropped, as before, and is not judged.
+
+- **A review that is already finalised** (the row's `draft` is false) and whose stored text fails
+  gets the same 409. No view is served, so no final text and no `can_release` reach the SPA: the
+  screen shows that sentence and nothing can be copied or downloaded from that review. The audit
+  record is unchanged: the `REV#` items and `draft = false` still say what was decided. The
+  status endpoint still serves the generated drafts, labelled as unreviewed. The clinician
+  starts a new generation.
+- **The same holds at any later deploy that tightens a rule.** A review in progress, or a
+  finalised one inside its 24 hours, whose stored state no longer passes is closed. Nothing is
+  live before W11.
+
+**Where a required block is located (P1 2 and P1 3).** A model-written 5a value can hold a line
+break (the facts schema's fields are plain strings), and advice is typed. So the medicines box
+and the safety-net block can carry lines that read as another required block. The locator took
+the first run of matching lines, ignoring space at the line ends, and checked the ending
+afterwards. Three failures followed: an indented copy of PART B's GP-actions heading and pointer
+inside a 5a value was located in place of the genuine pair, which could then be deleted; a
+pointer line inside a medicine, with nothing held back, closed a reviewable generation; and an
+indented copy of PART C's advice heading and pinned line inside a 5a value was chosen first, did
+not end, and closed a reviewable generation. The rule now, at render and in a final text alike:
+
+1. **One order.** The medicines box is located first, then the safety-net block, then the rest
+   as the view lists them. Those two are the required blocks that carry free text, so a copy of
+   another block can sit inside one of them and nowhere else that code renders; and the box comes
+   before the safety-net block in A, B and C, so a copy of the safety-net block inside the box is
+   passed over, and a copy of the box inside typed advice comes after the real box. (Document
+   order for every block would mean repeating 8a's layout in the review function.)
+2. **Outside the blocks already located.** A candidate that overlaps one is passed over.
+3. **Where it ends.** For a block that must end, a candidate qualifies only if the line after it
+   is blank or the text ends there. The ending is checked while the candidate is chosen, and the
+   lines kept are that candidate's own.
+4. **The "Held back" pairs** are matched to the letter, as 8a prints them, and the pointer lines
+   are counted the same way: outside the other required blocks. A pointer line inside a medicine
+   is the box's text, protected with the box, and is not a pointer.
+5. **One pair of blocks shares a line by definition** and is exempt: PART C's pinned line is the
+   last line of PART C's advice section.
+6. **In a final text, the same walk.** Each block is given the first place where its lines stand
+   to the letter, where it ends if it must, outside the places given to the blocks before it. The
+   block reported missing is the first in the view's order. The rendered text always passes,
+   because this is the walk that located its blocks. (Replaced by re-check 1, below: the blocks
+   are placed by search for an arrangement, and the block reported is the first with no place of
+   its own. Replaced again by re-check 2: no search; the rendered order.)
+
+The same class from typed advice is closed with it: a copy of PART C's medicines box, or of
+PART B's "Re:" line, typed as advice no longer stands in for the real one.
+
+- **Not caught, and recorded with the residual of 4 Dec 2026:** a copy inside a *second* copy of
+  a block that the clinician pasted elsewhere in the text. (The author's decision 2 of 12 Dec
+  2026, about 15:55, records an example and why it stays: "After Codex re-check 3 on PR #24".)
+- **Carried to the next pull request:** the same imitation inside model-written step-7 prose, as
+  a copy before the real block (the locator takes the first place that qualifies). It predates
+  this pull request. It goes with its root, a model-written 5a value that holds a line break,
+  under the class of PR #23's finding 2.
+
+**The other seven.**
+
+- **P2 4, the citation suffix.** The documents-show-the-advice check accepted anything in the
+  brackets after a draft's quote. The suffix must be 5b's own: `[L007]`, or `[L007–L009]` for a
+  quote across lines (the first and the last line id, joined by an en dash; the pattern is
+  `- "(.*)" \[L\d{3}(?:–L\d{3})?\]`, built from the pipeline's line id). Which lines are cited is
+  still not compared.
+- **P2 6, the Idempotency-Key.** A header that is present with a value that is not a string,
+  null included, is `400 bad_request`. The absent-key default applies only when the header is
+  missing.
+- **P2 7, a body JSON cannot parse.** On a string `json.loads` raises `JSONDecodeError` (a
+  `ValueError`), a plain `ValueError` for an integer over the interpreter's digit limit, and
+  `RecursionError` for a body nested too deep. Each is `400 bad_request`, in the dispatcher and
+  in the review function.
+- **P3 8, the order of the checks on the notes:** a string; not empty after the strip; encodable;
+  then the length. Notes that are too long and cannot be encoded are `400 bad_request`.
+- **P3 9, the test fake** refuses `status` and `ttl` without an alias, in a condition and in an
+  update expression: both are DynamoDB reserved words. The full reserved-word list is a
+  follow-up for the next change to `tests/conftest.py`.
+- **P3 10, two descriptions.** The three `review_write_failed` log lines now carry the request
+  id and the job id with the error's code, as the lookup line does. And at the status endpoint
+  `expired` covers three cases, not two: a `RES#` item that is missing, one past its `ttl`, and
+  one whose `ttl` is present but is not an integer (fail closed).
+
+### After Codex re-check 1 on PR #24 (12 Dec 2026)
+
+Codex's re-check at `81e5c15` found round 1's findings 3 to 10 resolved and 1 and 2 "changed":
+each fix had closed its case and opened another. Three new findings, each introduced by a
+round 1 fix: two P1 and one P2 ("Do not merge"). The rulings are the author's (Shina,
+author/CSO), 12 Dec 2026. No file under `src/generate/pipeline/` or `ui-spa/` changes, no code
+and no sentence is new, and `pipeline_version` stays as above.
+
+**A stored form is judged by the path that made it (new P1 1).** Round 1 held a stored final
+text to the rules for a typed edit. But the function stores what no clinician could send, so it
+finalised valid documents and then refused to reopen them. The class: the check on load must
+accept everything this function itself stores. For a stored final text, by its recorded action:
+
+- `accepted_unchanged`: the accepted text is derived again from the current render, and the
+  stored text must be it, to the letter. It is the rendered text, which may hold a character the
+  model wrote that no typed edit may hold (a tab in a medicine), and may be longer than an edit
+  may be.
+- `edited`: the stored text is the canonical form the edit path stores: what was typed, without
+  PART C's banner, with space at the end taken off and one final newline added by the server.
+  So a text typed at the limit of 60,000 characters is stored as 60,001. The stored text less
+  that newline is put through the edit path again, and what comes back must be the stored text.
+- Both keep the required-block and PART C checks.
+
+The other two places where a stored value is fed back as fresh input were looked at for the same
+fault and have none: every row of a 5a edit, the unchanged ones too, goes through the typed
+rules before it is stored; and the advice rules return their own output unchanged. Property
+tests hold all three: whatever a POST stores, the next GET returns the POST's own view and the
+next POST is judged on its merits.
+
+- **Recorded, not in this pull request:** a character the model wrote that a typed edit
+  refuses, inside a required block, means that document can be accepted or rejected but not
+  edited; and a medicine that holds one cannot be kept in a 5a edit. Both were so at the base.
+  They go with the next pull request's root class (a value the draft wrote).
+
+*The next paragraph and its six points are replaced by "After Codex re-check 2 on PR #24: the
+anchored-block design", below. They are kept as the record of what was built at `cfb55a0`. One
+claim in them was false and is corrected where it stands.*
+
+**Placement by search, not first fit (new P1 2).** The non-overlap rule means this: a document
+qualifies when there is an *arrangement* — a qualifying place for every required block (its
+lines; its ending if it must end) with no two places overlapping. PART C's pinned line on the
+last line of PART C's advice section stays the one exemption. Round 1 gave each block its first
+place in a fixed order, which is not the rule: it refused a text in which an arrangement exists
+(advice that quotes PART C's medicines box, with the advice section moved above the real box).
+
+- **The search** runs at render and in a final text alike. It is exact, and it was tested
+  against the rule written out by brute force on three thousand small texts. First fit answers
+  at once in an ordinary text. Otherwise the blocks that have a place clear of every other
+  block's places are set aside, and the *e* that are left are settled in at most 2^e × e steps.
+  *e* is 0 where no text reads as two blocks at once, and cannot pass the number of required
+  blocks in a document (19 at most: six in PART A and one pointer for each of its thirteen
+  headings).
+- **Which arrangement the render keeps,** when there is more than one: the first in the order
+  the blocks are located (decision rule 1 of round 1) — the medicines box at the earliest place
+  that still leaves an arrangement for the rest, then the safety-net block likewise, then the
+  others as the view lists them. It is the arrangement first fit found whenever first fit found
+  one, so no block of any draft is located anywhere new. The lines kept for a block are the
+  document's own lines at its place.
+- **Which block a refusal names** when a final text has no arrangement: the first block, in the
+  view's order, that has no place of its own — no qualifying place that is not inside a
+  qualifying place of another required block. The sentence is true of it ("The {block} is
+  missing or changed. Put it back exactly as it was, or press "Start this edit again"."):
+  nowhere in the text does it stand as a block. Either its lines are not there, or they do not
+  end as they must, or every place they stand is inside another block, and lines inside the
+  medicines box are the box's text, lines inside typed advice are advice.
+- **Why there is always such a block.** If every block had a place of its own, those places
+  would be an arrangement: two of them could overlap only by one lying inside the other, and
+  then the inner one would not be a place of its own. "Only by one lying inside the other" holds
+  for any text made from blocks none of which ends with the lines another begins with, and that
+  is true of every block this code renders (a test holds it for the fixture renders). For a
+  set of blocks of which it were not true, the function still gives one answer: the first
+  block, in the order located, that cannot be placed once those before it are.
+  **Corrected at re-check 2: the claim "true of every block this code renders" was false.** The
+  fixture renders did not show it, and no set of fixtures could: a model-written medicine can
+  hold a line break, so the last lines of a medicines box can read as the first lines of the
+  advice section (Codex built one from the invented multi-line medicine). The rule no longer
+  rests on any such claim.
+- **One answer changed its block, not its refusal.** With the real medicines box deleted and a
+  quotation of it inside typed advice, round 1 named the advice section. The block with no place
+  of its own is the medicines box, and that is what is named now.
+- **The accepted residuals stay:** a copy inside a second, pasted copy of a block; and the
+  imitation inside model-written prose, carried to the next pull request.
+
+**TRIPWIRE (Shina, author/CSO, 12 Dec 2026).** This class has now come back twice: round 1's
+P1 2 and P1 3, and re-check 1's P1 2. If a third review finds another way the locator places a
+block wrongly, the answer is a design change — blocks anchored to their place in the rendered
+text — and not another patch. **It fired at re-check 2, the same day; the design change is the
+next section.**
+
+**Only documents in `finals` (new P2 3).** A `finals` entry is allowed only under a document's
+key, with a retained decision that is not a rejection. A step unit's key, a key that is no
+unit, or a document with no decision at all closes the review (`409 not_reviewable`). A document
+whose decision is no longer current is still dropped with its text and is not judged (round 1);
+that is the one state the function itself can leave behind, when a deploy changes a render.
+
+### After Codex re-check 2 on PR #24 (12 Dec 2026): the anchored-block design
+
+Codex's re-check at `cfb55a0` found re-check 1's P1 1 resolved, and its P1 2 and P2 3
+"changed". Three new findings: one P1 and two P2 ("Do not merge"). The rulings are the author's
+(Shina, author/CSO), 12 Dec 2026, about 10:20 and 10:35.
+
+**The tripwire fired.** New P1 1 is the third time the locator placed a block wrongly. Typed
+advice quoted the pinned sentence on a line of its own, indented, before the real one. The
+search took the quotation for PART C's pinned line. PART C could then not be accepted as
+rendered (422), and a review saved by the head before reopened as `409 not_reviewable`. The
+answer is the design change the tripwire committed to, not a better search.
+
+**A. The code that lays a document out says where it put each protected block. At render no
+block is searched for.**
+
+- 8a and PART C's assembly each have a side function that returns the document and, beside it,
+  the line span of each protected block, recorded while the lines are built:
+  `assemble.clinical_with_spans` and `render.part_c_with_spans`. A span is
+  `{"block", "start", "end"}`: 0-based lines of the document, end exclusive, in the document's
+  order. A "Held back" pointer also carries its heading.
+  - PART A: the identifiers line, the LANGUAGE line, the contradictions block, the
+    RESUSCITATION STATUS box, the medicines box, the safety-net block, and each pointer.
+  - PART B: the "Re:" line, the contradictions block, the RESUSCITATION STATUS box where B
+    shows it, the medicines box, the safety-net block, the sign-off, and each pointer.
+  - PART C (the text below the banner): the translation header, the medicines box and the
+    advice section, each from its heading to the last line of its box.
+- **One layout each.** `assemble_clinical` and `build_clinical` return the side function's
+  output without the spans; `assemble_part_c` returns the side function's text. There are not
+  two copies of either layout. So 8a's step output, the trace's 8a item, 8b's whole comparison
+  of 8a, the replay tools and the scorer's call are what they were, key for key and byte for
+  byte. Only the review function calls the two side functions.
+- **The review checks each reported place; it does not look for another.** At each span the
+  document's lines must be the block's lines (space at the end of a line ignored, as a step-7
+  box section may carry some; the pointer pair to the letter). The layout must report exactly
+  the blocks the review derives, each once. The medicines box and the safety-net block must end
+  there. No two spans may overlap. Anything else is `block_not_found`, which is
+  `rerender_mismatch` on a draft. The lines kept for a block are the document's own.
+- **The pinned line is the last line of PART C's advice section**: derived from the section's
+  span, never found by itself. That line must be the pinned sentence.
+- **"Held back" pointers.** The headings 8a reports, in the order printed, must be the headings
+  derived from step 6's `section_held_back` checks (`held_pointers`). A pointer 8a fails to
+  print closes the review (round 1, item 2), and so does one it prints that was not derived.
+  The count of pointer lines read from the text is gone: a line of that text can only be 8a's
+  pointer, part of the medicines box or of the advice (those are protected whole), or model
+  prose, and 8a refuses that sentence in prose (`resus_text_outside`).
+- **The step units' line ranges inside PART A** (what the SPA shows 5a and 5b at) are the
+  anchored blocks' places. They were found by a search for exactly one copy (`_block`); the
+  place now comes from 8a.
+- **One count is kept, and it only refuses** (the author's ruling of 12 Dec 2026, about 12:45).
+  A step unit's lines must stand exactly once in PART A, matched to the letter as `_block`
+  matched them, or the render closes (`block_not_found`; `rerender_mismatch` on a draft). The
+  count chooses no place. Why: model prose in PART A can hold the medicines block to the
+  letter, label and all. Without the count such a draft opens, as it did for one push
+  (`716f5c1`); the author had accepted that at about 11:50 and withdrew it. If the clinician
+  then edits 5a, the real box is rendered again from the decision and the copy in the prose
+  stays as generated, so the summary the clinician signs would show two medicines boxes, one
+  of them stale. This pull request makes no draft reviewable that the base refused. On 596
+  invented renders the answer is the same as at `cfb55a0` in every one. (A second copy of the
+  advice block cannot reach the count: a second "SAFETY NET:" heading is refused earlier, as
+  `advice_not_readable`.)
+
+**This is a change to the pipeline** (CLAUDE.md (h): a file under `src/generate/pipeline/`
+changes).
+
+- `pipeline_version` moves, from
+  `430990138f9ab7e3c10c83a910fef7d97e5f174384ef42ce57f22da37f1a4195` to
+  `a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`, because the bytes of
+  `assemble.py` and `render.py` change. No step prompt and no part of the facts schema changes.
+- **No character of any document changes.** The lines are built and joined by the same
+  expressions; a span is counted beside them. It was shown on every input the focused tests
+  render, at `cfb55a0` and at the new head (a hash of each input and each output of 8a and of
+  PART C's assembly), and the pull request's body gives the offline check on the saved m0.2
+  batch.
+- None of the six scorer files changes, and none of the R1 tooling. `evals/score_patient.py`
+  calls `render.assemble_part_c`, whose return value is unchanged. The R1 tooling imports
+  neither file; the `pipeline_version` it would read moves.
+- The WS7 baseline is not yet frozen (the author's statement, 12 Dec 2026). A baseline frozen
+  after this change is keyed by the new value.
+- It needs a hazard-log re-assessment entry before it goes live at W11, as the review gate
+  already does. The hazard-log and safety case decisions are the CSO's.
+
+**B. A final text keeps the rendered order.**
+
+- Each protected block must stand in the final text to the letter, at or after the line where
+  the block rendered before it ends: in the rendered order, with no overlap. The medicines box
+  and the safety-net block must also end (a blank line or the end of the text). Free text may
+  stand before, between and after the blocks.
+- The pinned line is not placed by itself. It is the advice section's last line: where the
+  section stands to the letter, the line is in it.
+- **How it is decided: each block takes the earliest place after the one before it.** That is
+  exact. Whether a place qualifies depends on the text alone, never on where another block was
+  put. Take any ordered arrangement that exists: the earliest place for the first block ends no
+  later than that arrangement's does, so the arrangement's place for the second block is still
+  free, and so on down the order. One pass per block; nothing is searched, and nothing in the
+  cost is exponential. It is tested against a brute-force oracle that holds "the pinned line is
+  the last line of the section" as a condition of its own, on texts where the pinned sentence
+  is scattered like any other line. (Re-check 2's note on the old oracle: it derived the pin
+  from the section, which hid the fault.)
+- **Which block a refusal names**, in two steps:
+  1. the first block, in the rendered order, that has no place of its own: no place where its
+     lines stand to the letter, ending as they must, that is not inside such a place of another
+     required block. The sentence is true of it ("The {block} is missing or changed. Put it back
+     exactly as it was, or press "Start this edit again"."): nowhere in the text does it stand
+     as a block. This is `cfb55a0`'s accepted rule.
+  2. only if every block has a place of its own: the first block, in the rendered order, that
+     cannot be placed after the ones before it. The block is there, but not where it was: it
+     was moved above a block it was rendered below, or it shares lines with the block before
+     it. Putting it back as it was is what the text needs. The CSO accepts today's sentence for
+     a moved block for now; the word "moved" is carried to PR B's wording review.
+  - `pinned_line` is named in place of the advice section when the section stands nowhere whole
+    and its other lines do: only its last line differs. (Corrected after re-check 3, below: the
+    other lines must stand at a place of their own. As first written, a copy of them inside the
+    medicines box counted.)
+  - The ruling at 10:20 named only step 2. The plan showed that step 2 alone names the wrong
+    block where a copy of an earlier block stands inside a later one (PART B's "Re:" line typed
+    over, with a copy typed as advice: it named the medicines box, which was intact). The author
+    ruled the two steps at 10:35.
+- **Moving a protected block out of its rendered order is refused.** `cfb55a0` accepted PART C
+  with the advice section moved above the medicines box.
+- **Known behaviour, carried to PR B** (the author, 12 Dec 2026). A block moved down names the
+  first block it was moved past, not itself: the identifiers line moved to the end of PART A
+  names the LANGUAGE line. A block moved up names itself. Nothing is saved either way. PR B
+  adds "moved" and fixes the named block in the same change, because the sentence would be
+  wrong otherwise. Candidate rule: name the blocks outside the longest run that is still in the
+  rendered order.
+- **Named differently from `cfb55a0`**, besides a moved block: PART C's pinned line alone moved
+  out of its section names `pinned_line` (it named the section); PART C's whole advice section
+  deleted names the section (it named `pinned_line`); and of two missing blocks the first in
+  the rendered order is named, so a pointer rendered before the other block is named first.
+
+**The version boundary.** A decision stored by an earlier head whose final text has protected
+blocks in another order closes the review on load (`409 not_reviewable`), as every stored text
+the rules refuse does. Nothing is live before W11, so no clinician holds such a review.
+
+**C. No claim about fused pairs is left (new P2 2).** Re-check 1's section said that no block
+this code renders ends with the lines another begins with. That was false, and it is corrected
+where it stands, above. The ordered rule needs no such claim: a medicines box whose last lines
+read as the first lines of the advice section is accepted when the two stand apart, in order,
+and refused when one run of lines is made to serve as both. A test holds both halves.
+
+**D. A final text needs a well-formed document decision (new P2 3).** Before anything is
+dropped, each key of `finals` must be a document's, and the decision under it must be a decision
+as this function stores one: an object of exactly `seq` (a whole number from 1; after re-check 3,
+below, from 1 to 99 and equal to the document's counter), `action` (one the record knows),
+`bound` (a sha256) and `steps` (the two step hashes). Null, an empty object, a
+string, a field missing, a field more: the review closes (`409 not_reviewable`). A well-formed
+decision whose hashes are behind is still dropped with its text and is not judged (round 1).
+
+**E. Not in this pull request: the edit-accounting timeout.** Codex measured that a line-dense
+valid edit of 38,000 characters or more takes the review function past its 10 seconds, in
+`changed_document`'s `SequenceMatcher`. The code is the same at the base. It is its own small
+pull request before W11, and it goes on the W11 live checks.
+
+**Removed with the search:** `arrange` (with its inner `_can_place`), `_disjoint`, `_rides`,
+`fused_blocks`, `location_order`, `_share_lines`, `_overlaps`, `locate`, `Located`, `has_lines`,
+`has_block` and `_block`. `occurrences` is kept, reduced to exact matching: it lists where a
+block's lines stand in a final text, for the naming rule's first step, and chooses nothing.
+
+**Change control.** Clinical behaviour: yes (the review gate). Pipeline change: yes, with no
+document text changed. It bears on the hazards the protected blocks are controls for: HAZ-04,
+HAZ-01 and HAZ-03 (the safety-net block and the pinned line), HAZ-02 (the pointer), HAZ-06 and
+HAZ-09 (the medicines box, the contradictions block), HAZ-12 (the LANGUAGE line and the
+translation header), HAZ-15 (the identifiers line and the "Re:" line), HAZ-17 (PART C) and
+HAZ-24.
+
+### After Codex re-check 3 on PR #24 (12 Dec 2026)
+
+Codex re-checked the pull request at `1218ca6` and replied "Do not merge". Of re-check 2's
+findings it found the tripwire (new P1 1) resolved, the fused pair (new P2 2) resolved, and the
+malformed document decision (new P2 3) changed: an impossible sequence number still passed.
+It raised three findings. The author (CSO) ruled each of them, as its class, on 12 Dec 2026 at
+about 14:55. While those rulings were built, Claude Code found one case the first rule did not
+cover, and the two audits the rulings asked for found four older places. It stopped before the
+push. The author ruled all five at about 15:55 (decisions 1 to 5, below).
+
+**1. A refusal named an unchanged pinned sentence (P1, blocking under merge rule (f)).**
+
+- The case. A medicine's frequency holds the line "Advice and getting help". There is no
+  advice, so PART C's advice section is that heading and the pinned line. The clinician deletes
+  only the real heading. The refusal named `pinned_line`, and the SPA said that the standard
+  seek-help line was missing or changed. The line stood, unchanged, at the end of the
+  document. The base, `81e5c15` and `cfb55a0` named the advice section. Nothing was written or
+  released either way.
+- The class. The `pinned_line` clause of `missing_block` counted a place of the advice
+  section's other lines (every line but its last) wherever they stood, inside another protected
+  block included. Step 1 of the naming rule already refuses that kind of place.
+- The rule at about 14:55: the section's other lines must stand at a place that is not inside
+  a place where another required block stands, which is step 1's test.
+- **Decision 1 (about 15:55): the rule now.** "Not inside" left the medicine of re-check 2's
+  new P2 2, whose last lines read as the advice section's first lines. There the section's
+  other lines stand on the last lines of the medicines box and the blank line under it: a
+  place that shares lines with the box and is not inside it. With only the real heading
+  deleted, `pinned_line` was still named. So: **`pinned_line` is named only when the advice
+  section is the block to name, stands nowhere whole, and its other lines stand at a place
+  that shares no line with any place where another required block stands.** Otherwise the
+  advice section is named. Naming the whole section is never untrue, so the stricter check
+  can only fall back to the true name. Step 1 keeps "not inside", unchanged.
+- The edge of the rule. Free text is not a place where another required block stands, and
+  touching a block is not sharing a line with it. A heading parted from its pinned line by a
+  typed line still names `pinned_line`.
+- The test oracle repeated the code's assumption. Its pinned rule is written again from the
+  ruling, on the text itself, without the code's helpers. The random test counts the class.
+- On the 594 texts of the earlier comparison (582 damaged, 12 as rendered) the block named is
+  the same at `1218ca6` and at this head in every one. On 357 more texts, made the same way
+  from three renders whose medicine holds the section's other lines, acceptance is the same in
+  every one and the block named differs in 6, all from `pinned_line` to the advice section:
+  the real heading changed or deleted (4; `cfb55a0` named the section) and the whole section
+  deleted (2; the section is named, as in every other render since the anchored-block design).
+  On 119 more, from the render with decision 1's medicine, it differs in 3, of the same two
+  classes (2 and 1).
+
+**2. A stored decision numbered 100 passed on load (P2).**
+
+- The case. A stored PART A decision with `seq` 100 and its counter at 100 was read back, and
+  the review went on to finalisation. The writer stops at `REC.MAX_SEQ`, 99: `_post` answers
+  `review_limit`, and `review_record.sort_key` refuses the key. It needs a malformed stored
+  state; no request makes one.
+- **The class: what the reader accepts must be exactly what the writer can store.** Held on
+  every load:
+  - the counters (`seqs`): each key a unit, each value a whole number from 1 to 99 by exact
+    type (not `true`, not `1.0`). Before anything is dropped, because a counter never is;
+  - a decision's number is its unit's counter. One write sets both, and a decision is only
+    ever replaced by the next or dropped;
+  - a decision is an object of exactly `seq`, `action` and `bound`, and for a document its
+    `steps` as well.
+- When. A decision that a final text is stored under is held before anything is dropped,
+  current or stale. Every decision that is kept and has no text (a step unit's, a rejected
+  document's) is held after. A stale decision with no text is dropped and not judged, as
+  before (round 1's ruling): it is not accepted. Its counter is held.
+- A refusal closes the review: `409 not_reviewable` on every route, before and after the flip.
+- The new checks refuse nothing this function stores: a long real review is read back after
+  every write, and one earlier test that had stored a counter ahead of its decision now moves
+  both.
+- **Decision 4 (about 15:55): `finalised_at`.** It was not checked at all: any stored value
+  that was not empty made the view say the review was finalised, with `can_release` for each
+  decided document, while the audit row was still a draft. Now it is null, or exactly what the
+  flip writes: a string that reads as a UTC time and is that time's own `isoformat`. A value
+  that is not null also needs the flip's conditions (both step units decided and not rejected,
+  all three documents decided, one of them not rejected), judged on the decisions as stored,
+  before anything is dropped. So a decision that a later deploy puts out of date does not close
+  a review that was finalised properly. The writer and the load ask one function for those
+  conditions. No finalised review this function stores is refused.
+  - Not checked, and why: that `finalised_at` and the audit row's `draft` agree. The two rows
+    are read one after the other, so a review that another request finalises between the two
+    reads would be refused.
+- **Decision 5 (about 15:55): the state's own keys, and an edit that is the draft.** The stored
+  state has exactly its seven keys. A stored 5a edit, or stored advice, that is the draft
+  closes the review: the writer stores null for an edit that changes nothing (and records the
+  unit as accepted unchanged; it does not refuse the edit). The load asks the writer's own
+  comparison.
+
+**3. The pointer self-check did not hold the physical order (P3).**
+
+- `_anchored` held the headings of the "Held back" pointers to the derived order in the
+  report. Two pointers that stood the other way round in the document, each reported at its
+  true place in the derived order, passed. No 8a layout does that; it was a gap in the
+  self-check.
+- Now the pointers' reported places must also rise in the derived order. The pointers are the
+  only blocks with a derived order: every other block is one of a kind, and its place in the
+  order is taken from where the layout reports it.
+
+**Recorded and not fixed (the author, about 15:55: decisions 2 and 3).** The author asked for a
+list of every search of a final text or a render, and a table of what the writer stores against
+what the reader checks. Both are in the pull request's body.
+
+- **Decision 2, under the residual of 4 Dec 2026: a block that stands only inside a second,
+  pasted copy of another block.** The ordered pass gives each block the earliest place after
+  the one before it, and a second copy of a block is free text. Example: typed advice quotes
+  PART C's medicines box; PART C is then sent with the real box deleted and the advice section
+  pasted twice. The box takes the place inside the first copy of the section, the section takes
+  the second copy, and the text is accepted. Every line of the box is in it. It passed at
+  `cfb55a0` too, and the base accepted more (the box deleted and the section once). It is not
+  refused, because refusing it would let a chance copy close a document as rendered: a block
+  whose real place happens to lie inside lines that read as another block would have no place
+  to take.
+- **Decision 3, to the edit-accounting pull request: `changed_document` reads a section label
+  inside a protected block as the start of that section.** With a medicine that holds the line
+  "Advice and getting help", a line typed under the medicines box is recorded as a change to
+  `safety_net`. The same at the base. It touches the audit summary's fixed words only; nothing
+  is shown or released. That pull request rewrites the same function.
+
+**No pipeline change.** No file under `src/generate/pipeline/` changes in this round, so
+`pipeline_version` stays `a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
+
+**Change control.** Clinical behaviour: yes (the review gate), as before. P1 and decision 1
+change only which fixed word a refusal carries. P2, P3 and decisions 4 and 5 only close a
+review that was open before.
+
+### After Codex re-check 4 on PR #24 (12 Dec 2026)
+
+Codex re-checked the pull request at `c9aeb03` and replied "Needs the listed fixes". It found
+re-check 3's three findings resolved and no finding that blocks the merge, and no false 409 for
+any state the writer produces. It raised four P2 and one P3. Each needs stored state that no
+request can produce, and each behaves the same at the base and at `1218ca6`. Together they
+showed that "what the reader accepts is exactly what the writer can store" was too strong: the
+reader checked fields and some pairs, not every relation the writer keeps. The author (CSO)
+ruled on 12 Dec 2026 at about 17:15: fix all five as one class, then close the class.
+
+**The class.** The stored state as a whole must be one the writer's history can produce, not
+just a set of well-formed fields. The invariants below were derived from the write paths
+(`_post`, `_decide_step`, `_decide_document`, a reset in `drop_stale`, the flip). **The reader
+holds the stored state to the invariants in this table**, on every load, before anything is
+dropped where that matters. A state that breaks one closes the review: `409 not_reviewable` on
+every route.
+
+| Invariant | The write that keeps it | The reader's check |
+|---|---|---|
+| The version is the whole number 1 (finding 5: `true` and `1.0` passed) | `_empty_review` | Exact type, then the value |
+| The state and its revision are stored together, and a stored revision is at least 1 | One update sets both; the first revision is 1 | On load, before the state is read |
+| The counters add up to the revision (finding 3) | Every write raises one counter and the revision; a reset keeps the counters | `hold_counters` |
+| A counter for a document means a counter for both step units | A document is decided only when both step units are (`unit_order`); a counter is never removed | `hold_counters` |
+| A stored 5a edit means a 5a counter; stored advice means a 5b counter (finding 4) | The write that stores an edit is a decision on that unit | `hold_counters` |
+| A decision's number is its unit's counter, and it has exactly its unit's fields | One write sets the decision and the counter | `as_stored`: under a final text, before the drop; every decision kept; all five when the review says it is finalised |
+| `finalised_at` is not null exactly when all five units hold a decision as stored and the flip's conditions hold of them (findings 1 and 2) | The flip sets it in the write that makes them true; nothing is written after | `hold_finalised`, both directions, on the decisions as stored. Their hashes may have gone stale |
+| A final text stands only under a document's decision that is not a rejection | A rejection takes the text away in the same write | `hold_final_keys`, before the drop, for a current and a stale rejection |
+| A decision that is kept and is not a rejection has its final text, and the text is what its action stores | `_decide_document` | `hold_retained`, `stored_final` |
+| A kept step decision's action is the one its content would be given; a stored edit is not the draft | `_decide_step` | `hold_retained`; `is_draft_5a`, `is_draft_advice` |
+
+- **Not checked, because it needs another row** (as decided for `finalised_at` against the
+  draft flag): that the audit row says reviewed when the state says finalised, and that its
+  `reviewed_at` is `finalised_at`; that the `REV#` items a counter stands for exist. The audit
+  row is read separately from the results row.
+- **Not checked, because the history is not stored:** the `steps` of an accepted or rejected
+  document's decision are the step hashes when it was made; a later step change that leaves
+  the document's text alone is allowed, so they cannot be compared with anything now.
+- **Unchanged, by ruling:** a stale decision with no final text is dropped and not judged,
+  unless the review says it is finalised.
+- **Finding 1** was a placeholder: with PART A and PART B accepted, a stored time and
+  `units.part_c = true` read as a finalised review with A and B releasable. A placeholder is
+  no decision as stored, so it never satisfies the flip now. The case that must keep working
+  does: a properly finalised review whose decisions a later render put out of date reopens.
+- **Finding 2** was the converse: a finalised review with its time taken out was read, and with
+  the audit row a draft it could be finalised again.
+- **Two invariants no finding named** came out of the audit: the order of the counters, and a
+  final text under a stale rejection. The second is held before the drop, which made the same
+  test on a kept rejection unreachable; that test is removed from `hold_retained`.
+- **No check refuses a state the writer produces.** Two property tests check every invariant
+  after every write of a real review and read each state back: 21 decisions ending in the flip,
+  and the way to the 99th decision of one unit and past it.
+
+**The pinned line, where typed advice quotes the whole medicines box (accepted).** Codex's
+answer to a question the author asked: there, changing, deleting or moving only the pinned line
+now names `safety_net`, where `1218ca6` named `pinned_line`. The section's other lines hold the
+quoted box, so their place shares lines with a place where the medicines box stands. The
+sentence stays true, because the advice section has changed. It follows decision 1.
+
+**The class is closed with Codex** (the author, about 17:15). From re-check 5 on, a finding that
+needs stored state no request can produce, and that falls outside merge rules (a) to (g), is
+recorded and not fixed, unless the code does not do what was decided.
+
+**No pipeline change.** `pipeline_version` stays
+`a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
 
 ## Considered and rejected
 

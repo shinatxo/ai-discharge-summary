@@ -3,8 +3,11 @@ model, never the notes.
 
 This module is deliberately OUTSIDE the `pipeline` package. `pipeline_version` hashes the
 .py files directly in that package, so nothing here moves it. It calls the package's
-rendering code unchanged — `assemble.assemble_clinical` (8a) and `render.assemble_part_c`
-— on the structured units and templates the worker stored in ResultsTable (ADR-009 (c)).
+rendering code — 8a's layout and PART C's, through the two side functions that also say
+where each protected block stands (`assemble.clinical_with_spans`,
+`render.part_c_with_spans`; their documents are `assemble.assemble_clinical`'s and
+`render.assemble_part_c`'s, one layout each) — on the structured units and templates the
+worker stored in ResultsTable (ADR-009 (c)).
 
 One part of 8b is repeated here rather than called: the PART C marking and banner
 (`assemble._bundle`, steps 4 of its numbered list). 8b cannot be called, because it needs
@@ -19,6 +22,28 @@ What does NOT run on an edited unit: the notes-anchored safety-net gate
 responsible clinician decides what advice a patient is given). The structural half still
 runs: PART A's advice field must be readable, and PART C must carry the pinned line.
 
+W10 follow-ups (ADR-013, "The review follow-ups, PR A"): every required block is derived
+from the decision that made it, the "Held back" pointer included (`held_pointers`); a block
+a review can change must end where the rendered one ends (`ENDING_BLOCKS`); the documents
+must show the advice the view records (`advice_shown`); and no string a caller typed is
+hashed before it is known to be encodable (`encodable`).
+After Codex round 1 on PR #24: a stored 5a edit and stored advice are held to the rules in
+force (`stored_5a`, `stored_advice`). After re-check 1: a stored final text is judged by the
+path that made it (`stored_final`).
+
+After Codex re-check 2 on PR #24 — THE ANCHORED-BLOCK DESIGN (the author's ruling of 12 Dec
+2026; the tripwire of re-check 1 fired). Three times a required block was SEARCHED FOR in
+the rendered text and the search chose a place that was not the block. So:
+  - at render NO block is searched for. The code that lays a document out says where it put
+    each protected block; `render` checks that the lines at each reported place are the
+    block's (`_anchored`: a self-check, never a search) and fails closed otherwise. PART C's
+    pinned line is the last line of its advice section, derived from that section's place
+    and never found by itself. (One count is kept, which only refuses: a step unit's lines
+    must stand exactly once in PART A — `_stands_once`);
+  - a final text must hold the blocks to the letter IN THE RENDERED ORDER, each after the
+    one before it ends (`missing_block`). The earliest place for each, in order, decides it
+    exactly; there is no search for an arrangement.
+
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
 marks_unresolved, status_contradicts_entries, clinician_note_in_part_c,
@@ -27,6 +52,7 @@ required_block_missing.
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import hashlib
 import json
@@ -35,6 +61,7 @@ import re
 from pipeline import assemble as AS
 from pipeline import render as RN
 from pipeline import safety_net as SN
+from pipeline import validate as VL
 from pipeline.compose import A_HEADINGS, B_HEADINGS
 from pipeline.compose_patient import BOXES as BOXES_7
 from pipeline.errors import StepError
@@ -82,6 +109,12 @@ BLOCK_HELD, BLOCK_IDENTIFIERS = "held_back", "identifiers_line"
 BLOCK_RE, BLOCK_SIGN_OFF = "re_line", "sign_off"
 BLOCK_NAMES = (BLOCK_IDENTIFIERS, BLOCK_RE, BLOCK_LANGUAGE, BLOCK_TRANSLATION, BLOCK_CONFLICTS,
                BLOCK_RESUS, BLOCK_HELD, BLOCK_MEDS, BLOCK_PINNED, BLOCK_SAFETY_NET, BLOCK_SIGN_OFF)
+# The blocks whose content a review can change (5a re-renders the medicines box, 5b the
+# safety-net block, in A, B and C). Each must END where the rendered one ends (the author's
+# ruling of 11 Dec 2026): without that, the current block is also the first lines of a longer
+# EARLIER one, and a draft from before the edit, sent again as a hand edit, restored what the
+# edit removed (Codex round 1 on PR #23, P1 1). The other blocks are fixed for a generation.
+ENDING_BLOCKS = (BLOCK_MEDS, BLOCK_SAFETY_NET)
 
 # Section keys a `changed` summary may name (fixed words; never text).
 SECTION_HEADER, SECTION_CONFLICTS = "header", "contradictions"
@@ -108,6 +141,18 @@ def sha256_json(obj) -> str:
 
 def _has_control(text: str, allow_newline: bool) -> bool:
     return any((ord(c) < 32 and not (allow_newline and c == "\n")) or ord(c) == 127 for c in text)
+
+
+def encodable(text: str) -> bool:
+    """False for a string UTF-8 cannot encode: one that holds a lone surrogate. JSON carries
+    a surrogate as an escape and json.loads accepts it, so every string a caller typed is
+    held to this BEFORE it is hashed or stored: the refusal is the bad field's own
+    (edit_invalid), never an exception out of sha256_text (W10 follow-ups, follow-up 7)."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 # --- 5a: the reconciliation as review content ---------------------------------------------
@@ -194,7 +239,7 @@ def _text_field(raw, index: int, field: str, required: bool):
             raise _field_error(index, field)
         return None
     if not isinstance(raw, str) or len(raw) > MAX_FIELD_CHARS or _has_control(raw, False) \
-            or _FORBIDDEN.search(raw):
+            or _FORBIDDEN.search(raw) or not encodable(raw):
         raise _field_error(index, field)
     value = _clean(raw)
     if required and value is None:
@@ -255,6 +300,43 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     return content
 
 
+def stored_5a(generated: dict, stored) -> dict:
+    """A STORED 5a edit, held to the rules in force exactly as a fresh request would be
+    (Codex round 1 on PR #24, P1 1). The stored content is turned back into the edit a
+    clinician would send for it and put through `apply_5a_edit`: the types, each text field
+    (its length, its characters, that it can be encoded), the tags and the status, every
+    generated entry confirmed, changed or removed, and `check_5a`. What comes out must be the
+    stored content to the letter; anything else is not content this function would store."""
+    if not isinstance(stored, dict) or set(stored) != {"discharge_status", "entries"} \
+            or not isinstance(stored["entries"], list):
+        raise ReviewError("edit_invalid", {"field": "edit"})
+    rows = []
+    for i, e in enumerate(stored["entries"]):
+        # Only what is needed to rebuild the edit is asked for here. An entry with any other
+        # key, or without its marks, is refused below: it is not what comes back out.
+        if not isinstance(e, dict) or not set(VALUE_FIELDS) | {"entry_id", "clinician"} <= set(e):
+            raise _field_error(i, "entry")
+        row = dict({f: e[f] for f in VALUE_FIELDS}, entry_id=e["entry_id"])
+        if e["clinician"] == "confirmed":
+            row["confirmed"] = True
+        rows.append(row)
+    content = apply_5a_edit(generated, {"discharge_status": stored["discharge_status"], "entries": rows})
+    if content != stored:
+        raise ReviewError("edit_invalid", {"field": "edit"})
+    return content
+
+
+def stored_advice(stored) -> str | None:
+    """STORED advice, held to the rules in force: null (the draft's own advice), or a string
+    that `clean_advice` accepts and returns unchanged. Anything else — false, a list, an
+    object, text this function would not store — is refused (Codex round 1, P1 1 and P2 5)."""
+    if stored is None:
+        return None
+    if not isinstance(stored, str) or clean_advice(stored) != stored:
+        raise ReviewError("edit_invalid", {"field": "advice"})
+    return stored
+
+
 def recon_for_render(stored: dict, content: dict) -> dict:
     """Review content -> the 5a shape 8a and the PART C box read. A generated entry the
     clinician did not touch is passed as stored. An entry the clinician confirmed, edited
@@ -300,7 +382,7 @@ def generated_advice(sn: dict) -> str:
 
 def clean_advice(raw) -> str:
     if not isinstance(raw, str) or len(raw) > MAX_ADVICE_CHARS or _has_control(raw, True) \
-            or _FORBIDDEN.search(raw):
+            or _FORBIDDEN.search(raw) or not encodable(raw):
         raise ReviewError("edit_invalid", {"field": "advice"})
     return "\n".join(line.rstrip() for line in raw.strip().split("\n"))
 
@@ -316,6 +398,55 @@ def safety_net_for_render(stored: dict, advice: str | None) -> dict:
         return dict(stored, part_ab=pinned, part_c=pinned)
     return dict(stored, part_ab=advice + "\n\n" + SN.AB_PINNED_LABEL + "\n" + pinned,
                 part_c=advice + "\n\n" + pinned)
+
+
+# How 5b prints a documented quote in PART A and PART B (safety_net.select_safety_net and its
+# _span): `- "<quote>" [L007]`, or `- "<quote>" [L007–L009]` for a quote across lines — the first
+# and the last line id, joined by an en dash. PART C prints the quote bare. The line id is the
+# pipeline's own (validate._LINE_ID, the id step 3 verifies a citation against); nothing else may
+# stand in the brackets (Codex round 1 on PR #24, P2 4).
+_ID = VL._LINE_ID.pattern.lstrip("^").rstrip("$")
+_CITED = re.compile(r'- "(.*)" \[' + _ID + "(?:–" + _ID + r")?\]")
+
+
+def advice_shown(rendered: dict, pinned: str, advice_text: str, *, edited: bool) -> bool:
+    """True when every document SHOWS the advice the view records as `advice_text` (Codex
+    re-check 3 on PR #22, finding 1; the author's rulings of 6 and 11 Dec 2026). The view
+    says what the advice is in one field and prints it in three documents; a clinician who
+    confirms 5b is shown the documents. They must be the same advice:
+
+      PART A and PART B   the safety-net block is its heading and then: the pinned line
+                          alone, exactly when there is no advice; otherwise the advice
+                          lines, a blank line, the label line and the pinned line. A line of
+                          the draft's own advice is `- "<quote>" [<line ids>]` and the quote
+                          is the advice line; a line the clinician typed is printed as typed.
+      PART C              the advice section is its heading and then: the pinned line alone,
+                          exactly when there is no advice; otherwise the advice lines, a
+                          blank line and the pinned line.
+
+    The blocks are read where `render` anchored them. Matching ignores space at the ends of
+    a line, as `_anchored` does. A draft's citation must have 5b's syntax (_CITED); WHICH lines
+    it cites is not compared: the view does not carry them."""
+    want = [line.strip() for line in advice_text.split("\n")] if advice_text else []
+    for doc in DOCS:
+        found = [b["lines"] for b in rendered["required"][doc] if b["block"] == BLOCK_SAFETY_NET]
+        if len(found) != 1:
+            return False
+        body = [line.strip() for line in found[0][1:]]
+        tail = ["", pinned] if doc == "part_c" else ["", SN.AB_PINNED_LABEL, pinned]
+        if not want:
+            if body != [pinned]:
+                return False
+            continue
+        if len(body) != len(want) + len(tail) or body[len(want):] != tail:
+            return False
+        shown = body[:len(want)]
+        if doc != "part_c" and not edited:
+            cited = [_CITED.fullmatch(line) for line in shown]
+            shown = [m.group(1) if m else None for m in cited]
+        if shown != want:
+            return False
+    return True
 
 
 def content_5b(sn: dict) -> dict:
@@ -343,40 +474,230 @@ def inputs_from(units: dict, templates: dict, generated_on: str) -> tuple[dict, 
         raise ReviewError("render_failed") from None
 
 
-def locate(doc_lines: list[str], block_lines: list[str]) -> list[str] | None:
-    """The document's OWN lines where a block is rendered, or None. Matching ignores space
-    at the ends of a line (a step-7 box section may carry some); what is returned, and so
-    what a final text must keep, is exactly what the document shows."""
-    want = [line.strip() for line in block_lines]
-    n = len(want)
-    for i in range(len(doc_lines) - n + 1):
-        if [line.strip() for line in doc_lines[i:i + n]] == want:
-            return doc_lines[i:i + n]
-    return None
+def occurrences(doc_lines: list[str], block_lines: list[str], *, ends: bool = False) -> list[int]:
+    """Every place a block's lines STAND in a text, in order: the start of each run of lines
+    that is the block TO THE LETTER and, for a block that must end (`ends`), is followed by a
+    blank line or by the end of the text. A run that reads as the block and does not end is
+    not the block. This lists places; it chooses none."""
+    n, total = len(block_lines), len(doc_lines)
+    first = block_lines[0]
+    return [i for i in range(total - n + 1)
+            if doc_lines[i] == first and doc_lines[i:i + n] == block_lines
+            and (not ends or i + n == total or blank(doc_lines[i + n]))]
 
 
-def has_lines(doc_lines: list[str], block_lines: list[str]) -> bool:
-    """True when the block is in the document verbatim: every line of it, whole, in order
-    and next to each other. Text added to the end of one of its lines is not verbatim."""
-    n = len(block_lines)
-    return any(doc_lines[i:i + n] == block_lines for i in range(len(doc_lines) - n + 1))
+def _inside(start: int, size: int, places: list[int], other_size: int) -> bool:
+    """Is the place (start, size) inside one of another block's places (its sorted starts,
+    each `other_size` lines)? t <= start and start + size <= t + other_size, for some t."""
+    i = bisect.bisect_left(places, start + size - other_size)
+    return i < len(places) and places[i] <= start
 
 
-def _block(doc_lines: list[str], block_lines: list[str]) -> dict:
-    n = len(block_lines)
-    hits = [i for i in range(len(doc_lines) - n + 1) if doc_lines[i:i + n] == block_lines]
-    if len(hits) != 1:
+def _shares_a_line(start: int, size: int, places: list[int], other_size: int) -> bool:
+    """Does the place (start, size) share a line with one of another block's places (its sorted
+    starts, each `other_size` lines)? t < start + size and start < t + other_size, for some
+    t. Of the places that start before this one ends, the last reaches furthest."""
+    i = bisect.bisect_left(places, start + size)
+    return i > 0 and places[i - 1] + other_size > start
+
+
+def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
+    """None when a final text holds every required block; otherwise the ONE block the
+    refusal names. (The author's rulings of 12 Dec 2026, after Codex re-check 2 on PR #24.)
+
+    THE RULE. The blocks are taken in the order code rendered them (`start`). Each must
+    stand in the text to the letter, ending as it must (`occurrences`), and start at or
+    after the line where the one before it ends: no overlap, and no block before one it was
+    rendered after. Free text may stand before, between and after them. PART C's pinned
+    line is not placed by itself: it is the last line of the advice section, so where the
+    section stands to the letter, the line is in it.
+
+    HOW IT IS DECIDED: each block takes the EARLIEST place at or after the end of the one
+    before. That is exact, not a first guess. Whether a place qualifies depends on the text
+    alone (the block's lines there, and the line after them), never on where another block
+    was put. So take any ordered arrangement t(1) < t(2) < ... that exists: the earliest
+    place for block 1 ends no later than t(1) ends; then t(2) is still at or after that end,
+    so the earliest place for block 2 exists and ends no later than t(2) ends; and so on.
+    If an arrangement exists, the earliest places are one. One pass per block; no search
+    for an arrangement, and nothing exponential.
+
+    WHICH BLOCK IS NAMED, in two steps, and why "The {block} is missing or changed. Put it
+    back exactly as it was ..." is true of it:
+      1. the first block, in the rendered order, that has NO PLACE OF ITS OWN — no place
+         where it stands that is not inside a place where another required block stands.
+         True: nowhere in the text does it stand as a block. Its lines are not there, or do
+         not end as they must, or stand only inside another block, where they are that
+         block's text (the copy of a line inside the medicines box; the quotation of the
+         box inside typed advice). Putting it back gives it a place.
+      2. only if every block has a place of its own: the first block, in the rendered
+         order, that cannot be placed after the ones before it. True in the sense the
+         author accepted for now: the block is there, but not where it was — it was MOVED
+         above a block it was rendered below, or it shares lines with the block before it
+         (the last lines of the box read as the first lines of the section, and they are
+         one run of lines, not two). Putting it back as it was, after the block before
+         it, is what the text needs. (The word "moved" is PR B's wording review.)
+    `pinned_line` is named instead of the advice section only when the section is the block
+    to name, stands nowhere whole, and its other lines stand at a place that SHARES NO LINE
+    with any place where another required block stands (the author's rulings of 12 Dec
+    2026, about 14:55 and 15:55; Codex re-check 3, P1). There the section's lines are in the
+    text and only the last differs. A copy of those lines inside the medicines box is the
+    box's text; so are the box's last lines where they read as the section's first lines.
+    With only the real heading deleted, the pinned sentence is unchanged and the section is
+    what is named. This test is stricter than step 1's "not inside", and may be: naming
+    the whole section is never untrue, so it can only fall back to the true name.
+
+    What is NOT refused: a second copy of a block pasted elsewhere, with the blocks still in
+    order (the recorded residual of 4 Dec 2026). The second copy is free text."""
+    order = sorted((b for b in required if b["block"] != BLOCK_PINNED), key=lambda b: b["start"])
+    size = [len(b["lines"]) for b in order]
+    places = [occurrences(doc_lines, b["lines"], ends=b["ends"]) for b in order]
+    after, unplaced = 0, None
+    for k, where in enumerate(places):
+        i = bisect.bisect_left(where, after)
+        if i == len(where):
+            unplaced = k
+            break
+        after = where[i] + size[k]
+    if unplaced is None:
+        return None
+
+    def own_place(k: int) -> bool:
+        return any(not any(j != k and _inside(s, size[k], places[j], size[j]) for j in range(len(order)))
+                   for s in places[k])
+
+    k = next((k for k in range(len(order)) if not own_place(k)), unplaced)
+    block = order[k]
+
+    def apart(start: int, n: int) -> bool:
+        """Does the place (start, n) share no line with a place where another required block stands?"""
+        return not any(j != k and _shares_a_line(start, n, places[j], size[j]) for j in range(len(order)))
+
+    if (block["block"] == BLOCK_SAFETY_NET and any(b["block"] == BLOCK_PINNED for b in required)
+            and not occurrences(doc_lines, block["lines"])
+            and any(apart(s, size[k] - 1) for s in occurrences(doc_lines, block["lines"][:-1]))):
+        return BLOCK_PINNED
+    return block["block"]
+
+
+def held_pointers(comp: dict) -> dict[str, list[str]]:
+    """The headings under which 8a prints the "Held back" pointer, per document, in the
+    order it prints them. DERIVED from step 6's decision, never found by reading what 8a
+    printed (W10 follow-ups, follow-up 2): a heading that step 6 says was held back
+    (a `section_held_back` check) and that has no section.
+
+    This REPEATS 8a's condition (`assemble.build_clinical` computes `held_heads` inline
+    and `_render_sections` applies `not secs and h in held_headings`), because neither can
+    be called for this alone. tests/test_review_render.py runs the real 8a over every shape
+    of composition and fails when the two part."""
+    held = {(c["part"], c["heading"]) for c in comp["checks"] if c.get("check") == "section_held_back"}
+    have = {(s["part"], s["heading"]) for s in comp["sections"]}
+    return {part: [h for h in headings if (part, h) in held and (part, h) not in have]
+            for part, headings in (("part_a", A_HEADINGS), ("part_b", B_HEADINGS))}
+
+
+def blank(line: str) -> bool:
+    """Empty, or spaces only: the one meaning of "blank", at render and in a final text.
+    (PART C's case: step 7's box section is the token and may carry space around it.)"""
+    return line.strip(" ") == ""
+
+
+def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -> list[dict]:
+    """A document's required blocks, each AT THE PLACE THE LAYOUT CODE REPORTS (`spans`), or
+    block_not_found. Nothing is searched for. `blocks` is what the review derives for the
+    document, (name, text or None); `held` the headings it derives a "Held back" pointer for.
+
+    The self-check, all of it fail-closed:
+      - the layout reports exactly the blocks derived here, each once: none missing, none
+        more. For the pointers, the headings reported, in the order printed, are the
+        headings derived from step 6's decision — so a pointer 8a fails to print closes the
+        review, and so does one it prints that was not derived (W10 follow-up 2). "In the
+        order printed" is held on the document, not on the report alone: the pointers'
+        reported places must rise in the derived order (Codex re-check 3 on PR #24, P3);
+      - at each span, the document's lines are the block's lines: ignoring space at the
+        ends of a line (a step-7 box section may carry some), the pointer pair to the
+        letter. The lines KEPT are the document's own;
+      - the medicines box and the safety-net block end there: a blank line or the end of
+        the text follows (`ENDING_BLOCKS`);
+      - PART C's pinned line is the LAST LINE of the advice section's span — derived from
+        the section, never found by itself — and that line is the pinned sentence;
+      - no two spans overlap (the pinned line inside its section excepted).
+    The list is in the view's order: the blocks as derived, then the pointers."""
+    wanted = [(name, None, text.split("\n"), False) for name, text in blocks
+              if text is not None and name != BLOCK_PINNED]
+    wanted += [(BLOCK_HELD, heading, [AS.label(heading), AS.HELD_BACK_LINE], True) for heading in held]
+    try:
+        told = [(s["block"], s.get("heading"), s["start"], s["end"]) for s in spans]
+        where = {(name, heading): (start, end) for name, heading, start, end in told}
+        ok = (len(where) == len(told) and set(where) == {(name, heading) for name, heading, _l, _x in wanted}
+              and [heading for name, heading, _s, _e in told if name == BLOCK_HELD] == list(held)
+              and all(type(start) is int and type(end) is int and 0 <= start < end <= len(lines_of)
+                      for start, end in where.values()))
+        if ok:      # the pointers stand in the document in the order derived
+            at = [where[(BLOCK_HELD, heading)][0] for heading in held]
+            ok = all(earlier < later for earlier, later in zip(at, at[1:]))
+    except (KeyError, TypeError):
+        ok = False
+    if not ok:
         raise ReviewError("block_not_found")
-    return {"start_line": hits[0], "end_line": hits[0] + n}
+    located = []
+    for name, heading, block_lines, exact in wanted:
+        start, end = where[(name, heading)]
+        have = lines_of[start:end]
+        same = have == block_lines if exact else \
+            [line.strip() for line in have] == [line.strip() for line in block_lines]
+        ends = name in ENDING_BLOCKS
+        if not same or (ends and not (end == len(lines_of) or blank(lines_of[end]))):
+            raise ReviewError("block_not_found")
+        located.append({"block": name, "lines": have, "ends": ends, "start": start})
+    apart = sorted((b["start"], b["start"] + len(b["lines"])) for b in located)
+    if any(later[0] < earlier[1] for earlier, later in zip(apart, apart[1:])):
+        raise ReviewError("block_not_found")
+    pinned = next((text for name, text in blocks if name == BLOCK_PINNED), None)
+    if pinned is not None:
+        at = next((k for k, b in enumerate(located) if b["block"] == BLOCK_SAFETY_NET), None)
+        last = None if at is None else located[at]["start"] + len(located[at]["lines"]) - 1
+        if last is None or lines_of[last].strip() != pinned:
+            raise ReviewError("block_not_found")
+        located.insert(at, {"block": BLOCK_PINNED, "lines": [lines_of[last]], "ends": False, "start": last})
+    return located
+
+
+def _stands_once(a_lines: list[str], block_lines: list[str]) -> None:
+    """A step unit's lines must stand EXACTLY ONCE in PART A, to the letter, or the render
+    closes (the author's ruling of 12 Dec 2026, about 12:45). This only REFUSES: the unit's
+    place comes from 8a (`_step_block`) and is never chosen here. It is matched as the search
+    it replaces matched (`_block`, to `cfb55a0`): every line of the unit, whole, next to each
+    other, with no end rule.
+
+    Why it is kept although nothing is searched for: model prose in PART A can hold the
+    medicines block to the letter, label and all. With the copy the draft would open; a 5a
+    edit would then render the real box again and leave the copy as generated, and the summary
+    the clinician signs would show two medicines boxes, one of them stale. The base refused
+    such a draft, and this function makes none reviewable that the base refused."""
+    if len(occurrences(a_lines, block_lines)) != 1:
+        raise ReviewError("block_not_found")
+
+
+def _step_block(located: list[dict], name: str, block_lines: list[str]) -> dict:
+    """The line range of a step unit inside PART A: the anchored block of that name, whose
+    lines are the unit's to the letter. (`render` also holds those lines to standing once in
+    PART A: `_stands_once`.)"""
+    block = next(b for b in located if b["block"] == name)
+    if block["lines"] != block_lines:
+        raise ReviewError("block_not_found")
+    return {"start_line": block["start"], "end_line": block["start"] + len(block["lines"])}
 
 
 def render(inputs: dict, step7: dict) -> dict:
     """8a, then PART C as 8b assembles it, then the 8b checks that need no notes. Returns
     {part_a, part_b, part_c, banner, c_body, warnings, blocks, required}. `blocks` are the
     line ranges (0-based, end exclusive) of the two step units inside PART A. `required`
-    names, per document, the fixed safety blocks its final text must keep."""
+    names, per document, the fixed safety blocks its final text must keep: each
+    {block, lines (the document's own), ends (must a blank line or the end follow it),
+    start (the index of its first line in the document; PART C's without the banner)}.
+    Each stands where the layout code reports it (`_anchored`); none is searched for."""
     try:
-        clinical = AS.assemble_clinical(inputs)
+        clinical, spans = AS.clinical_with_spans(inputs)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
         comp, recon, sn = inputs["composition"], inputs["reconciliation"], inputs["safety_net"]
         # 8b step 4, repeated (see the module docstring).
@@ -386,7 +707,7 @@ def render(inputs: dict, step7: dict) -> dict:
             dict(s, text=s["text"].rstrip() + "\n" + AS.C_UNVERIFIED_NOTE)
             if s["heading"] not in BOXES_7 and set(s["source_ids"]) & unverified_a else s
             for s in step7["sections"]]
-        c_body = RN.assemble_part_c(marked, recon, sn, inputs["language"])
+        c_body, spans_c = RN.part_c_with_spans(marked, recon, sn, inputs["language"])
         warnings = clinical["warnings"] + AS.warnings_c(comp, step7, recon)
         n_c = sum(1 for w in warnings if w["part"] == "C")
         banner = AS.C_BANNER.format(n=n_c, s="" if n_c == 1 else "s")
@@ -402,6 +723,7 @@ def render(inputs: dict, step7: dict) -> dict:
         meds_b = AS.label("medications") + "\n" + AS.meds_box_b(recon)
         meds_c = RN.HEADINGS[audience]["medicines"] + "\n" + RN.medicines_box(recon)
         advice_c = RN.HEADINGS[audience]["safety_net"] + "\n" + sn["part_c"]
+        pointers = held_pointers(comp)
     except StepError as exc:
         raise ReviewError("render_failed", {"step_code": exc.code}) from None
     except (KeyError, TypeError, AttributeError, ValueError):
@@ -430,23 +752,18 @@ def render(inputs: dict, step7: dict) -> dict:
         "part_c": [(BLOCK_TRANSLATION, header), (BLOCK_MEDS, meds_c),
                    (BLOCK_PINNED, sn["pinned_line"]), (BLOCK_SAFETY_NET, advice_c)],
     }
-    required = {}
-    for doc, blocks in expected.items():
-        required[doc] = []
-        for name, text in blocks:
-            if text is None:
-                continue
-            lines = locate(doc_lines[doc], text.split("\n"))
-            if lines is None:          # code should have rendered it: fail closed, never unprotected
-                raise ReviewError("block_not_found")
-            required[doc].append({"block": name, "lines": lines})
-        # The pointer to the resuscitation box, wherever 8a printed it, with its heading.
-        for i, line in enumerate(doc_lines[doc]):
-            if line == AS.HELD_BACK_LINE and doc != "part_c":
-                required[doc].append({"block": BLOCK_HELD, "lines": doc_lines[doc][max(i - 1, 0):i + 1]})
+    try:
+        reported = {"part_a": spans["part_a"], "part_b": spans["part_b"], "part_c": spans_c}
+    except (KeyError, TypeError):
+        raise ReviewError("block_not_found") from None
+    required = {doc: _anchored(doc_lines[doc], blocks, pointers.get(doc, []), reported[doc])
+                for doc, blocks in expected.items()}
+    for unit_lines in (meds_block, advice_lines):        # refuses a second copy; chooses no place
+        _stands_once(a_lines, unit_lines)
     return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
             "warnings": warnings, "required": required,
-            "blocks": {UNIT_5A: _block(a_lines, meds_block), UNIT_5B: _block(a_lines, advice_lines)}}
+            "blocks": {UNIT_5A: _step_block(required["part_a"], BLOCK_MEDS, meds_block),
+                       UNIT_5B: _step_block(required["part_a"], BLOCK_SAFETY_NET, advice_lines)}}
 
 
 def generated(item_docs: dict, item_hashes: dict, units: dict, templates: dict, generated_on: str) -> dict:
@@ -480,12 +797,22 @@ def final_document(doc: str, rendered: dict, text) -> str:
     the LANGUAGE line and the translation header), and the fixed lines completed in the
     patient record (the identifiers line, PART B's "Re:" line and sign-off). Each must
     still be there verbatim, as whole lines (required_block_missing). A document that
-    needs one of them changed is rejected and written by hand."""
+    needs one of them changed is rejected and written by hand.
+
+    The two blocks a review can change (ENDING_BLOCKS: the medicines box and the safety-net
+    block) must also END where the rendered one ends: the line after the block is blank, or
+    the text ends there. A line typed directly under one, or the blank line under it
+    deleted, is required_block_missing: the block's end is part of the block.
+
+    And the blocks must stand IN THE ORDER THEY WERE RENDERED, each after the one before it
+    ends (missing_block): lines that read as a block and stand inside the medicines box or
+    the safety-net block are that block's text, and a block moved above one it was rendered
+    below is refused (the author's ruling of 12 Dec 2026)."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
         if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS or _has_control(text, True) \
-                or _PLACEHOLDER.search(text):
+                or _PLACEHOLDER.search(text) or not encodable(text):
             raise ReviewError("edit_invalid", {"field": "text"})
         final = text
         if doc == "part_c" and final.startswith(rendered["banner"]):
@@ -497,10 +824,48 @@ def final_document(doc: str, rendered: dict, text) -> str:
     if doc == "part_c" and (_BANNER_OPENING in final or "[" in final or "]" in final):
         raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
-    for block in rendered["required"][doc]:
-        if not has_lines(final_lines, block["lines"]):
-            raise ReviewError("required_block_missing", {"block": block["block"]})
+    missing = missing_block(final_lines, rendered["required"][doc])
+    if missing is not None:
+        raise ReviewError("required_block_missing", {"block": missing})
     return final
+
+
+_AS_RENDERED, _EDITED = "accepted_unchanged", "edited"     # review_record's two words for a released text
+
+
+def stored_final(doc: str, rendered: dict, action: str, text) -> str:
+    """A STORED final text, judged by the path that made it (the author's ruling of 12 Dec
+    2026; Codex re-check 1 on PR #24, P1 1). The check on load must accept everything this
+    function stores, and it stores what no clinician could send:
+
+      accepted_unchanged   the RENDERED text. It may hold what a typed edit may not: a
+                           character the model wrote (a tab in a medicine), more characters
+                           than an edit may have. It is re-derived — `final_document` with
+                           no text, which keeps the required-block and PART C checks — and
+                           the stored text must be it, to the letter.
+      edited               the canonical form the edit path stores: what was typed, without
+                           PART C's banner, with space at the end taken off and ONE final
+                           newline added by the server. So a text typed at the limit is
+                           stored one character over it. The stored text less that newline
+                           is put through `final_document` as the edit it came from (the
+                           limit, the characters, the blocks, PART C's rules), and what
+                           comes back must be the stored text. And it is not the rendered
+                           text: that would have been recorded as accepted_unchanged.
+
+    Anything else — another action, a value that is not a string — is refused."""
+    if not isinstance(text, str):
+        raise ReviewError("edit_invalid", {"field": "text"})
+    if action == _AS_RENDERED:
+        ok = text == final_document(doc, rendered, None)
+    elif action == _EDITED:
+        # text[:-1]: without the newline the server added. (A text that does not end with one
+        # cannot come back equal: final_document always ends its result with a newline.)
+        ok = final_document(doc, rendered, text[:-1]) == text and text != generated_body(doc, rendered)
+    else:
+        ok = False
+    if not ok:
+        raise ReviewError("edit_invalid", {"field": "text"})
+    return text
 
 
 def generated_body(doc: str, rendered: dict) -> str:

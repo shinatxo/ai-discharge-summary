@@ -113,3 +113,110 @@ def test_valid_writes_still_land_and_a_failed_condition_still_cancels_everything
                          ExpressionAttributeValues={":s": {"S": "failed"}, ":pending": {"S": "complete"}},
                          ConditionExpression="#st = :pending")
     assert fake_ddb.items[(T, "USER#u", "GEN#j")]["status"] == {"S": "failed"}
+
+
+# --- W10 follow-ups, PR A (11 Dec 2026): Codex re-check 1 on PR #21, the P3 on the plain update ---
+# CLASS: a condition the real service would reject or would find false, passed by the fake. A
+# plain update_item and a transaction Update validate and evaluate a condition through ONE path.
+
+@pytest.mark.parametrize("name", sorted(BAD_CONDITIONS))
+def test_a_plain_update_item_with_an_invalid_condition_raises_and_applies_nothing(fake_ddb, name):
+    before = seeded(fake_ddb)
+    kw = dict(TableName=T, Key=KEY, UpdateExpression="SET a = :a",
+              ExpressionAttributeValues={":a": {"S": "1"}})
+    kw.update(BAD_CONDITIONS[name])
+    with pytest.raises(AssertionError, match="FakeDynamoDB"):
+        fake_ddb.update_item(**kw)
+    assert fake_ddb.items == before
+
+
+CONDITIONS = {        # name -> (the condition, its names, the extra value it reads, does it hold on the seeded item)
+    "exists_and_it_does": ("attribute_exists(PK)", None, None, True),
+    "exists_and_it_does_not": ("attribute_exists(nope)", None, None, False),
+    "not_exists_and_it_does_not": ("attribute_not_exists(nope)", None, None, True),
+    "not_exists_and_it_does": ("attribute_not_exists(PK)", None, None, False),
+    "equal_and_it_is": ("#st = :was", {"#st": "status"}, {":was": {"S": "pending"}}, True),
+    "equal_and_it_is_not": ("#st = :was", {"#st": "status"}, {":was": {"S": "complete"}}, False),
+    "equal_on_a_missing_attribute": ("nope = :was", None, {":was": {"S": "pending"}}, False),
+    "equal_but_another_type": ("#st = :was", {"#st": "status"}, {":was": {"N": "1"}}, False),
+    "both_hold": ("attribute_exists(PK) AND #st = :was", {"#st": "status"}, {":was": {"S": "pending"}}, True),
+    "the_second_fails": ("attribute_exists(PK) AND #st = :was", {"#st": "status"}, {":was": {"S": "x"}}, False),
+    "the_first_fails": ("attribute_not_exists(#st) AND attribute_exists(PK)", {"#st": "status"}, None, False),
+    "no_condition": (None, None, None, True),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CONDITIONS))
+@pytest.mark.parametrize("entry", ["update_item", "transact_write_items"])
+def test_a_condition_is_evaluated_the_same_way_by_both_entry_points(fake_ddb, name, entry):
+    condition, names, extra, holds = CONDITIONS[name]
+    before = seeded(fake_ddb)
+    op = {"TableName": T, "Key": KEY, "UpdateExpression": "SET a = :a",
+          "ExpressionAttributeValues": {":a": {"S": "1"}, **(extra or {})}}
+    if condition is not None:
+        op["ConditionExpression"] = condition
+    if names:
+        op["ExpressionAttributeNames"] = names
+    try:
+        if entry == "update_item":
+            fake_ddb.update_item(**op)
+        else:
+            fake_ddb.transact_write_items(TransactItems=[{"Update": op}])
+        failed = None
+    except Exception as exc:                       # botocore's ClientError, by its code
+        failed = exc.response["Error"]["Code"]
+    if holds:
+        assert failed is None and fake_ddb.items[(T, "USER#u", "GEN#j")]["a"] == {"S": "1"}
+    else:
+        assert failed == {"update_item": "ConditionalCheckFailedException",
+                          "transact_write_items": "TransactionCanceledException"}[entry]
+        assert fake_ddb.items == before
+
+
+# --- Codex round 1 on PR #24, P3 9 (11 Dec 2026) -------------------------------------------------
+# CLASS: an expression DynamoDB rejects because it names a reserved word without an alias. The
+# fake knows the two this code base meets, `status` and `ttl` (in any case); the full list is a
+# follow-up. A bare one is an error in a condition and in an update expression, for a plain update
+# and in a transaction, and nothing is applied.
+
+RESERVED = {
+    "status_in_exists": dict(ConditionExpression="attribute_exists(status)"),
+    "status_in_not_exists": dict(ConditionExpression="attribute_not_exists(status)"),
+    "status_compared": dict(ConditionExpression="status = :a"),
+    "status_in_capitals": dict(ConditionExpression="attribute_exists(STATUS)"),
+    "ttl_in_a_condition": dict(ConditionExpression="attribute_exists(PK) AND attribute_exists(ttl)"),
+    "ttl_compared": dict(ConditionExpression="ttl = :a"),
+    "status_set": dict(UpdateExpression="SET status = :a"),
+    "ttl_set": dict(UpdateExpression="SET a = :a, ttl = :a"),
+    "ttl_set_in_capitals": dict(UpdateExpression="SET TTL = :a"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(RESERVED))
+@pytest.mark.parametrize("entry", ["update_item", "transact_write_items"])
+def test_a_reserved_word_without_an_alias_is_refused_by_both_entry_points(fake_ddb, name, entry):
+    before = seeded(fake_ddb)
+    op = {"TableName": T, "Key": KEY, "UpdateExpression": "SET a = :a",
+          "ExpressionAttributeValues": {":a": {"S": "1"}}}
+    op.update(RESERVED[name])
+    with pytest.raises(AssertionError, match="FakeDynamoDB: reserved word"):
+        if entry == "update_item":
+            fake_ddb.update_item(**op)
+        else:
+            fake_ddb.transact_write_items(TransactItems=[{"Update": op}])
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("entry", ["update_item", "transact_write_items"])
+def test_the_same_names_behind_an_alias_are_accepted(fake_ddb, entry):
+    seeded(fake_ddb)
+    op = {"TableName": T, "Key": KEY, "UpdateExpression": "SET #st = :done, #t = :n",
+          "ExpressionAttributeNames": {"#st": "status", "#t": "ttl", "#was": "status"},
+          "ExpressionAttributeValues": {":done": {"S": "complete"}, ":n": {"N": "1"}, ":p": {"S": "pending"}},
+          "ConditionExpression": "attribute_not_exists(#t) AND #was = :p"}
+    if entry == "update_item":
+        fake_ddb.update_item(**op)
+    else:
+        fake_ddb.transact_write_items(TransactItems=[{"Update": op}])
+    assert fake_ddb.items[(T, "USER#u", "GEN#j")]["status"] == {"S": "complete"}
+    assert fake_ddb.items[(T, "USER#u", "GEN#j")]["ttl"] == {"N": "1"}

@@ -117,22 +117,19 @@ class FakeDynamoDB:
         key = (TableName, pk, sk)
         # Strict (W10, Codex round 1 finding 9): every assignment and every placeholder is
         # checked before anything is applied. DynamoDB rejects these requests; so does this.
+        # ONE path with a transaction Update (W10 follow-ups, PR A; Codex re-check 1 on PR #21):
+        # the condition is validated by the same strict check and evaluated by the same
+        # evaluator. A term the fake does not know is an error here too, never ignored.
         assignments = self._assignments(UpdateExpression, ExpressionAttributeValues or {},
-                                        ExpressionAttributeNames or {}, ConditionExpression)
+                                        ExpressionAttributeNames or {}, ConditionExpression,
+                                        strict_condition=True)
         if key not in self.items:
             self._raise("ResourceNotFoundException", "no item")
-        if ConditionExpression:
-            # Tiny matcher for "#st = :pending" - enough for our worker tests.
-            if "#st = :pending" in ConditionExpression:
-                current_status = self.items[key].get("status", {}).get("S")
-                expected = (ExpressionAttributeValues or {}).get(":pending", {}).get("S")
-                if current_status != expected:
-                    self._raise("ConditionalCheckFailedException", "wrong status")
-            # attribute_not_exists(<attr>) clauses (piece 5: the worker's claim on
-            # pipeline_version). AND-ed with the status check above.
-            for attr in re.findall(r"attribute_not_exists\((\w+)\)", ConditionExpression):
-                if attr in self.items[key]:
-                    self._raise("ConditionalCheckFailedException", "attribute exists")
+        if not self._condition_holds({"TableName": TableName, "Key": Key,
+                                      "ConditionExpression": ConditionExpression,
+                                      "ExpressionAttributeNames": ExpressionAttributeNames,
+                                      "ExpressionAttributeValues": ExpressionAttributeValues}):
+            self._raise("ConditionalCheckFailedException", "the condition did not hold")
         self.items[key].update(assignments)
         return {"Attributes": dict(self.items[key])}
 
@@ -202,9 +199,9 @@ class FakeDynamoDB:
         return {}
 
     def _condition_holds(self, upd) -> bool:
-        """A strict evaluator for a transaction Update's ConditionExpression: terms joined
-        by AND, each one attribute_exists(x), attribute_not_exists(x) or `x = :v`.
-        Anything else is an error, never ignored."""
+        """A strict evaluator for an Update's ConditionExpression, in a transaction or as a
+        plain update_item: terms joined by AND, each one attribute_exists(x),
+        attribute_not_exists(x) or `x = :v`. Anything else is an error, never ignored."""
         expr = upd.get("ConditionExpression")
         if expr is None:
             return True
@@ -229,6 +226,9 @@ class FakeDynamoDB:
         return True
 
     # --- helpers ------------------------------------------------------------
+    # DynamoDB's reserved words that this code base's items use as attribute names. NOT the
+    # full list (a follow-up): these two are the ones a test here could name bare by mistake.
+    RESERVED_WORDS = frozenset({"status", "ttl"})
     _CONDITION_TERMS = (r"attribute_(?:not_)?exists\(([#\w]+)\)", r"([#\w]+) = (:\w+)")
 
     def _assignments(self, expr, values, names, condition=None, *, strict_condition=False) -> dict:
@@ -249,6 +249,10 @@ class FakeDynamoDB:
                     raise AssertionError(f"FakeDynamoDB: unknown name alias {name!r}")
                 used_names.add(name)
                 return names[name]
+            # A reserved word needs an alias (#st): DynamoDB rejects it bare, in an update
+            # expression and in a condition (Codex round 1 on PR #24, P3 9).
+            if name.lower() in self.RESERVED_WORDS:
+                raise AssertionError(f"FakeDynamoDB: reserved word {name!r} needs an alias")
             return name
 
         for clause in body[4:].split(","):
@@ -263,6 +267,8 @@ class FakeDynamoDB:
             used_values.add(placeholder)
             out[attr] = values[placeholder]
         cond = condition or ""
+        # A condition's names go through resolve() too, so a bare reserved word is refused
+        # there as well: both entry points validate with strict_condition=True.
         if strict_condition and cond:
             for term in (t.strip() for t in cond.split(" AND ")):
                 m = next((x for x in (re.fullmatch(p, term) for p in self._CONDITION_TERMS) if x), None)

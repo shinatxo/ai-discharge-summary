@@ -1671,6 +1671,71 @@ what the reader checks. Both are in the pull request's body.
 change only which fixed word a refusal carries. P2, P3 and decisions 4 and 5 only close a
 review that was open before.
 
+### After Codex re-check 4 on PR #24 (12 Dec 2026)
+
+Codex re-checked the pull request at `c9aeb03` and replied "Needs the listed fixes". It found
+re-check 3's three findings resolved and no finding that blocks the merge, and no false 409 for
+any state the writer produces. It raised four P2 and one P3. Each needs stored state that no
+request can produce, and each behaves the same at the base and at `1218ca6`. Together they
+showed that "what the reader accepts is exactly what the writer can store" was too strong: the
+reader checked fields and some pairs, not every relation the writer keeps. The author (CSO)
+ruled on 12 Dec 2026 at about 17:15: fix all five as one class, then close the class.
+
+**The class.** The stored state as a whole must be one the writer's history can produce, not
+just a set of well-formed fields. The invariants below were derived from the write paths
+(`_post`, `_decide_step`, `_decide_document`, a reset in `drop_stale`, the flip). **The reader
+holds the stored state to the invariants in this table**, on every load, before anything is
+dropped where that matters. A state that breaks one closes the review: `409 not_reviewable` on
+every route.
+
+| Invariant | The write that keeps it | The reader's check |
+|---|---|---|
+| The version is the whole number 1 (finding 5: `true` and `1.0` passed) | `_empty_review` | Exact type, then the value |
+| The state and its revision are stored together, and a stored revision is at least 1 | One update sets both; the first revision is 1 | On load, before the state is read |
+| The counters add up to the revision (finding 3) | Every write raises one counter and the revision; a reset keeps the counters | `hold_counters` |
+| A counter for a document means a counter for both step units | A document is decided only when both step units are (`unit_order`); a counter is never removed | `hold_counters` |
+| A stored 5a edit means a 5a counter; stored advice means a 5b counter (finding 4) | The write that stores an edit is a decision on that unit | `hold_counters` |
+| A decision's number is its unit's counter, and it has exactly its unit's fields | One write sets the decision and the counter | `as_stored`: under a final text, before the drop; every decision kept; all five when the review says it is finalised |
+| `finalised_at` is not null exactly when all five units hold a decision as stored and the flip's conditions hold of them (findings 1 and 2) | The flip sets it in the write that makes them true; nothing is written after | `hold_finalised`, both directions, on the decisions as stored. Their hashes may have gone stale |
+| A final text stands only under a document's decision that is not a rejection | A rejection takes the text away in the same write | `hold_final_keys`, before the drop, for a current and a stale rejection |
+| A decision that is kept and is not a rejection has its final text, and the text is what its action stores | `_decide_document` | `hold_retained`, `stored_final` |
+| A kept step decision's action is the one its content would be given; a stored edit is not the draft | `_decide_step` | `hold_retained`; `is_draft_5a`, `is_draft_advice` |
+
+- **Not checked, because it needs another row** (as decided for `finalised_at` against the
+  draft flag): that the audit row says reviewed when the state says finalised, and that its
+  `reviewed_at` is `finalised_at`; that the `REV#` items a counter stands for exist. The audit
+  row is read separately from the results row.
+- **Not checked, because the history is not stored:** the `steps` of an accepted or rejected
+  document's decision are the step hashes when it was made; a later step change that leaves
+  the document's text alone is allowed, so they cannot be compared with anything now.
+- **Unchanged, by ruling:** a stale decision with no final text is dropped and not judged,
+  unless the review says it is finalised.
+- **Finding 1** was a placeholder: with PART A and PART B accepted, a stored time and
+  `units.part_c = true` read as a finalised review with A and B releasable. A placeholder is
+  no decision as stored, so it never satisfies the flip now. The case that must keep working
+  does: a properly finalised review whose decisions a later render put out of date reopens.
+- **Finding 2** was the converse: a finalised review with its time taken out was read, and with
+  the audit row a draft it could be finalised again.
+- **Two invariants no finding named** came out of the audit: the order of the counters, and a
+  final text under a stale rejection. The second is held before the drop, which made the same
+  test on a kept rejection unreachable; that test is removed from `hold_retained`.
+- **No check refuses a state the writer produces.** Two property tests check every invariant
+  after every write of a real review and read each state back: 21 decisions ending in the flip,
+  and the way to the 99th decision of one unit and past it.
+
+**The pinned line, where typed advice quotes the whole medicines box (accepted).** Codex's
+answer to a question the author asked: there, changing, deleting or moving only the pinned line
+now names `safety_net`, where `1218ca6` named `pinned_line`. The section's other lines hold the
+quoted box, so their place shares lines with a place where the medicines box stands. The
+sentence stays true, because the advice section has changed. It follows decision 1.
+
+**The class is closed with Codex** (the author, about 17:15). From re-check 5 on, a finding that
+needs stored state no request can produce, and that falls outside merge rules (a) to (g), is
+recorded and not fixed, unless the code does not do what was decided.
+
+**No pipeline change.** `pipeline_version` stays
+`a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
+
 ## Considered and rejected
 
 - **One write-once item per unit** (ADR-009 (c)'s key), with documents decided only after the

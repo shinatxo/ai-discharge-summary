@@ -109,6 +109,12 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   `finalised_at` is null or the time the flip writes, and then the flip's conditions hold of
   what is stored. A stored 5a edit or stored advice is never the draft itself: the function
   stores null for an edit that changes nothing (ADR-013, "After Codex re-check 3 on PR #24").
+- **The stored state as a whole is one the function's own writes can produce.** The counters
+  add up to the revision; a document's counter means both step units' counters; a stored edit
+  means its unit's counter; `finalised_at` is not null exactly when all five units hold a
+  decision as stored and the flip's conditions hold of them; a final text never stands under
+  a rejection. What needs the audit row is not checked (ADR-013, "After Codex re-check 4 on
+  PR #24", which has the table).
 - **A required block stands where the layout code put it** (ADR-013, "After Codex re-check 2 on
   PR #24: the anchored-block design"). At render no block is searched for: 8a and PART C's
   assembly report each protected block's lines, and the review checks the lines there and

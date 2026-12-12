@@ -86,31 +86,71 @@ def test_a_step_units_line_range_is_its_anchored_block_and_holds_the_units_lines
         assert a[at["start_line"]] == label and a[at["end_line"]] == "" and a[at["end_line"] - 1] != ""
 
 
-def test_a_copy_of_the_medicines_block_in_model_prose_does_not_move_or_close_the_step_units_range():
-    """The one case that differs from cfb55a0 for these ranges (the author's point 1, 12 Dec 2026).
-    A prose section of PART A holds the medicines block to the letter, label and all. The search
-    for exactly one copy found two and closed the render (block_not_found). The range is the
-    place 8a reports: the real box, under its own heading, wherever the copy stands."""
-    i, step7, _ = inputs()
+# A copy of a step unit's lines in PART A (the author's ruling of 12 Dec 2026, about 12:45). The place
+# of a step unit's block comes from 8a. But the unit's lines must also stand EXACTLY ONCE in PART A,
+# matched to the letter as the search at cfb55a0 matched them, or the render closes. Why: with a
+# second copy in model prose the draft would open; a 5a edit would then render the real box again
+# and leave the copy as generated, and the summary the clinician signs would show two medicines
+# boxes, one of them stale. This pull request makes no draft reviewable that the base refused.
+PROSE_IN_PART_A = {   # what a prose section is made to hold -> (its text, does the render stay open)
+    "the_medicines_block_to_the_letter_after_a_sentence": (lambda block, box: "Seen today.\n" + block, False),
+    "the_medicines_block_to_the_letter_and_nothing_else": (lambda block, box: block, False),
+    "the_medicines_block_then_more_prose": (lambda block, box: block + "\nNothing else.", False),
+    "the_box_without_its_label": (lambda block, box: "Seen today.\n" + box, True),
+    "the_label_alone": (lambda block, box: "Seen today.\nMEDICATIONS:\nNothing else.", True),
+    "the_block_with_its_box_lines_indented": (lambda block, box: "Seen today.\n" + block.replace("\n", "\n "), True),
+    "the_block_with_space_after_its_label": (lambda block, box: "Seen today.\nMEDICATIONS: \n" + box, True),
+    "the_block_less_its_last_line": (lambda block, box: "Seen today.\n" + block.rsplit("\n", 1)[0], True),
+}
+
+
+@pytest.mark.parametrize("heading", ["presenting_complaint", "follow_up"])       # above the real box, and below it
+@pytest.mark.parametrize("name", sorted(PROSE_IN_PART_A))
+def test_a_step_units_lines_must_stand_exactly_once_in_part_a_or_the_render_closes(name, heading):
+    make, stays_open = PROSE_IN_PART_A[name]
+    i, step7, outcome = inputs()
+    assert len(i["reconciliation"]["reconciliation"]) >= 2             # a box of several lines
     plain = RR.render(copy.deepcopy(i), step7)
-    block = "\n".join(["MEDICATIONS:"] + AS.meds_box_a(i["reconciliation"]).split("\n"))
-    for heading in ("presenting_complaint", "follow_up"):          # a copy above the real box, and one below it
-        j = copy.deepcopy(i)
-        section = next(s for s in j["composition"]["sections"] if s["part"] == "part_a" and s["heading"] == heading)
-        added = ("Seen today.\n" + block).count("\n") + 1 - (section["text"].strip().count("\n") + 1)
-        section["text"] = "Seen today.\n" + block
-        out = RR.render(j, step7)
-        a = out["part_a"].split("\n")
-        assert out["part_a"].count(block + "\n") == 2
-        at = out["blocks"][RR.UNIT_5A]
-        shift = added if heading == "presenting_complaint" else 0
-        assert at == {"start_line": plain["blocks"][RR.UNIT_5A]["start_line"] + shift,
-                      "end_line": plain["blocks"][RR.UNIT_5A]["end_line"] + shift}
-        assert a[at["start_line"]:at["end_line"]] == block.split("\n")
-        assert a[at["start_line"] - 1] == "" and a[at["end_line"]] == ""                      # the box by itself, not inside the prose
-        prose_at = a.index("Seen today.")
-        assert not (at["start_line"] <= prose_at + 1 < at["end_line"])
-        assert RR.final_document("part_a", out, None) == out["part_a"]
+    box = AS.meds_box_a(i["reconciliation"])
+    block = "MEDICATIONS:\n" + box
+    section = next(s for s in i["composition"]["sections"] if s["part"] == "part_a" and s["heading"] == heading)
+    text = make(block, box)
+    added = text.count("\n") - section["text"].strip().count("\n")
+    section["text"] = text
+    assert AS.assemble_clinical(copy.deepcopy(i))["part_a"].count(block + "\n") == (1 if stays_open else 2)   # 8a itself renders it
+    if not stays_open:
+        assert code(RR.render, i, step7) == "block_not_found"
+        stored = copy.deepcopy(outcome.stored)
+        stored["templates"]["composition"] = i["composition"]
+        assert code(RR.generated, {}, {}, stored["units"], stored["templates"], stored["generated_on"]) == "rerender_mismatch"
+        return
+    out = RR.render(i, step7)
+    a = out["part_a"].split("\n")
+    # the real blocks' own ranges: moved down by the lines the prose gained, where the prose stands above them
+    shift = {RR.UNIT_5A: added if heading == "presenting_complaint" else 0, RR.UNIT_5B: added}
+    for unit in (RR.UNIT_5A, RR.UNIT_5B):
+        assert out["blocks"][unit] == {k: v + shift[unit] for k, v in plain["blocks"][unit].items()}, unit
+    at = out["blocks"][RR.UNIT_5A]
+    assert a[at["start_line"]:at["end_line"]] == block.split("\n")
+    assert a[at["start_line"] - 1] == "" and a[at["end_line"]] == ""       # the real box, by itself
+    assert RR.final_document("part_a", out, None) == out["part_a"]
+
+
+@pytest.mark.parametrize("copies,ok", [(0, False), (1, True), (2, False), (3, False)])
+def test_the_count_of_a_step_units_lines_only_refuses(copies, ok):
+    """Exactly once, to the letter, as the search at cfb55a0 matched: every line of the unit,
+    whole, next to each other. The count chooses no place: it answers nothing but a refusal."""
+    unit = ["MEDICATIONS:", "- a", "- b"]
+    part_a = ["t", ""] + [line for _ in range(copies) for line in unit + [""]] + ["end"]
+    if ok:
+        assert RR._stands_once(part_a, unit) is None
+    else:
+        assert code(RR._stands_once, part_a, unit) == "block_not_found"
+    # lines that only read like the unit are not copies of it
+    near = ["MEDICATIONS: ", "- a", "- b", "", " MEDICATIONS:", " - a", " - b", "", "MEDICATIONS:", "- a", "", "- b", "", "MEDICATIONS:", "- a", "- b extra"]
+    if ok:
+        assert RR._stands_once(part_a + near, unit) is None
+    assert code(RR._stands_once, near, unit) == "block_not_found"
 
 
 def test_a_render_that_8a_refuses_is_render_failed_with_the_step_code_only():

@@ -86,6 +86,33 @@ def test_a_step_units_line_range_is_its_anchored_block_and_holds_the_units_lines
         assert a[at["start_line"]] == label and a[at["end_line"]] == "" and a[at["end_line"] - 1] != ""
 
 
+def test_a_copy_of_the_medicines_block_in_model_prose_does_not_move_or_close_the_step_units_range():
+    """The one case that differs from cfb55a0 for these ranges (the author's point 1, 12 Dec 2026).
+    A prose section of PART A holds the medicines block to the letter, label and all. The search
+    for exactly one copy found two and closed the render (block_not_found). The range is the
+    place 8a reports: the real box, under its own heading, wherever the copy stands."""
+    i, step7, _ = inputs()
+    plain = RR.render(copy.deepcopy(i), step7)
+    block = "\n".join(["MEDICATIONS:"] + AS.meds_box_a(i["reconciliation"]).split("\n"))
+    for heading in ("presenting_complaint", "follow_up"):          # a copy above the real box, and one below it
+        j = copy.deepcopy(i)
+        section = next(s for s in j["composition"]["sections"] if s["part"] == "part_a" and s["heading"] == heading)
+        added = ("Seen today.\n" + block).count("\n") + 1 - (section["text"].strip().count("\n") + 1)
+        section["text"] = "Seen today.\n" + block
+        out = RR.render(j, step7)
+        a = out["part_a"].split("\n")
+        assert out["part_a"].count(block + "\n") == 2
+        at = out["blocks"][RR.UNIT_5A]
+        shift = added if heading == "presenting_complaint" else 0
+        assert at == {"start_line": plain["blocks"][RR.UNIT_5A]["start_line"] + shift,
+                      "end_line": plain["blocks"][RR.UNIT_5A]["end_line"] + shift}
+        assert a[at["start_line"]:at["end_line"]] == block.split("\n")
+        assert a[at["start_line"] - 1] == "" and a[at["end_line"]] == ""                      # the box by itself, not inside the prose
+        prose_at = a.index("Seen today.")
+        assert not (at["start_line"] <= prose_at + 1 < at["end_line"])
+        assert RR.final_document("part_a", out, None) == out["part_a"]
+
+
 def test_a_render_that_8a_refuses_is_render_failed_with_the_step_code_only():
     i, step7, _ = inputs()
     i["reconciliation"]["reconciliation"][0]["tag"] = "doubled"

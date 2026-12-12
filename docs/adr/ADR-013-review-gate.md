@@ -1492,7 +1492,9 @@ changes).
      it. Putting it back as it was is what the text needs. The CSO accepts today's sentence for
      a moved block for now; the word "moved" is carried to PR B's wording review.
   - `pinned_line` is named in place of the advice section when the section stands nowhere whole
-    and its other lines do: only its last line differs.
+    and its other lines do: only its last line differs. (Corrected after re-check 3, below: the
+    other lines must stand at a place of their own. As first written, a copy of them inside the
+    medicines box counted.)
   - The ruling at 10:20 named only step 2. The plan showed that step 2 alone names the wrong
     block where a copy of an earlier block stands inside a later one (PART B's "Re:" line typed
     over, with a copy typed as advice: it named the medicines box, which was intact). The author
@@ -1522,8 +1524,9 @@ and refused when one run of lines is made to serve as both. A test holds both ha
 
 **D. A final text needs a well-formed document decision (new P2 3).** Before anything is
 dropped, each key of `finals` must be a document's, and the decision under it must be a decision
-as this function stores one: an object of exactly `seq` (a whole number from 1), `action` (one
-the record knows), `bound` (a sha256) and `steps` (the two step hashes). Null, an empty object, a
+as this function stores one: an object of exactly `seq` (a whole number from 1; after re-check 3,
+below, from 1 to 99 and equal to the document's counter), `action` (one the record knows),
+`bound` (a sha256) and `steps` (the two step hashes). Null, an empty object, a
 string, a field missing, a field more: the review closes (`409 not_reviewable`). A well-formed
 decision whose hashes are behind is still dropped with its text and is not judged (round 1).
 
@@ -1543,6 +1546,96 @@ HAZ-01 and HAZ-03 (the safety-net block and the pinned line), HAZ-02 (the pointe
 HAZ-09 (the medicines box, the contradictions block), HAZ-12 (the LANGUAGE line and the
 translation header), HAZ-15 (the identifiers line and the "Re:" line), HAZ-17 (PART C) and
 HAZ-24.
+
+### After Codex re-check 3 on PR #24 (12 Dec 2026)
+
+Codex re-checked the pull request at `1218ca6` and replied "Do not merge". Of re-check 2's
+findings it found the tripwire (new P1 1) resolved, the fused pair (new P2 2) resolved, and the
+malformed document decision (new P2 3) changed: an impossible sequence number still passed.
+It raised three findings. The author (CSO) ruled each of them, as its class, on 12 Dec 2026 at
+about 14:55.
+
+**1. A refusal named an unchanged pinned sentence (P1, blocking under merge rule (f)).**
+
+- The case. A medicine's frequency holds the line "Advice and getting help". There is no
+  advice, so PART C's advice section is that heading and the pinned line. The clinician deletes
+  only the real heading. The refusal named `pinned_line`, and the SPA said that the standard
+  seek-help line was missing or changed. The line stood, unchanged, at the end of the
+  document. The base, `81e5c15` and `cfb55a0` named the advice section. Nothing was written or
+  released either way.
+- The class. The `pinned_line` clause of `missing_block` counted a place of the advice
+  section's other lines (every line but its last) wherever they stood, inside another protected
+  block included. Step 1 of the naming rule already refuses that kind of place.
+- **The rule.** `pinned_line` is named only when the advice section is the block to name,
+  stands nowhere whole, and its other lines stand at a place of their own: a place that is not
+  inside a place where another required block stands. Otherwise the advice section is named.
+  The clause and step 1 now ask one function (`own`).
+- The edge of the rule. Free text is not a place where another required block stands. A
+  heading parted from its pinned line by a typed line still names `pinned_line`.
+- The test oracle repeated the code's assumption. Its pinned rule is written again from the
+  ruling, on the text itself, without the code's helpers. The random test counts the class.
+- On the 594 texts of the earlier comparison (582 damaged, 12 as rendered) the block named is
+  the same at `1218ca6` and at this head in every one. On 357 more texts, made the same way
+  from three renders whose medicine holds the section's other lines, acceptance is the same in
+  every one and the block named differs in 6, all from `pinned_line` to the advice section:
+  the real heading changed or deleted (4; `cfb55a0` named the section) and the whole section
+  deleted (2; the section is named, as in every other render since the anchored-block design).
+
+**2. A stored decision numbered 100 passed on load (P2).**
+
+- The case. A stored PART A decision with `seq` 100 and its counter at 100 was read back, and
+  the review went on to finalisation. The writer stops at `REC.MAX_SEQ`, 99: `_post` answers
+  `review_limit`, and `review_record.sort_key` refuses the key. It needs a malformed stored
+  state; no request makes one.
+- **The class: what the reader accepts must be exactly what the writer can store.** Held on
+  every load:
+  - the counters (`seqs`): each key a unit, each value a whole number from 1 to 99 by exact
+    type (not `true`, not `1.0`). Before anything is dropped, because a counter never is;
+  - a decision's number is its unit's counter. One write sets both, and a decision is only
+    ever replaced by the next or dropped;
+  - a decision is an object of exactly `seq`, `action` and `bound`, and for a document its
+    `steps` as well.
+- When. A decision that a final text is stored under is held before anything is dropped,
+  current or stale. Every decision that is kept and has no text (a step unit's, a rejected
+  document's) is held after. A stale decision with no text is dropped and not judged, as
+  before (round 1's ruling): it is not accepted. Its counter is held.
+- A refusal closes the review: `409 not_reviewable` on every route, before and after the flip.
+- The new checks refuse nothing this function stores: a long real review is read back after
+  every write, and one earlier test that had stored a counter ahead of its decision now moves
+  both.
+
+**3. The pointer self-check did not hold the physical order (P3).**
+
+- `_anchored` held the headings of the "Held back" pointers to the derived order in the
+  report. Two pointers that stood the other way round in the document, each reported at its
+  true place in the derived order, passed. No 8a layout does that; it was a gap in the
+  self-check.
+- Now the pointers' reported places must also rise in the derived order. The pointers are the
+  only blocks with a derived order: every other block is one of a kind, and its place in the
+  order is taken from where the layout reports it.
+
+**Found by the two audits and not changed in this round.** The author asked for a list of every
+search of a final text or a render, and a table of what the writer stores against what the
+reader checks. Both are in the pull request's body. They found places that are older than this
+round and outside the three rulings. They are with the author for ruling and are not changed
+here:
+
+- a final text is accepted when a block stands only inside a second copy of another block (the
+  medicines box quoted in typed advice, the real box deleted and the advice section pasted
+  twice). The same at `cfb55a0`; the base accepted more;
+- the audit summary of a document edit (`changed_document`) reads a section label inside a
+  protected block as the start of that section, so `sections_changed` can name the wrong
+  section. The same at the base. Counts and fixed words only; nothing shown or released;
+- `finalised_at` is not held to what the writer stores: any value that is not empty makes the
+  view say the review is finalised, without the flip on the audit row. The same at the base;
+- an unknown key at the top of the stored state is kept and written back, and a stored 5a edit
+  or stored advice that equals the generated content is taken as an edit.
+
+**No pipeline change.** No file under `src/generate/pipeline/` changes in this round, so
+`pipeline_version` stays `a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
+
+**Change control.** Clinical behaviour: yes (the review gate), as before. P1 changes only which
+fixed word a refusal carries. P2 and P3 only close a review that was open before.
 
 ## Considered and rejected
 

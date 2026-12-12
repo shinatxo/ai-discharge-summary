@@ -149,3 +149,113 @@ def test_a_stray_placeholder_stays_visible():
 def test_bad_audience_fails_closed():
     with pytest.raises(StepError):
         R.assemble_part_c(_step7("patient"), RECON, _sn(), [])
+
+
+# --- where PART C's protected blocks stand (ADR-013, the anchored-block design, 12 Dec 2026) -------
+# part_c_with_spans is the ONE layout: assemble_part_c returns its text. The spans are recorded as
+# the lines are built; nothing is found afterwards by reading the text.
+
+def _multi():
+    """An invented medicine whose frequency holds line breaks, one of the lines reading as the
+    advice section's heading and another as the pinned line."""
+    return {"reconciliation": [_e(frequency="OD\nAdvice and getting help\n" + ADULT_LINE + "\ndaily"), _e(drug="x")],
+            "discharge_status": "listed"}
+
+
+def _spaced(before="  ", after="  "):
+    s7 = _step7()
+    for sec in s7["sections"]:
+        if sec["heading"] in R.BOX_TOKENS:
+            sec["text"] = before + sec["text"] + after
+    return s7
+
+
+C_CASES = {
+    "adult": lambda: (_step7(), RECON, _sn(), []),
+    "adult_with_the_translation_header": lambda: (_step7(), RECON, _sn(), [{"line": "L002"}]),
+    "parent_or_carer_with_the_header": lambda: (_step7("parent_or_carer"), RECON, _sn(PAEDIATRIC_LINE), [{"line": "L002"}]),
+    "the_pinned_line_alone": lambda: (_step7(), RECON, {"part_c": ADULT_LINE}, []),
+    "no_medicines_listed": lambda: (_step7(), {"reconciliation": [], "discharge_status": "not_documented"}, _sn(), []),
+    "a_medicine_with_line_breaks_that_read_as_the_advice_section": lambda: (_step7(), _multi(), _sn(), []),
+    "advice_that_quotes_the_pinned_line_indented": lambda: (_step7(), RECON, {"part_c": "Rest.\n " + ADULT_LINE + "\n\n" + ADULT_LINE}, []),
+    "advice_that_quotes_the_medicines_box": lambda: (_step7(), RECON, {
+        "part_c": "Your medicines\n" + R.medicines_box(RECON) + "\n\n" + ADULT_LINE}, []),
+    "space_around_both_tokens": lambda: (_spaced(), RECON, _sn(), []),
+    "a_line_break_after_both_tokens": lambda: (_spaced("", "\n"), RECON, _sn(), []),
+    "a_stray_placeholder_in_prose": lambda: (dict(_step7(), sections=[dict(_step7()["sections"][0], text="See {{RESUS}}.")]
+                                                  + _step7()["sections"][1:]), RECON, _sn(), []),
+    "the_advice_section_before_the_medicines": lambda: (dict(_step7(), sections=_step7()["sections"][::-1]), RECON, _sn(), []),
+}
+
+
+@pytest.mark.parametrize("name", sorted(C_CASES))
+def test_part_c_with_spans_gives_the_same_text_and_says_where_each_block_stands(name):
+    step7, recon, sn, language = C_CASES[name]()
+    text, spans = R.part_c_with_spans(step7, recon, sn, language)
+    assert text == R.assemble_part_c(step7, recon, sn, language)          # the same text, to the byte
+    lines = text.split("\n")
+    audience = step7["audience"]
+    want = {"medications": [R.HEADINGS[audience]["medicines"]] + R.medicines_box(recon).split("\n"),
+            "safety_net": [R.HEADINGS[audience]["safety_net"]] + sn["part_c"].split("\n")}
+    if language:
+        want["translation_header"] = [R.TRANSLATION_HEADER[audience]]
+    assert sorted(s["block"] for s in spans) == sorted(want)              # each block once, and no other
+    assert all(set(s) == {"block", "start", "end"} for s in spans)
+    assert [s["start"] for s in spans] == sorted(s["start"] for s in spans)   # in the text's order
+    for earlier, later in zip(spans, spans[1:]):
+        assert earlier["end"] <= later["start"]                           # apart
+    for s in spans:
+        have = lines[s["start"]:s["end"]]
+        assert [line.strip() for line in have] == [line.strip() for line in want[s["block"]]], s["block"]
+        if not name.startswith("space_around"):
+            assert have == want[s["block"]]                               # to the letter, where step 7 added no space
+        assert s["end"] == len(lines) or lines[s["end"]].strip() == ""             # and it ends there
+    section = next(s for s in spans if s["block"] == "safety_net")
+    assert lines[section["end"] - 1].strip() == sn["part_c"].split("\n")[-1]      # its last line: the pinned line
+    if name.startswith("space_around"):
+        box = next(s for s in spans if s["block"] == "medications")
+        assert lines[box["start"] + 1].startswith("  - ")                 # the document's own lines carry the space
+
+
+def test_the_translation_header_is_reported_where_it_stands():
+    text, spans = R.part_c_with_spans(_step7(), RECON, _sn(), [{"line": "L002"}])
+    assert spans[0] == {"block": "translation_header", "start": 2, "end": 3}
+    assert text.split("\n")[2] == R.TRANSLATION_HEADER["adult"]
+
+
+def test_a_line_break_before_a_token_is_reported_as_it_is_and_the_lines_there_are_not_the_box():
+    """The span is counted as the heading and the box's own lines. Where step 7 wrote a line break
+    before the token, the heading is not directly above the box, so the lines at the span are not
+    the block: the reader's check of the span fails closed (review_render._anchored)."""
+    step7 = _spaced("\n", "")
+    text, spans = R.part_c_with_spans(step7, RECON, _sn(), [])
+    assert text == R.assemble_part_c(step7, RECON, _sn(), [])
+    lines = text.split("\n")
+    box = next(s for s in spans if s["block"] == "medications")
+    assert lines[box["start"]:box["end"]] != ["Your medicines"] + R.medicines_box(RECON).split("\n")
+    assert lines[box["start"]:box["start"] + 2] == ["Your medicines", ""]
+
+
+def test_assemble_part_c_is_the_text_of_part_c_with_spans_and_nothing_else(monkeypatch):
+    """One layout: assemble_part_c has no lines of its own to drift."""
+    seen = []
+    monkeypatch.setattr(R, "part_c_with_spans", lambda *a: (seen.append(a), ("THE TEXT\n", [{"block": "x"}]))[1])
+    args = (_step7(), RECON, _sn(), [])
+    assert R.assemble_part_c(*args) == "THE TEXT\n" and seen == [args]
+
+
+def test_line_count_is_the_index_of_the_next_items_first_line():
+    assert R.line_count([]) == 0 and R.line_count(["a"]) == 1 and R.line_count(["a", ""]) == 2
+    assert R.line_count(["a\nb", "", "c\n\nd"]) == 6
+    items = ["t", "", "one\ntwo", ""]
+    assert "\n".join(items + ["next"]).split("\n")[R.line_count(items)] == "next"
+
+
+def test_bad_input_fails_the_same_way_through_both_functions():
+    for fn in (R.assemble_part_c, R.part_c_with_spans):
+        with pytest.raises(StepError):
+            fn(_step7("patient"), RECON, _sn(), [])
+        with pytest.raises(StepError):
+            fn(_step7(), {"discharge_status": "listed"}, _sn(), [])
+        with pytest.raises(KeyError):
+            fn(dict(_step7(), sections=[{"heading": "nonsense", "text": "x"}]), RECON, _sn(), [])

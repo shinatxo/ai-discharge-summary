@@ -43,6 +43,12 @@ safety_net_gate_failed, assembly_check_error.
 
 Warnings carry fixed words, part (A / B / C), heading and a 1-based sentence number
 (or null for a section- or document-level flag) — never text.
+
+Where the protected blocks stand (ADR-013, the anchored-block design of 12 Dec 2026):
+`clinical_with_spans` returns 8a's output AND, beside it, the line span of each protected
+block of PART A and PART B, recorded while the lines are built. There is ONE layout
+(`_build`): `assemble_clinical` and `build_clinical` return its output without the spans,
+exactly what they returned before. Only the review function reads the spans.
 """
 
 from __future__ import annotations
@@ -86,6 +92,12 @@ C_BANNER = ("[DRAFT FOR CLINICIAN REVIEW — not checked for faithfulness to PAR
 B_DEAR = "Dear Colleague,"
 B_RE = "Re: patient identifiers not extracted — confirm from the patient record"
 B_SIGN_OFF = ("Yours sincerely,", "[Responsible clinician — name, grade, contact — to be completed]")
+
+# The protected blocks of PART A and PART B, as `clinical_with_spans` names them (fixed
+# words; the review function knows the same ones). The three boxes are named by their
+# heading: medications, resuscitation_status, safety_net.
+SPAN_IDENTIFIERS, SPAN_LANGUAGE, SPAN_CONFLICTS = "identifiers_line", "language_line", "contradictions"
+SPAN_HELD, SPAN_RE, SPAN_SIGN_OFF = "held_back", "re_line", "sign_off"
 
 # A / B medicines boxes (B6, B7)
 TAG_WORD = {"new": "NEW", "continued": "CONTINUED", "increased": "INCREASED", "decreased": "DECREASED",
@@ -452,11 +464,28 @@ def _resus_in_b(inp: dict, rows: list[dict]) -> dict:
     return {"shown": bool(reasons), "reasons": reasons}
 
 
-def _render_sections(part: str, headings, comp: dict, held_headings: set, fill: dict) -> list[str]:
+def _span(block: str, before: list[str], text: str, **more) -> dict:
+    """Where `text` stands when it is the next item after `before`: 0-based lines of the
+    document, end exclusive."""
+    start = RN.line_count(before)
+    return {"block": block, **more, "start": start, "end": start + text.count("\n") + 1}
+
+
+def _render_sections(part: str, headings, comp: dict, held_headings: set, fill: dict,
+                     spans: list | None = None, before: list[str] | None = None) -> list[str]:
+    """The sections of one document, as lines to join. With `spans` (and `before`, the
+    document's items so far), also records where each code block among them stands: a box
+    with its label, and each "Held back" pointer with its label and its heading."""
     out = []
+
+    def mark(block: str, text: str, **more) -> None:
+        if spans is not None:
+            spans.append(_span(block, (before or []) + out, text, **more))
+
     for h in headings:
         secs = [s for s in comp["sections"] if s["part"] == part and s["heading"] == h]
         if not secs and h in held_headings:
+            mark(SPAN_HELD, label(h) + "\n" + HELD_BACK_LINE, heading=h)
             out += [label(h), HELD_BACK_LINE, ""]
             continue
         for s in secs:
@@ -464,6 +493,7 @@ def _render_sections(part: str, headings, comp: dict, held_headings: set, fill: 
                 if fill.get(h) is None:                 # B's RESUS box not shown (B9)
                     continue
                 body = fill[h]
+                mark(h, body if h == "resuscitation_status" else label(h) + "\n" + body)
                 out += ([body, ""] if h == "resuscitation_status" else [label(h), body, ""])
                 continue
             if part == "part_b" and h == "opening":
@@ -476,8 +506,13 @@ def _render_sections(part: str, headings, comp: dict, held_headings: set, fill: 
     return out
 
 
-def build_clinical(inp: dict) -> dict:
-    """8a's pure core (8b calls it again to prove 8a's candidates are current)."""
+def _build(inp: dict) -> tuple[dict, dict]:
+    """THE layout of PART A and PART B: 8a's output, and beside it where each protected
+    block stands — {"part_a": [...], "part_b": [...]}, one {"block", "start", "end"} per
+    block in the document's order (a "Held back" pointer also carries its "heading"), as
+    0-based line numbers of the document with the end exclusive. A span is recorded as its
+    lines are appended, never found afterwards by reading the text, and recording changes
+    no character of either document."""
     facts, comp, recon = inp["facts"], inp["composition"], inp["reconciliation"]
     _check_step6_structure(comp)
     rows = contradictions(facts, inp["flags"])
@@ -491,37 +526,46 @@ def build_clinical(inp: dict) -> dict:
     lang = language_line(inp["language"])
 
     # PART A
+    spans_a, spans_b = [], []
     a = [TITLE_A, "", IDENTIFIERS_LINE]
+    spans_a.append(_span(SPAN_IDENTIFIERS, a[:-1], IDENTIFIERS_LINE))
     v = {n: field_value(fields[n], held) for n in FIELD_NAMES}
     a.append(f"AGE / SEX: {v['age_sex']}")
     a.append(f"ADMITTED: {v['admission_date']}    DISCHARGED: {v['discharge_date']}")
     a += [f"SPECIALTY: {v['specialty']}", f"LEGAL STATUS: {v['legal_status']}", f"WEIGHT: {v['weight']}"]
     if lang:
+        spans_a.append(_span(SPAN_LANGUAGE, a, lang))
         a.append(lang)
     a.append("")
     if block:
+        spans_a.append(_span(SPAN_CONFLICTS, a, block))
         a += [block, ""]
     fill_a = {"medications": meds_box_a(recon), "resuscitation_status": inp["resus"]["rendered"],
               "safety_net": inp["safety_net"]["part_ab"]}
-    a += _render_sections("part_a", A_HEADINGS, comp, {h for p, h in held_heads if p == "part_a"}, fill_a)
+    a += _render_sections("part_a", A_HEADINGS, comp, {h for p, h in held_heads if p == "part_a"}, fill_a,
+                          spans_a, a)
 
     # PART B
     b = [TITLE_B, "", f"Date: {inp['generated_on']}", B_DEAR, B_RE,
          f"Admitted {v['admission_date']} · Discharged {v['discharge_date']} · {v['specialty']}", ""]
+    spans_b.append(_span(SPAN_RE, b[:4], B_RE))
     fill_b = {"medications": meds_box_b(recon),
               "resuscitation_status": inp["resus"]["rendered"] if resus_b["shown"] else None,
               "safety_net": inp["safety_net"]["part_ab"]}
     held_b = {h for p, h in held_heads if p == "part_b"}
-    b += _render_sections("part_b", ("opening",), comp, held_b, fill_b)
+    b += _render_sections("part_b", ("opening",), comp, held_b, fill_b, spans_b, b)
     if block:
+        spans_b.append(_span(SPAN_CONFLICTS, b, block))
         b += [block, ""]
-    b += _render_sections("part_b", tuple(h for h in B_HEADINGS if h != "opening"), comp, held_b, fill_b)
+    b += _render_sections("part_b", tuple(h for h in B_HEADINGS if h != "opening"), comp, held_b, fill_b,
+                          spans_b, b)
+    spans_b.append(_span(SPAN_SIGN_OFF, b, "\n".join(B_SIGN_OFF)))
     b += list(B_SIGN_OFF)
 
     part_a = "\n".join(a).rstrip() + "\n"
     part_b = "\n".join(b).rstrip() + "\n"
     warnings = warnings_ab(facts, comp, recon)
-    return {
+    return ({
         "part_a": part_a, "part_b": part_b,
         "contradictions": [{"fact_id": r["fact_id"], "kind": r["kind"]} for r in rows],
         "resus_in_b": resus_b,
@@ -537,19 +581,33 @@ def build_clinical(inp: dict) -> dict:
             "d1_g3_allowance_used": g3_used,
             "warnings": len(warnings),
         },
-    }
+    }, {"part_a": spans_a, "part_b": spans_b})
+
+
+def build_clinical(inp: dict) -> dict:
+    """8a's pure core (8b calls it again to prove 8a's candidates are current): the output
+    of `_build`, without the spans."""
+    return _build(inp)[0]
+
+
+def clinical_with_spans(inp: dict) -> tuple[dict, dict]:
+    """8a's input -> (8a's output, where the protected blocks of PART A and PART B stand).
+    The first is `assemble_clinical`'s output, key for key; the same input checks and the
+    same codes. For the review function, which holds a clinician's edit to blocks that are
+    still where code put them (ADR-013); nothing else calls it."""
+    _check_8a_input(inp)
+    try:
+        return _build(inp)
+    except StepError:
+        raise
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise StepError("bad_input") from None
 
 
 def assemble_clinical(inp: dict) -> dict:
     """Step 8a. {facts, flags, language, resus, reconciliation, safety_net, composition,
     generated_on} -> PART A and PART B candidates (never released by themselves)."""
-    _check_8a_input(inp)
-    try:
-        return build_clinical(inp)
-    except StepError:
-        raise
-    except (KeyError, TypeError, AttributeError, ValueError):
-        raise StepError("bad_input") from None
+    return clinical_with_spans(inp)[0]
 
 
 # --- 8b ----------------------------------------------------------------------------------

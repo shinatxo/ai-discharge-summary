@@ -11,6 +11,10 @@ is NOT here yet — item 4.
   assemble_part_c(step7, recon, sn, language)
                                           title + header + step 7's sections in order,
                                           code headings, both boxes filled
+  part_c_with_spans(step7, recon, sn, language)
+                                          the same text, and where its protected blocks
+                                          stand (ADR-013, 12 Dec 2026). assemble_part_c
+                                          returns this function's text: one layout
 
 Wording here is fixed text, decided by the CSO on 1 Nov 2026 (R4, R5, R5a),
 NOTE_FAILSAFE and NOTE_STATUS_DISAGREES on 10 Dec 2026; change it only with a
@@ -180,23 +184,61 @@ def translation_header(language_lines: list, audience: str) -> str | None:
     return TRANSLATION_HEADER[audience] if language_lines else None
 
 
-def assemble_part_c(step7: dict, recon: dict, sn: dict, language_lines: list) -> str:
-    """Step 7's output + 5a + 5b + 3b's language lines -> PART C as text.
+# The protected blocks of PART C, as part_c_with_spans names them (fixed words; the review
+# function knows the same ones). A box section's block is its heading and the box under it.
+SPAN_TRANSLATION = "translation_header"
+SPAN_OF_BOX = {"medicines": "medications", "safety_net": "safety_net"}
+
+
+def line_count(items: list[str]) -> int:
+    """How many lines the items take once joined with a line break: the index of the line
+    the next item will start on."""
+    return sum(item.count("\n") + 1 for item in items)
+
+
+def part_c_with_spans(step7: dict, recon: dict, sn: dict, language_lines: list) -> tuple[str, list[dict]]:
+    """Step 7's output + 5a + 5b + 3b's language lines -> (PART C as text, where its
+    protected blocks stand).
 
     Sections in step 7's order (its order is checked there, not changed here);
     each under its code heading; the two boxes filled by code; an unknown
-    {{...}} is left as written, so a stray placeholder stays visible."""
+    {{...}} is left as written, so a stray placeholder stays visible.
+
+    The spans (ADR-013, the anchored-block design of 12 Dec 2026) are recorded while the
+    lines are built, never found afterwards by reading the text: one {"block", "start",
+    "end"} per protected block, in the text's order, as 0-based line numbers of the text
+    with the end exclusive. The blocks: the translation header; the medicines box and the
+    advice section, each from its heading to the last line of its box (the advice
+    section's last line is the pinned line). A box's span is counted as its heading and the
+    box's own lines: where step 7 wrote a line break before the token, the lines at the span
+    are not the block, and the reader's check of the span fails closed. Recording changes no
+    character of the text."""
     audience = step7["audience"]
     if audience not in AUDIENCES:
         raise StepError("bad_input")
     fill = {"{{MEDICATIONS}}": medicines_box(recon), "{{SAFETY_NET}}": sn["part_c"]}
     out = [TITLES[audience], ""]
+    spans = []
     header = translation_header(language_lines, audience)
     if header:
+        spans.append({"block": SPAN_TRANSLATION, "start": line_count(out),
+                      "end": line_count(out) + header.count("\n") + 1})
         out += [header, ""]
     for s in step7["sections"]:
         text = s["text"]
         for token, body in fill.items():
             text = text.replace(token, body)
+        start = line_count(out)
         out += [HEADINGS[audience][s["heading"]], text, ""]
-    return "\n".join(out).rstrip() + "\n"
+        if s["heading"] in BOX_TOKENS:
+            box = fill[BOX_TOKENS[s["heading"]]]
+            spans.append({"block": SPAN_OF_BOX[s["heading"]], "start": start,
+                          "end": start + 1 + box.count("\n") + 1})
+    return "\n".join(out).rstrip() + "\n", spans
+
+
+def assemble_part_c(step7: dict, recon: dict, sn: dict, language_lines: list) -> str:
+    """Step 7's output + 5a + 5b + 3b's language lines -> PART C as text: the text of
+    `part_c_with_spans`, and nothing else. The return value is what it has always been
+    (8b and the scorer call this)."""
+    return part_c_with_spans(step7, recon, sn, language_lines)[0]

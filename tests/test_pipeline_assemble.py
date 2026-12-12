@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -595,3 +596,155 @@ def test_c_meaning_flags_become_c_warnings():
     s7["sections"][1]["text"] = "You were given aspirin to help your heart."     # cause the input does not give
     w = run8b(make_inp(), step7=s7)["warnings"]
     assert {"part": "C", "heading": "what_we_did", "kind": "cause_added", "sentence": 1} in w
+
+
+# --- where the protected blocks of A and B stand (ADR-013, the anchored-block design, 12 Dec 2026) --
+# clinical_with_spans is the ONE layout: assemble_clinical and build_clinical return its output
+# without the spans, exactly what they returned before. A span is recorded as its lines are
+# appended; nothing is found afterwards by reading the text.
+
+KEYS_8A = {"part_a", "part_b", "contradictions", "resus_in_b", "warnings", "counts"}
+
+
+def _held_inp():
+    facts = make_facts(gp_actions=_field("documented", "Discuss DNACPR with family"),
+                       follow_up=_field("documented", "Review DNACPR in clinic"))
+    inp = make_inp(facts=facts)
+    comp = inp["composition"]
+    comp["sections"] = [s for s in comp["sections"] if s["heading"] not in ("gp_actions", "follow_up")]
+    comp["checks"] = [{"check": "section_held_back", "part": p, "heading": h, "fact_id": None, "token": None}
+                      for p in ("part_a", "part_b") for h in ("follow_up", "gp_actions")]
+    comp["held_back"] = [{"fact_id": "gp_actions.0", "field": "gp_actions"}, {"fact_id": "follow_up.0", "field": "follow_up"}]
+    return inp
+
+
+def _conflict_inp(**over):
+    facts = make_facts()
+    facts["contradictions"] = [_contra(0, "Dose differs"), _contra(1, "Allergy differs", "citation_unverified")]
+    return make_inp(facts=facts, **over)
+
+
+def _multi_line_recon():
+    return make_recon(entries=[
+        {"entry_id": "e0", "drug": "aspirin", "tag": "new", "basis": "documented", "dose": "75mg", "route": None,
+         "frequency": "OD\nSAFETY NET:\n" + AS.HELD_BACK_LINE + "\nGP ACTIONS:\n" + AS.HELD_BACK_LINE + "\ndaily",
+         "previous": None, "conflict": False, "citation_status": "verified"},
+        {"entry_id": "e1", "drug": "x", "tag": "continued", "basis": "documented", "dose": None, "route": None,
+         "frequency": "OD", "previous": None, "conflict": False, "citation_status": "verified"}])
+
+
+AB_CASES = {
+    "plain": make_inp,
+    "language_need": lambda: make_inp(language=[{"line": "L002", "sources": ["language_term"], "fact_ids": [], "flagged": False}]),
+    "contradictions": _conflict_inp,
+    "contradictions_and_language": lambda: _conflict_inp(language=[{"line": "L002", "sources": [], "fact_ids": [], "flagged": False}]),
+    "resus_documented_so_b_shows_the_box": lambda: make_inp(resus=dict(RESUS_DOC)),
+    "two_sections_held_back": _held_inp,
+    "no_medicines_documented": lambda: make_inp(reconciliation=make_recon("not_documented", [])),
+    "a_medicine_with_line_breaks_that_read_as_other_blocks": lambda: make_inp(reconciliation=_multi_line_recon()),
+    "advice_of_several_lines": lambda: make_inp(safety_net=dict(make_inp()["safety_net"],
+                                                              part_ab="Rest.\n " + AS.IDENTIFIERS_LINE + "\n\nPinned:\n" + ADULT_LINE)),
+    "a_resus_box_of_three_lines": lambda: make_inp(resus=dict(RESUS_DOC, rendered="RESUSCITATION STATUS\nFor resuscitation.\nDiscussed.")),
+}
+
+
+def _expected_blocks(inp, out):
+    """What each protected block IS, said again here from 8a's inputs: (block, heading) -> lines."""
+    rows = AS.contradictions(inp["facts"], inp["flags"])
+    block = AS.conflict_block(rows)
+    lang = AS.language_line(inp["language"])
+    held = {(c["part"], c["heading"]) for c in inp["composition"]["checks"] if c.get("check") == "section_held_back"}
+    have = {(s["part"], s["heading"]) for s in inp["composition"]["sections"]}
+    advice = [AS.label("safety_net")] + inp["safety_net"]["part_ab"].split("\n")
+    resus = inp["resus"]["rendered"].split("\n")
+    a = {("identifiers_line", None): [AS.IDENTIFIERS_LINE], ("resuscitation_status", None): resus,
+         ("medications", None): [AS.label("medications")] + AS.meds_box_a(inp["reconciliation"]).split("\n"),
+         ("safety_net", None): advice}
+    b = {("re_line", None): [AS.B_RE], ("sign_off", None): list(AS.B_SIGN_OFF),
+         ("medications", None): [AS.label("medications")] + AS.meds_box_b(inp["reconciliation"]).split("\n"),
+         ("safety_net", None): advice}
+    if out["resus_in_b"]["shown"]:
+        b[("resuscitation_status", None)] = resus
+    if lang:
+        a[("language_line", None)] = [lang]
+    if block:
+        a[("contradictions", None)] = b[("contradictions", None)] = block.split("\n")
+    for part, want in (("part_a", a), ("part_b", b)):
+        for p, h in held - have:
+            if p == part:
+                want[("held_back", h)] = [AS.label(h), AS.HELD_BACK_LINE]
+    return {"part_a": a, "part_b": b}
+
+
+@pytest.mark.parametrize("name", sorted(AB_CASES))
+def test_clinical_with_spans_gives_8as_output_and_says_where_each_block_stands(name):
+    inp = AB_CASES[name]()
+    out, spans = AS.clinical_with_spans(copy.deepcopy(inp))
+    assert out == AS.assemble_clinical(copy.deepcopy(inp)) == AS.build_clinical(copy.deepcopy(inp)) == run8a(inp)
+    assert set(out) == KEYS_8A and set(spans) == {"part_a", "part_b"}     # 8a's output is what it was: no spans in it
+    expected = _expected_blocks(inp, out)
+    for part in ("part_a", "part_b"):
+        lines = out[part].split("\n")
+        told = {(s["block"], s.get("heading")): s for s in spans[part]}
+        assert len(told) == len(spans[part]) and set(told) == set(expected[part]), (part, sorted(told))
+        assert [s["start"] for s in spans[part]] == sorted(s["start"] for s in spans[part])    # the document's order
+        for earlier, later in zip(spans[part], spans[part][1:]):
+            assert earlier["end"] <= later["start"]                       # apart
+        for key, s in told.items():
+            assert set(s) == {"block", "start", "end"} | ({"heading"} if key[0] == "held_back" else set())
+            assert lines[s["start"]:s["end"]] == expected[part][key], (part, key)       # the block's lines, to the letter
+        for key in (("medications", None), ("safety_net", None)):
+            end = told[key]["end"]
+            assert end == len(lines) or lines[end] == ""                  # the two blocks a review can change end there
+
+
+def test_the_pointers_are_reported_with_their_headings_in_the_order_printed():
+    out, spans = AS.clinical_with_spans(_held_inp())
+    for part in ("part_a", "part_b"):
+        held = [s for s in spans[part] if s["block"] == "held_back"]
+        assert [s["heading"] for s in held] == (["follow_up", "gp_actions"] if part == "part_a" else ["gp_actions", "follow_up"])
+        lines = out[part].split("\n")
+        for s in held:
+            assert lines[s["start"]:s["end"]] == [AS.label(s["heading"]), AS.HELD_BACK_LINE]
+    assert not [s for s in AS.clinical_with_spans(make_inp())[1]["part_a"] if s["block"] == "held_back"]
+
+
+def test_a_line_that_reads_as_a_block_inside_a_medicine_is_not_reported_as_one():
+    """The spans say where code PUT a block, not where its text can be read: the medicine below
+    holds the safety-net label and the pointer pair as lines of its own."""
+    inp = make_inp(reconciliation=_multi_line_recon())
+    out, spans = AS.clinical_with_spans(inp)
+    lines = out["part_a"].split("\n")
+    assert lines.count(AS.label("safety_net")) == 2 and lines.count(AS.HELD_BACK_LINE) == 2
+    box = next(s for s in spans["part_a"] if s["block"] == "medications")
+    section = next(s for s in spans["part_a"] if s["block"] == "safety_net")
+    copies = [i for i, line in enumerate(lines) if line == AS.label("safety_net")]
+    assert box["start"] < copies[0] < box["end"] <= section["start"] == copies[1]
+    assert not [s for s in spans["part_a"] if s["block"] == "held_back"]
+
+
+def test_assemble_clinical_and_build_clinical_are_the_one_layout_without_the_spans(monkeypatch):
+    monkeypatch.setattr(AS, "_build", lambda inp: ({"the": "output"}, {"the": "spans"}))
+    assert AS.build_clinical({}) == {"the": "output"}
+    assert AS.clinical_with_spans(make_inp()) == ({"the": "output"}, {"the": "spans"})
+    assert AS.assemble_clinical(make_inp()) == {"the": "output"}
+
+
+@pytest.mark.parametrize("mutate", [lambda i: i.pop("facts"), lambda i: i.update(generated_on="5 Nov"),
+                                    lambda i: i["composition"].update(sections=None),
+                                    lambda i: i["facts"]["fields"]["age_sex"].update(items=[{"fact_id": "x"}])])
+def test_clinical_with_spans_refuses_what_8a_refuses_with_the_same_code(mutate):
+    a, b = make_inp(), make_inp()
+    mutate(a), mutate(b)
+    assert code_of(AS.clinical_with_spans, a) == code_of(AS.assemble_clinical, b) == "bad_input"
+    resus = make_inp()
+    resus["composition"]["sections"][0]["text"] = "Not for resuscitation."
+    assert code_of(AS.clinical_with_spans, resus) == "resus_text_outside"
+
+
+def test_8as_step_output_and_8bs_whole_comparison_are_untouched_by_the_spans():
+    inp = _held_inp()
+    out8a = run8a(inp)
+    assert set(out8a) == KEYS_8A and "spans" not in json.dumps(out8a)
+    assert run8b(inp, clinical=out8a)["hashes"]["part_a"]                 # 8b still takes 8a's output whole
+    assert code_of(run8b, inp, clinical=dict(out8a, spans=AS.clinical_with_spans(inp)[1])) == "clinical_stale"

@@ -855,7 +855,8 @@ def test_the_100th_decision_for_one_unit_is_refused(gate, fake_ddb):
     res = F.res_row(fake_ddb)
     state = json.loads(res["review_json"]["S"])
     state["seqs"][U5B] = state["units"][U5B]["seq"] = 98          # a decision's number is its unit's counter
-    res["review_json"] = {"S": json.dumps(state)}
+    _store_review(fake_ddb, state)                                  # ... and the revision moves with the counters
+    assert res["review_rev"] == {"N": "98"}
     v = view(app)
     status, v = post(app, v, U5B, "accept")
     assert status == 201 and f"REV#{F.JOB}#{U5B}#99" in F.rev_rows(fake_ddb)
@@ -2525,8 +2526,19 @@ def _review(fake_ddb):
     return json.loads(F.res_row(fake_ddb)["review_json"]["S"])
 
 
-def _store_review(fake_ddb, review):
-    F.res_row(fake_ddb)["review_json"] = {"S": json.dumps(review, ensure_ascii=False, separators=(",", ":"))}
+def _store_review(fake_ddb, review, *, rev="moves"):
+    """Write a review state by hand. Every real write moves the revision with one counter, so the
+    revision is stored as the sum of the counters (Codex re-check 4 on PR #24, finding 3), unless the
+    counters are not whole numbers, or the test is about the revision: rev=<a number>, or rev=None to
+    leave the row's revision as it is."""
+    row = F.res_row(fake_ddb)
+    row["review_json"] = {"S": json.dumps(review, ensure_ascii=False, separators=(",", ":"))}
+    seqs = review.get("seqs") if isinstance(review, dict) else None
+    if rev == "moves":
+        if isinstance(seqs, dict) and all(type(n) is int for n in seqs.values()):
+            row["review_rev"] = {"N": str(sum(seqs.values()))}
+    elif rev is not None:
+        row["review_rev"] = {"N": str(rev)}
 
 
 def _store_document_decision(fake_ddb, v, doc, text, action="edited"):
@@ -3822,9 +3834,9 @@ def test_a_counter_of_99_for_a_unit_with_no_decision_is_kept(gate, fake_ddb):
     app, v0 = _one_of_each(gate, fake_ddb)
     review = _review(fake_ddb)
     review["seqs"]["part_c"] = 99
-    _store_review(fake_ddb, review)
+    _store_review(fake_ddb, review)                                 # the revision moves with the counters
     v = view(app)
-    assert v == v0
+    assert v["review_rev"] == v0["review_rev"] + 99 and dict(v, review_rev=v0["review_rev"]) == v0
     assert post(app, v, "part_c", "accept") == (409, {"ok": False, "error": "review_limit"})
 
 
@@ -4104,4 +4116,288 @@ def test_stored_advice_that_is_the_draft_closes_the_review_and_the_writer_stores
     review["advice"] = "Rest at home for two days."
     _store_review(fake_ddb, review)
     assert call(app, "GET")[0] == 200                                              # a real edit, hand-stored: read
+
+
+# =====================================================================================================
+# Codex re-check 4 on PR #24 (at c9aeb03), 12 Dec 2026. The author's ruling of the same day, about 17:15.
+# =====================================================================================================
+# No finding blocked the merge; each needs stored state that no request can produce. But together they
+# showed that "what the reader accepts is exactly what the writer can store" was too strong: the reader
+# checked fields and some pairs, not every relation the writer keeps.
+# THE CLASS: the stored state AS A WHOLE must be one the writer's history can produce.
+# THE INVARIANTS, from the write paths (`_post`, `_decide_step`, `_decide_document`, a reset in
+# `drop_stale`, the flip). `_the_invariants_written_out` below says each again, without the code under test:
+#   version     v is the whole number 1 (not true, not 1.0)
+#   keys        the state has exactly its seven keys
+#   counters    each counter is under a unit's key and is a whole number from 1 to 99
+#   revision    the counters add up to the row's revision: every write raises one counter and the revision
+#   order       a counter for a document means a counter for both step units (a document is decided only
+#               when both are decided, and a counter is never removed)
+#   edit        a stored 5a edit means a 5a counter; stored advice means a 5b counter
+#   decision    every decision is under a unit's key, has exactly its unit's fields, and is numbered by
+#               its unit's counter
+#   final_text  a final text stands under a document's decision that is not a rejection, and every such
+#               decision has one
+#   finalised   finalised_at is not null exactly when all five units hold a decision and the flip's
+#               conditions hold of them
+
+INVARIANTS = ("version", "keys", "counters", "revision", "order", "edit", "decision", "final_text", "finalised")
+
+
+def _stored(fake_ddb):
+    row = F.res_row(fake_ddb)
+    return json.loads(row["review_json"]["S"]), (int(row["review_rev"]["N"]) if "review_rev" in row else 0)
+
+
+def _the_invariants_written_out(review, rev):
+    """The names of the invariants a stored state breaks, in the order above. Written out here on the
+    stored JSON itself; it calls nothing of the review function."""
+    broken = set()
+    if not (type(review.get("v")) is int and review["v"] == 1):
+        broken.add("version")
+    if sorted(review) != sorted(STATE_KEYS):
+        broken.add("keys")
+        return [name for name in INVARIANTS if name in broken]
+    seqs, units, finals = review["seqs"], review["units"], review["finals"]
+    whole = all(type(n) is int for n in seqs.values())
+    if not all(u in RR.UNITS and type(n) is int and 1 <= n <= 99 for u, n in seqs.items()):
+        broken.add("counters")
+    if not whole or sum(seqs.values()) != rev:
+        broken.add("revision")
+    if any(d in seqs for d in RR.DOCS) and not (U5A in seqs and U5B in seqs):
+        broken.add("order")
+    if (review["recon"] is not None and U5A not in seqs) or (review["advice"] is not None and U5B not in seqs):
+        broken.add("edit")
+
+    def decision(u):
+        d = units.get(u)
+        fields = {"seq", "action", "bound"} | ({"steps"} if u in RR.DOCS else set())
+        return (isinstance(d, dict) and set(d) == fields and type(d["seq"]) is int and d["seq"] == seqs.get(u)
+                and d["action"] in ("accepted_unchanged", "edited", "rejected"))
+    if any(u not in RR.UNITS or not decision(u) for u in units):
+        broken.add("decision")
+    for key in set(finals) | set(RR.DOCS):
+        d = units.get(key) if key in RR.DOCS else None
+        deserves = isinstance(d, dict) and d.get("action") in ("accepted_unchanged", "edited")
+        if (key in finals) != deserves:
+            broken.add("final_text")
+    flipped = (all(decision(u) for u in RR.UNITS)
+               and all(units[u]["action"] != "rejected" for u in (U5A, U5B))
+               and any(units[d]["action"] != "rejected" for d in RR.DOCS))
+    if (review["finalised_at"] is not None) != flipped:
+        broken.add("finalised")
+    return [name for name in INVARIANTS if name in broken]
+
+
+def _a_and_b_accepted(gate, fake_ddb):
+    """Both steps decided, PART A and PART B accepted, PART C undecided: Codex's starting point."""
+    app, _ = gate()
+    v = through_steps(app)
+    for doc in ("part_a", "part_b"):
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, v
+    return app, v
+
+
+def _part_a_reset_by_a_5b_edit(gate, fake_ddb):
+    """Both steps decided, PART A accepted, then 5b edited so that PART A resets: its counter stays."""
+    app, _ = gate()
+    v = through_steps(app)
+    status, v = post(app, v, "part_a", "accept")
+    assert status == 201, v
+    status, v = post(app, v, U5B, "edit", {"advice": "Rest at home."})
+    assert status == 201 and v["units"]["part_a"]["state"] is None and v["review_rev"] == 4
+    assert _review(fake_ddb)["seqs"] == {U5A: 1, U5B: 2, "part_a": 1}
+    return app, v
+
+
+def _only_5a_decided(gate, fake_ddb):
+    app, _ = gate()
+    v = view(app)
+    status, v = post(app, v, U5A, "edit", confirm_all(v))
+    assert status == 201 and _review(fake_ddb)["seqs"] == {U5A: 1}
+    return app, v
+
+
+def _a_5a_edit_and_then_5b(gate, fake_ddb):
+    """5a edited (a stored edit) and 5b accepted."""
+    app, _ = gate()
+    v = through_steps(app)
+    assert _review(fake_ddb)["recon"] is not None and _review(fake_ddb)["seqs"] == {U5A: 1, U5B: 1}
+    return app, v
+
+
+def _finalised_two_rejected(gate, fake_ddb):
+    return _finalised_review(gate, fake_ddb, ("reject", "reject", "accept"))
+
+
+KEEP = None      # leave the row's revision as it is
+STATE_NO_HISTORY_PRODUCES = {     # name: (the review it starts from, the change, the revision stored, the invariants it breaks)
+    # Codex's five triggers.
+    # 1. A placeholder satisfies the finalisation check.
+    "codex_1_finalised_at_and_part_c_is_true": (
+        _a_and_b_accepted, lambda r, v: (r.update(finalised_at=FLIP_TIME), r["units"].update(part_c=True)), "moves", ["decision", "finalised"]),
+    "codex_1_finalised_at_and_part_c_is_an_object_with_an_invented_action": (
+        _a_and_b_accepted, lambda r, v: (r.update(finalised_at=FLIP_TIME), r["units"].update(part_c={"action": "approved"})), "moves", ["decision", "finalised"]),
+    "codex_1_finalised_at_and_part_c_has_an_action_and_nothing_else": (
+        _a_and_b_accepted, lambda r, v: (r.update(finalised_at=FLIP_TIME), r["units"].update(part_c={"action": "rejected"})), "moves", ["decision", "finalised"]),
+    "codex_1_finalised_at_and_a_step_unit_is_true": (
+        _finalised_review, lambda r, v: r["units"].update({U5A: True}), "moves", ["decision", "finalised"]),
+    "finalised_at_and_a_rejection_of_part_c_that_is_not_numbered_by_its_counter": (
+        _a_and_b_accepted, lambda r, v: (r.update(finalised_at=FLIP_TIME), r["seqs"].update(part_c=2), r["units"].update(part_c={
+            "seq": 1, "action": "rejected", "bound": v["units"]["part_c"]["sha256"], "steps": [v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]})),
+        "moves", ["decision", "finalised"]),
+    # 2. The converse: all five decided, the flip's conditions met, and no finalised_at.
+    "codex_2_a_finalised_review_with_finalised_at_null": (_finalised_review, lambda r, v: r.update(finalised_at=None), "moves", ["finalised"]),
+    "codex_2_the_same_with_two_documents_rejected": (_finalised_two_rejected, lambda r, v: r.update(finalised_at=None), "moves", ["finalised"]),
+    # 3. Counters that contradict the revision.
+    "codex_3_a_reset_documents_counter_removed": (_part_a_reset_by_a_5b_edit, lambda r, v: r["seqs"].pop("part_a"), KEEP, ["revision"]),
+    "codex_3_a_counter_of_99_added_after_two_decisions": (_a_5a_edit_and_then_5b, lambda r, v: r["seqs"].update({U5B: 99}) or r["units"][U5B].update(seq=99), KEEP, ["revision"]),
+    "the_revision_one_ahead_of_the_counters": (_one_of_each, lambda r, v: None, 6, ["revision"]),
+    "the_revision_one_behind_the_counters": (_one_of_each, lambda r, v: None, 4, ["revision"]),
+    "the_revision_0_with_decisions_stored": (_one_of_each, lambda r, v: None, 0, ["revision"]),
+    # 4. A stored edit with no decision history for its unit.
+    "codex_4_stored_advice_and_no_5b_counter": (_only_5a_decided, lambda r, v: r.update(advice="Rest at home for two days."), "moves", ["edit"]),
+    "codex_4_a_stored_5a_edit_and_no_5a_counter": (
+        _a_5a_edit_and_then_5b, lambda r, v: (r["units"].pop(U5A), r["seqs"].pop(U5A)), "moves", ["edit"]),
+    # 5. The state version.
+    "codex_5_the_version_is_true": (_one_of_each, lambda r, v: r.update(v=True), "moves", ["version"]),
+    "codex_5_the_version_is_1_point_0": (_one_of_each, lambda r, v: r.update(v=1.0), "moves", ["version"]),
+    # The other invariants the write paths keep: one state for each, breaking it and nothing else.
+    "a_documents_counter_and_no_counter_for_a_step_unit": (
+        _with_a_rejection, lambda r, v: (r["units"].pop(U5B), r["seqs"].pop(U5B)), "moves", ["order"]),
+    "a_rejection_out_of_date_with_a_final_text_under_it": (
+        _with_a_rejection, lambda r, v: (r["units"]["part_b"].update(bound="0" * 64), r["finals"].update(part_b="A text.\n")), "moves", ["final_text"]),
+    "a_counter_of_100_and_the_revision_with_it": (_one_of_each, lambda r, v: r["seqs"].update(part_c=100), "moves", ["counters"]),
+    "a_step_units_decision_with_one_field_more": (_one_of_each, lambda r, v: r["units"][U5A].update(note="x"), "moves", ["decision"]),
+    "one_key_more_in_the_state": (_one_of_each, lambda r, v: r.update(note=1), "moves", ["keys"]),
+    "finalised_at_with_a_document_undecided": (_a_and_b_accepted, lambda r, v: r.update(finalised_at=FLIP_TIME), "moves", ["finalised"]),
+}
+
+
+@pytest.mark.parametrize("marked_reviewed", [False, True], ids=["the_row_a_draft", "the_row_marked_reviewed"])
+@pytest.mark.parametrize("name", sorted(STATE_NO_HISTORY_PRODUCES))
+def test_codex_a_stored_state_no_history_of_writes_can_produce_closes_the_review(gate, fake_ddb, name, marked_reviewed):
+    start, change, rev, breaks = STATE_NO_HISTORY_PRODUCES[name]
+    app, v = start(gate, fake_ddb)
+    review, rev_before = _stored(fake_ddb)
+    assert _the_invariants_written_out(review, rev_before) == []             # as the function stored it: every invariant holds
+    change(review, v)
+    _store_review(fake_ddb, review, rev=rev)
+    assert _the_invariants_written_out(*_stored(fake_ddb)) == breaks        # it breaks what the row says, and nothing else
+    F.gen_row(fake_ddb)["draft"] = {"BOOL": not marked_reviewed}
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+def test_codex_a_review_state_with_no_revision_and_a_revision_with_no_review_state(gate, fake_ddb):
+    """The writer sets the two attributes in one update. One without the other: closed."""
+    app, v = _one_of_each(gate, fake_ddb)
+    row = F.res_row(fake_ddb)
+    kept = dict(row)
+    del row["review_rev"]
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    row.update(kept)
+    del row["review_json"]
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    row.update(kept)
+    assert view(app) == v
+
+
+@pytest.mark.parametrize("value", [True, 1.0, "1", [1], None, 2, 0])
+def test_the_state_version_is_the_whole_number_1(gate, fake_ddb, value):
+    app, v = _one_of_each(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["v"] = value
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    review["v"] = 1
+    _store_review(fake_ddb, review)
+    assert view(app) == v
+
+
+def test_codex_2_before_the_check_a_finalised_review_with_no_time_could_be_finalised_again(gate, fake_ddb):
+    """Codex's consequence, held closed: with finalised_at taken out and the audit row a draft, another
+    decision used to be recorded (201) and the review finalised a second time."""
+    app, v = _finalised_review(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["finalised_at"] = None
+    _store_review(fake_ddb, review)
+    F.gen_row(fake_ddb)["draft"] = {"BOOL": True}
+    before = snapshot(fake_ddb)
+    assert call(app, "POST", {"unit": "part_c", "action": "accept", "review_rev": v["review_rev"],
+                              "base_sha256": v["units"]["part_c"]["sha256"]})[:2] == (409, {"ok": False, "error": "not_reviewable"})
+    assert fake_ddb.items == before
+
+
+def test_a_properly_finalised_review_whose_decisions_went_out_of_date_still_reopens(gate, fake_ddb):
+    """Kept (the ruling): the five decisions are held AS STORED — each its unit's shape, numbered by its
+    counter — and their hashes may have gone stale since. Here a later render has put two of them out of
+    date, a step unit's and a document's; they are dropped as before and the review still opens."""
+    app, v = _finalised_review(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["units"]["part_b"]["bound"] = "0" * 64
+    review["units"][U5B]["bound"] = "1" * 64
+    _store_review(fake_ddb, review)
+    assert _the_invariants_written_out(*_stored(fake_ddb)) == []
+    now = view(app)
+    assert now["finalised"] is True and now["finalised_at"] == v["finalised_at"]
+    assert now["units"]["part_b"]["state"] is None and now["units"][U5B]["state"] is None
+    assert now["units"]["part_a"]["can_release"] is True and now["units"]["part_b"]["can_release"] is False
+
+
+def _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v):
+    assert _the_invariants_written_out(*_stored(fake_ddb)) == [], _stored(fake_ddb)
+    assert _stored(fake_ddb)[1] == v["review_rev"]
+    return _same_on_the_next_read(app, v)
+
+
+def test_every_invariant_holds_after_every_write_of_a_real_review_and_each_state_is_read_back(gate, fake_ddb):
+    """The other direction of the class, for the whole state: no check refuses a state the writer
+    produces. Every unit decided, edited, rejected and reset; a document dropped by a step edit and
+    decided again; then finalised and reopened."""
+    app, _ = gate()
+    v = view(app)
+    script = [(U5A, "edit", "confirm"), (U5B, "accept", None), ("part_a", "accept", None), ("part_b", "reject", None),
+              (U5B, "edit", {"advice": "Rest at home."}), ("part_a", "edit", "prose"), ("part_b", "accept", None),
+              (U5B, "reject", None), (U5B, "edit", {"advice": "Rest."}), (U5A, "edit", "confirm"),
+              (U5A, "reject", None), (U5A, "edit", "confirm"), ("part_c", "reject", None),
+              ("part_a", "reject", None), ("part_b", "reject", None),                      # all three rejected: no flip
+              (U5B, "edit", {"advice": ""}), ("part_b", "edit", "prose"), ("part_a", "reject", None),
+              (U5B, "reject", None), (U5B, "accept", None), ("part_c", "accept", None)]
+    for n, (unit, action, edit) in enumerate(script, 1):
+        if edit == "confirm":
+            edit = confirm_all(v)
+        elif edit == "prose":
+            edit = {"text": v["units"][unit]["text"].replace("1 week", "7 days")}
+        status, v = post(app, v, unit, action, edit)
+        assert status == 201 and v["review_rev"] == n, (n, unit, action, v)
+        assert v["finalised"] is (n == len(script)), n
+        v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)
+    assert len(script) == 21 and v["finalised"] is True and [v["units"][d]["can_release"] for d in RR.DOCS] == [False, True, True]
+    assert post(app, v, "part_a", "accept") == (409, {"ok": False, "error": "finalised"})
+    _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)          # reopened, and nothing moved
+
+
+def test_every_invariant_holds_on_the_way_to_the_99th_decision_and_past_it(gate, fake_ddb):
+    """Real writes only: 5b decided 99 times, the 100th refused, and the review then finalised and
+    reopened. The revision is the sum of the counters at every step."""
+    app, _ = gate()
+    v = view(app)
+    status, v = post(app, v, U5A, "edit", confirm_all(v))
+    assert status == 201, v
+    for n in range(1, 100):
+        action, edit = (("accept", None), ("reject", None), ("edit", {"advice": f"Rest for {n} days."}))[n % 3]
+        if n == 99:
+            action, edit = "accept", None
+        status, v = post(app, v, U5B, action, edit)
+        assert status == 201 and v["units"][U5B]["state"]["seq"] == n and v["review_rev"] == n + 1, (n, v)
+        v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)
+    before = snapshot(fake_ddb)
+    assert post(app, v, U5B, "accept") == (409, {"ok": False, "error": "review_limit"})
+    assert fake_ddb.items == before
+    for doc in RR.DOCS:
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, v
+        v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)
+    assert v["finalised"] is True and v["review_rev"] == 103 and _review(fake_ddb)["seqs"][U5B] == 99
 

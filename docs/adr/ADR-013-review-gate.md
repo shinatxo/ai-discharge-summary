@@ -401,8 +401,9 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
   `required_block_missing`: the block's end is part of the block.
 - **A required block is never found inside another one** (11 Dec 2026; "After Codex round 1 on
   PR #24"). The medicines box and the safety-net block carry free text, which can read as
-  another block. Each block is located, and counted in a final text, outside the blocks located
-  before it.
+  another block. Each block is located, and counted in a final text, outside the others. Since
+  12 Dec 2026 ("After Codex re-check 1 on PR #24") the blocks are placed together, by search: a
+  text qualifies when an arrangement of all of them exists.
 - **A consequence for PART C.** For two discharge statuses the medicines box in PART C is a note
   to the clinician ("add them before this leaflet is given"): `not_documented` and
   `referenced_not_listed`. That note cannot be deleted from PART C (it is the medicines box)
@@ -1196,7 +1197,8 @@ text sent fresh was refused. Now, on every load and before anything stored is us
   would be given now; a 5a decision that is not a rejection passes the marks and status rules; a
   document decision that is not a rejection has a final text, which is accepted against the
   current render (the required blocks, where they end, PART C's rules) and returned unchanged; a
-  rejection has no final text.
+  rejection has no final text. (Amended by re-check 1, below: a stored final text is judged by
+  the path that made it, not as a typed edit.)
 
 A stored decision that fails closes the review: `409 not_reviewable`, "These drafts cannot be
 reviewed or released. Start a new generation, or write the documents by hand.", on GET and POST
@@ -1240,7 +1242,9 @@ not end, and closed a reviewable generation. The rule now, at render and in a fi
 6. **In a final text, the same walk.** Each block is given the first place where its lines stand
    to the letter, where it ends if it must, outside the places given to the blocks before it. The
    block reported missing is the first in the view's order. The rendered text always passes,
-   because this is the walk that located its blocks.
+   because this is the walk that located its blocks. (Replaced by re-check 1, below: the blocks
+   are placed by search for an arrangement, and the block reported is the first with no place of
+   its own.)
 
 The same class from typed advice is closed with it: a copy of PART C's medicines box, or of
 PART B's "Re:" line, typed as advice no longer stands in for the real one.
@@ -1275,6 +1279,91 @@ PART B's "Re:" line, typed as advice no longer stands in for the real one.
   id and the job id with the error's code, as the lookup line does. And at the status endpoint
   `expired` covers three cases, not two: a `RES#` item that is missing, one past its `ttl`, and
   one whose `ttl` is present but is not an integer (fail closed).
+
+### After Codex re-check 1 on PR #24 (12 Dec 2026)
+
+Codex's re-check at `81e5c15` found round 1's findings 3 to 10 resolved and 1 and 2 "changed":
+each fix had closed its case and opened another. Three new findings, each introduced by a
+round 1 fix: two P1 and one P2 ("Do not merge"). The rulings are the author's (Shina,
+author/CSO), 12 Dec 2026. No file under `src/generate/pipeline/` or `ui-spa/` changes, no code
+and no sentence is new, and `pipeline_version` stays as above.
+
+**A stored form is judged by the path that made it (new P1 1).** Round 1 held a stored final
+text to the rules for a typed edit. But the function stores what no clinician could send, so it
+finalised valid documents and then refused to reopen them. The class: the check on load must
+accept everything this function itself stores. For a stored final text, by its recorded action:
+
+- `accepted_unchanged`: the accepted text is derived again from the current render, and the
+  stored text must be it, to the letter. It is the rendered text, which may hold a character the
+  model wrote that no typed edit may hold (a tab in a medicine), and may be longer than an edit
+  may be.
+- `edited`: the stored text is the canonical form the edit path stores: what was typed, without
+  PART C's banner, with space at the end taken off and one final newline added by the server.
+  So a text typed at the limit of 60,000 characters is stored as 60,001. The stored text less
+  that newline is put through the edit path again, and what comes back must be the stored text.
+- Both keep the required-block and PART C checks.
+
+The other two places where a stored value is fed back as fresh input were looked at for the same
+fault and have none: every row of a 5a edit, the unchanged ones too, goes through the typed
+rules before it is stored; and the advice rules return their own output unchanged. Property
+tests hold all three: whatever a POST stores, the next GET returns the POST's own view and the
+next POST is judged on its merits.
+
+- **Recorded, not in this pull request:** a character the model wrote that a typed edit
+  refuses, inside a required block, means that document can be accepted or rejected but not
+  edited; and a medicine that holds one cannot be kept in a 5a edit. Both were so at the base.
+  They go with the next pull request's root class (a value the draft wrote).
+
+**Placement by search, not first fit (new P1 2).** The non-overlap rule means this: a document
+qualifies when there is an *arrangement* — a qualifying place for every required block (its
+lines; its ending if it must end) with no two places overlapping. PART C's pinned line on the
+last line of PART C's advice section stays the one exemption. Round 1 gave each block its first
+place in a fixed order, which is not the rule: it refused a text in which an arrangement exists
+(advice that quotes PART C's medicines box, with the advice section moved above the real box).
+
+- **The search** runs at render and in a final text alike. It is exact, and it was tested
+  against the rule written out by brute force on three thousand small texts. First fit answers
+  at once in an ordinary text. Otherwise the blocks that have a place clear of every other
+  block's places are set aside, and the *e* that are left are settled in at most 2^e × e steps.
+  *e* is 0 where no text reads as two blocks at once, and cannot pass the number of required
+  blocks in a document (19 at most: six in PART A and one pointer for each of its thirteen
+  headings).
+- **Which arrangement the render keeps,** when there is more than one: the first in the order
+  the blocks are located (decision rule 1 of round 1) — the medicines box at the earliest place
+  that still leaves an arrangement for the rest, then the safety-net block likewise, then the
+  others as the view lists them. It is the arrangement first fit found whenever first fit found
+  one, so no block of any draft is located anywhere new. The lines kept for a block are the
+  document's own lines at its place.
+- **Which block a refusal names** when a final text has no arrangement: the first block, in the
+  view's order, that has no place of its own — no qualifying place that is not inside a
+  qualifying place of another required block. The sentence is true of it ("The {block} is
+  missing or changed. Put it back exactly as it was, or press "Start this edit again"."):
+  nowhere in the text does it stand as a block. Either its lines are not there, or they do not
+  end as they must, or every place they stand is inside another block, and lines inside the
+  medicines box are the box's text, lines inside typed advice are advice.
+- **Why there is always such a block.** If every block had a place of its own, those places
+  would be an arrangement: two of them could overlap only by one lying inside the other, and
+  then the inner one would not be a place of its own. "Only by one lying inside the other" holds
+  for any text made from blocks none of which ends with the lines another begins with, and that
+  is true of every block this code renders (a test holds it for the fixture renders). For a
+  set of blocks of which it were not true, the function still gives one answer: the first
+  block, in the order located, that cannot be placed once those before it are.
+- **One answer changed its block, not its refusal.** With the real medicines box deleted and a
+  quotation of it inside typed advice, round 1 named the advice section. The block with no place
+  of its own is the medicines box, and that is what is named now.
+- **The accepted residuals stay:** a copy inside a second, pasted copy of a block; and the
+  imitation inside model-written prose, carried to the next pull request.
+
+**TRIPWIRE (Shina, author/CSO, 12 Dec 2026).** This class has now come back twice: round 1's
+P1 2 and P1 3, and re-check 1's P1 2. If a third review finds another way the locator places a
+block wrongly, the answer is a design change — blocks anchored to their place in the rendered
+text — and not another patch.
+
+**Only documents in `finals` (new P2 3).** A `finals` entry is allowed only under a document's
+key, with a retained decision that is not a rejection. A step unit's key, a key that is no
+unit, or a document with no decision at all closes the review (`409 not_reviewable`). A document
+whose decision is no longer current is still dropped with its text and is not judged (round 1);
+that is the one state the function itself can leave behind, when a deploy changes a render.
 
 ## Considered and rejected
 

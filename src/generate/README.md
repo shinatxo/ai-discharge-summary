@@ -93,12 +93,17 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   alone exactly when there is none. A draft that fails this cannot be reviewed
   (`advice_not_readable`).
 - **A stored decision is held to the rules in force.** On every load the stored 5a edit, the
-  stored advice and each decision that is still current (with its final text) are checked as a
-  fresh request would be. One that fails closes the review (`not_reviewable`), before and after
-  the flip (ADR-013, "After Codex round 1 on PR #24").
-- **A required block is never found inside another one.** The medicines box is located first,
-  then the safety-net block, then the rest, each outside the ones before it and, if it must
-  end, only where it ends; a final text is checked by the same walk.
+  stored advice and each decision that is still current (with its final text) are checked. One
+  that fails closes the review (`not_reviewable`), before and after the flip. A stored final
+  text is judged by the path that made it: the rendered text for a document accepted as
+  rendered, the canonical form of an edit for an edited one. So the load accepts everything
+  the function stores. A final text is stored only under a document that has a decision
+  (ADR-013, "After Codex round 1 on PR #24" and "After Codex re-check 1 on PR #24").
+- **A required block is never found inside another one.** The blocks are placed together, by
+  search: a document qualifies when there is an arrangement that gives every required block a
+  place (its lines, and its ending if it must end) with no two places overlapping. The medicines
+  box is given its place first, then the safety-net block, then the rest. A final text is
+  checked the same way, and the block a refusal names is the first with no place of its own.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
   (`edit_invalid` with the field), never by an exception.
 - **A cancelled write** is answered from one table, one reason per operation; a reason without

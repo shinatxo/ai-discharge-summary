@@ -311,6 +311,14 @@ ANCHOR_REFUSED = {
     "a_start_that_is_a_fraction": lambda: dict(reported=_changed(0, start=2.0)),
     "an_end_that_is_a_string": lambda: dict(reported=_changed(0, end="3")),
     "a_span_that_is_a_list": lambda: dict(reported=[["identifiers_line", 2, 3]] + REPORTED[1:]),
+    # each pointer at its true place, the two listed in the other order: the report is not in the document's order
+    "the_pointers_listed_in_the_other_order_each_at_its_own_place": lambda: dict(
+        reported=[REPORTED[0], REPORTED[1], REPORTED[3], REPORTED[2], REPORTED[4]]),
+    # a block on the last line, reported with an end past the document: the lines there read as the block all the same
+    "a_block_on_the_last_line_reported_with_an_end_past_the_document": lambda: dict(
+        doc=["t", "ID"], derived=[("identifiers_line", "ID")], held=(), reported=[{"block": "identifiers_line", "start": 1, "end": 5}]),
+    "a_box_on_the_last_lines_reported_with_an_end_past_the_document": lambda: dict(
+        doc=["t", "M:", "- a"], derived=[("medications", "M:\n- a")], held=(), reported=[{"block": "medications", "start": 1, "end": 9}]),
 }
 
 

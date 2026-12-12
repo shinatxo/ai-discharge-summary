@@ -1276,6 +1276,30 @@ def test_a_stored_edited_decision_with_no_record_of_the_step_content_is_not_a_de
         assert call(app, "GET")[:2] == (409, {"ok": False, "error": "not_reviewable"})
 
 
+def test_a_stored_decision_whose_action_the_record_does_not_know_and_that_holds_no_text_is_dropped(gate, fake_ddb):
+    """The other half of the rule above, which that test held before re-check 2 moved its case to
+    the 409: `is_current` does not take an action the record does not know. Where no final text is
+    stored under such a decision — a step unit's, or a document's with no text — it is dropped as
+    not current, and the unit is undecided again. It is never held as a decision."""
+    app, _ = gate()
+    v = _b_decided(app, "edited")
+    state = json.loads(F.res_row(fake_ddb)["review_json"]["S"])
+    for unit in (U5A, U5B):
+        broken = json.loads(json.dumps(state))
+        broken["units"][unit]["action"] = "approved"
+        F.res_row(fake_ddb)["review_json"] = {"S": json.dumps(broken)}
+        now = view(app)
+        assert now["units"][unit]["state"] is None
+        other = U5B if unit == U5A else U5A
+        assert now["units"][other]["state"] == v["units"][other]["state"]
+    broken = json.loads(json.dumps(state))
+    broken["units"]["part_b"]["action"] = "approved"
+    del broken["finals"]["part_b"]
+    F.res_row(fake_ddb)["review_json"] = {"S": json.dumps(broken)}
+    now = view(app)
+    assert now["units"]["part_b"]["state"] is None and now["units"]["part_b"]["final_text"] is None
+
+
 # --- finding 2 ----------------------------------------------------------------------------------
 # CLASS: a value the caller sent, repeated in a response body or a log line before the server has
 # shown it to be the caller's own generation. Members: the id in the path — malformed, of the right

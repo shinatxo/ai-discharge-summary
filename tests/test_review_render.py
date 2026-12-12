@@ -639,10 +639,12 @@ MISSING = {   # name: (the required blocks in the view's order, the final text's
         _blocks(("medications", ["Your medicines", "- A"] + ADVICE_C + ["", "daily"]), ("pinned_line", PINNED_C),
                 ("safety_net", ADVICE_C)),
         ["Your medicines", "- A"] + ADVICE_C + ["", "daily", "", "end", PIN, ""], "safety_net"),
-    "the_box_copied_inside_typed_advice_is_the_box_and_the_section_is_then_missing": (
+    # Re-check 1 changed the block NAMED here, not the refusal: the lines inside the advice are
+    # advice, so the block with no place of its own is the box (it was reported as the section).
+    "the_box_copied_inside_typed_advice_is_advice_and_the_box_is_missing": (
         _blocks(("medications", ["Your medicines", "- A"]), ("pinned_line", PINNED_C),
                 ("safety_net", ["Advice and getting help", "Your medicines", "- A", "", PIN])),
-        ["t", "Advice and getting help", "Your medicines", "- A", "", PIN, ""], "safety_net"),
+        ["t", "Advice and getting help", "Your medicines", "- A", "", PIN, ""], "medications"),
     "a_fixed_line_typed_as_advice_does_not_count": (
         _blocks(("re_line", ["Re: x"]), ("safety_net", ["SAFETY NET:", "Re: x", "", LABEL, PIN])),
         ["Re: Zyxa Quvalim", "SAFETY NET:", "Re: x", "", LABEL, PIN, ""], "re_line"),
@@ -788,3 +790,357 @@ def test_a_stored_entry_with_any_other_difference_is_refused_by_the_comparison(c
     with pytest.raises(RR.ReviewError) as refused:
         RR.stored_5a(generated, stored)
     assert (refused.value.code, refused.value.detail) == ("edit_invalid", {"field": "edit"})
+
+
+# =================================================================================================
+# Codex re-check 1 on PR #24 (at 81e5c15), 12 Dec 2026; ADR-013, "After Codex re-check 1 on PR #24"
+# =================================================================================================
+
+# --- new P1 2: placement by search, not first fit ---------------------------------------------------
+# THE RULE: a document qualifies when there is an ARRANGEMENT: a qualifying place for every required
+# block (its lines; its ending if it must end) with no two places overlapping. One exemption: PART
+# C's pinned line stands on the last line of PART C's advice section.
+
+import itertools
+import random
+
+
+def _all_arrangements(doc, blocks):
+    """Every arrangement, by brute force: the rule written out, with no cleverness."""
+    places = [RR.occurrences(doc, b["lines"], ends=b["ends"], exact=True) for b in blocks]
+    found = []
+    for starts in itertools.product(*places):
+        spans = [(s, s + len(b["lines"])) for s, b in zip(starts, blocks)]
+        ok = True
+        for i, j in itertools.combinations(range(len(blocks)), 2):
+            if {blocks[i]["block"], blocks[j]["block"]} == {"pinned_line", "safety_net"}:
+                continue
+            if spans[i][0] < spans[j][1] and spans[j][0] < spans[i][1]:
+                ok = False
+                break
+        if ok:
+            found.append(list(starts))
+    return found
+
+
+def _first_in_the_order_located(arrangements, blocks):
+    order = RR.location_order(blocks)
+    return min(arrangements, key=lambda starts: [starts[k] for k in order])
+
+
+M2, S2 = ["Your medicines", "- A"], ["Advice and getting help", "Your medicines", "- A", "", PIN]
+ARRANGE = {    # name: (the required blocks, the text's lines, the starts expected in the blocks' order, or None)
+    "each_block_once": (_blocks(("medications", M2), ("held_back", [H, P])), ["t"] + M2 + ["", H, P], [1, 4]),
+    "codex_the_advice_section_above_the_box": (      # first fit took the quotation at 2 and found no section
+        _blocks(("medications", M2), ("pinned_line", PINNED_C), ("safety_net", S2)), ["t"] + S2 + [""] + M2 + [""], [7, 5, 1]),
+    "codex_the_box_above_the_advice_section": (
+        _blocks(("medications", M2), ("pinned_line", PINNED_C), ("safety_net", S2)), ["t"] + M2 + [""] + S2 + [""], [1, 8, 4]),
+    "the_box_deleted_only_the_quotation_left": (
+        _blocks(("medications", M2), ("pinned_line", PINNED_C), ("safety_net", S2)), ["t"] + S2 + [""], None),
+    "two_arrangements_the_earlier_box_is_kept": (
+        _blocks(("medications", M2), ("held_back", [H, P])), M2 + ["", H, P, ""] + M2 + [""], [0, 3]),
+    "the_copy_inside_the_box_and_the_real_pair": (
+        _blocks(("held_back", [H, P]), ("medications", BOX_WITH_A_COPY)), ["t"] + BOX_WITH_A_COPY + ["", H, P], [7, 1]),
+    "only_the_copy_inside_the_box": (
+        _blocks(("held_back", [H, P]), ("medications", BOX_WITH_A_COPY)), ["t"] + BOX_WITH_A_COPY + [""], None),
+    "three_blocks_where_first_fit_fails_twice": (
+        _blocks(("medications", ["m"]), ("safety_net", ["s", "m"]), ("re_line", ["r", "s", "m"])),
+        ["r", "s", "m", "", "s", "m", "", "m", ""], [7, 4, 0]),
+    "a_block_with_no_place": (_blocks(("medications", M2), ("held_back", [H, P])), ["t"] + M2 + [""], None),
+    "no_blocks": ([], ["t"], []),
+}
+
+
+@pytest.mark.parametrize("name", sorted(ARRANGE))
+def test_an_arrangement_is_found_whenever_there_is_one_and_it_is_the_first_in_the_order_located(name):
+    blocks, doc, expected = ARRANGE[name]
+    assert RR.arrange(doc, blocks) == expected
+    every = _all_arrangements(doc, blocks)
+    assert (expected is None) is (not every)
+    if expected is not None and blocks:
+        assert expected == _first_in_the_order_located(every, blocks)
+    assert (RR.missing_block(doc, blocks) is None) is (expected is not None)
+
+
+def _random_case(rng):
+    words = ["a", "b", "c", ""]
+    names = ["medications", "safety_net", "re_line", "held_back", "sign_off"]
+    count = rng.randint(1, 4)
+    blocks = []
+    for name in rng.sample(names, count):
+        lines = [rng.choice(words[:3])] + [rng.choice(words) for _ in range(rng.randint(0, 2))]
+        if lines[-1] == "":
+            lines[-1] = rng.choice(words[:3])
+        blocks.append({"block": name, "lines": lines, "ends": name in RR.ENDING_BLOCKS})
+    if rng.random() < 0.3 and any(b["block"] == "safety_net" for b in blocks):
+        section = next(b for b in blocks if b["block"] == "safety_net")
+        blocks.insert(rng.randint(0, len(blocks)), {"block": "pinned_line", "lines": section["lines"][-1:], "ends": False})
+    doc = [rng.choice(words) for _ in range(rng.randint(3, 14))]
+    for b in rng.sample(blocks, rng.randint(0, len(blocks))):          # plant some blocks so that many cases qualify
+        at = rng.randint(0, len(doc))
+        doc[at:at] = b["lines"] + [""]
+    return doc, blocks
+
+
+def test_the_search_agrees_with_the_rule_written_out_on_three_thousand_small_texts():
+    """The property: for any text and any blocks, `arrange` finds an arrangement exactly when
+    brute force does, and the one it returns is the first in the order located."""
+    rng = random.Random(20261212)
+    with_one = without = 0
+    for _ in range(3000):
+        doc, blocks = _random_case(rng)
+        every = _all_arrangements(doc, blocks)
+        got = RR.arrange(doc, blocks)
+        if every:
+            with_one += 1
+            assert got == _first_in_the_order_located(every, blocks), (doc, blocks)
+            assert RR.missing_block(doc, blocks) is None
+        else:
+            without += 1
+            assert got is None, (doc, blocks)
+            assert RR.missing_block(doc, blocks) in [b["block"] for b in blocks], (doc, blocks)
+    assert with_one > 500 and without > 500
+
+
+def _own_places(doc, blocks):
+    """For each block, its qualifying places that do not lie inside a qualifying place of another
+    block (PART C's pinned line inside its advice section excepted): the places where it stands
+    as a block of its own."""
+    places = [RR.occurrences(doc, b["lines"], ends=b["ends"], exact=True) for b in blocks]
+    own = []
+    for i, b in enumerate(blocks):
+        mine = []
+        for s in places[i]:
+            e = s + len(b["lines"])
+            inside = any(t <= s and e <= t + len(o["lines"]) for j, o in enumerate(blocks) if j != i
+                         and {b["block"], o["block"]} != {"pinned_line", "safety_net"} for t in places[j])
+            if not inside:
+                mine.append(s)
+        own.append(mine)
+    return own
+
+
+def _only_contained(doc, blocks):
+    """True when two different blocks' places overlap only by one lying inside the other."""
+    places = [RR.occurrences(doc, b["lines"], ends=b["ends"], exact=True) for b in blocks]
+    for i, j in itertools.combinations(range(len(blocks)), 2):
+        if {blocks[i]["block"], blocks[j]["block"]} == {"pinned_line", "safety_net"}:
+            continue
+        for s in places[i]:
+            for t in places[j]:
+                a, b = (s, s + len(blocks[i]["lines"])), (t, t + len(blocks[j]["lines"]))
+                if a[0] < b[1] and b[0] < a[1] and not (a[0] <= b[0] and b[1] <= a[1]) and not (b[0] <= a[0] and a[1] <= b[1]):
+                    return False
+    return True
+
+
+def test_the_block_named_has_no_place_of_its_own_and_is_the_first_such_in_the_views_order():
+    """WHICH block a refusal names, and why its sentence is true: "The {block} is missing or
+    changed." It is the first block, in the view's order, with no place of its own. Where blocks
+    overlap only by one lying inside the other (every block this code renders: see the next
+    test), no arrangement means such a block exists, so there is always one to name."""
+    rng = random.Random(20261212)
+    named = 0
+    for _ in range(4000):
+        doc, blocks = _random_case(rng)
+        if _all_arrangements(doc, blocks) or not _only_contained(doc, blocks):
+            continue
+        own = _own_places(doc, blocks)
+        without = [b["block"] for b, mine in zip(blocks, own) if not mine]
+        assert without, (doc, blocks)                                     # the proof's claim
+        assert RR.missing_block(doc, blocks) == without[0], (doc, blocks)
+        named += 1
+    assert named > 300
+
+
+def test_no_required_block_of_a_real_render_ends_with_the_lines_another_begins_with():
+    """What makes "overlap only by lying inside" true of the blocks this code renders, in ANY
+    text a clinician can make of them: two runs of lines overlap without one holding the other
+    only if the end of one is the beginning of the other."""
+    for kw in ({}, {"status": "none_required"}, {"advice": True},
+               {"advice": True, "held": True, "language": True, "resus_documented": True,
+                "contradiction": [F._cite("L004", "ramipril 5mg OD"), F._cite("L005", "ramipril 2.5mg OD")]}):
+        for edit in (None, "Rest at home.", f"Rest.\n\n{LABEL}\n{PIN}\nMore.", ""):
+            i, step7, _ = inputs(**kw)
+            i["safety_net"] = RR.safety_net_for_render(i["safety_net"], edit)
+            out = RR.render(i, step7)
+            for doc in RR.DOCS:
+                blocks = out["required"][doc]
+                for x, y in itertools.permutations(blocks, 2):
+                    if {x["block"], y["block"]} == {"pinned_line", "safety_net"}:
+                        continue
+                    for n in range(1, min(len(x["lines"]), len(y["lines"]))):
+                        assert x["lines"][-n:] != y["lines"][:n], (doc, x["block"], y["block"])
+                assert RR.fused_blocks(blocks) == []
+
+
+def test_where_two_blocks_could_share_a_line_without_one_holding_the_other_there_is_still_one_answer():
+    """The case the block shapes rule out, kept total: the end of one block is the start of
+    another, and the text holds them fused. No block lies inside another, so the block named is
+    the first, in the order located, that cannot be given a place once those before it have
+    theirs."""
+    blocks = _blocks(("re_line", ["a", "b"]), ("sign_off", ["b", "c"]))
+    assert RR.fused_blocks(blocks) == [("re_line", "sign_off")]
+    assert RR.arrange(["a", "b", "c"], blocks) is None
+    assert RR.missing_block(["a", "b", "c"], blocks) == "sign_off"
+    assert RR.missing_block(["a", "b", "", "b", "c"], blocks) is None
+
+
+def test_the_render_keeps_the_first_arrangement_and_the_documents_own_lines(monkeypatch):
+    """At render too the blocks are placed by search. With a quotation of PART C's medicines box
+    typed as advice, the box and the section are each located at their own place, with the
+    lines the document shows there."""
+    i, step7 = _confirmed_inputs()
+    box = RN_box_lines(i)
+    i["safety_net"] = RR.safety_net_for_render(i["safety_net"], "\n".join(box))
+    out = RR.render(i, step7)
+    lines = out["c_body"].split("\n")
+    by_name = {b["block"]: b for b in out["required"]["part_c"]}
+    assert by_name["medications"]["lines"] == box and lines[by_name["medications"]["start"]:][:len(box)] == box
+    assert by_name["safety_net"]["lines"][1:1 + len(box)] == box
+    assert by_name["medications"]["start"] < by_name["safety_net"]["start"]
+    assert by_name["pinned_line"]["start"] == by_name["safety_net"]["start"] + len(by_name["safety_net"]["lines"]) - 1
+    starts = RR.arrange(lines, out["required"]["part_c"])
+    assert starts == [b["start"] for b in out["required"]["part_c"]]
+
+
+def RN_box_lines(i):
+    from pipeline import render as RN
+    return ["Your medicines"] + RN.medicines_box(i["reconciliation"]).split("\n")
+
+
+# --- new P1 1: a stored final text is judged by the path that made it ------------------------------
+
+def _stored_final_rows():
+    i, step7 = _confirmed_inputs()
+    i["reconciliation"]["reconciliation"][0]["frequency"] = "TDS\tdaily"      # written by the model: no edit may hold it
+    out = RR.render(i, step7)
+    a, c = out["part_a"], out["c_body"]
+    assert "\t" in a and "\t" in c and out["part_c"].startswith(out["banner"])
+    plain_i, plain_7 = _confirmed_inputs()
+    plain = RR.render(plain_i, plain_7)
+    pa, pc = plain["part_a"], plain["c_body"]
+    at_limit = pa + "\n" + "x" * (RR.MAX_DOCUMENT_CHARS - len(pa) - 1)
+    assert len(at_limit) == RR.MAX_DOCUMENT_CHARS
+    edited = pa.replace("1 week", "7 days")
+    edited_c = pc.replace("1 week", "7 days")
+    A, E = "accepted_unchanged", "edited"
+    return {
+        # name: (the render, the document, the recorded action, the stored text, is it what that path stores)
+        "accepted_the_rendered_text": (plain, "part_a", A, pa, True),
+        "accepted_the_rendered_text_with_a_tab": (out, "part_a", A, a, True),
+        "accepted_part_c_without_its_banner_with_a_tab": (out, "part_c", A, c, True),
+        "accepted_but_part_c_keeps_its_banner": (out, "part_c", A, out["part_c"], False),
+        "accepted_but_a_word_differs": (plain, "part_a", A, edited, False),
+        "accepted_but_a_line_is_added": (plain, "part_a", A, pa + "PS\n", False),
+        "accepted_but_the_final_newline_is_gone": (plain, "part_a", A, pa.rstrip("\n"), False),
+        "edited_a_word": (plain, "part_a", E, edited, True),
+        "edited_part_c_a_word": (plain, "part_c", E, edited_c, True),
+        "edited_typed_at_the_limit_stored_one_over": (plain, "part_a", E, at_limit + "\n", True),
+        "edited_two_over_the_limit": (plain, "part_a", E, at_limit + "x\n", False),
+        "edited_without_the_final_newline": (plain, "part_a", E, edited.rstrip("\n"), False),
+        "edited_with_two_final_newlines": (plain, "part_a", E, edited + "\n", False),
+        "edited_with_space_before_the_final_newline": (plain, "part_a", E, edited.rstrip("\n") + " \n", False),
+        "edited_but_it_is_the_rendered_text": (plain, "part_a", E, pa, False),
+        "edited_with_a_tab_from_the_draft": (out, "part_a", E, a.replace("1 week", "7 days"), False),
+        "edited_with_a_placeholder": (plain, "part_a", E, edited + "{{X}}\n", False),
+        "edited_without_the_medicines_box": (plain, "part_a", E, edited.replace("MEDICATIONS:", "MEDICINES:"), False),
+        "edited_part_c_with_a_square_bracket": (plain, "part_c", E, edited_c + "[check]\n", False),
+        "edited_part_c_still_with_its_banner": (plain, "part_c", E, plain["part_c"].replace("1 week", "7 days"), False),
+        "edited_only_a_newline": (plain, "part_a", E, "\n", False),
+        "edited_empty": (plain, "part_a", E, "", False),
+        "an_action_that_releases_no_text": (plain, "part_a", "rejected", pa, False),
+        "an_unknown_action": (plain, "part_a", "approved", pa, False),
+        "not_a_string": (plain, "part_a", A, None, False),
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_stored_final_rows()))
+def test_a_stored_final_text_is_what_its_recorded_action_stores_or_it_is_refused(name):
+    rendered, doc, action, text, ok = _stored_final_rows()[name]
+    if ok:
+        assert RR.stored_final(doc, rendered, action, text) == text
+    else:
+        assert code(RR.stored_final, doc, rendered, action, text) == "edit_invalid"
+
+
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_whatever_final_document_returns_stored_final_accepts_at_the_boundaries(doc):
+    """The property at its source: for the accept path and for the edit path, whatever
+    `final_document` returns is accepted back, with the action the handler records for it."""
+    i, step7 = _confirmed_inputs(advice=True)
+    out = RR.render(i, step7)
+    body = RR.generated_body(doc, out)
+    shown = out[doc]
+    rng = random.Random(20261212)
+    typed = [None, shown, body, body.replace("1 week", "7 days"), "\n\n" + body, body + "\n\n  \n",
+             body.rstrip("\n") + "\n\n" + "x" * (RR.MAX_DOCUMENT_CHARS - len(body) - 1),
+             shown.rstrip("\n") + "\n\n" + "x" * (RR.MAX_DOCUMENT_CHARS - len(shown) - 1),
+             body.rstrip("\n") + "\n\n" + "x" * (RR.MAX_DOCUMENT_CHARS - len(body) - 4) + " \n\n"]
+    for _ in range(40):                                                  # and edits made at random places
+        lines = body.split("\n")
+        for _n in range(rng.randint(1, 3)):
+            lines.insert(rng.randint(0, len(lines)), rng.choice(["", "Added by the clinician.", "  indented  ", " wide　"]))
+        typed.append("\n".join(lines) + rng.choice(["", "\n", " \n \n"]))
+    stored_some = 0
+    for text in typed:
+        assert text is None or len(text) <= RR.MAX_DOCUMENT_CHARS
+        try:
+            final = RR.final_document(doc, out, text)
+        except RR.ReviewError:
+            continue                                                     # refused when sent: nothing is stored
+        action = "accepted_unchanged" if final == body else "edited"
+        assert RR.stored_final(doc, out, action, final) == final
+        stored_some += 1
+    assert stored_some >= 9
+
+
+# --- the same question for the two step units: does the load refuse anything they store? -----------
+
+def test_whatever_clean_advice_returns_stored_advice_accepts_on_two_thousand_random_texts():
+    rng = random.Random(20261212)
+    alphabet = ["a", "Rest", " ", "  ", "\n", "\n\n", " ", " ", " ", "\u0085", "　", "\U0001F600", ".", "é"]
+    stored_some = 0
+    for _ in range(2000):
+        raw = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 30)))
+        cleaned = RR.clean_advice(raw)
+        assert RR.clean_advice(cleaned) == cleaned
+        assert RR.stored_advice(json.loads(json.dumps(cleaned, ensure_ascii=False))) == cleaned
+        stored_some += bool(cleaned)
+    assert stored_some > 1000
+
+
+def test_whatever_apply_5a_edit_returns_stored_5a_accepts_on_a_thousand_random_edits():
+    rng = random.Random(20261212)
+    generated = RR.generated_5a(F.reconciliation())
+    values = [None, "", "   ", "5mg", " 5mg ", " 5 mg　", "x" * RR.MAX_FIELD_CHARS, " " + "x" * (RR.MAX_FIELD_CHARS - 1),
+              "OD", "\U0001F600", "(note)", "5mg; with food"]
+    tags, statuses = list(AS.TAG_WORD), list(AS.MED_STATUSES)
+    stored = refused = 0
+    for _ in range(1000):
+        rows = []
+        for e in generated["entries"]:
+            if rng.random() < 0.2:
+                continue                                                 # removed
+            row = dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"])
+            if rng.random() < 0.5:
+                row["confirmed"] = rng.choice([True, False])
+            if rng.random() < 0.4:
+                row[rng.choice(["dose", "route", "frequency", "previous_dose", "previous_frequency"])] = rng.choice(values)
+            if rng.random() < 0.2:
+                row["tag"] = rng.choice(tags)
+            rows.append(row)
+        for n in range(rng.randint(0, 3)):
+            rows.append({"entry_id": None, "drug": rng.choice(["zyxoprine", " quvalimab ", "x" * RR.MAX_FIELD_CHARS]),
+                         "tag": rng.choice(tags), "dose": rng.choice(values), "route": rng.choice(values),
+                         "frequency": rng.choice(values), "previous_dose": rng.choice(values), "previous_frequency": None})
+        rng.shuffle(rows)
+        try:
+            content = RR.apply_5a_edit(generated, {"discharge_status": rng.choice(statuses), "entries": rows})
+        except RR.ReviewError:
+            refused += 1
+            continue
+        round_trip = json.loads(json.dumps(content, ensure_ascii=False))
+        assert RR.stored_5a(generated, round_trip) == content == round_trip
+        stored += 1
+    assert stored > 100 and refused > 100

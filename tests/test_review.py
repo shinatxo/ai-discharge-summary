@@ -2930,3 +2930,344 @@ def test_a_body_json_cannot_parse_is_400_whatever_it_raises(gate, fake_ddb, name
     before = snapshot(fake_ddb)
     assert call(app, "POST", UNPARSEABLE[name])[:2] == (400, {"ok": False, "error": "bad_request"})
     assert fake_ddb.items == before
+
+
+# =================================================================================================
+# Codex re-check 1 on PR #24 (at 81e5c15), 12 Dec 2026. The rulings are Shina's (author/CSO), the
+# same day; ADR-013, "After Codex re-check 1 on PR #24".
+# =================================================================================================
+
+# --- new P1 1 --------------------------------------------------------------------------------------
+# CLASS: the check on load must accept everything this function itself stores. A stored form is
+# judged by the path that made it, not as if a clinician had just typed it: a document accepted as
+# rendered holds the RENDERED text, which may hold what no typed edit may (a model-written tab, more
+# characters than an edit may have); an edit is stored with the one final newline the server adds.
+# PROPERTY: whatever a POST stores, the next GET returns the POST's own view and the next POST is
+# judged on its merits; and after the flip `can_release` is what the finalising POST said.
+
+REFUSED_WHEN_TYPED = {"a_tab": "\t", "a_vertical_tab": "\x0b", "a_unit_separator": "\x1f", "a_delete": "\x7f"}
+
+
+def _with_in_a_medicine(character):
+    """One unmarked medicine whose frequency the model wrote with a character a typed edit
+    refuses. It prints in the medicines box of A, B and C."""
+    entries = _clean_entries("amoxicillin")
+    entries[0]["frequency"] = "TDS" + character + "daily"
+    return _recon("listed", entries)
+
+
+def _same_on_the_next_read(app, v):
+    """The property's first half: the view a POST answered with is the view the next GET gives."""
+    status, again, _resp = call(app, "GET")
+    assert status == 200, again
+    assert again == v
+    return again
+
+
+@pytest.mark.parametrize("name", sorted(REFUSED_WHEN_TYPED))
+def test_codex_a_document_accepted_with_a_character_no_edit_may_hold_reopens(gate, fake_ddb, name):
+    """Codex's first route: a medicine frequency with an interior tab. Each document is accepted
+    as rendered (201), the review finalises with can_release true, and it reopens."""
+    character = REFUSED_WHEN_TYPED[name]
+    app, outcome = gate(recon=_with_in_a_medicine(character))
+    assert all(character in outcome.bundle[d] for d in RR.DOCS)
+    v = _steps_accepted(app)
+    for doc in RR.DOCS:
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, (doc, v)
+        assert character in v["units"][doc]["final_text"]
+        _same_on_the_next_read(app, v)
+    assert v["finalised"] is True and all(v["units"][d]["can_release"] for d in RR.DOCS)
+    assert post(app, v, "part_c", "accept") == (409, {"ok": False, "error": "finalised"})
+    _same_on_the_next_read(app, v)
+    # Recorded, not in this pull request: such a document can be accepted or rejected, not edited.
+    assert view(app)["units"]["part_a"]["text"].count(character) == 1
+
+
+def _at_the_limit(text, n=RR.MAX_DOCUMENT_CHARS, tail=""):
+    """`text`, a blank line and a last line of filler, so that what is typed is exactly n
+    characters. (The blank line: PART C ends with its advice section, which must end.)"""
+    body = text.rstrip("\n") + "\n\n"
+    filler = n - len(body) - len(tail)
+    assert filler > 0
+    typed = body + "x" * filler + tail
+    assert len(typed) == n
+    return typed
+
+
+def test_codex_an_edit_typed_at_the_limit_is_stored_one_character_over_it_and_reopens(gate, fake_ddb):
+    """Codex's second route: 60,000 characters typed, 60,001 stored (the server adds the final
+    newline), finalised with can_release true."""
+    app, _ = gate()
+    v = through_steps(app)
+    typed = _at_the_limit(v["units"]["part_a"]["text"])
+    status, v = post(app, v, "part_a", "edit", {"text": typed})
+    assert status == 201 and v["units"]["part_a"]["final_text"] == typed + "\n"
+    assert len(v["units"]["part_a"]["final_text"]) == RR.MAX_DOCUMENT_CHARS + 1
+    _same_on_the_next_read(app, v)
+    for doc in ("part_b", "part_c"):
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, v
+    assert v["finalised"] is True and all(v["units"][d]["can_release"] for d in RR.DOCS)
+    _same_on_the_next_read(app, v)
+    assert post(app, v, "part_a", "accept") == (409, {"ok": False, "error": "finalised"})
+
+
+def _typed_for(route, v, doc):
+    """What the clinician sends for one route of the property: (action, the edit or None, the
+    recorded action expected)."""
+    text = v["units"][doc]["text"]
+    body = _body_of(v, doc)
+    if route == "accepted":
+        return "accept", None, "accepted_unchanged"
+    if route == "rejected":
+        return "reject", None, "rejected"
+    if route == "edited_to_the_rendered_text":
+        return "edit", {"text": text}, "accepted_unchanged"
+    if route == "edited_at_the_limit":
+        return "edit", {"text": _at_the_limit(text)}, "edited"
+    if route == "edited_at_the_limit_ending_in_a_newline":
+        return "edit", {"text": _at_the_limit(text, tail="\n")}, "edited"
+    if route == "edited_at_the_limit_ending_in_spaces_and_newlines":
+        return "edit", {"text": _at_the_limit(text, tail="  \n\n \n")}, "edited"
+    if route == "edited_one_under_the_limit":
+        return "edit", {"text": _at_the_limit(text, n=RR.MAX_DOCUMENT_CHARS - 1)}, "edited"
+    if route == "edited_a_word":
+        return "edit", {"text": text.replace("1 week", "7 days")}, "edited"
+    if route == "edited_without_the_banner_at_the_limit":
+        return "edit", {"text": _at_the_limit(body)}, "edited"
+    if route == "edited_with_text_before_the_first_line":
+        return "edit", {"text": "\n\n" + body.replace("1 week", "7 days")}, "edited"
+    raise AssertionError(route)
+
+
+ROUTES = ["accepted", "rejected", "edited_to_the_rendered_text", "edited_at_the_limit",
+          "edited_at_the_limit_ending_in_a_newline", "edited_at_the_limit_ending_in_spaces_and_newlines",
+          "edited_one_under_the_limit", "edited_a_word", "edited_without_the_banner_at_the_limit",
+          "edited_with_text_before_the_first_line"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_whatever_a_document_decision_stores_the_next_get_and_post_accept(gate, fake_ddb, doc, route):
+    """The property, for every document and every way a decision can be made, at the boundaries.
+    The decided document comes first, so the POSTs for the other two are the "next POST"s."""
+    app, _ = gate()
+    v = through_steps(app)
+    action, edit, recorded = _typed_for(route, v, doc)
+    status, v = post(app, v, doc, action, edit)
+    assert status == 201, v
+    assert v["units"][doc]["state"]["action"] == recorded
+    stored = v["units"][doc]["final_text"]
+    assert (stored is None) is (recorded == "rejected")
+    if stored is not None:
+        assert stored.endswith("\n") and not stored.endswith("\n\n") and len(stored) <= RR.MAX_DOCUMENT_CHARS + 1
+    _same_on_the_next_read(app, v)
+    for other in RR.DOCS:
+        if other != doc:
+            status, v = post(app, v, other, "accept")
+            assert status == 201, (other, v)
+            _same_on_the_next_read(app, v)
+    assert v["finalised"] is True
+    assert [v["units"][d]["can_release"] for d in RR.DOCS] == [d != doc or recorded != "rejected" for d in RR.DOCS]
+    assert v["units"][doc]["final_text"] == stored
+    final = _same_on_the_next_read(app, v)
+    assert post(app, final, doc, "accept") == (409, {"ok": False, "error": "finalised"})
+    _same_on_the_next_read(app, v)
+
+
+def test_a_document_accepted_as_rendered_that_is_longer_than_an_edit_may_be_reopens(gate, fake_ddb, monkeypatch):
+    """The rendered text is not typed, so the edit limit is not its limit: accepted, it is stored
+    whole, and the stored text is judged as what it is."""
+    long_prose = "Cough and fever. " + "The story of the admission goes on. " * 2000
+    real = F.composition
+
+    def long_composition(**kw):
+        comp = real(**kw)
+        comp["sections"][0]["text"] = long_prose.strip()
+        return comp
+    monkeypatch.setattr(F, "composition", long_composition)
+    app, outcome = gate()
+    assert len(outcome.bundle["part_a"]) > RR.MAX_DOCUMENT_CHARS
+    v = through_steps(app)
+    assert post(app, v, "part_a", "edit", {"text": v["units"]["part_a"]["text"]})[1]["error"] == "edit_invalid"
+    for doc in RR.DOCS:
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, v
+        _same_on_the_next_read(app, v)
+    assert v["finalised"] is True and len(v["units"]["part_a"]["final_text"]) > RR.MAX_DOCUMENT_CHARS
+
+
+STEP_ROUTES = {    # name: (the unit, how the edit is made from the view, the recorded action)
+    "5a_accepted_with_a_tab_in_a_medicine": None,
+    "5a_every_mark_confirmed": (U5A, lambda v: confirm_all(v), "edited"),
+    "5a_a_field_at_the_limit": (U5A, lambda v: _with_row(v, 0, dose="5" * RR.MAX_FIELD_CHARS), "edited"),
+    "5a_a_field_at_the_limit_with_outer_space": (U5A, lambda v: _with_row(v, 0, dose=" " + "5" * (RR.MAX_FIELD_CHARS - 2) + " "), "edited"),
+    "5a_a_field_of_spaces_only": (U5A, lambda v: _with_row(v, 0, route="   "), "edited"),
+    "5a_wide_spaces_and_an_astral_character": (U5A, lambda v: _with_row(v, 0, dose=" 500 mg \U0001F600　"), "edited"),
+    "5a_as_many_entries_as_allowed": (U5A, lambda v: _with_added(v, RR.MAX_ENTRIES - 4), "edited"),
+    "5a_none_and_none_required": (U5A, lambda v: {"discharge_status": "none_required", "entries": []}, "edited"),
+    "5b_advice_at_the_limit": (U5B, lambda v: {"advice": "Rest. " * 666 + "Rest"}, "edited"),
+    "5b_advice_with_outer_space_and_blank_lines": (U5B, lambda v: {"advice": "\n  Rest at home.  \n\n\n Drink fluids. \n "}, "edited"),
+    "5b_advice_with_wide_spaces_and_line_separators": (U5B, lambda v: {"advice": " Rest at home. \nDrink\u0085fluids.　"}, "edited"),
+    "5b_advice_emptied": (U5B, lambda v: {"advice": "   "}, "accepted_unchanged"),
+    "5b_advice_typed_as_it_was": (U5B, lambda v: {"advice": v["units"][U5B]["advice_text"]}, "accepted_unchanged"),
+}
+
+
+def _with_row(v, i, **values):
+    edit = confirm_all(v)
+    edit["entries"][i].update(values)
+    return edit
+
+
+def _with_added(v, n):
+    edit = confirm_all(v)
+    edit["entries"] += [{"entry_id": None, "drug": f"zyx{i}", "tag": "new", "dose": None, "route": None, "frequency": None,
+                         "previous_dose": None, "previous_frequency": None} for i in range(n)]
+    return edit
+
+
+@pytest.mark.parametrize("name", sorted(n for n in STEP_ROUTES if STEP_ROUTES[n] is not None))
+def test_whatever_a_step_edit_stores_the_next_get_and_post_accept(gate, fake_ddb, name):
+    """The same property for the two step units: is there a value apply_5a_edit or clean_advice
+    stores that the load refuses? Each boundary is stored by a POST and read back."""
+    unit, make, recorded = STEP_ROUTES[name]
+    assert len("Rest. " * 666 + "Rest") == RR.MAX_ADVICE_CHARS
+    app, _ = gate()
+    v = view(app)
+    if unit == U5B:
+        status, v = post(app, v, U5A, "edit", confirm_all(v))
+        assert status == 201
+    status, v = post(app, v, unit, "edit", make(v))
+    assert status == 201, v
+    assert v["units"][unit]["state"]["action"] == recorded
+    v = _same_on_the_next_read(app, v)
+    other = U5B if unit == U5A else U5A
+    status, v = post(app, v, other, "accept")
+    assert status == 201, v
+    _same_on_the_next_read(app, v)
+    for doc in RR.DOCS:
+        action = "reject" if "[" in v["units"][doc]["text"].split("\n\n", 1)[-1] and doc == "part_c" else "accept"
+        status, v = post(app, v, doc, action)
+        assert status == 201, (doc, v)
+        _same_on_the_next_read(app, v)
+    assert v["finalised"] is True
+
+
+def test_a_medicine_the_model_wrote_with_a_tab_can_be_accepted_in_5a_but_not_sent_back_in_an_edit(gate, fake_ddb):
+    """Why no stored 5a edit can hold such a value: every row of an edit goes through the typed
+    rules, the unchanged ones too, so the edit is refused and nothing is stored. Accepting 5a
+    stores no content, and the review reads back. (That such an entry cannot be kept in an edit
+    is the root carried to the next pull request.)"""
+    app, _ = gate(recon=_with_in_a_medicine("\t"))
+    v = view(app)
+    before = snapshot(fake_ddb)
+    status, body = post(app, v, U5A, "edit", confirm_all(v))
+    assert (status, body) == (422, {"ok": False, "error": "edit_invalid", "detail": {"entry": 0, "field": "frequency"}})
+    assert fake_ddb.items == before
+    status, v = post(app, v, U5A, "accept")
+    assert status == 201
+    _same_on_the_next_read(app, v)
+
+
+# --- new P1 2 --------------------------------------------------------------------------------------
+# CLASS: a text refused although an arrangement exists that gives every required block a qualifying
+# place with no two places overlapping. Taking each block's first place in a fixed order is not the
+# rule; searching for an arrangement is.
+
+def _advice_that_quotes_the_box(gate):
+    app, _ = gate(recon=_recon("listed", _clean_entries("amoxicillin")))
+    v = _steps_accepted(app)
+    box = _block_lines(app, "part_c", "medications")
+    status, v = post(app, v, U5B, "edit", {"advice": "\n".join(box)})
+    assert status == 201, v
+    c = _body_of(v, "part_c")
+    box_text, section = "\n".join(box) + "\n\n", "\n".join(_block_lines(app, "part_c", "safety_net")) + "\n"
+    assert c.count(box_text) == 2 and c.endswith(section)
+    head, rest = c[:c.index(box_text)], c[c.index(box_text):-len(section)]
+    assert head + rest + section == c
+    moved = head + section + "\n" + rest.rstrip("\n") + "\n"          # the whole advice section above the real box
+    assert moved != c and sorted(moved.split("\n")) == sorted(c.split("\n"))
+    return app, v, c, moved, box_text, section
+
+
+@pytest.mark.parametrize("order", ["as_rendered", "advice_section_moved_above_the_box"])
+def test_codex_typed_advice_that_quotes_the_box_is_accepted_in_either_order_of_the_two_sections(gate, fake_ddb, order):
+    """Codex's case. Both sections are there, whole and apart, each ending as it must. With the
+    advice section first, the first place that reads as the box is the quotation inside the
+    advice; taking it left no place for the section, and the edit was refused (422)."""
+    app, v, c, moved, _box, _section = _advice_that_quotes_the_box(gate)
+    text = c.replace("1 week", "7 days") if order == "as_rendered" else moved
+    status, v = post(app, v, "part_c", "edit", {"text": text})
+    assert status == 201, v
+    assert v["units"]["part_c"]["final_text"] == text
+    _same_on_the_next_read(app, v)
+
+
+@pytest.mark.parametrize("order", ["as_rendered", "advice_section_moved_above_the_box"])
+def test_with_the_real_box_deleted_the_quotation_in_the_advice_is_still_not_the_box(gate, fake_ddb, order):
+    app, v, c, moved, box_text, _section = _advice_that_quotes_the_box(gate)
+    text = c if order == "as_rendered" else moved
+    without_the_box = text[:text.rindex(box_text)] + text[text.rindex(box_text) + len(box_text):] if order != "as_rendered" \
+        else text.replace(box_text, "", 1)
+    assert without_the_box.count(box_text) == 1                          # the quotation, inside the advice
+    before = snapshot(fake_ddb)
+    assert post(app, v, "part_c", "edit", {"text": without_the_box}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "medications"}})
+    assert fake_ddb.items == before
+
+
+def test_a_decision_saved_with_the_two_sections_moved_reopens(gate, fake_ddb):
+    """Codex: the previous head's saved decision reopened as 409 not_reviewable on this head."""
+    app, v, _c, moved, _box, _section = _advice_that_quotes_the_box(gate)
+    _store_document_decision(fake_ddb, v, "part_c", moved)
+    v = view(app)
+    assert v["units"]["part_c"]["state"]["action"] == "edited" and v["units"]["part_c"]["final_text"] == moved
+
+
+# --- new P2 3 --------------------------------------------------------------------------------------
+# CLASS: a final text stored where none belongs. A `finals` entry is allowed only under a
+# document's key, with a decision for that document that is not a rejection. Anything else closes
+# the review: a step unit's key, a key that is no unit, a document with no decision.
+
+def _reject_step(unit):
+    def apply(r, v):
+        r["units"][unit] = {"seq": r["seqs"].get(unit, 0) + 1, "action": "rejected", "bound": v["units"][unit]["sha256"]}
+        r["seqs"][unit] = r["units"][unit]["seq"]
+        r["finals"][unit] = "A final text where none belongs.\n"
+    return apply
+
+
+FINALS_WHERE_NONE_BELONGS = {
+    "under_a_rejected_5a": _reject_step(U5A),                          # Codex's two cases
+    "under_a_rejected_5b": _reject_step(U5B),
+    "under_a_decided_5a": lambda r, v: r["finals"].update({U5A: "x\n"}),
+    "under_a_decided_5b": lambda r, v: r["finals"].update({U5B: "x\n"}),
+    "under_a_key_that_is_no_unit": lambda r, v: r["finals"].update(part_d="x\n"),
+    "under_an_empty_key": lambda r, v: r["finals"].update({"": "x\n"}),
+    "under_a_document_with_no_decision": lambda r, v: r["finals"].update(part_c=_body_of(v, "part_c")),
+    "finals_is_a_list": lambda r, v: r.update(finals=[]),
+    "finals_is_null": lambda r, v: r.update(finals=None),
+}
+
+
+@pytest.mark.parametrize("name", sorted(FINALS_WHERE_NONE_BELONGS))
+def test_a_final_text_stored_where_none_belongs_closes_the_review(gate, fake_ddb, name):
+    app, v = _honest_review(gate, fake_ddb)
+    review = _review(fake_ddb)
+    FINALS_WHERE_NONE_BELONGS[name](review, v)
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+def test_a_final_text_under_a_document_whose_decision_is_no_longer_current_is_dropped_with_it(gate, fake_ddb):
+    """Not in the class, and unchanged: the function itself leaves this state behind when a deploy
+    changes a render. The decision is dropped with its text and is not judged (round 1's ruling)."""
+    app, v = _honest_review(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["units"]["part_b"]["bound"] = "0" * 64
+    _store_review(fake_ddb, review)
+    v = view(app)
+    assert v["units"]["part_b"]["state"] is None and v["units"]["part_b"]["final_text"] is None
+    assert v["units"]["part_a"]["state"]["action"] == "edited"

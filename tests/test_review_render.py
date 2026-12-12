@@ -1241,9 +1241,11 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
         (("identifiers_line", ["a", "b"]), ("re_line", ["b", "c"]), ("sign_off", ["c", "d"])), ["a", "b", "b", "c", "c", "d"], None),
     "two_pointers_each_its_own_pair": (
         (("held_back", ["TREATMENT:", P]), ("held_back", ["FOLLOW UP:", P])), ["TREATMENT:", P, "", "FOLLOW UP:", "text", ""], "held_back"),
-    # Codex re-check 3, P1. THE RULE (the author's ruling of 12 Dec 2026, about 14:55): `pinned_line` is named
-    # only when the advice section is the block to name, stands nowhere whole, and its other lines stand at a
-    # PLACE OF THEIR OWN — not inside a place where another required block stands. Otherwise the section is named.
+    # Codex re-check 3, P1. THE RULE (the author's rulings of 12 Dec 2026, about 14:55 and about 15:55):
+    # `pinned_line` is named only when the advice section is the block to name, stands nowhere whole, and its
+    # other lines stand at a place that SHARES NO LINE with any place where another required block stands.
+    # Otherwise the section is named. (At 14:55 the test was "not inside"; a place can share lines with a
+    # block without being inside it.)
     "codex_only_the_real_heading_deleted_and_a_copy_of_it_inside_the_box": (C0_IN_BOX, BOX_S + ["", PIN, ""], "safety_net"),
     "a_copy_inside_the_box_and_the_real_heading_typed_over": (C0_IN_BOX, BOX_S + ["", "Advice:", PIN, ""], "safety_net"),
     "a_copy_inside_the_box_and_the_whole_section_gone": (C0_IN_BOX, BOX_S + ["", "Ask the ward.", ""], "safety_net"),
@@ -1263,6 +1265,23 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
         (("pinned_line", [PIN]), ("safety_net", SB0), ("sign_off", ["S:", "Z2"])), [PIN, "", "S:", "Z2"], "safety_net"),
     "with_advice_the_other_lines_are_the_last_lines_of_the_box": (
         (("medications", ["M:", "- a TDS"] + SB[:3]), ("pinned_line", [PIN]), ("safety_net", SB)), ["M:", "- a TDS"] + SB[:3] + ["", PIN, ""], "safety_net"),
+    # The ruling of about 15:55: a place that only SHARES lines with another block is not the other lines' own.
+    # The medicine of re-check 2's P2 2 — its last lines read as the section's first lines — with the real
+    # heading deleted: the other lines stand on the box's last two lines and the blank line under it.
+    "the_other_lines_share_lines_with_the_end_of_the_box_and_the_real_heading_is_deleted": (
+        (("medications", FUSED_BOX), ("pinned_line", [PIN]), ("safety_net", SB)), FUSED_BOX + [""] + SB[1:] + [""], "safety_net"),
+    "the_other_lines_share_lines_with_the_end_of_the_box_and_the_whole_section_is_gone": (
+        (("medications", FUSED_BOX), ("pinned_line", [PIN]), ("safety_net", SB)), FUSED_BOX + ["", "Ask the ward.", ""], "safety_net"),
+    "the_other_lines_begin_on_the_last_line_of_a_block_rendered_before_the_box": (
+        (("translation_header", ["T1", "S:"]), ("medications", MB), ("pinned_line", [PIN]), ("safety_net", SB)),
+        ["T1", "S:", "s1", "", ""] + MB + ["", PIN, ""], "safety_net"),
+    # ... and touching is not sharing: right under a block, or right above one, the other lines are their own.
+    "the_other_lines_stand_right_under_another_block_and_share_no_line_with_it": (
+        (("translation_header", ["T1"]), ("pinned_line", [PIN]), ("safety_net", SB0)), ["T1", "S:", "x", ""], "pinned_line"),
+    "the_other_lines_stand_right_above_another_block_and_share_no_line_with_it": (
+        (("pinned_line", [PIN]), ("safety_net", SB0), ("sign_off", ["Z1"])), ["S:", "Z1"], "pinned_line"),
+    "with_the_medicine_that_ends_as_the_section_begins_only_the_real_pinned_line_typed_over": (
+        (("medications", FUSED_BOX), ("pinned_line", [PIN]), ("safety_net", SB)), FUSED_BOX + [""] + SB[:3] + ["x", ""], "pinned_line"),
     # ... and the controls: with the copy inside the box, a pinned line that really did change is still named.
     "the_real_pinned_line_typed_over_and_a_copy_inside_a_block_rendered_after_the_section": (
         (("pinned_line", [PIN]), ("safety_net", SB0), ("sign_off", ["Z1", "S:", "Z3"])), ["S:", "x", "", "Z1", "S:", "Z3"], "pinned_line"),
@@ -1336,23 +1355,24 @@ def _named_by_the_rule_written_out(text, required):
         k = next(k for k in range(len(order)) if not _held_by_the_rule_written_out(text, order[:k + 1]))
     block = order[k]
     if block["block"] == "safety_net" and any(b["block"] == "pinned_line" for b in required):
-        # THE PINNED RULE, from the ruling as written (12 Dec 2026, about 14:55; Codex re-check 3, P1), on the
+        # THE PINNED RULE, from the ruling as written (12 Dec 2026, about 15:55; Codex re-check 3, P1), on the
         # text itself: `pinned_line` is named only when the advice section is the block to name, stands
-        # NOWHERE WHOLE, and its other lines stand at a PLACE OF THEIR OWN — a run of lines that is not inside
-        # a place where another required block stands. Otherwise the advice section is named.
+        # NOWHERE WHOLE, and its other lines stand at a place that SHARES NO LINE with any place where
+        # another required block stands. Otherwise the advice section is named.
         section, others = block["lines"], block["lines"][:-1]
         whole = any(text[s:s + len(section)] == section for s in range(len(text)))
-        elsewhere = [place for j in range(len(order)) if j != k for place in places[j]]     # where the OTHER blocks stand
-        of_their_own = [s for s in range(len(text)) if text[s:s + len(others)] == others
-                        and not any(t <= s and s + len(others) <= u for t, u in elsewhere)]
-        if not whole and of_their_own:
+        taken = {line for j in range(len(order)) if j != k for t, u in places[j] for line in range(t, u)}   # every line of the OTHER blocks' places
+        apart = [s for s in range(len(text)) if text[s:s + len(others)] == others
+                 and not taken & set(range(s, s + len(others)))]
+        if not whole and apart:
             return "pinned_line"
     return block["block"]
 
 
-def _others_stand_only_inside_another_block(text, required):
+def _others_stand_only_on_another_blocks_lines(text, required):
     """Is this the case of Codex re-check 3, P1: the advice section stands nowhere whole and its other
-    lines stand somewhere, but nowhere outside the places of the other required blocks?"""
+    lines stand somewhere, but every place they stand shares a line with a place of another required
+    block? Returns "inside" when every such place is inside one, "shares" when one only shares lines."""
     order = sorted((b for b in required if b["block"] != "pinned_line"), key=lambda b: b["start"])
     section = next((b for b in order if b["block"] == "safety_net"), None)
     if section is None or not any(b["block"] == "pinned_line" for b in required):
@@ -1360,8 +1380,11 @@ def _others_stand_only_inside_another_block(text, required):
     lines, others = section["lines"], section["lines"][:-1]
     elsewhere = [(s, s + len(b["lines"])) for b in order if b is not section for s in range(len(text)) if _stands(text, b, s)]
     at = [s for s in range(len(text)) if text[s:s + len(others)] == others]
-    return (not any(text[s:s + len(lines)] == lines for s in range(len(text))) and bool(at)
-            and all(any(t <= s and s + len(others) <= u for t, u in elsewhere) for s in at))
+    if any(text[s:s + len(lines)] == lines for s in range(len(text))) or not at:
+        return False
+    if not all(any(t < s + len(others) and s < u for t, u in elsewhere) for s in at):
+        return False
+    return "inside" if all(any(t <= s and s + len(others) <= u for t, u in elsewhere) for s in at) else "shares"
 
 
 @pytest.mark.parametrize("name", sorted(ORDERED))
@@ -1421,7 +1444,7 @@ def _random_ordered_case(rng):
 
 def test_the_ordered_rule_agrees_with_the_rule_written_out_on_four_thousand_small_texts():
     rng = random.Random(20261212)
-    held = refused = pinned_named = with_pin = inside_only = 0
+    held = refused = pinned_named = with_pin = inside_only = shares_only = 0
     for _ in range(4000):
         required, text = _random_ordered_case(rng)
         want = _held_by_the_rule_written_out(text, required)
@@ -1434,11 +1457,13 @@ def test_the_ordered_rule_agrees_with_the_rule_written_out_on_four_thousand_smal
             refused += 1
             assert got == _named_by_the_rule_written_out(text, required), (required, text, got)
             pinned_named += got == "pinned_line"
-            if _others_stand_only_inside_another_block(text, required):      # Codex re-check 3, P1
+            how = _others_stand_only_on_another_blocks_lines(text, required)   # Codex re-check 3, P1
+            if how:
                 assert got != "pinned_line", (required, text)
-                inside_only += got == "safety_net"                            # 32 of the 4,000, as generated
+                inside_only += got == "safety_net" and how == "inside"        # 32 of the 4,000, as generated
+                shares_only += got == "safety_net" and how == "shares"        # the ruling of about 15:55
     assert held > 400 and refused > 400 and with_pin > 400 and pinned_named > 20
-    assert inside_only > 25, inside_only
+    assert inside_only > 25 and shares_only > 25, (inside_only, shares_only)      # 32 and 32, as generated
 
 
 def test_as_rendered_every_document_holds_its_blocks_and_with_two_of_them_swapped_it_does_not():

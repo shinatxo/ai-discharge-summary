@@ -3639,6 +3639,38 @@ def test_codex_a_copy_of_the_sections_other_lines_inside_a_medicine_does_not_cha
     assert status == 201, v
 
 
+# The author's ruling of 12 Dec 2026, about 15:55 (decision 1): "not inside" did not close the class. With the
+# medicine of re-check 2's P2 2 — its last lines read as the advice section's first lines — the section's
+# other lines stand on the box's last lines and the blank line under it: a place that SHARES lines with the
+# box and is not inside it. With only the real heading deleted, `pinned_line` was still named. THE RULE NOW:
+# the other lines must stand at a place that shares no line with any place where another required block
+# stands. Naming the whole section is never untrue, so the stricter check can only fall back to the true name.
+
+@pytest.mark.parametrize("name", sorted(CHANGES_TO_THE_SECTION))
+def test_the_sections_other_lines_on_lines_shared_with_the_medicines_box_do_not_change_the_block_named(gate, fake_ddb, name):
+    app, status, v = _a_box_that_ends_as_the_section_begins(gate)
+    assert status == 201, v
+    box, section = _required(app, "part_c", "medications"), _required(app, "part_c", "safety_net")
+    others = section["lines"][:-1]
+    lines = _body_of(v, "part_c").split("\n")
+    s, e = section["start"], section["start"] + len(section["lines"])
+    box_end = box["start"] + len(box["lines"])
+    # The other lines stand twice: where the section is, and on the box's last lines and the line under it.
+    at = [k for k in range(len(lines)) if lines[k:k + len(others)] == others]
+    assert at == [box_end - (len(others) - 1), s] and at[0] > box["start"] and at[0] + len(others) == box_end + 1
+    assert not any(box["lines"][k:k + len(others)] == others for k in range(len(box["lines"])))     # not INSIDE the box
+    change, named = CHANGES_TO_THE_SECTION[name]
+    text = "\n".join(change(lines, s, e))
+    if name == "only_the_real_heading_deleted":
+        assert text.count(SN.ADULT_LINE) == 1 and text.rstrip("\n").endswith("\n" + SN.ADULT_LINE)
+    before = snapshot(fake_ddb)
+    assert post(app, v, "part_c", "edit", {"text": text}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": named}})
+    assert fake_ddb.items == before
+    status, v = post(app, v, "part_c", "accept")
+    assert status == 201, v
+
+
 # --- P2 ----------------------------------------------------------------------------------------------
 # CLASS: what the reader accepts must be exactly what the writer can store. Codex's case: a stored PART A
 # decision numbered 100, with its counter at 100, was read back and survived finalisation, although the
@@ -3863,4 +3895,213 @@ def test_every_review_state_the_function_stores_is_read_back_by_the_stricter_rea
         assert all((app._is_document_decision if u in RR.DOCS else app._is_step_decision)(d) for u, d in stored["units"].items())
         _same_on_the_next_read(app, v)
     assert v["finalised"] is True and _review(fake_ddb)["seqs"] == {U5A: 2, U5B: 5, "part_a": 5, "part_b": 4, "part_c": 1}
+
+
+# --- P2, the rest of the class (the author's rulings of 12 Dec 2026, about 15:55: decisions 4 and 5) ------
+# Found by the table of what the writer stores against what the reader checks. Each is the same class as
+# the sequence number, and each closes the review: 409 not_reviewable on every route.
+#   finalised_at   null, or exactly what the flip writes: the time of the write, as `_now_iso` prints it.
+#                  And then the flip's conditions hold of the stored state AS STORED, before anything is
+#                  dropped: both step units decided and not rejected, all three documents decided, one
+#                  of them not rejected. ("x" used to make the view say `finalised`, with `can_release`
+#                  for PART A and PART B, while PART C was undecided and the audit row still a draft.)
+#   the state      has exactly its seven keys.
+#   recon, advice  null, or an edit that is NOT the draft: the writer stores null for one that is.
+
+FLIP_TIME = "2026-12-12T15:00:00+00:00"
+
+
+def _finalised_review(gate, fake_ddb, actions=("accept", "accept", "accept")):
+    """A finalised review exactly as the function stores it."""
+    app, _ = gate()
+    v = finalise(app, actions)
+    assert v["finalised"] is True and _review(fake_ddb)["finalised_at"] == v["finalised_at"]
+    return app, v
+
+
+def _with_all_three_rejected(gate, fake_ddb):
+    app, _ = gate()
+    v = finalise(app, ("reject", "reject", "reject"))
+    assert v["finalised"] is False
+    return app, v
+
+
+def _with_documents_decided_and_a_step_rejected(gate, fake_ddb):
+    """All three documents decided — the last one written here — and 5b rejected."""
+    app, _ = gate()
+    v = through_steps(app)
+    for doc in ("part_a", "part_b"):
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, v
+    status, v = post(app, v, U5B, "reject")
+    assert status == 201 and v["finalised"] is False
+    _store_document_decision(fake_ddb, v, "part_c", _body_of(v, "part_c"), action="accepted_unchanged")
+    return app, view(app)
+
+
+def _at(value):
+    return lambda r, v: r.update(finalised_at=value)
+
+
+FINALISED_AT_REFUSED = {      # name: (the review it starts from, the change to what is stored)
+    # On a review in progress (PART C undecided): no value but null. The first three are the author's.
+    "x": (_one_of_each, _at("x")),
+    "5": (_one_of_each, _at(5)),
+    "true": (_one_of_each, _at(True)),
+    "false": (_one_of_each, _at(False)),
+    "0": (_one_of_each, _at(0)),
+    "an_empty_string": (_one_of_each, _at("")),
+    "a_list": (_one_of_each, _at([FLIP_TIME])),
+    "an_object": (_one_of_each, _at({"at": FLIP_TIME})),
+    # A well-formed time, and the flip's conditions unmet in what is stored.
+    "a_time_with_a_document_undecided": (_one_of_each, _at(FLIP_TIME)),
+    "a_time_with_all_three_documents_rejected": (_with_all_three_rejected, _at(FLIP_TIME)),
+    "a_time_with_a_step_unit_rejected": (_with_documents_decided_and_a_step_rejected, _at(FLIP_TIME)),
+    "a_time_with_a_step_unit_undecided": (_finalised_review, lambda r, v: (r["units"].pop(U5A), r["seqs"].pop(U5A))),
+    "a_time_with_a_document_gone_from_what_is_stored": (_finalised_review, lambda r, v: (
+        r["units"].pop("part_b"), r["seqs"].pop("part_b"), r["finals"].pop("part_b"))),
+    "a_time_with_no_decisions_at_all": (_finalised_review, lambda r, v: r.update(units={}, seqs={}, finals={})),
+    # The conditions met, and a value the flip does not write.
+    "not_a_time": (_finalised_review, _at("x")),
+    "a_number": (_finalised_review, _at(1765551600)),
+    "true_on_a_finished_review": (_finalised_review, _at(True)),
+    "a_time_ending_in_z": (_finalised_review, _at("2026-12-12T15:00:00Z")),
+    "a_time_in_another_zone": (_finalised_review, _at("2026-12-12T16:00:00+01:00")),
+    "a_time_with_no_zone": (_finalised_review, _at("2026-12-12T15:00:00")),
+    "a_time_with_minus_zero": (_finalised_review, _at("2026-12-12T15:00:00-00:00")),
+    "a_time_with_a_space_for_the_t": (_finalised_review, _at("2026-12-12 15:00:00+00:00")),
+    "a_time_with_one_decimal": (_finalised_review, _at("2026-12-12T15:00:00.5+00:00")),
+    "a_date_alone": (_finalised_review, _at("2026-12-12")),
+    "a_time_that_is_no_time": (_finalised_review, _at("2026-13-45T25:61:61+00:00")),
+    "a_time_with_space_around_it": (_finalised_review, _at(" " + FLIP_TIME)),
+    "a_time_and_a_line_after_it": (_finalised_review, _at(FLIP_TIME + "\n")),
+}
+
+
+@pytest.mark.parametrize("marked_reviewed", [False, True], ids=["the_row_a_draft", "the_row_marked_reviewed"])
+@pytest.mark.parametrize("name", sorted(FINALISED_AT_REFUSED))
+def test_a_stored_finalised_at_that_the_flip_could_not_have_written_closes_the_review(gate, fake_ddb, name, marked_reviewed):
+    start, change = FINALISED_AT_REFUSED[name]
+    app, v = start(gate, fake_ddb)
+    review = _review(fake_ddb)
+    change(review, v)
+    _store_review(fake_ddb, review)
+    F.gen_row(fake_ddb)["draft"] = {"BOOL": not marked_reviewed}
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+def test_the_authors_case_a_stored_x_no_longer_finalises_a_review_in_progress(gate, fake_ddb):
+    """Before: GET 200, `finalised` true and `can_release` true for PART A and PART B, with PART C
+    undecided and the audit row still a draft."""
+    app, v = _one_of_each(gate, fake_ddb)
+    assert v["units"]["part_c"]["state"] is None and F.gen_row(fake_ddb)["draft"] == {"BOOL": True}
+    review = _review(fake_ddb)
+    review["finalised_at"] = "x"
+    _store_review(fake_ddb, review)
+    status, body, _resp = call(app, "GET")
+    assert (status, body) == (409, {"ok": False, "error": "not_reviewable"})
+    assert "can_release" not in json.dumps(body) and "finalised" not in json.dumps(body)
+
+
+@pytest.mark.parametrize("actions", [("accept", "accept", "accept"), ("accept", "reject", "edit"), ("reject", "reject", "accept")])
+def test_a_finalised_review_as_the_function_stores_it_reopens(gate, fake_ddb, actions):
+    """The other direction: the flip's own state is read back, whatever the three decisions were."""
+    app, _ = gate()
+    v = through_steps(app)
+    for doc, action in zip(RR.DOCS, actions):
+        edit = {"text": v["units"][doc]["text"].replace("1 week", "7 days")} if action == "edit" else None
+        status, v = post(app, v, doc, action, edit)
+        assert status == 201, v
+    stored = _review(fake_ddb)["finalised_at"]
+    assert v["finalised"] is True and stored == v["finalised_at"] == F.gen_row(fake_ddb)["reviewed_at"]["S"]
+    assert app._is_flip_time(stored) is True
+    again = _same_on_the_next_read(app, v)
+    assert [again["units"][d]["can_release"] for d in RR.DOCS] == [a != "reject" for a in actions]
+    assert post(app, again, "part_a", "accept") == (409, {"ok": False, "error": "finalised"})
+
+
+@pytest.mark.parametrize("stamp,ok", [
+    ("2026-12-12T15:00:00+00:00", True),             # the clock on a whole second: isoformat prints no fraction
+    ("2026-12-12T15:00:00.000001+00:00", True),
+    ("2026-12-12T15:00:00.123456+00:00", True),
+    ("2026-12-12T15:00:00.123+00:00", False),        # isoformat prints six decimals or none
+    ("2026-12-12T15:00:00.000000+00:00", False),
+    ("2026-12-12T15:00:00Z", False), ("2026-12-12T15:00:00", False), ("2026-12-12T16:00:00+01:00", False),
+    ("2026-12-12T15:00:00-00:00", False), ("20261212T150000+00:00", False), ("x", False), ("", False),
+    (None, False), (True, False), (5, False), (1765551600.0, False), ([], False), ({}, False),
+])
+def test_a_flip_time_is_a_string_that_is_a_utc_times_own_isoformat(gate, fake_ddb, stamp, ok):
+    app, _ = gate()
+    assert app._is_flip_time(stamp) is ok
+    assert app._is_flip_time(app._now_iso()) is True
+
+
+def test_a_review_finalised_and_then_overtaken_by_a_changed_render_still_reopens(gate, fake_ddb):
+    """The flip's conditions are judged on what is STORED, before anything is dropped. A decision
+    that a later deploy puts out of date is dropped as before, and the finalised review still opens."""
+    app, v = _finalised_review(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["units"]["part_b"]["bound"] = "0" * 64
+    _store_review(fake_ddb, review)
+    now = view(app)
+    assert now["finalised"] is True and now["finalised_at"] == v["finalised_at"]
+    assert now["units"]["part_b"]["state"] is None and now["units"]["part_b"]["can_release"] is False
+    assert now["units"]["part_a"]["can_release"] is True and now["units"]["part_c"]["can_release"] is True
+
+
+STATE_KEYS = ("v", "recon", "advice", "seqs", "units", "finals", "finalised_at")
+STATE_KEYS_REFUSED = {
+    "one_key_more": lambda r, v: r.update(note="anything at all"),
+    "one_key_more_that_is_null": lambda r, v: r.update(note=None),
+    "an_empty_key_more": lambda r, v: r.update({"": 1}),
+    "a_key_in_capitals_beside_its_own": lambda r, v: r.update(Units={}),
+    **{f"without_{key}": (lambda r, v, key=key: r.pop(key)) for key in STATE_KEYS},
+}
+
+
+@pytest.mark.parametrize("name", sorted(STATE_KEYS_REFUSED))
+def test_a_stored_state_that_has_not_exactly_its_seven_keys_closes_the_review(gate, fake_ddb, name):
+    app, v = _one_of_each(gate, fake_ddb)
+    review = _review(fake_ddb)
+    assert sorted(review) == sorted(STATE_KEYS) == sorted(app._empty_review())
+    STATE_KEYS_REFUSED[name](review, v)
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+def test_a_stored_5a_edit_that_is_the_draft_closes_the_review_and_the_writer_stores_null_for_one(gate, fake_ddb):
+    """The writer does not store an edit that changes nothing: it stores null and records the unit
+    as accepted unchanged. So a stored 5a edit equal to the draft is a state it cannot store."""
+    app, _ = gate(recon=_recon("listed", _clean_entries("amoxicillin")))          # no mark: the draft can be sent back as it is
+    v = view(app)
+    status, v = post(app, v, U5A, "edit", {"discharge_status": v["units"][U5A]["discharge_status"], "entries": [
+        dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"]) for e in v["units"][U5A]["entries"]]})
+    assert status == 201 and v["units"][U5A]["state"]["action"] == "accepted_unchanged" and v["units"][U5A]["edited"] is False
+    review = _review(fake_ddb)
+    assert review["recon"] is None                                                 # the writer: null
+    draft = app._load(F.USER, F.JOB, {}).gen_5a
+    review["recon"] = copy.deepcopy(draft)                                         # the same content, stored as an edit
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    review["recon"] = dict(copy.deepcopy(draft), entries=[dict(draft["entries"][0], dose="750mg", clinician="edited")])
+    _store_review(fake_ddb, review)
+    assert call(app, "GET")[0] == 200                                              # a real edit, hand-stored: read
+
+
+@pytest.mark.parametrize("documented", [True, False], ids=["a_draft_with_advice", "a_draft_with_none"])
+def test_stored_advice_that_is_the_draft_closes_the_review_and_the_writer_stores_null_for_it(gate, fake_ddb, documented):
+    app, _ = gate(advice=documented)
+    v = through_steps(app)
+    draft = v["units"][U5B]["advice_text"]
+    assert bool(draft) is documented
+    status, v = post(app, v, U5B, "edit", {"advice": draft})
+    assert status == 201 and v["units"][U5B]["state"]["action"] == "accepted_unchanged" and v["units"][U5B]["edited"] is False
+    review = _review(fake_ddb)
+    assert review["advice"] is None                                                # the writer: null
+    review["advice"] = draft                                                       # the same advice, stored as an edit
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    review["advice"] = "Rest at home for two days."
+    _store_review(fake_ddb, review)
+    assert call(app, "GET")[0] == 200                                              # a real edit, hand-stored: read
 

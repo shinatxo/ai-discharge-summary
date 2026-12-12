@@ -650,6 +650,11 @@ MISSING = {   # name: (the required blocks in the view's order, the final text's
         ["Re: Zyxa Quvalim", "SAFETY NET:", "Re: x", "", LABEL, PIN, ""], "re_line"),
     "a_block_that_must_end_and_does_not": (
         _blocks(("medications", ["MEDICATIONS:", "- A"])), ["MEDICATIONS:", "- A", "- B", ""], "medications"),
+    # The pinned line on the last line of the advice section IS a place of its own (the one
+    # exemption), so the block named here is the pointer, further down the view's order.
+    "the_pinned_line_is_not_named_for_standing_in_its_section": (
+        _blocks(("medications", BOX_WITH_A_COPY), ("pinned_line", PINNED_C), ("safety_net", ADVICE_C), ("held_back", [H, P])),
+        BOX_WITH_A_COPY + [""] + ADVICE_C + [""], "held_back"),
     "two_pointers_each_its_own_pair": (
         _blocks(("held_back", ["TREATMENT:", P]), ("held_back", ["FOLLOW UP:", P])),
         ["TREATMENT:", P, "", "FOLLOW UP:", "text", ""], "held_back"),

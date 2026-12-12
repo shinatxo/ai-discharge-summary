@@ -293,8 +293,6 @@ class State:
         the review. (A document whose decision is no longer current is dropped next, with
         its text; one whose decision is a rejection is refused by hold_retained.)"""
         decisions, finals = self.review["units"], self.review["finals"]
-        if not isinstance(decisions, dict) or not isinstance(finals, dict):
-            raise RR.ReviewError("edit_invalid", {"field": "text"})
         if any(key not in RR.DOCS or key not in decisions for key in finals):
             raise RR.ReviewError("edit_invalid", {"field": "text"})
 

@@ -604,8 +604,6 @@ def arrange(doc_lines: list[str], blocks: list[dict], *, exact=True) -> list[int
     how = list(exact) if isinstance(exact, (list, tuple)) else [exact] * n
     size = [len(b["lines"]) for b in blocks]
     places = [occurrences(doc_lines, b["lines"], ends=b["ends"], exact=e) for b, e in zip(blocks, how)]
-    if not all(places):
-        return None
     rides = _rides(blocks, how)
     order = location_order(blocks)
     chosen: dict[int, int] = {}
@@ -935,8 +933,9 @@ def stored_final(doc: str, rendered: dict, action: str, text) -> str:
     if action == _AS_RENDERED:
         ok = text == final_document(doc, rendered, None)
     elif action == _EDITED:
-        ok = (text.endswith("\n") and final_document(doc, rendered, text[:-1]) == text
-              and text != generated_body(doc, rendered))
+        # text[:-1]: without the newline the server added. (A text that does not end with one
+        # cannot come back equal: final_document always ends its result with a newline.)
+        ok = final_document(doc, rendered, text[:-1]) == text and text != generated_body(doc, rendered)
     else:
         ok = False
     if not ok:

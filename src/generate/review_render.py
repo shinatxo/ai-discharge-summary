@@ -25,9 +25,11 @@ a review can change must end where the rendered one ends (`ENDING_BLOCKS`, `has_
 the documents must show the advice the view records (`advice_shown`); and no string a
 caller typed is hashed before it is known to be encodable (`encodable`).
 After Codex round 1 on PR #24: a required block is never found inside another one, and
-only where it qualifies (`occurrences`, `locate`, `location_order`, `missing_block`); and a
-stored 5a edit and stored advice are held to the rules in force (`stored_5a`,
-`stored_advice`).
+only where it qualifies (`occurrences`, `location_order`, `missing_block`); and a stored 5a
+edit and stored advice are held to the rules in force (`stored_5a`, `stored_advice`).
+
+After Codex re-check 1 on PR #24: the blocks are placed by SEARCH, not first fit — a text
+qualifies when an arrangement of all its required blocks exists (`arrange`).
 
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
@@ -37,6 +39,7 @@ required_block_missing.
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import hashlib
 import json
@@ -493,10 +496,11 @@ def occurrences(doc_lines: list[str], block_lines: list[str], *, taken=(), ends:
 
 def locate(doc_lines: list[str], block_lines: list[str], *, taken=(), ends: bool = False,
            exact: bool = False) -> Located | None:
-    """The document's OWN lines where a block is rendered, or None: the FIRST place it
-    qualifies (see `occurrences`). Matching ignores space at the ends of a line (a step-7 box
-    section may carry some) unless `exact`; what is returned, and so what a final text must
-    keep, is exactly what the document shows there."""
+    """ONE block by itself: the document's OWN lines at the FIRST place it qualifies (see
+    `occurrences`), or None. Matching ignores space at the ends of a line (a step-7 box
+    section may carry some) unless `exact`. The review function places blocks TOGETHER, with
+    `arrange`; this and `has_lines` / `has_block` answer for a single block and are kept for
+    the tests that hold those answers."""
     at = occurrences(doc_lines, block_lines, taken=taken, ends=ends, exact=exact)
     if not at:
         return None
@@ -506,9 +510,9 @@ def locate(doc_lines: list[str], block_lines: list[str], *, taken=(), ends: bool
 
 
 def location_order(blocks: list[dict]) -> list[int]:
-    """The order in which a document's required blocks are located, and counted in a final
-    text, as indices into `blocks`: the medicines box, then the safety-net block, then the
-    rest as listed.
+    """The order in which `arrange` gives a document's required blocks their places (each the
+    earliest place that leaves an arrangement for those after it), as indices into `blocks`:
+    the medicines box, then the safety-net block, then the rest as listed.
 
     Why those two first: they are the two required blocks that carry free text (5a's values,
     one of which can hold a line break when the model wrote it; advice a clinician typed). A
@@ -528,26 +532,171 @@ def _share_lines(a: str, b: str) -> bool:
     return {a, b} == {BLOCK_PINNED, BLOCK_SAFETY_NET}
 
 
-def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
-    """The first required block (in the view's order) that a final text does not hold, or
-    None. The blocks are looked for exactly as `render` located them: in `location_order`,
-    each at the FIRST place where its lines stand to the letter, where it ends if it must, and
-    outside the places already given to the blocks before it. So the copy of a pointer inside
-    the medicines box is part of the box, not the pointer; and the rendered text itself always
-    passes, because this is the walk that located its blocks.
+def _rides(blocks: list[dict], exact: list[bool]) -> set[int]:
+    """The blocks that can never be the reason there is no arrangement: PART C's pinned line,
+    when it is the last line of PART C's advice section (it always is: that is what the pinned
+    line is). Wherever the section stands, the pinned line can stand on its last line. So it
+    is left out when asking whether the blocks still to be placed CAN be placed; it takes its
+    own turn, like any block, when the places are chosen."""
+    out = set()
+    for k, b in enumerate(blocks):
+        if b["block"] != BLOCK_PINNED:
+            continue
+        for j, o in enumerate(blocks):
+            if o["block"] != BLOCK_SAFETY_NET or len(o["lines"]) < len(b["lines"]):
+                continue
+            tail = o["lines"][-len(b["lines"]):]
+            same = tail == b["lines"] if exact[k] and exact[j] else \
+                [line.strip() for line in tail] == [line.strip() for line in b["lines"]]
+            if same:
+                out.add(k)
+    return out
 
-    What it does not catch: a copy inside a SECOND copy of a block that the clinician pasted
-    elsewhere. That is the recorded residual of 4 Dec 2026 (a second list elsewhere in the
-    text)."""
-    held: list[tuple[int, int] | None] = [None] * len(required)
-    for k in location_order(required):
-        block = required[k]
-        taken = [span for j, span in enumerate(held)
-                 if span is not None and not _share_lines(block["block"], required[j]["block"])]
-        found = locate(doc_lines, block["lines"], taken=taken, ends=block["ends"], exact=True)
-        if found is not None:
-            held[k] = (found.start, found.start + len(block["lines"]))
-    return next((block["block"] for block, span in zip(required, held) if span is None), None)
+
+def _disjoint(candidates: list[list[int]], sizes: list[int]) -> bool:
+    """Can every block be given one of its candidate places (sorted starts; a block's places
+    all have its size) so that no two overlap? Exact, by the least end reachable for each SET
+    of blocks placed left to right: 2^m sets of m blocks, each extended by one bisection."""
+    m = len(candidates)
+    least_end = {0: 0}
+    for placed in range(1 << m):
+        if placed not in least_end:
+            continue
+        after = least_end[placed]
+        for j in range(m):
+            if placed >> j & 1:
+                continue
+            i = bisect.bisect_left(candidates[j], after)
+            if i < len(candidates[j]):
+                end = candidates[j][i] + sizes[j]
+                both = placed | (1 << j)
+                if end < least_end.get(both, end + 1):
+                    least_end[both] = end
+    return (1 << m) - 1 in least_end
+
+
+def arrange(doc_lines: list[str], blocks: list[dict], *, exact=True) -> list[int] | None:
+    """THE RULE for where required blocks stand (the author's ruling of 12 Dec 2026; Codex
+    re-check 1 on PR #24, P1 2): a text qualifies when there is an ARRANGEMENT — a qualifying
+    place for every block (`occurrences`: its lines, and its ending if it must end) with no
+    two places overlapping. One exemption: PART C's pinned line stands on the last line of
+    PART C's advice section. Returns the start of each block's place, in the blocks' own
+    order, or None when there is no arrangement.
+
+    Taking each block's first place in a fixed order is NOT the rule: it refuses a text in
+    which the first place that reads as the medicines box is a quotation inside the advice
+    section, although the real box stands further down.
+
+    WHICH arrangement, when there is more than one: the first in `location_order` — the
+    medicines box at the earliest place that still leaves an arrangement for the rest, then
+    the safety-net block likewise, and so on. It is the arrangement first fit finds whenever
+    first fit finds one, so nothing that was located before is located elsewhere now. The
+    places are places in `doc_lines`; the lines a caller keeps are the document's own.
+
+    The search is exact and bounded. Each choice is checked by asking whether the blocks
+    still to be placed can be placed (`_can_place`): first fit answers yes at once in an
+    ordinary text; otherwise the blocks that have a place clear of every other block's places
+    are set aside (they can always take it), and the e that are left are settled by
+    `_disjoint` in at most 2^e × e steps. e is 0 where no text reads as two blocks at once,
+    and can never pass the number of required blocks in a document (19 at most)."""
+    n = len(blocks)
+    how = list(exact) if isinstance(exact, (list, tuple)) else [exact] * n
+    size = [len(b["lines"]) for b in blocks]
+    places = [occurrences(doc_lines, b["lines"], ends=b["ends"], exact=e) for b, e in zip(blocks, how)]
+    if not all(places):
+        return None
+    rides = _rides(blocks, how)
+    order = location_order(blocks)
+    chosen: dict[int, int] = {}
+
+    def taken_for(k: int) -> list[tuple[int, int]]:
+        return [(s, s + size[j]) for j, s in chosen.items() if not _share_lines(blocks[k]["block"], blocks[j]["block"])]
+
+    def _can_place(rest: list[int]) -> bool:
+        rest = [k for k in rest if k not in rides]
+        free = {k: [s for s in places[k] if not _overlaps(s, s + size[k], taken_for(k))] for k in rest}
+        if not all(free.values()):
+            return False
+        spans, first_fit = [], True                      # first fit: the ordinary text
+        for k in rest:
+            s = next((s for s in free[k] if not _overlaps(s, s + size[k], spans)), None)
+            if s is None:
+                first_fit = False
+                break
+            spans.append((s, s + size[k]))
+        if first_fit:
+            return True
+        tangled = [k for k in rest
+                   if not any(not _overlaps(s, s + size[k], [(t, t + size[j]) for j in rest if j != k for t in free[j]])
+                              for s in free[k])]
+        return _disjoint([free[k] for k in tangled], [size[k] for k in tangled])
+
+    for at, k in enumerate(order):
+        for s in places[k]:
+            if _overlaps(s, s + size[k], taken_for(k)):
+                continue
+            chosen[k] = s
+            if _can_place(order[at + 1:]):
+                break
+            del chosen[k]
+        else:
+            return None
+    return [chosen[k] for k in range(n)]
+
+
+def fused_blocks(blocks: list[dict]) -> list[tuple[str, str]]:
+    """The pairs (x, y) of different blocks where the last lines of x are the first lines of y.
+    Only such a pair can stand in a text overlapping WITHOUT one lying inside the other. No
+    block this code renders is one of a pair (tests/test_review_render.py holds that for the
+    fixture renders); `missing_block` relies on it for which block it names."""
+    out = []
+    for x in blocks:
+        for y in blocks:
+            if x is y or _share_lines(x["block"], y["block"]):
+                continue
+            if any(x["lines"][-n:] == y["lines"][:n] for n in range(1, min(len(x["lines"]), len(y["lines"])))):
+                out.append((x["block"], y["block"]))
+    return out
+
+
+def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
+    """None when a final text holds every required block (there is an arrangement: `arrange`,
+    with every block's lines to the letter). Otherwise the ONE block the refusal names:
+
+      the first block, in the view's order, that has no place of its own — no qualifying place
+      that is not inside a qualifying place of another required block (PART C's pinned line on
+      the last line of its advice section excepted).
+
+    Why the sentence is true of that block ("The {block} is missing or changed. Put it back
+    exactly as it was ..."): nowhere in the text does it stand as a block. Either its lines
+    are not there, or do not end as they must, or every place they stand is inside another
+    block — the copy of a pointer inside the medicines box is the box's text; the quotation of
+    the box inside typed advice is advice. Putting the block back as it was gives it a place.
+
+    Why there is always such a block when there is no arrangement: if every block had a place
+    of its own, those places would be an arrangement. Two of them could only overlap by one
+    lying inside the other (`fused_blocks`: no block's last lines are another's first), and
+    then the inner one would not be a place of its own.
+
+    The last line of this function is for a set of blocks of which that is not true. None is
+    rendered. It keeps the answer single: the first block, in the order located, that cannot
+    be given a place once the blocks before it have theirs.
+
+    What is NOT refused: a copy inside a SECOND copy of a block that the clinician pasted
+    elsewhere. An arrangement exists; the second copy is free text. That is the recorded
+    residual of 4 Dec 2026 (a second list elsewhere in the text)."""
+    if arrange(doc_lines, required) is not None:
+        return None
+    size = [len(b["lines"]) for b in required]
+    places = [occurrences(doc_lines, b["lines"], ends=b["ends"], exact=True) for b in required]
+    for k, block in enumerate(required):
+        others = [(t, t + size[j]) for j, o in enumerate(required)
+                  if j != k and not _share_lines(block["block"], o["block"]) for t in places[j]]
+        if not any(not any(t <= s and s + size[k] <= e for t, e in others) for s in places[k]):
+            return block["block"]
+    order = location_order(required)
+    return next(required[k]["block"] for at, k in enumerate(order)
+                if arrange(doc_lines, [required[j] for j in order[:at + 1]]) is None)
 
 
 def has_lines(doc_lines: list[str], block_lines: list[str]) -> bool:
@@ -603,7 +752,7 @@ def render(inputs: dict, step7: dict) -> dict:
     names, per document, the fixed safety blocks its final text must keep: each
     {block, lines (the document's own), ends (must a blank line or the end follow it),
     start (the index of its first line in the document; PART C's without the banner)}.
-    They are located in `location_order`, each outside the ones located before it."""
+    They are placed together, by `arrange`: no block inside another."""
     try:
         clinical = AS.assemble_clinical(inputs)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
@@ -668,15 +817,16 @@ def render(inputs: dict, step7: dict) -> dict:
         # block above it; its two lines are matched to the letter, as 8a prints them.
         wanted = [(name, text.split("\n"), False) for name, text in blocks if text is not None]
         wanted += [(BLOCK_HELD, [AS.label(heading), AS.HELD_BACK_LINE], True) for heading in pointers.get(doc, [])]
-        located: list[dict | None] = [None] * len(wanted)
-        for k in location_order([{"block": name} for name, _lines, _exact in wanted]):
-            name, block_lines, exact = wanted[k]
-            taken = [(b["start"], b["start"] + len(b["lines"])) for b in located
-                     if b is not None and not _share_lines(name, b["block"])]
-            lines = locate(lines_of, block_lines, taken=taken, ends=name in ENDING_BLOCKS, exact=exact)
-            if lines is None:          # code should have rendered it: fail closed, never unprotected
-                raise ReviewError("block_not_found")
-            located[k] = {"block": name, "lines": list(lines), "ends": name in ENDING_BLOCKS, "start": lines.start}
+        # Placed by search (`arrange`): an arrangement of all of them, or the render is closed
+        # — code should have rendered each one, apart from the others: fail closed, never
+        # unprotected. The lines kept are the document's own at each place.
+        blocks = [{"block": name, "lines": block_lines, "ends": name in ENDING_BLOCKS}
+                  for name, block_lines, _exact in wanted]
+        starts = arrange(lines_of, blocks, exact=[exact for _name, _lines, exact in wanted])
+        if starts is None:
+            raise ReviewError("block_not_found")
+        located = [dict(block, lines=lines_of[at:at + len(block["lines"])], start=at)
+                   for block, at in zip(blocks, starts)]
         # A pointer that is there and was not derived closes the render too: never fewer
         # protected pointers than the document shows. Counted as they are located: the line
         # to the letter, and not where it stands inside another required block (there it is
@@ -731,8 +881,9 @@ def final_document(doc: str, rendered: dict, text) -> str:
     the text ends there. A line typed directly under one, or the blank line under it
     deleted, is required_block_missing: the block's end is part of the block.
 
-    And each block must be there OUTSIDE the others (missing_block): lines that read as a
-    block and stand inside the medicines box or the safety-net block are that block's text."""
+    And the blocks must all be there TOGETHER, each apart from the others (missing_block,
+    arrange): lines that read as a block and stand inside the medicines box or the safety-net
+    block are that block's text. The order of the blocks in the text is free."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:

@@ -141,16 +141,16 @@ def test_a_block_is_located_whatever_space_ends_its_lines_and_required_as_the_do
 def test_a_block_code_should_have_rendered_and_did_not_closes_the_render(monkeypatch):
     """Fail closed: a block that cannot be found is never just left unprotected."""
     i, step7, _ = inputs()
-    real = RR.locate
+    real = RR.occurrences
     expected = sum(len(blocks) for blocks in RR.render(i, step7)["required"].values())
     assert expected == 11                       # this generation: 4 in A, 4 in B, 3 in C
     for nth in range(expected):                 # whichever one is not found
         calls = []
 
-        def locate(doc_lines, block_lines, nth=nth, calls=calls, **how):
+        def occurrences(doc_lines, block_lines, nth=nth, calls=calls, **how):
             calls.append(1)
-            return None if len(calls) == nth + 1 else real(doc_lines, block_lines, **how)
-        monkeypatch.setattr(RR, "locate", locate)
+            return [] if len(calls) == nth + 1 else real(doc_lines, block_lines, **how)
+        monkeypatch.setattr(RR, "occurrences", occurrences)
         assert code(RR.render, i, step7) == "block_not_found", nth
 
 
@@ -1061,7 +1061,10 @@ def test_a_stored_final_text_is_what_its_recorded_action_stores_or_it_is_refused
     if ok:
         assert RR.stored_final(doc, rendered, action, text) == text
     else:
-        assert code(RR.stored_final, doc, rendered, action, text) == "edit_invalid"
+        # Refused with final_document's own code where that is what refuses it (a missing
+        # block, a note in PART C); on load every one of them closes the review the same way.
+        assert code(RR.stored_final, doc, rendered, action, text) in (
+            "edit_invalid", "required_block_missing", "clinician_note_in_part_c")
 
 
 @pytest.mark.parametrize("doc", RR.DOCS)

@@ -1214,3 +1214,49 @@ def test_whatever_apply_5a_edit_returns_stored_5a_accepts_on_a_thousand_random_e
         assert RR.stored_5a(generated, round_trip) == content == round_trip
         stored += 1
     assert stored > 100 and refused > 100
+
+
+# =====================================================================================================
+# Codex re-check 2 on PR #24 (at cfb55a0), 12 Dec 2026: the anchored-block design
+# =====================================================================================================
+
+# --- new P1 1: PART C's pinned line is the last line of its advice section -------------------------
+
+ADVICE_THAT_QUOTES_THE_PINNED_SENTENCE = {
+    "indented_on_a_line_of_its_own": "Rest.\n {pin}",                        # Codex's case
+    "indented_by_three_with_advice_after": "Rest.\n   {pin}\nDrink water.",
+    "to_the_letter_on_a_line_of_its_own": "Rest.\n{pin}",
+    "to_the_letter_then_more_advice": "{pin}\nRest.",
+    "twice_indented": "Rest.\n {pin}\n  {pin}\nDrink water.",
+    "inside_a_sentence": "Remember: {pin}",
+    "the_other_audiences_sentence_indented": "Rest.\n {other}",
+    "under_the_sections_own_heading": "Rest.\n{heading}\n{pin}",
+    "no_quotation": "Rest.",
+    "no_advice": "",
+}
+
+
+@pytest.mark.parametrize("audience", ["adult", "parent_or_carer"])
+@pytest.mark.parametrize("name", sorted(ADVICE_THAT_QUOTES_THE_PINNED_SENTENCE))
+def test_part_cs_pinned_line_is_the_last_line_of_the_advice_section_whatever_the_advice_quotes(name, audience):
+    from pipeline import render as RN
+    from pipeline import safety_net as SN
+    i, step7 = _confirmed_inputs()[:2]
+    pin, other = (SN.ADULT_LINE, SN.PAEDIATRIC_LINE) if audience == "adult" else (SN.PAEDIATRIC_LINE, SN.ADULT_LINE)
+    step7["audience"] = audience
+    heading = RN.HEADINGS[audience]["safety_net"]
+    advice = RR.clean_advice(ADVICE_THAT_QUOTES_THE_PINNED_SENTENCE[name].format(pin=pin, other=other, heading=heading))
+    i["safety_net"] = RR.safety_net_for_render(dict(i["safety_net"], pinned_line=pin), advice)
+    out = RR.render(i, step7)
+    lines = out["c_body"].split("\n")
+    blocks = {b["block"]: b for b in out["required"]["part_c"]}
+    section, pinned = blocks["safety_net"], blocks["pinned_line"]
+    assert section["lines"] == [heading] + i["safety_net"]["part_c"].split("\n")
+    assert pinned["lines"] == [pin] and pinned["start"] == section["start"] + len(section["lines"]) - 1
+    assert lines[pinned["start"]] == pin and lines[section["start"]:pinned["start"] + 1] == section["lines"]
+    # as rendered, PART C is a final text; with the real pinned line typed over, it is not
+    assert RR.final_document("part_c", out, None) == out["c_body"]
+    typed_over = "\n".join(lines[:pinned["start"]] + ["Come back if you are worried."] + lines[pinned["start"] + 1:])
+    with pytest.raises(RR.ReviewError) as refused:
+        RR.final_document("part_c", out, typed_over)
+    assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": "pinned_line"})

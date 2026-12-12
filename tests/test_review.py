@@ -3262,7 +3262,37 @@ FINALS_WHERE_NONE_BELONGS = {
     "under_a_document_with_no_decision": lambda r, v: r["finals"].update(part_c=_body_of(v, "part_c")),
     "finals_is_a_list": lambda r, v: r.update(finals=[]),
     "finals_is_null": lambda r, v: r.update(finals=None),
+    # Codex re-check 2, P2 3. CLASS: a final text under a document key whose decision is not a
+    # decision as this function stores one — {seq, action, bound, steps}, each of its kind. Codex's
+    # three rows first: null, an empty object, a scalar. (PART C has no decision in this review; PART
+    # B has one, accepted as rendered, with its text.)
+    "under_a_document_whose_decision_is_null": lambda r, v: _under_part_c(r, v, None),
+    "under_a_document_whose_decision_is_an_empty_object": lambda r, v: _under_part_c(r, v, {}),
+    "under_a_document_whose_decision_is_a_string": lambda r, v: _under_part_c(r, v, "accepted_unchanged"),
+    "under_a_document_whose_decision_is_a_number": lambda r, v: _under_part_c(r, v, 1),
+    "under_a_document_whose_decision_is_true": lambda r, v: _under_part_c(r, v, True),
+    "under_a_document_whose_decision_is_a_list": lambda r, v: _under_part_c(r, v, []),
+    "under_a_decision_with_no_action": lambda r, v: r["units"]["part_b"].pop("action"),
+    "under_a_decision_with_no_seq": lambda r, v: r["units"]["part_b"].pop("seq"),
+    "under_a_decision_with_no_bound": lambda r, v: r["units"]["part_b"].pop("bound"),
+    "under_a_decision_with_no_steps": lambda r, v: r["units"]["part_b"].pop("steps"),
+    "under_a_decision_with_one_field_more": lambda r, v: r["units"]["part_b"].update(note="x"),
+    "under_a_decision_whose_action_the_record_does_not_know": lambda r, v: r["units"]["part_b"].update(action="approved"),
+    "under_a_decision_whose_action_is_null": lambda r, v: r["units"]["part_b"].update(action=None),
+    "under_a_decision_whose_seq_is_0": lambda r, v: r["units"]["part_b"].update(seq=0),
+    "under_a_decision_whose_seq_is_true": lambda r, v: r["units"]["part_b"].update(seq=True),
+    "under_a_decision_whose_seq_is_a_string": lambda r, v: r["units"]["part_b"].update(seq="1"),
+    "under_a_decision_whose_bound_is_no_hash": lambda r, v: r["units"]["part_b"].update(bound="x"),
+    "under_a_decision_whose_bound_is_null": lambda r, v: r["units"]["part_b"].update(bound=None),
+    "under_a_decision_whose_steps_are_one_hash": lambda r, v: r["units"]["part_b"].update(steps=["0" * 64]),
+    "under_a_decision_whose_steps_are_no_hashes": lambda r, v: r["units"]["part_b"].update(steps=["x", "y"]),
+    "under_a_decision_whose_steps_are_a_string": lambda r, v: r["units"]["part_b"].update(steps="0" * 64),
 }
+
+
+def _under_part_c(review, v, decision):
+    review["units"]["part_c"] = decision
+    review["finals"]["part_c"] = _body_of(v, "part_c")
 
 
 @pytest.mark.parametrize("name", sorted(FINALS_WHERE_NONE_BELONGS))
@@ -3284,3 +3314,126 @@ def test_a_final_text_under_a_document_whose_decision_is_no_longer_current_is_dr
     v = view(app)
     assert v["units"]["part_b"]["state"] is None and v["units"]["part_b"]["final_text"] is None
     assert v["units"]["part_a"]["state"]["action"] == "edited"
+
+
+# =====================================================================================================
+# Codex re-check 2 on PR #24 (at cfb55a0), 12 Dec 2026. The tripwire set at re-check 1 fired.
+# =====================================================================================================
+
+# --- new P1 1 ----------------------------------------------------------------------------------------
+# CLASS: a required block SEARCHED FOR in the rendered text, and found where it is not. Codex's case is
+# PART C's pinned line. Typed advice quotes the pinned sentence on a line of its own, indented; the
+# search took the quotation for the pinned line, although the real one is the last line of the section.
+# Then PART C could not be accepted as rendered (422), and a review saved by the head before reopened
+# as 409. The class is closed by design, not by a better search: a block stands where the code that
+# laid the document out says it put it, and the pinned line IS the last line of the advice section.
+# The table: every way typed advice can hold a pinned sentence before the real one.
+
+QUOTES_THE_PINNED_SENTENCE = {
+    "indented_on_a_line_of_its_own": "Rest.\n " + SN.ADULT_LINE,                       # Codex's case
+    "indented_by_three_with_advice_after": "Rest.\n   " + SN.ADULT_LINE + "\nDrink water.",
+    "to_the_letter_on_a_line_of_its_own": "Rest.\n" + SN.ADULT_LINE,
+    "to_the_letter_then_more_advice": SN.ADULT_LINE + "\nRest.",
+    "twice_indented": "Rest.\n " + SN.ADULT_LINE + "\n  " + SN.ADULT_LINE + "\nDrink water.",
+    "inside_a_sentence": "Remember: " + SN.ADULT_LINE,
+    "the_other_audiences_sentence_indented": "Rest.\n " + SN.PAEDIATRIC_LINE,
+    "under_the_sections_own_heading": "Rest.\nAdvice and getting help\n" + SN.ADULT_LINE,
+}
+
+
+def _required(app, doc, block):
+    st = app._load(F.USER, F.JOB, {})
+    return next(b for b in st.render["required"][doc] if b["block"] == block)
+
+
+@pytest.mark.parametrize("name", sorted(QUOTES_THE_PINNED_SENTENCE))
+def test_codex_typed_advice_that_quotes_the_pinned_sentence_leaves_the_real_line_pinned(gate, fake_ddb, name):
+    app, _ = gate()
+    v = through_steps(app)
+    status, v = post(app, v, U5B, "edit", {"advice": QUOTES_THE_PINNED_SENTENCE[name]})
+    assert status == 201, v
+    c = _body_of(v, "part_c")
+    assert c.endswith("\n\n" + SN.ADULT_LINE + "\n")
+    # The pinned line the gate holds is the LAST line of the advice section: the real one.
+    lines = c.split("\n")
+    pinned, section = _required(app, "part_c", "pinned_line"), _required(app, "part_c", "safety_net")
+    assert pinned["lines"] == [SN.ADULT_LINE]
+    assert pinned["start"] == section["start"] + len(section["lines"]) - 1 == len(lines) - 2
+    assert section["lines"][0] == "Advice and getting help" and lines[section["start"] - 1] == ""
+    _same_on_the_next_read(app, v)
+    # The real line cannot be typed over while the quotation stays ...
+    typed_over = c[:-len(SN.ADULT_LINE) - 1] + "Come back if you are worried.\n"
+    assert typed_over.count(SN.ADULT_LINE) == c.count(SN.ADULT_LINE) - 1
+    before = snapshot(fake_ddb)
+    assert post(app, v, "part_c", "edit", {"text": typed_over}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "pinned_line"}})
+    assert fake_ddb.items == before
+    # ... an edit that leaves the blocks alone is taken ...
+    assert post(app, v, "part_c", "edit", {"text": c.replace("1 week", "7 days")})[0] == (201 if "1 week" in c else 422)
+    v = view(app)
+    # ... and PART C is accepted as rendered, and the review reopens (Codex: 422, then 409).
+    status, v = post(app, v, "part_c", "accept")
+    assert status == 201, v
+    assert v["units"]["part_c"]["state"]["action"] == "accepted_unchanged" and v["units"]["part_c"]["final_text"] == c
+    _same_on_the_next_read(app, v)
+
+
+@pytest.mark.parametrize("name", sorted(QUOTES_THE_PINNED_SENTENCE))
+def test_codex_a_review_saved_by_the_head_before_reopens_when_the_advice_quotes_the_pinned_sentence(gate, fake_ddb, name):
+    """81e5c15 stored PART C accepted as rendered. cfb55a0 answered 409 not_reviewable for that
+    review on every route, before and after the flip."""
+    app, _ = gate()
+    v = through_steps(app)
+    status, v = post(app, v, U5B, "edit", {"advice": QUOTES_THE_PINNED_SENTENCE[name]})
+    assert status == 201, v
+    c = _body_of(v, "part_c")
+    _store_document_decision(fake_ddb, v, "part_c", c, action="accepted_unchanged")
+    v = view(app)
+    assert v["units"]["part_c"]["state"]["action"] == "accepted_unchanged" and v["units"]["part_c"]["final_text"] == c
+    for doc in ("part_a", "part_b"):
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, v
+    assert v["finalised"] is True and v["units"]["part_c"]["can_release"] is True
+    _same_on_the_next_read(app, v)
+
+
+# --- new P2 2 ----------------------------------------------------------------------------------------
+# Codex: the pair of blocks the body called hypothetical is reachable. A model-written medicine holds a
+# line break, and its last lines read as the FIRST lines of PART C's advice section. Nothing is claimed
+# about such a pair any more: the rule is the order. The two stand apart, in order, as rendered; a text
+# in which the box's last lines are made to serve as the section's first lines is refused.
+
+def _a_box_that_ends_as_the_section_begins(gate):
+    app, _ = gate(recon=_with_lines_inside("Advice and getting help", "Rest at home.", indent=""))
+    v = _steps_accepted(app)
+    status, v = post(app, v, U5B, "edit", {"advice": "Rest at home.\ndaily — new medicine"})
+    return app, status, v
+
+
+def test_codex_a_medicine_whose_last_lines_read_as_the_first_lines_of_the_advice_section(gate, fake_ddb):
+    app, status, v = _a_box_that_ends_as_the_section_begins(gate)
+    assert status == 201, v
+    box, section = _required(app, "part_c", "medications"), _required(app, "part_c", "safety_net")
+    shared = next(n for n in range(len(section["lines"]) - 1, 0, -1) if box["lines"][-n:] == section["lines"][:n])
+    assert shared >= 2                                                 # the box ends as the section begins
+    c = _body_of(v, "part_c")
+    lines = c.split("\n")
+    box_end, section_end = box["start"] + len(box["lines"]), section["start"] + len(section["lines"])
+    assert lines[box["start"]:box_end] == box["lines"] and lines[section["start"]:section_end] == section["lines"]
+    assert box_end < section["start"]                                  # apart, and in order, as rendered
+    # As rendered: accepted, with or without an edit to the prose.
+    status, _v = post(app, v, "part_c", "edit", {"text": c.replace("1 week", "7 days")})
+    assert status == (201 if "1 week" in c else 422)
+    v = view(app)
+    # Overlapping — everything between the two deleted, and the box's last lines made to serve as the
+    # section's first lines. Each block still reads whole, to the letter, and ends: refused all the same.
+    fused_lines = lines[:box_end] + section["lines"][shared:] + lines[section_end:]
+    fused = "\n".join(fused_lines)
+    at = box_end - shared
+    assert fused_lines[at:at + len(section["lines"])] == section["lines"] and fused_lines[box["start"]:box_end] == box["lines"]
+    before = snapshot(fake_ddb)
+    assert post(app, v, "part_c", "edit", {"text": fused}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "safety_net"}})
+    assert fake_ddb.items == before
+    status, v = post(app, v, "part_c", "accept")
+    assert status == 201, v

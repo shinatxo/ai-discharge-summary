@@ -528,8 +528,13 @@ def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
          (the last lines of the box read as the first lines of the section, and they are
          one run of lines, not two). Putting it back as it was, after the block before
          it, is what the text needs. (The word "moved" is PR B's wording review.)
-    `pinned_line` is named instead of the advice section when the section is the block to
-    name, stands nowhere whole, and its other lines do stand: only its last line differs.
+    `pinned_line` is named instead of the advice section only when the section is the block
+    to name, stands nowhere whole, and its other lines stand at a PLACE OF THEIR OWN — step
+    1's test again: a place that is not inside a place where another required block stands
+    (the author's ruling of 12 Dec 2026, about 14:55; Codex re-check 3, P1). There the
+    section's lines are in the text and only the last differs. A copy of those lines inside
+    the medicines box is the box's text: with only the real heading deleted, the pinned
+    sentence is unchanged and the section is what is named.
 
     What is NOT refused: a second copy of a block pasted elsewhere, with the blocks still in
     order (the recorded residual of 4 Dec 2026). The second copy is free text."""
@@ -546,13 +551,17 @@ def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
     if unplaced is None:
         return None
 
-    def own_place(k: int) -> bool:
-        return any(not any(j != k and _inside(s, size[k], places[j], size[j]) for j in range(len(order)))
-                   for s in places[k])
+    def own(k: int, n: int, starts: list[int]) -> bool:
+        """Do `n` lines of block k stand, at one of `starts`, at a place of their own: not
+        inside a place where ANOTHER required block stands?"""
+        return any(not any(j != k and _inside(s, n, places[j], size[j]) for j in range(len(order)))
+                   for s in starts)
 
-    block = order[next((k for k in range(len(order)) if not own_place(k)), unplaced)]
+    k = next((k for k in range(len(order)) if not own(k, size[k], places[k])), unplaced)
+    block = order[k]
     if (block["block"] == BLOCK_SAFETY_NET and any(b["block"] == BLOCK_PINNED for b in required)
-            and not occurrences(doc_lines, block["lines"]) and occurrences(doc_lines, block["lines"][:-1])):
+            and not occurrences(doc_lines, block["lines"])
+            and own(k, size[k] - 1, occurrences(doc_lines, block["lines"][:-1]))):
         return BLOCK_PINNED
     return block["block"]
 
@@ -588,7 +597,9 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
       - the layout reports exactly the blocks derived here, each once: none missing, none
         more. For the pointers, the headings reported, in the order printed, are the
         headings derived from step 6's decision — so a pointer 8a fails to print closes the
-        review, and so does one it prints that was not derived (W10 follow-up 2);
+        review, and so does one it prints that was not derived (W10 follow-up 2). "In the
+        order printed" is held on the document, not on the report alone: the pointers'
+        reported places must rise in the derived order (Codex re-check 3 on PR #24, P3);
       - at each span, the document's lines are the block's lines: ignoring space at the
         ends of a line (a step-7 box section may carry some), the pointer pair to the
         letter. The lines KEPT are the document's own;
@@ -608,6 +619,9 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
               and [heading for name, heading, _s, _e in told if name == BLOCK_HELD] == list(held)
               and all(type(start) is int and type(end) is int and 0 <= start < end <= len(lines_of)
                       for start, end in where.values()))
+        if ok:      # the pointers stand in the document in the order derived
+            at = [where[(BLOCK_HELD, heading)][0] for heading in held]
+            ok = all(earlier < later for earlier, later in zip(at, at[1:]))
     except (KeyError, TypeError):
         ok = False
     if not ok:

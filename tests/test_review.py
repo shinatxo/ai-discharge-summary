@@ -3667,6 +3667,17 @@ def _with_a_rejection(gate, fake_ddb):
     return app, v
 
 
+def _with_a_rejected_step(gate, fake_ddb):
+    """5a edited and 5b rejected: a step unit's decision that is kept and is a rejection."""
+    app, _ = gate()
+    v = view(app)
+    status, v = post(app, v, U5A, "edit", confirm_all(v))
+    assert status == 201, v
+    status, v = post(app, v, U5B, "reject")
+    assert status == 201 and _review(fake_ddb)["units"][U5B]["action"] == "rejected"
+    return app, v
+
+
 def _numbered(unit, n, *, stale=False):
     def apply(r, v):
         r["units"][unit]["seq"] = r["seqs"][unit] = n
@@ -3723,6 +3734,11 @@ SEQUENCE_REFUSED = {      # name: (the review it starts from, the change to what
     "5b_with_no_seq_and_no_counter": (_one_of_each, lambda r, v: (r["units"][U5B].pop("seq"), r["seqs"].pop(U5B))),
     "5a_numbered_with_a_string": (_one_of_each, lambda r, v: r["units"][U5A].update(seq="1")),
     "5b_numbered_null": (_one_of_each, lambda r, v: r["units"][U5B].update(seq=None)),
+    # ... a rejected step unit's too ...
+    "a_rejected_5b_with_one_field_more": (_with_a_rejected_step, lambda r, v: r["units"][U5B].update(note="x")),
+    "a_rejected_5b_behind_its_counter": (_with_a_rejected_step, lambda r, v: r["seqs"].update({U5B: 2})),
+    "a_rejected_5b_numbered_100": (_with_a_rejected_step, _numbered(U5B, 100)),
+    "a_rejected_5b_numbered_true": (_with_a_rejected_step, lambda r, v: r["units"][U5B].update(seq=True)),
     # ... and a document's with no final text (a rejection) has its steps as well.
     "a_rejected_document_with_no_steps": (_with_a_rejection, lambda r, v: r["units"]["part_b"].pop("steps")),
     "a_rejected_document_whose_steps_are_no_hashes": (_with_a_rejection, lambda r, v: r["units"]["part_b"].update(steps=["x", "y"])),

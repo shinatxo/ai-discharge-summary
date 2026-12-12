@@ -1428,8 +1428,11 @@ block is searched for.**
   pointer, part of the medicines box or of the advice (those are protected whole), or model
   prose, and 8a refuses that sentence in prose (`resus_text_outside`).
 - **The step units' line ranges inside PART A** (what the SPA shows 5a and 5b at) are the
-  anchored blocks' places. They were found by a search for exactly one copy; that search is
-  gone too.
+  anchored blocks' places. They were found by a search for exactly one copy (`_block`); that
+  search is gone too. One consequence, accepted by the author (12 Dec 2026): a draft whose
+  prose in PART A holds the medicines block to the letter had two copies, so it could not be
+  reviewed; it can be now, with the range on the real box. The copy is model prose and is not
+  protected: the imitation-in-prose residual, carried to the next pull request.
 
 **This is a change to the pipeline** (CLAUDE.md (h): a file under `src/generate/pipeline/`
 changes).
@@ -1487,6 +1490,16 @@ changes).
     ruled the two steps at 10:35.
 - **Moving a protected block out of its rendered order is refused.** `cfb55a0` accepted PART C
   with the advice section moved above the medicines box.
+- **Known behaviour, carried to PR B** (the author, 12 Dec 2026). A block moved down names the
+  first block it was moved past, not itself: the identifiers line moved to the end of PART A
+  names the LANGUAGE line. A block moved up names itself. Nothing is saved either way. PR B
+  adds "moved" and fixes the named block in the same change, because the sentence would be
+  wrong otherwise. Candidate rule: name the blocks outside the longest run that is still in the
+  rendered order.
+- **Named differently from `cfb55a0`**, besides a moved block: PART C's pinned line alone moved
+  out of its section names `pinned_line` (it named the section); PART C's whole advice section
+  deleted names the section (it named `pinned_line`); and of two missing blocks the first in
+  the rendered order is named, so a pointer rendered before the other block is named first.
 
 **The version boundary.** A decision stored by an earlier head whose final text has protected
 blocks in another order closes the review on load (`409 not_reviewable`), as every stored text

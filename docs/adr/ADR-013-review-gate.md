@@ -1428,11 +1428,20 @@ block is searched for.**
   pointer, part of the medicines box or of the advice (those are protected whole), or model
   prose, and 8a refuses that sentence in prose (`resus_text_outside`).
 - **The step units' line ranges inside PART A** (what the SPA shows 5a and 5b at) are the
-  anchored blocks' places. They were found by a search for exactly one copy (`_block`); that
-  search is gone too. One consequence, accepted by the author (12 Dec 2026): a draft whose
-  prose in PART A holds the medicines block to the letter had two copies, so it could not be
-  reviewed; it can be now, with the range on the real box. The copy is model prose and is not
-  protected: the imitation-in-prose residual, carried to the next pull request.
+  anchored blocks' places. They were found by a search for exactly one copy (`_block`); the
+  place now comes from 8a.
+- **One count is kept, and it only refuses** (the author's ruling of 12 Dec 2026, about 12:45).
+  A step unit's lines must stand exactly once in PART A, matched to the letter as `_block`
+  matched them, or the render closes (`block_not_found`; `rerender_mismatch` on a draft). The
+  count chooses no place. Why: model prose in PART A can hold the medicines block to the
+  letter, label and all. Without the count such a draft opens, as it did for one push
+  (`716f5c1`); the author had accepted that at about 11:50 and withdrew it. If the clinician
+  then edits 5a, the real box is rendered again from the decision and the copy in the prose
+  stays as generated, so the summary the clinician signs would show two medicines boxes, one
+  of them stale. This pull request makes no draft reviewable that the base refused. On 596
+  invented renders the answer is the same as at `cfb55a0` in every one. (A second copy of the
+  advice block cannot reach the count: a second "SAFETY NET:" heading is refused earlier, as
+  `advice_not_readable`.)
 
 **This is a change to the pipeline** (CLAUDE.md (h): a file under `src/generate/pipeline/`
 changes).

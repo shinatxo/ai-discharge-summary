@@ -69,8 +69,10 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
      no write names it, and it is not on the role's whitelist);
   3. for the last document decision, `draft = false` and `reviewed_at` on the `GEN#` row.
 - `review_render.py` — the rules and the re-render. An edit to 5a or 5b is rendered into PART
-  A, B and C by the pipeline's own code (`assemble.assemble_clinical`,
-  `render.assemble_part_c`), called from outside the package. On every request the unedited
+  A, B and C by the pipeline's own code, called from outside the package: the two side
+  functions `assemble.clinical_with_spans` and `render.part_c_with_spans`, which return the
+  documents `assemble_clinical` and `assemble_part_c` return (one layout each) and, beside
+  them, where each protected block stands. On every request the unedited
   units must reproduce the released documents byte for byte, or the request fails closed
   (`rerender_mismatch`). Its marks and its status rule call the pipeline's two functions above,
   and the view's `reconciliation_check` is computed from the current 5a content, never read
@@ -97,13 +99,17 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   that fails closes the review (`not_reviewable`), before and after the flip. A stored final
   text is judged by the path that made it: the rendered text for a document accepted as
   rendered, the canonical form of an edit for an edited one. So the load accepts everything
-  the function stores. A final text is stored only under a document that has a decision
-  (ADR-013, "After Codex round 1 on PR #24" and "After Codex re-check 1 on PR #24").
-- **A required block is never found inside another one.** The blocks are placed together, by
-  search: a document qualifies when there is an arrangement that gives every required block a
-  place (its lines, and its ending if it must end) with no two places overlapping. The medicines
-  box is given its place first, then the safety-net block, then the rest. A final text is
-  checked the same way, and the block a refusal names is the first with no place of its own.
+  the function stores. A final text is stored only under a document that has a decision in
+  the shape this function stores one: `seq`, `action`, `bound`, `steps`
+  (ADR-013, "After Codex round 1 on PR #24" and the two re-checks after it).
+- **A required block stands where the layout code put it** (ADR-013, "After Codex re-check 2 on
+  PR #24: the anchored-block design"). At render no block is searched for: 8a and PART C's
+  assembly report each protected block's lines, and the review checks the lines there and
+  fails closed (`block_not_found`) if they are not the block. PART C's pinned line is the last
+  line of its advice section. A final text must hold the blocks to the letter **in the order
+  they were rendered**, each after the one before it ends; a block moved out of that order is
+  refused. A refusal names the first block with no place of its own, or, if every block has
+  one, the first that cannot follow the blocks before it.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
   (`edit_invalid` with the field), never by an exception.
 - **A cancelled write** is answered from one table, one reason per operation; a reason without

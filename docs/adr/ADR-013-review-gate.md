@@ -200,7 +200,9 @@ decision.
 - **Documents.** Free text, one document at a time.
 - **The re-render** runs in the review function, in `src/generate/review_render.py`. That file
   is outside the `pipeline` package, so `pipeline_version` does not move. It calls
-  `assemble.assemble_clinical` (8a) and `render.assemble_part_c` unchanged.
+  `assemble.assemble_clinical` (8a) and `render.assemble_part_c` unchanged. (Since 12 Dec 2026
+  it calls the two side functions that return the same documents and, beside them, where each
+  protected block stands: "After Codex re-check 2 on PR #24", below.)
 - **About ten lines of 8b are repeated there**: the PART C marking and banner. 8b cannot be
   called, because it needs the notes for the safety-net gate.
 - **Byte for byte, or fail closed** (correction F). On every request the function re-renders the
@@ -404,6 +406,9 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
   another block. Each block is located, and counted in a final text, outside the others. Since
   12 Dec 2026 ("After Codex re-check 1 on PR #24") the blocks are placed together, by search: a
   text qualifies when an arrangement of all of them exists.
+  **Replaced the same day** ("After Codex re-check 2 on PR #24: the anchored-block design"): at
+  render no block is searched for at all, because the code that lays a document out reports
+  where it put each one; and a final text must hold the blocks in the order they were rendered.
 - **A consequence for PART C.** For two discharge statuses the medicines box in PART C is a note
   to the clinician ("add them before this leaflet is given"): `not_documented` and
   `referenced_not_listed`. That note cannot be deleted from PART C (it is the medicines box)
@@ -1173,6 +1178,8 @@ before it goes live at W11. It bears on HAZ-04 (follow-ups 2, 3, 6 and 8), HAZ-0
 the two additions are about what the logs and the audit table hold and about a true answer:
 the DPIA's ground. Follow-up 4 is test code. `pipeline_version` does not change:
 `430990138f9ab7e3c10c83a910fef7d97e5f174384ef42ce57f22da37f1a4195`.
+(So it stood until re-check 2 on this pull request. The anchored-block design changes two files
+of the pipeline, and `pipeline_version` with them: "After Codex re-check 2 on PR #24", below.)
 
 ### After Codex round 1 on PR #24 (11 Dec 2026)
 
@@ -1244,7 +1251,7 @@ not end, and closed a reviewable generation. The rule now, at render and in a fi
    block reported missing is the first in the view's order. The rendered text always passes,
    because this is the walk that located its blocks. (Replaced by re-check 1, below: the blocks
    are placed by search for an arrangement, and the block reported is the first with no place of
-   its own.)
+   its own. Replaced again by re-check 2: no search; the rendered order.)
 
 The same class from typed advice is closed with it: a copy of PART C's medicines box, or of
 PART B's "Re:" line, typed as advice no longer stands in for the real one.
@@ -1314,6 +1321,10 @@ next POST is judged on its merits.
   edited; and a medicine that holds one cannot be kept in a 5a edit. Both were so at the base.
   They go with the next pull request's root class (a value the draft wrote).
 
+*The next paragraph and its six points are replaced by "After Codex re-check 2 on PR #24: the
+anchored-block design", below. They are kept as the record of what was built at `cfb55a0`. One
+claim in them was false and is corrected where it stands.*
+
 **Placement by search, not first fit (new P1 2).** The non-overlap rule means this: a document
 qualifies when there is an *arrangement* — a qualifying place for every required block (its
 lines; its ending if it must end) with no two places overlapping. PART C's pinned line on the
@@ -1348,6 +1359,11 @@ place in a fixed order, which is not the rule: it refused a text in which an arr
   is true of every block this code renders (a test holds it for the fixture renders). For a
   set of blocks of which it were not true, the function still gives one answer: the first
   block, in the order located, that cannot be placed once those before it are.
+  **Corrected at re-check 2: the claim "true of every block this code renders" was false.** The
+  fixture renders did not show it, and no set of fixtures could: a model-written medicine can
+  hold a line break, so the last lines of a medicines box can read as the first lines of the
+  advice section (Codex built one from the invented multi-line medicine). The rule no longer
+  rests on any such claim.
 - **One answer changed its block, not its refusal.** With the real medicines box deleted and a
   quotation of it inside typed advice, round 1 named the advice section. The block with no place
   of its own is the medicines box, and that is what is named now.
@@ -1357,13 +1373,154 @@ place in a fixed order, which is not the rule: it refused a text in which an arr
 **TRIPWIRE (Shina, author/CSO, 12 Dec 2026).** This class has now come back twice: round 1's
 P1 2 and P1 3, and re-check 1's P1 2. If a third review finds another way the locator places a
 block wrongly, the answer is a design change — blocks anchored to their place in the rendered
-text — and not another patch.
+text — and not another patch. **It fired at re-check 2, the same day; the design change is the
+next section.**
 
 **Only documents in `finals` (new P2 3).** A `finals` entry is allowed only under a document's
 key, with a retained decision that is not a rejection. A step unit's key, a key that is no
 unit, or a document with no decision at all closes the review (`409 not_reviewable`). A document
 whose decision is no longer current is still dropped with its text and is not judged (round 1);
 that is the one state the function itself can leave behind, when a deploy changes a render.
+
+### After Codex re-check 2 on PR #24 (12 Dec 2026): the anchored-block design
+
+Codex's re-check at `cfb55a0` found re-check 1's P1 1 resolved, and its P1 2 and P2 3
+"changed". Three new findings: one P1 and two P2 ("Do not merge"). The rulings are the author's
+(Shina, author/CSO), 12 Dec 2026, about 10:20 and 10:35.
+
+**The tripwire fired.** New P1 1 is the third time the locator placed a block wrongly. Typed
+advice quoted the pinned sentence on a line of its own, indented, before the real one. The
+search took the quotation for PART C's pinned line. PART C could then not be accepted as
+rendered (422), and a review saved by the head before reopened as `409 not_reviewable`. The
+answer is the design change the tripwire committed to, not a better search.
+
+**A. The code that lays a document out says where it put each protected block. At render no
+block is searched for.**
+
+- 8a and PART C's assembly each have a side function that returns the document and, beside it,
+  the line span of each protected block, recorded while the lines are built:
+  `assemble.clinical_with_spans` and `render.part_c_with_spans`. A span is
+  `{"block", "start", "end"}`: 0-based lines of the document, end exclusive, in the document's
+  order. A "Held back" pointer also carries its heading.
+  - PART A: the identifiers line, the LANGUAGE line, the contradictions block, the
+    RESUSCITATION STATUS box, the medicines box, the safety-net block, and each pointer.
+  - PART B: the "Re:" line, the contradictions block, the RESUSCITATION STATUS box where B
+    shows it, the medicines box, the safety-net block, the sign-off, and each pointer.
+  - PART C (the text below the banner): the translation header, the medicines box and the
+    advice section, each from its heading to the last line of its box.
+- **One layout each.** `assemble_clinical` and `build_clinical` return the side function's
+  output without the spans; `assemble_part_c` returns the side function's text. There are not
+  two copies of either layout. So 8a's step output, the trace's 8a item, 8b's whole comparison
+  of 8a, the replay tools and the scorer's call are what they were, key for key and byte for
+  byte. Only the review function calls the two side functions.
+- **The review checks each reported place; it does not look for another.** At each span the
+  document's lines must be the block's lines (space at the end of a line ignored, as a step-7
+  box section may carry some; the pointer pair to the letter). The layout must report exactly
+  the blocks the review derives, each once. The medicines box and the safety-net block must end
+  there. No two spans may overlap. Anything else is `block_not_found`, which is
+  `rerender_mismatch` on a draft. The lines kept for a block are the document's own.
+- **The pinned line is the last line of PART C's advice section**: derived from the section's
+  span, never found by itself. That line must be the pinned sentence.
+- **"Held back" pointers.** The headings 8a reports, in the order printed, must be the headings
+  derived from step 6's `section_held_back` checks (`held_pointers`). A pointer 8a fails to
+  print closes the review (round 1, item 2), and so does one it prints that was not derived.
+  The count of pointer lines read from the text is gone: a line of that text can only be 8a's
+  pointer, part of the medicines box or of the advice (those are protected whole), or model
+  prose, and 8a refuses that sentence in prose (`resus_text_outside`).
+- **The step units' line ranges inside PART A** (what the SPA shows 5a and 5b at) are the
+  anchored blocks' places. They were found by a search for exactly one copy; that search is
+  gone too.
+
+**This is a change to the pipeline** (CLAUDE.md (h): a file under `src/generate/pipeline/`
+changes).
+
+- `pipeline_version` moves, from
+  `430990138f9ab7e3c10c83a910fef7d97e5f174384ef42ce57f22da37f1a4195` to
+  `a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`, because the bytes of
+  `assemble.py` and `render.py` change. No step prompt and no part of the facts schema changes.
+- **No character of any document changes.** The lines are built and joined by the same
+  expressions; a span is counted beside them. It was shown on every input the focused tests
+  render, at `cfb55a0` and at the new head (a hash of each input and each output of 8a and of
+  PART C's assembly), and the pull request's body gives the offline check on the saved m0.2
+  batch.
+- None of the six scorer files changes, and none of the R1 tooling. `evals/score_patient.py`
+  calls `render.assemble_part_c`, whose return value is unchanged. The R1 tooling imports
+  neither file; the `pipeline_version` it would read moves.
+- The WS7 baseline is not yet frozen (the author's statement, 12 Dec 2026). A baseline frozen
+  after this change is keyed by the new value.
+- It needs a hazard-log re-assessment entry before it goes live at W11, as the review gate
+  already does. The hazard-log and safety case decisions are the CSO's.
+
+**B. A final text keeps the rendered order.**
+
+- Each protected block must stand in the final text to the letter, at or after the line where
+  the block rendered before it ends: in the rendered order, with no overlap. The medicines box
+  and the safety-net block must also end (a blank line or the end of the text). Free text may
+  stand before, between and after the blocks.
+- The pinned line is not placed by itself. It is the advice section's last line: where the
+  section stands to the letter, the line is in it.
+- **How it is decided: each block takes the earliest place after the one before it.** That is
+  exact. Whether a place qualifies depends on the text alone, never on where another block was
+  put. Take any ordered arrangement that exists: the earliest place for the first block ends no
+  later than that arrangement's does, so the arrangement's place for the second block is still
+  free, and so on down the order. One pass per block; nothing is searched, and nothing in the
+  cost is exponential. It is tested against a brute-force oracle that holds "the pinned line is
+  the last line of the section" as a condition of its own, on texts where the pinned sentence
+  is scattered like any other line. (Re-check 2's note on the old oracle: it derived the pin
+  from the section, which hid the fault.)
+- **Which block a refusal names**, in two steps:
+  1. the first block, in the rendered order, that has no place of its own: no place where its
+     lines stand to the letter, ending as they must, that is not inside such a place of another
+     required block. The sentence is true of it ("The {block} is missing or changed. Put it back
+     exactly as it was, or press "Start this edit again"."): nowhere in the text does it stand
+     as a block. This is `cfb55a0`'s accepted rule.
+  2. only if every block has a place of its own: the first block, in the rendered order, that
+     cannot be placed after the ones before it. The block is there, but not where it was: it
+     was moved above a block it was rendered below, or it shares lines with the block before
+     it. Putting it back as it was is what the text needs. The CSO accepts today's sentence for
+     a moved block for now; the word "moved" is carried to PR B's wording review.
+  - `pinned_line` is named in place of the advice section when the section stands nowhere whole
+    and its other lines do: only its last line differs.
+  - The ruling at 10:20 named only step 2. The plan showed that step 2 alone names the wrong
+    block where a copy of an earlier block stands inside a later one (PART B's "Re:" line typed
+    over, with a copy typed as advice: it named the medicines box, which was intact). The author
+    ruled the two steps at 10:35.
+- **Moving a protected block out of its rendered order is refused.** `cfb55a0` accepted PART C
+  with the advice section moved above the medicines box.
+
+**The version boundary.** A decision stored by an earlier head whose final text has protected
+blocks in another order closes the review on load (`409 not_reviewable`), as every stored text
+the rules refuse does. Nothing is live before W11, so no clinician holds such a review.
+
+**C. No claim about fused pairs is left (new P2 2).** Re-check 1's section said that no block
+this code renders ends with the lines another begins with. That was false, and it is corrected
+where it stands, above. The ordered rule needs no such claim: a medicines box whose last lines
+read as the first lines of the advice section is accepted when the two stand apart, in order,
+and refused when one run of lines is made to serve as both. A test holds both halves.
+
+**D. A final text needs a well-formed document decision (new P2 3).** Before anything is
+dropped, each key of `finals` must be a document's, and the decision under it must be a decision
+as this function stores one: an object of exactly `seq` (a whole number from 1), `action` (one
+the record knows), `bound` (a sha256) and `steps` (the two step hashes). Null, an empty object, a
+string, a field missing, a field more: the review closes (`409 not_reviewable`). A well-formed
+decision whose hashes are behind is still dropped with its text and is not judged (round 1).
+
+**E. Not in this pull request: the edit-accounting timeout.** Codex measured that a line-dense
+valid edit of 38,000 characters or more takes the review function past its 10 seconds, in
+`changed_document`'s `SequenceMatcher`. The code is the same at the base. It is its own small
+pull request before W11, and it goes on the W11 live checks.
+
+**Removed with the search:** `arrange` (with its inner `_can_place`), `_disjoint`, `_rides`,
+`fused_blocks`, `location_order`, `_share_lines`, `_overlaps`, `locate`, `Located`, `has_lines`,
+`has_block` and `_block`. `occurrences` is kept, reduced to exact matching: it lists where a
+block's lines stand in a final text, for the naming rule's first step, and chooses nothing.
+
+**Change control.** Clinical behaviour: yes (the review gate). Pipeline change: yes, with no
+document text changed. It bears on the hazards the protected blocks are controls for: HAZ-04,
+HAZ-01 and HAZ-03 (the safety-net block and the pinned line), HAZ-02 (the pointer), HAZ-06 and
+HAZ-09 (the medicines box, the contradictions block), HAZ-12 (the LANGUAGE line and the
+translation header), HAZ-15 (the identifiers line and the "Re:" line), HAZ-17 (PART C) and
+HAZ-24.
 
 ## Considered and rejected
 

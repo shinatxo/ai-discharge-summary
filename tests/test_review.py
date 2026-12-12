@@ -4421,4 +4421,3 @@ def test_every_invariant_holds_on_the_way_to_the_99th_decision_and_past_it(gate,
         assert status == 201, v
         v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)
     assert v["finalised"] is True and v["review_rev"] == 103 and _review(fake_ddb)["seqs"][U5B] == 99
-

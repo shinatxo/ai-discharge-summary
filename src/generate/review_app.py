@@ -94,7 +94,10 @@ What is read back is what this function can store (Codex re-check 3 on PR #24, P
 sequence counters are whole numbers from 1 to 99 under a unit's key (State.hold_counters);
 a decision that is kept, or that a final text is stored under, has exactly the fields this
 function stores, and its number is its unit's counter (State.as_stored). A decision
-numbered 100 closes the review.
+numbered 100 closes the review. The same class, by the author's rulings of about 15:55:
+the stored state has exactly its seven keys; `finalised_at` is null or the time the flip
+writes, and then the flip's conditions hold of what is stored (State.hold_finalised); and a
+stored 5a edit or stored advice is never the draft itself, which is stored as null.
 
 CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. One that
 UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
@@ -114,7 +117,7 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -214,6 +217,32 @@ def _empty_review() -> dict:
             "finalised_at": None}
 
 
+def _is_flip_time(value) -> bool:
+    """A time exactly as the flip writes one (`_now_iso`): a string that reads as a UTC time
+    and is that time's own isoformat. So not "x", not 5, not true; not a time ending in Z,
+    in another zone or with no zone; not three decimals where isoformat prints six or none."""
+    if not isinstance(value, str):
+        return False
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return at.utcoffset() == timedelta(0) and at.isoformat() == value
+
+
+def _steps_decided(units: dict) -> bool:
+    return all(units.get(u, {}).get("action") in (REC.ACCEPTED, REC.EDITED) for u in RR.STEP_UNITS)
+
+
+def _flips(units: dict) -> bool:
+    """THE flip's conditions, on a review's decisions: both step units decided and not
+    rejected, all three documents decided, at least one of them not rejected. `_post` asks
+    this of the decisions it is about to store; the load asks it of a stored state that says
+    it is finalised (State.hold_finalised). One function, so the two cannot part."""
+    docs = [units.get(d) for d in RR.DOCS]
+    return _steps_decided(units) and all(docs) and any(d["action"] != REC.REJECTED for d in docs)
+
+
 def _is_sha256(value) -> bool:
     return isinstance(value, str) and _HEX64.fullmatch(value) is not None
 
@@ -266,8 +295,8 @@ class State:
             docs = {d: res[RR.DOC_ATTRIBUTE[d]]["S"] for d in RR.DOCS}
             self.review_rev = int(res["review_rev"]["N"]) if "review_rev" in res else 0
             self.review = json.loads(res["review_json"]["S"]) if "review_json" in res else _empty_review()
-            if self.review.get("v") != STATE_VERSION:
-                raise ValueError("state version")
+            if self.review.get("v") != STATE_VERSION or set(self.review) != set(_empty_review()):
+                raise ValueError("state version, or not exactly the state's keys")
             self.gen_5a = RR.generated_5a(self.units["reconciliation"])
             self.gen_advice = RR.generated_advice(self.units["safety_net"])
         except (KeyError, TypeError, ValueError, AttributeError):
@@ -296,13 +325,28 @@ class State:
             if recon is not None:
                 RR.stored_5a(self.gen_5a, recon)
             RR.stored_advice(advice)
+            # An edit that is the draft is stored as null (`_decide_step`): one stored as an
+            # edit is not a state this function stores (the ruling of 12 Dec 2026, decision 5).
+            # (Null is neither: it has another hash, and it is not a string.)
+            if self.is_draft_5a(recon) or self.is_draft_advice(advice):
+                raise RR.ReviewError("edit_invalid", {"field": "edit"})
             self.set_edits(recon, advice)
             self.hold_counters()
+            self.hold_finalised()
             self.hold_final_keys()
             self.drop_stale()
             self.hold_retained()
         except (RR.ReviewError, KeyError, TypeError, AttributeError, ValueError):
             raise Refuse(409, "not_reviewable") from None
+
+    def is_draft_5a(self, content: dict) -> bool:
+        """Is this 5a content the draft's? THE comparison: `_decide_step` stores null for an
+        edit that is, and the load refuses one stored as an edit."""
+        return RR.sha256_json(content) == self.gen_hash[RR.UNIT_5A]
+
+    def is_draft_advice(self, text: str) -> bool:
+        """Is this advice the draft's? The same, for 5b."""
+        return text == self.gen_advice
 
     def step_hashes(self) -> list[str]:
         return [self.hash[u] for u in RR.STEP_UNITS]
@@ -334,6 +378,18 @@ class State:
         closes the review.)"""
         if any(unit not in RR.UNITS or not _is_seq(n) for unit, n in self.review["seqs"].items()):
             raise RR.ReviewError("edit_invalid", {"field": "seq"})
+
+    def hold_finalised(self) -> None:
+        """`finalised_at` is null, or exactly what the flip writes (the author's ruling of 12
+        Dec 2026, about 15:55: decision 4): the time of that write as `_now_iso` prints it,
+        AND the flip's conditions hold of the decisions AS STORED (`_flips`, the function
+        `_post` asks) — before anything is dropped, so that a decision a later deploy puts
+        out of date does not close a review that was finalised properly. "x", 5, true, a
+        time with a document undecided: none is a state this function stores. (Before this,
+        any value that was not empty made the view say `finalised`, with `can_release`.)"""
+        at = self.review["finalised_at"]
+        if at is not None and not (_is_flip_time(at) and _flips(self.review["units"])):
+            raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
 
     def as_stored(self, unit: str, d) -> bool:
         """Is `d` a decision as `_post` stores one for this unit: its shape (a document's or
@@ -431,8 +487,7 @@ class State:
         return bool(self.review.get("finalised_at")) or not self.draft
 
     def steps_decided(self) -> bool:
-        return all(self.review["units"].get(u, {}).get("action") in (REC.ACCEPTED, REC.EDITED)
-                   for u in RR.STEP_UNITS)
+        return _steps_decided(self.review["units"])
 
     def view(self) -> dict:
         decisions = self.review["units"]
@@ -535,14 +590,14 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
     if unit == RR.UNIT_5A:
         if action == "edit":
             content = RR.apply_5a_edit(st.gen_5a, edit)
-            recon = None if RR.sha256_json(content) == st.gen_hash[unit] else content
+            recon = None if st.is_draft_5a(content) else content
         elif action == "accept":
             RR.check_5a(st.cur_5a)       # no mark left, no status that contradicts an entry
     elif action == "edit":
         if not isinstance(edit, dict) or set(edit) != {"advice"}:
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
         text = RR.clean_advice(edit["advice"])
-        advice = None if text == st.gen_advice else text
+        advice = None if st.is_draft_advice(text) else text
     if action == "edit":
         st.set_edits(recon, advice)                     # re-render; raises on an unusable edit
         st.review["recon"], st.review["advice"] = recon, advice
@@ -609,8 +664,7 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
     st.review["units"][unit] = {"seq": seq, "action": decision["action"], "bound": decision["bound"]}
     if unit in RR.DOCS:
         st.review["units"][unit]["steps"] = st.step_hashes()
-    docs = [st.review["units"].get(d) for d in RR.DOCS]
-    flip = (st.steps_decided() and all(docs) and any(d["action"] != REC.REJECTED for d in docs))
+    flip = _flips(st.review["units"])
     if flip:
         st.review["finalised_at"] = now_iso
 

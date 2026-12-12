@@ -2624,7 +2624,11 @@ def _set_final(doc, change):
 
 
 def _store_c(text, action="edited"):
+    """A PART C decision written into the honest stored review. A third document decision with PART A
+    and PART B decided is the flip, and the stored state has none (Codex re-check 4 on PR #24): so
+    PART B's decision is taken out first, as a reset leaves it. Its counter stays."""
     def apply(r, v):
+        r["units"].pop("part_b", None), r["finals"].pop("part_b", None)
         r["seqs"]["part_c"] = 1
         r["units"]["part_c"] = {"seq": 1, "action": action, "bound": v["units"]["part_c"]["sha256"],
                                 "steps": [v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]}
@@ -2722,7 +2726,9 @@ def test_the_honest_stored_review_is_read_and_each_part_of_it_is_kept(gate, fake
     review = _review(fake_ddb)
     _store_c(lambda v: _body_of(v, "part_c").replace("1 week", "7 days"))(review, v)     # a good PART C edit, stored
     _store_review(fake_ddb, review)
-    assert view(app)["units"]["part_c"]["state"]["action"] == "edited"
+    now = view(app)
+    assert now["units"]["part_c"]["state"]["action"] == "edited" and now["units"]["part_b"]["state"] is None
+    assert now["finalised"] is False
 
 
 def test_a_stored_decision_that_is_no_longer_current_is_dropped_not_judged(gate, fake_ddb):
@@ -4243,6 +4249,12 @@ STATE_NO_HISTORY_PRODUCES = {     # name: (the review it starts from, the change
         _a_and_b_accepted, lambda r, v: (r.update(finalised_at=FLIP_TIME), r["units"].update(part_c={"action": "rejected"})), "moves", ["decision", "finalised"]),
     "codex_1_finalised_at_and_a_step_unit_is_true": (
         _finalised_review, lambda r, v: r["units"].update({U5A: True}), "moves", ["decision", "finalised"]),
+    # Each of the five is held before anything is dropped: a decision that is out of date AND not as stored
+    # would otherwise be dropped unseen, and the review read as finalised.
+    "a_finalised_review_whose_step_decision_is_out_of_date_and_has_a_field_more": (
+        _finalised_review, lambda r, v: r["units"][U5B].update(bound="1" * 64, note="x"), "moves", ["decision", "finalised"]),
+    "a_finalised_review_whose_rejected_document_is_out_of_date_and_not_numbered_by_its_counter": (
+        _finalised_two_rejected, lambda r, v: (r["units"]["part_a"].update(bound="0" * 64), r["seqs"].update(part_a=2)), "moves", ["decision", "finalised"]),
     "finalised_at_and_a_rejection_of_part_c_that_is_not_numbered_by_its_counter": (
         _a_and_b_accepted, lambda r, v: (r.update(finalised_at=FLIP_TIME), r["seqs"].update(part_c=2), r["units"].update(part_c={
             "seq": 1, "action": "rejected", "bound": v["units"]["part_c"]["sha256"], "steps": [v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]})),
@@ -4298,6 +4310,15 @@ def test_codex_a_review_state_with_no_revision_and_a_revision_with_no_review_sta
     _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
     row.update(kept)
     del row["review_json"]
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    # An empty state, as a review that was never written, stored with no revision or with revision 0: the
+    # first write stores revision 1. (With a revision of 0 on the row, every later write would be refused.)
+    row["review_json"] = {"S": json.dumps(app._empty_review())}
+    del row["review_rev"]
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    row["review_rev"] = {"N": "0"}
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+    del row["review_json"]                                       # a revision of 0 and no state: the same
     _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
     row.update(kept)
     assert view(app) == v

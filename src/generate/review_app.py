@@ -98,6 +98,14 @@ numbered 100 closes the review. The same class, by the author's rulings of about
 the stored state has exactly its seven keys; `finalised_at` is null or the time the flip
 writes, and then the flip's conditions hold of what is stored (State.hold_finalised); and a
 stored 5a edit or stored advice is never the draft itself, which is stored as null.
+After Codex re-check 4 (the ruling of about 17:15) the stored state AS A WHOLE is held to
+the invariants the write paths keep: the version is the whole number 1; the state and its
+revision are stored together; the counters add up to the revision; a document's counter
+means both step units' counters; a stored edit means its unit's counter; `finalised_at` is
+not null exactly when all five units hold a decision as stored and the flip's conditions
+hold of them; a final text stands only under a decision that is not a rejection. Not
+checked, because it needs another row: anything against the audit table (the `draft` flag,
+`reviewed_at`, the REV# items a counter stands for).
 
 CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. One that
 UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
@@ -295,7 +303,11 @@ class State:
             docs = {d: res[RR.DOC_ATTRIBUTE[d]]["S"] for d in RR.DOCS}
             self.review_rev = int(res["review_rev"]["N"]) if "review_rev" in res else 0
             self.review = json.loads(res["review_json"]["S"]) if "review_json" in res else _empty_review()
-            if self.review.get("v") != STATE_VERSION or set(self.review) != set(_empty_review()):
+            # One update writes the state and its revision, and the first revision is 1.
+            if ("review_json" in res) != ("review_rev" in res) or ("review_rev" in res and self.review_rev < 1):
+                raise ValueError("a review state without its revision, a revision without its state, or a revision below 1")
+            v = self.review.get("v")
+            if type(v) is not int or v != STATE_VERSION or set(self.review) != set(_empty_review()):
                 raise ValueError("state version, or not exactly the state's keys")
             self.gen_5a = RR.generated_5a(self.units["reconciliation"])
             self.gen_advice = RR.generated_advice(self.units["safety_net"])
@@ -375,9 +387,27 @@ class State:
         anything is dropped — a counter is never dropped. Anything else closes the review: a
         counter of 100, of 0, true, a string; a key that is no unit. (`seqs` missing, or not
         an object, has no items to read: a KeyError or an AttributeError, and the caller
-        closes the review.)"""
-        if any(unit not in RR.UNITS or not _is_seq(n) for unit, n in self.review["seqs"].items()):
+        closes the review.)
+
+        And what the counters must agree with (Codex re-check 4, findings 3 and 4; the
+        author's ruling of 12 Dec 2026, about 17:15 — the stored state as a whole is one the
+        writer's history can produce):
+          the revision   the counters add up to it: every write raises one counter and the
+                         revision together, and a reset keeps the counters;
+          the order      a counter for a document means a counter for both step units: a
+                         document is decided only when both are decided (`unit_order`);
+          an edit        a stored 5a edit means a 5a counter, stored advice a 5b counter:
+                         the write that stores an edit is a decision on that unit."""
+        seqs = self.review["seqs"]
+        if any(unit not in RR.UNITS or not _is_seq(n) for unit, n in seqs.items()):
             raise RR.ReviewError("edit_invalid", {"field": "seq"})
+        if sum(seqs.values()) != self.review_rev:
+            raise RR.ReviewError("edit_invalid", {"field": "review_rev"})
+        if any(doc in seqs for doc in RR.DOCS) and not all(unit in seqs for unit in RR.STEP_UNITS):
+            raise RR.ReviewError("edit_invalid", {"field": "seq"})
+        if (self.review["recon"] is not None and RR.UNIT_5A not in seqs) \
+                or (self.review["advice"] is not None and RR.UNIT_5B not in seqs):
+            raise RR.ReviewError("edit_invalid", {"field": "edit"})
 
     def hold_finalised(self) -> None:
         """`finalised_at` is null, or exactly what the flip writes (the author's ruling of 12
@@ -386,9 +416,18 @@ class State:
         `_post` asks) — before anything is dropped, so that a decision a later deploy puts
         out of date does not close a review that was finalised properly. "x", 5, true, a
         time with a document undecided: none is a state this function stores. (Before this,
-        any value that was not empty made the view say `finalised`, with `can_release`.)"""
-        at = self.review["finalised_at"]
-        if at is not None and not (_is_flip_time(at) and _flips(self.review["units"])):
+        any value that was not empty made the view say `finalised`, with `can_release`.)
+
+        Both directions, and of DECISIONS (Codex re-check 4, findings 1 and 2; the ruling of
+        about 17:15). `flipped`: each of the five units the flip counts holds a decision as
+        stored — its unit's shape, numbered by its counter (as_stored); its hashes may have
+        gone stale — and the flip's conditions hold of them. A placeholder (true, an object
+        with an invented action) is no decision, so it never satisfies the flip. Then:
+        finalised_at is not null exactly when `flipped`. The converse is judged within the
+        stored review; the audit row is not compared (it is read separately)."""
+        units, at = self.review["units"], self.review["finalised_at"]
+        flipped = all(self.as_stored(u, units.get(u)) for u in RR.UNITS) and _flips(units)
+        if (at is not None) != flipped or not (at is None or _is_flip_time(at)):
             raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
 
     def as_stored(self, unit: str, d) -> bool:
@@ -410,10 +449,14 @@ class State:
         object, a string, an object with a field missing or one more, a decision numbered
         100: none of them is a decision, and a text under it is a text under nothing.
 
-        (A WELL-FORMED decision whose hashes are behind is not refused here: it is dropped
-        next, with its text. One that is a current rejection is refused by hold_retained.)"""
+        And the decision is not a rejection, current or stale (re-check 4; the ruling of
+        about 17:15): a rejection takes the document's text away in the same write.
+
+        (A WELL-FORMED decision that is not a rejection and whose hashes are behind is not
+        refused here: it is dropped next, with its text.)"""
         decisions, finals = self.review["units"], self.review["finals"]
-        if any(key not in RR.DOCS or not self.as_stored(key, decisions.get(key)) for key in finals):
+        if any(key not in RR.DOCS or not self.as_stored(key, decisions.get(key))
+               or decisions[key]["action"] == REC.REJECTED for key in finals):
             raise RR.ReviewError("edit_invalid", {"field": "text"})
 
     def hold_retained(self) -> None:
@@ -430,7 +473,8 @@ class State:
                                                     the canonical form of an edit for
                                                     edited — judged by the path that made
                                                     it, not as if it had just been typed;
-          a rejection                               it has no final text.
+          a rejection                               it has no final text (held before the
+                                                    drop: hold_final_keys).
         And every decision kept is a decision AS STORED (as_stored; Codex re-check 3 on PR
         #24, P2: what the reader accepts is exactly what the writer can store). A step
         unit's and a rejected document's are held here; a document's with a final text was
@@ -454,9 +498,7 @@ class State:
             d = decisions.get(doc)
             if d is None:
                 continue
-            if d["action"] == REC.REJECTED:
-                if doc in finals:
-                    raise RR.ReviewError("edit_invalid", {"field": "text"})
+            if d["action"] == REC.REJECTED:      # (it has no final text: hold_final_keys, before the drop)
                 if not self.as_stored(doc, d):
                     raise RR.ReviewError("edit_invalid", {"field": "seq"})
                 continue

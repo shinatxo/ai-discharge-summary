@@ -493,6 +493,14 @@ def _inside(start: int, size: int, places: list[int], other_size: int) -> bool:
     return i < len(places) and places[i] <= start
 
 
+def _shares_a_line(start: int, size: int, places: list[int], other_size: int) -> bool:
+    """Does the place (start, size) share a line with one of another block's places (its sorted
+    starts, each `other_size` lines)? t < start + size and start < t + other_size, for some
+    t. Of the places that start before this one ends, the last reaches furthest."""
+    i = bisect.bisect_left(places, start + size)
+    return i > 0 and places[i - 1] + other_size > start
+
+
 def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
     """None when a final text holds every required block; otherwise the ONE block the
     refusal names. (The author's rulings of 12 Dec 2026, after Codex re-check 2 on PR #24.)
@@ -529,12 +537,14 @@ def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
          one run of lines, not two). Putting it back as it was, after the block before
          it, is what the text needs. (The word "moved" is PR B's wording review.)
     `pinned_line` is named instead of the advice section only when the section is the block
-    to name, stands nowhere whole, and its other lines stand at a PLACE OF THEIR OWN — step
-    1's test again: a place that is not inside a place where another required block stands
-    (the author's ruling of 12 Dec 2026, about 14:55; Codex re-check 3, P1). There the
-    section's lines are in the text and only the last differs. A copy of those lines inside
-    the medicines box is the box's text: with only the real heading deleted, the pinned
-    sentence is unchanged and the section is what is named.
+    to name, stands nowhere whole, and its other lines stand at a place that SHARES NO LINE
+    with any place where another required block stands (the author's rulings of 12 Dec
+    2026, about 14:55 and 15:55; Codex re-check 3, P1). There the section's lines are in the
+    text and only the last differs. A copy of those lines inside the medicines box is the
+    box's text; so are the box's last lines where they read as the section's first lines.
+    With only the real heading deleted, the pinned sentence is unchanged and the section is
+    what is named. This test is stricter than step 1's "not inside", and may be: naming
+    the whole section is never untrue, so it can only fall back to the true name.
 
     What is NOT refused: a second copy of a block pasted elsewhere, with the blocks still in
     order (the recorded residual of 4 Dec 2026). The second copy is free text."""
@@ -551,17 +561,20 @@ def missing_block(doc_lines: list[str], required: list[dict]) -> str | None:
     if unplaced is None:
         return None
 
-    def own(k: int, n: int, starts: list[int]) -> bool:
-        """Do `n` lines of block k stand, at one of `starts`, at a place of their own: not
-        inside a place where ANOTHER required block stands?"""
-        return any(not any(j != k and _inside(s, n, places[j], size[j]) for j in range(len(order)))
-                   for s in starts)
+    def own_place(k: int) -> bool:
+        return any(not any(j != k and _inside(s, size[k], places[j], size[j]) for j in range(len(order)))
+                   for s in places[k])
 
-    k = next((k for k in range(len(order)) if not own(k, size[k], places[k])), unplaced)
+    k = next((k for k in range(len(order)) if not own_place(k)), unplaced)
     block = order[k]
+
+    def apart(start: int, n: int) -> bool:
+        """Does the place (start, n) share no line with a place where another required block stands?"""
+        return not any(j != k and _shares_a_line(start, n, places[j], size[j]) for j in range(len(order)))
+
     if (block["block"] == BLOCK_SAFETY_NET and any(b["block"] == BLOCK_PINNED for b in required)
             and not occurrences(doc_lines, block["lines"])
-            and own(k, size[k] - 1, occurrences(doc_lines, block["lines"][:-1]))):
+            and any(apart(s, size[k] - 1) for s in occurrences(doc_lines, block["lines"][:-1]))):
         return BLOCK_PINNED
     return block["block"]
 

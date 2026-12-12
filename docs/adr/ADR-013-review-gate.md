@@ -1617,9 +1617,14 @@ about 14:55.
 **Found by the two audits and not changed in this round.** The author asked for a list of every
 search of a final text or a render, and a table of what the writer stores against what the
 reader checks. Both are in the pull request's body. They found places that are older than this
-round and outside the three rulings. They are with the author for ruling and are not changed
-here:
+round and outside the three rulings, and one case that the rule of finding 1, as ruled, does
+not cover. They are with the author for ruling and are not changed here:
 
+- finding 1's rule and the medicine of re-check 2's new P2 2, whose last lines read as the
+  advice section's first lines. The section's other lines then stand on the last lines of the
+  medicines box and the blank line under it. That place shares lines with the box and is not
+  inside it, so with only the real heading deleted `pinned_line` is still named. The base and
+  `cfb55a0` named the section;
 - a final text is accepted when a block stands only inside a second copy of another block (the
   medicines box quoted in typed advice, the real box deleted and the advice section pasted
   twice). The same at `cfb55a0`; the base accepted more;

@@ -409,12 +409,32 @@ ANCHOR_REFUSED = {
     "the_pointer_pairs_swapped_in_the_document_and_reported_in_the_derived_order_at_their_true_places": lambda: dict(
         doc=DOC[:8] + DOC[11:13] + DOC[10:11] + DOC[8:10] + DOC[13:],
         reported=[REPORTED[0], REPORTED[1], dict(REPORTED[2], start=11, end=13), dict(REPORTED[3], start=8, end=10), REPORTED[4]]),
+    # ... and with three pointers, any two of them the other way round in the document.
+    "of_three_pointers_the_last_two_swapped_in_the_document": lambda: _three_pointers(1, 3, 2),
+    "of_three_pointers_the_first_two_swapped_in_the_document": lambda: _three_pointers(2, 1, 3),
+    "of_three_pointers_the_first_and_the_last_swapped_in_the_document": lambda: _three_pointers(3, 2, 1),
+    "of_three_pointers_the_last_moved_to_the_top_of_the_document": lambda: _three_pointers(3, 1, 2),
     # a block on the last line, reported with an end past the document: the lines there read as the block all the same
     "a_block_on_the_last_line_reported_with_an_end_past_the_document": lambda: dict(
         doc=["t", "ID"], derived=[("identifiers_line", "ID")], held=(), reported=[{"block": "identifiers_line", "start": 1, "end": 5}]),
     "a_box_on_the_last_lines_reported_with_an_end_past_the_document": lambda: dict(
         doc=["t", "M:", "- a"], derived=[("medications", "M:\n- a")], held=(), reported=[{"block": "medications", "start": 1, "end": 9}]),
 }
+
+
+def _three_pointers(*printed):
+    """Three pointers, printed in the order given (1, 2, 3 is the derived order) and reported in
+    the DERIVED order, each at its true place."""
+    doc = [line for n in printed for line in (f"H{n}:", PTR, "")]
+    place = {n: 3 * k for k, n in enumerate(printed)}
+    return dict(doc=doc, derived=[], held=("h1", "h2", "h3"),
+                reported=[{"block": "held_back", "heading": f"h{n}", "start": place[n], "end": place[n] + 2} for n in (1, 2, 3)])
+
+
+def test_three_pointers_printed_in_the_derived_order_are_each_where_they_are_reported():
+    """The control for the three-pointer rows of the table below."""
+    assert _anchor(**_three_pointers(1, 2, 3)) == [
+        {"block": "held_back", "lines": [f"H{n}:", PTR], "ends": False, "start": 3 * (n - 1)} for n in (1, 2, 3)]
 
 
 @pytest.mark.parametrize("name", sorted(ANCHOR_REFUSED))
@@ -1236,7 +1256,16 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
     "the_other_lines_only_inside_a_block_rendered_before_the_box": (
         (("translation_header", ["T1", "S:", "s1", ""]), ("medications", MB), ("pinned_line", [PIN]), ("safety_net", SB)),
         ["T1", "S:", "s1", "", ""] + MB + ["", "s1", "", PIN, ""], "safety_net"),
+    # The copy at the very end of the block that holds it, and at the very start: still inside that block.
+    "the_other_lines_are_the_last_line_of_the_box": (
+        (("medications", ["M:", "- a TDS", "S:"]), ("pinned_line", [PIN]), ("safety_net", SB0)), ["M:", "- a TDS", "S:", "", PIN, ""], "safety_net"),
+    "the_other_lines_are_the_first_line_of_a_block_rendered_after_the_section": (
+        (("pinned_line", [PIN]), ("safety_net", SB0), ("sign_off", ["S:", "Z2"])), [PIN, "", "S:", "Z2"], "safety_net"),
+    "with_advice_the_other_lines_are_the_last_lines_of_the_box": (
+        (("medications", ["M:", "- a TDS"] + SB[:3]), ("pinned_line", [PIN]), ("safety_net", SB)), ["M:", "- a TDS"] + SB[:3] + ["", PIN, ""], "safety_net"),
     # ... and the controls: with the copy inside the box, a pinned line that really did change is still named.
+    "the_real_pinned_line_typed_over_and_a_copy_inside_a_block_rendered_after_the_section": (
+        (("pinned_line", [PIN]), ("safety_net", SB0), ("sign_off", ["Z1", "S:", "Z3"])), ["S:", "x", "", "Z1", "S:", "Z3"], "pinned_line"),
     "a_copy_inside_the_box_and_only_the_real_pinned_line_typed_over": (C0_IN_BOX, BOX_S + ["", "S:", "Come back if worried.", ""], "pinned_line"),
     "a_copy_inside_the_box_and_the_pinned_line_deleted": (C0_IN_BOX, BOX_S + ["", "S:", ""], "pinned_line"),
     "a_copy_inside_the_box_and_the_pinned_line_alone_moved_out_of_its_section": (C0_IN_BOX, [PIN, ""] + BOX_S + ["", "S:", ""], "pinned_line"),

@@ -404,6 +404,11 @@ ANCHOR_REFUSED = {
     # each pointer at its true place, the two listed in the other order: the report is not in the document's order
     "the_pointers_listed_in_the_other_order_each_at_its_own_place": lambda: dict(
         reported=[REPORTED[0], REPORTED[1], REPORTED[3], REPORTED[2], REPORTED[4]]),
+    # Codex re-check 3 on PR #24, P3: the two pointer pairs SWAPPED IN THE DOCUMENT, the report listing them in
+    # the derived order, each with its true span. Every line read is the block's; only the order they stand in is not.
+    "the_pointer_pairs_swapped_in_the_document_and_reported_in_the_derived_order_at_their_true_places": lambda: dict(
+        doc=DOC[:8] + DOC[11:13] + DOC[10:11] + DOC[8:10] + DOC[13:],
+        reported=[REPORTED[0], REPORTED[1], dict(REPORTED[2], start=11, end=13), dict(REPORTED[3], start=8, end=10), REPORTED[4]]),
     # a block on the last line, reported with an end past the document: the lines there read as the block all the same
     "a_block_on_the_last_line_reported_with_an_end_past_the_document": lambda: dict(
         doc=["t", "ID"], derived=[("identifiers_line", "ID")], held=(), reported=[{"block": "identifiers_line", "start": 1, "end": 5}]),
@@ -448,6 +453,7 @@ def test_the_status_table_every_status_against_every_kind_of_list():
 # =================================================================================================
 
 # --- follow-up 2: the "Held back" pointer is located from the decision that made it --------------
+# (Codex re-check 3 on PR #24, P3, is at the end of this group: the pointers' physical order.)
 # CLASS: a required block found by scanning what 8a printed, so that a pointer 8a failed to print
 # is simply not required. Every required block is derived from the decision and then located; a
 # derived block that is not there, or a pointer that is there and was not derived, closes the render.
@@ -507,6 +513,45 @@ def test_a_pointer_the_decision_did_not_predict_closes_the_render(monkeypatch):
     printed = AS.clinical_with_spans(i)[0]["part_a"]
     assert "RISK ASSESSMENT:\n" + AS.HELD_BACK_LINE in printed and printed.count(AS.HELD_BACK_LINE) == 2
     assert code(RR.render, i, step7) == "block_not_found"
+
+
+def _two_pointers_in_part_a():
+    """Step 6 holds back two of PART A's headings, so 8a prints two pointers in PART A."""
+    i, step7, _ = inputs(held=True)
+    i["composition"]["checks"].append({"check": "section_held_back", "part": "part_a", "heading": "risk_assessment"})
+    assert RR.held_pointers(i["composition"])["part_a"] == ["treatment", "risk_assessment"]      # 8a's heading order
+    return i, step7
+
+
+def test_two_pointers_are_held_in_the_order_derived_which_is_the_order_8a_prints_them():
+    """The control for the test below: the real 8a, two pointers, each where it is reported."""
+    i, step7 = _two_pointers_in_part_a()
+    spans = [s for s in AS.clinical_with_spans(i)[1]["part_a"] if s["block"] == RR.BLOCK_HELD]
+    assert [s["heading"] for s in spans] == ["treatment", "risk_assessment"] and spans[0]["end"] <= spans[1]["start"]
+    held = [b for b in RR.render(i, step7)["required"]["part_a"] if b["block"] == RR.BLOCK_HELD]
+    assert [(b["lines"][0], b["start"]) for b in held] == [("TREATMENT:", spans[0]["start"]), ("RISK ASSESSMENT:", spans[1]["start"])]
+
+
+def test_codex_two_pointers_swapped_in_the_document_close_the_render_whatever_order_they_are_reported_in(monkeypatch):
+    """Codex re-check 3 on PR #24, P3. CLASS: the self-check held the ORDER OF THE REPORT to the
+    derived order, and not the order the pointers stand in. Simulated: 8a prints the two pairs the
+    other way round and reports each at its true place, listed in the derived order. Every line at
+    every reported place is the block's, and the render used to open."""
+    i, step7 = _two_pointers_in_part_a()
+    clinical, spans = AS.clinical_with_spans(i)
+    lines = clinical["part_a"].split("\n")
+    first, second = [s for s in spans["part_a"] if s["block"] == RR.BLOCK_HELD]
+    (a0, a1), (b0, b1) = (first["start"], first["end"]), (second["start"], second["end"])
+    assert a1 - a0 == b1 - b0 == 2 and a1 <= b0
+    swapped = lines[:a0] + lines[b0:b1] + lines[a1:b0] + lines[a0:a1] + lines[b1:]
+    assert swapped[b0:b1] == lines[a0:a1] and swapped[a0:a1] == lines[b0:b1] and sorted(swapped) == sorted(lines)
+    true_places = [dict(s, start=b0, end=b1) if s is first else dict(s, start=a0, end=a1) if s is second else s
+                   for s in spans["part_a"]]
+    by_place = sorted(true_places, key=lambda s: s["start"])
+    for name, report in (("listed_in_the_derived_order", true_places), ("listed_in_the_documents_order", by_place)):
+        monkeypatch.setattr(AS, "clinical_with_spans",
+                            lambda inp, report=report: (dict(clinical, part_a="\n".join(swapped)), dict(spans, part_a=report)))
+        assert code(RR.render, i, step7) == "block_not_found", name
 
 
 def _printed_pointers(i):
@@ -1101,6 +1146,13 @@ FUSED_BOX = ["M:", "- a", "S:", "s1"]                         # its last two lin
 QUOTING = ["S:", "Rest.", " " + PIN, "", PIN]                  # advice that quotes the pinned sentence, indented
 XYZ = (("identifiers_line", X), ("re_line", Y), ("sign_off", Z))
 C3 = (("medications", MB), ("pinned_line", [PIN]), ("safety_net", SB))
+# Codex re-check 3 on PR #24, P1: a medicine that holds the advice section's OTHER lines (every line but
+# its last, the pinned line). SB0 is the section with no advice: its heading, then the pinned line.
+SB0 = ["S:", PIN]
+BOX_S = ["M:", "- a TDS", "S:", "daily"]                      # holds SB0's other line: the heading
+BOX_SB = ["M:", "- a TDS", "S:", "s1", "", "daily"]            # holds SB's other lines: the heading, the advice, the blank line
+C0_IN_BOX = (("medications", BOX_S), ("pinned_line", [PIN]), ("safety_net", SB0))
+C3_IN_BOX = (("medications", BOX_SB), ("pinned_line", [PIN]), ("safety_net", SB))
 ORDERED = {   # name: (the required blocks in the rendered order, the final text's lines, the block named or None)
     "in_order_with_free_text_before_between_and_after": (XYZ, ["t"] + X + ["u"] + Y + ["v", ""] + Z + ["w"], None),
     "in_order_and_touching": (XYZ, X + Y + Z, None),
@@ -1169,6 +1221,31 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
         (("identifiers_line", ["a", "b"]), ("re_line", ["b", "c"]), ("sign_off", ["c", "d"])), ["a", "b", "b", "c", "c", "d"], None),
     "two_pointers_each_its_own_pair": (
         (("held_back", ["TREATMENT:", P]), ("held_back", ["FOLLOW UP:", P])), ["TREATMENT:", P, "", "FOLLOW UP:", "text", ""], "held_back"),
+    # Codex re-check 3, P1. THE RULE (the author's ruling of 12 Dec 2026, about 14:55): `pinned_line` is named
+    # only when the advice section is the block to name, stands nowhere whole, and its other lines stand at a
+    # PLACE OF THEIR OWN — not inside a place where another required block stands. Otherwise the section is named.
+    "codex_only_the_real_heading_deleted_and_a_copy_of_it_inside_the_box": (C0_IN_BOX, BOX_S + ["", PIN, ""], "safety_net"),
+    "a_copy_inside_the_box_and_the_real_heading_typed_over": (C0_IN_BOX, BOX_S + ["", "Advice:", PIN, ""], "safety_net"),
+    "a_copy_inside_the_box_and_the_whole_section_gone": (C0_IN_BOX, BOX_S + ["", "Ask the ward.", ""], "safety_net"),
+    "a_copy_inside_the_box_and_the_heading_and_the_pinned_line_both_changed": (C0_IN_BOX, BOX_S + ["", "Advice:", "x", ""], "safety_net"),
+    "with_advice_every_other_line_inside_the_box_and_the_real_heading_deleted": (C3_IN_BOX, BOX_SB + [""] + SB[1:] + [""], "safety_net"),
+    "with_advice_every_other_line_inside_the_box_and_the_whole_section_gone": (C3_IN_BOX, BOX_SB + [""], "safety_net"),
+    "the_other_lines_only_inside_a_second_copy_of_the_box": (C0_IN_BOX, BOX_S + [""] + BOX_S + ["", PIN, ""], "safety_net"),
+    "the_other_lines_only_inside_a_block_rendered_after_the_section": (
+        (("pinned_line", [PIN]), ("safety_net", SB0), ("sign_off", ["Z1", "S:", "Z3"])), [PIN, "", "Z1", "S:", "Z3"], "safety_net"),
+    "the_other_lines_only_inside_a_block_rendered_before_the_box": (
+        (("translation_header", ["T1", "S:", "s1", ""]), ("medications", MB), ("pinned_line", [PIN]), ("safety_net", SB)),
+        ["T1", "S:", "s1", "", ""] + MB + ["", "s1", "", PIN, ""], "safety_net"),
+    # ... and the controls: with the copy inside the box, a pinned line that really did change is still named.
+    "a_copy_inside_the_box_and_only_the_real_pinned_line_typed_over": (C0_IN_BOX, BOX_S + ["", "S:", "Come back if worried.", ""], "pinned_line"),
+    "a_copy_inside_the_box_and_the_pinned_line_deleted": (C0_IN_BOX, BOX_S + ["", "S:", ""], "pinned_line"),
+    "a_copy_inside_the_box_and_the_pinned_line_alone_moved_out_of_its_section": (C0_IN_BOX, [PIN, ""] + BOX_S + ["", "S:", ""], "pinned_line"),
+    "with_advice_a_copy_inside_the_box_and_only_the_real_pinned_line_typed_over": (C3_IN_BOX, BOX_SB + [""] + SB[:3] + ["x", ""], "pinned_line"),
+    "with_advice_a_copy_inside_the_box_and_the_pinned_line_alone_moved_out_of_its_section": (
+        C3_IN_BOX, [PIN, ""] + BOX_SB + [""] + SB[:3], "pinned_line"),
+    # The edge of the rule: free text is not a place where another required block stands. A heading parted from
+    # its pinned line by a typed line reads as the section with its last line changed.
+    "a_line_typed_between_the_heading_and_the_pinned_line": (C0_IN_BOX, BOX_S + ["", "S:", "typed", PIN, ""], "pinned_line"),
 }
 
 
@@ -1230,11 +1307,32 @@ def _named_by_the_rule_written_out(text, required):
         k = next(k for k in range(len(order)) if not _held_by_the_rule_written_out(text, order[:k + 1]))
     block = order[k]
     if block["block"] == "safety_net" and any(b["block"] == "pinned_line" for b in required):
-        head = dict(block, lines=block["lines"][:-1])
-        whole = any(_stands(text, block, s, end_rule=False) for s in range(len(text)))
-        if not whole and any(_stands(text, head, s, end_rule=False) for s in range(len(text))):
+        # THE PINNED RULE, from the ruling as written (12 Dec 2026, about 14:55; Codex re-check 3, P1), on the
+        # text itself: `pinned_line` is named only when the advice section is the block to name, stands
+        # NOWHERE WHOLE, and its other lines stand at a PLACE OF THEIR OWN — a run of lines that is not inside
+        # a place where another required block stands. Otherwise the advice section is named.
+        section, others = block["lines"], block["lines"][:-1]
+        whole = any(text[s:s + len(section)] == section for s in range(len(text)))
+        elsewhere = [place for j in range(len(order)) if j != k for place in places[j]]     # where the OTHER blocks stand
+        of_their_own = [s for s in range(len(text)) if text[s:s + len(others)] == others
+                        and not any(t <= s and s + len(others) <= u for t, u in elsewhere)]
+        if not whole and of_their_own:
             return "pinned_line"
     return block["block"]
+
+
+def _others_stand_only_inside_another_block(text, required):
+    """Is this the case of Codex re-check 3, P1: the advice section stands nowhere whole and its other
+    lines stand somewhere, but nowhere outside the places of the other required blocks?"""
+    order = sorted((b for b in required if b["block"] != "pinned_line"), key=lambda b: b["start"])
+    section = next((b for b in order if b["block"] == "safety_net"), None)
+    if section is None or not any(b["block"] == "pinned_line" for b in required):
+        return False
+    lines, others = section["lines"], section["lines"][:-1]
+    elsewhere = [(s, s + len(b["lines"])) for b in order if b is not section for s in range(len(text)) if _stands(text, b, s)]
+    at = [s for s in range(len(text)) if text[s:s + len(others)] == others]
+    return (not any(text[s:s + len(lines)] == lines for s in range(len(text))) and bool(at)
+            and all(any(t <= s and s + len(others) <= u for t, u in elsewhere) for s in at))
 
 
 @pytest.mark.parametrize("name", sorted(ORDERED))
@@ -1294,7 +1392,7 @@ def _random_ordered_case(rng):
 
 def test_the_ordered_rule_agrees_with_the_rule_written_out_on_four_thousand_small_texts():
     rng = random.Random(20261212)
-    held = refused = pinned_named = with_pin = 0
+    held = refused = pinned_named = with_pin = inside_only = 0
     for _ in range(4000):
         required, text = _random_ordered_case(rng)
         want = _held_by_the_rule_written_out(text, required)
@@ -1307,7 +1405,11 @@ def test_the_ordered_rule_agrees_with_the_rule_written_out_on_four_thousand_smal
             refused += 1
             assert got == _named_by_the_rule_written_out(text, required), (required, text, got)
             pinned_named += got == "pinned_line"
+            if _others_stand_only_inside_another_block(text, required):      # Codex re-check 3, P1
+                assert got != "pinned_line", (required, text)
+                inside_only += got == "safety_net"                            # 32 of the 4,000, as generated
     assert held > 400 and refused > 400 and with_pin > 400 and pinned_named > 20
+    assert inside_only > 25, inside_only
 
 
 def test_as_rendered_every_document_holds_its_blocks_and_with_two_of_them_swapped_it_does_not():

@@ -854,7 +854,7 @@ def test_the_100th_decision_for_one_unit_is_refused(gate, fake_ddb):
     _, v = post(app, v, U5B, "accept")
     res = F.res_row(fake_ddb)
     state = json.loads(res["review_json"]["S"])
-    state["seqs"][U5B] = 98
+    state["seqs"][U5B] = state["units"][U5B]["seq"] = 98          # a decision's number is its unit's counter
     res["review_json"] = {"S": json.dumps(state)}
     v = view(app)
     status, v = post(app, v, U5B, "accept")
@@ -3374,6 +3374,8 @@ NOT_A_DECISION = {
     "one_field_more": dict(GOOD_DECISION, note="x"),
     "seq_0": dict(GOOD_DECISION, seq=0), "seq_below_0": dict(GOOD_DECISION, seq=-1), "seq_true": dict(GOOD_DECISION, seq=True),
     "seq_a_string": dict(GOOD_DECISION, seq="1"), "seq_a_fraction": dict(GOOD_DECISION, seq=1.0), "seq_null": dict(GOOD_DECISION, seq=None),
+    # Codex re-check 3, P2: the writer stops at REC.MAX_SEQ (99)
+    "seq_100": dict(GOOD_DECISION, seq=100), "seq_101": dict(GOOD_DECISION, seq=101), "seq_far_over": dict(GOOD_DECISION, seq=10 ** 9),
     "an_action_the_record_does_not_know": dict(GOOD_DECISION, action="approved"), "action_null": dict(GOOD_DECISION, action=None),
     "action_a_list": dict(GOOD_DECISION, action=["edited"]),
     "bound_short": dict(GOOD_DECISION, bound="a" * 63), "bound_long": dict(GOOD_DECISION, bound="a" * 65),
@@ -3392,6 +3394,7 @@ def test_the_shape_of_a_document_decision_is_what_this_function_stores(gate, fak
     for action in ("accepted_unchanged", "edited", "rejected"):
         assert app._is_document_decision(dict(GOOD_DECISION, action=action)) is True
     assert app._is_document_decision(dict(GOOD_DECISION, seq=7)) is True
+    assert REC.MAX_SEQ == 99 and app._is_document_decision(dict(GOOD_DECISION, seq=99)) is True      # the last the writer stores
     for name, value in NOT_A_DECISION.items():
         assert app._is_document_decision(value) is False, name
     # ... and it is the shape of the decisions a real review stores for its documents.
@@ -3537,3 +3540,279 @@ def test_codex_a_medicine_whose_last_lines_read_as_the_first_lines_of_the_advice
     assert fake_ddb.items == before
     status, v = post(app, v, "part_c", "accept")
     assert status == 201, v
+
+
+# =====================================================================================================
+# Codex re-check 3 on PR #24 (at 1218ca6), 12 Dec 2026. The author's rulings of the same day, about 14:55.
+# =====================================================================================================
+
+# --- P1 ----------------------------------------------------------------------------------------------
+# CLASS: the `pinned_line` clause of `missing_block` counted a place of the advice section's OTHER lines
+# (every line but its last, the pinned line) wherever they stood — inside another protected block
+# included. Step 1 of the naming rule already refuses that kind of place ("no place of its own"). Codex's
+# case: a medicine whose frequency holds the line "Advice and getting help"; with no advice the section is
+# that heading and the pinned line; the clinician deletes only the real heading. The refusal named
+# `pinned_line`, and the SPA said the standard seek-help line was missing or changed. It stood, unchanged,
+# at the end of the document.
+# THE RULE: `pinned_line` is named only when the advice section is the block to name, stands nowhere
+# whole, and its other lines stand at a place of their own — not inside a place where another required
+# block stands. Otherwise the advice section is named.
+
+HEADING_C = "Advice and getting help"
+OTHER_WORDS = "Come back if you are worried."
+CHANGES_TO_THE_SECTION = {   # name: (PART C's lines, the section's first line, the line after its last) -> the text; the block named
+    "only_the_real_heading_deleted": (lambda L, s, e: L[:s] + L[s + 1:], "safety_net"),                    # Codex's case
+    "the_real_heading_typed_over": (lambda L, s, e: L[:s] + ["Advice"] + L[s + 1:], "safety_net"),
+    "the_whole_section_deleted": (lambda L, s, e: L[:s] + L[e:], "safety_net"),
+    "the_heading_deleted_and_the_pinned_line_typed_over": (
+        lambda L, s, e: L[:s] + L[s + 1:e - 1] + [OTHER_WORDS] + L[e:], "safety_net"),
+    # The controls: the pinned line is what changed, and the section's other lines stand where they stood.
+    "only_the_pinned_line_typed_over": (lambda L, s, e: L[:e - 1] + [OTHER_WORDS] + L[e:], "pinned_line"),
+    "the_pinned_line_deleted": (lambda L, s, e: L[:e - 1] + L[e:], "pinned_line"),
+    "the_pinned_line_alone_moved_out_of_its_section": (lambda L, s, e: [L[e - 1], ""] + L[:e - 1] + L[e:], "pinned_line"),
+}
+
+
+@pytest.mark.parametrize("copy_inside", [True, False], ids=["a_copy_inside_the_medicine", "no_copy"])
+@pytest.mark.parametrize("advice", [None, "Rest at home."], ids=["no_advice", "with_advice"])
+@pytest.mark.parametrize("name", sorted(CHANGES_TO_THE_SECTION))
+def test_codex_a_copy_of_the_sections_other_lines_inside_a_medicine_does_not_change_the_block_named(
+        gate, fake_ddb, name, advice, copy_inside):
+    """The block a refusal names is the same with the copy inside the medicine and without it. With
+    the copy, and only the real heading deleted, 1218ca6 named the pinned line (Codex: base, 81e5c15
+    and cfb55a0 named the advice section)."""
+    others = [HEADING_C] + ([advice, ""] if advice else [])          # the section's lines, less its last
+    app, _ = gate(recon=_with_lines_inside(*(others if copy_inside else ["with food"]), indent=""))
+    v = _steps_accepted(app)
+    if advice:
+        status, v = post(app, v, U5B, "edit", {"advice": advice})
+        assert status == 201, v
+    box, section = _required(app, "part_c", "medications"), _required(app, "part_c", "safety_net")
+    assert section["lines"] == others + [SN.ADULT_LINE]
+    held_in_the_box = any(box["lines"][k:k + len(others)] == others for k in range(len(box["lines"])))
+    assert held_in_the_box is copy_inside
+    lines = _body_of(v, "part_c").split("\n")
+    s, e = section["start"], section["start"] + len(section["lines"])
+    assert lines[s:e] == section["lines"] and lines[e:] == [""] and box["start"] + len(box["lines"]) < s
+    change, named = CHANGES_TO_THE_SECTION[name]
+    text = "\n".join(change(lines, s, e))
+    if name == "only_the_real_heading_deleted":      # the pinned sentence is there, once, unchanged, at the end
+        assert text.count(SN.ADULT_LINE) == 1 and text.rstrip("\n").endswith("\n" + SN.ADULT_LINE)
+        assert text.count(HEADING_C) == (1 if copy_inside else 0)
+    before = snapshot(fake_ddb)
+    assert post(app, v, "part_c", "edit", {"text": text}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": named}})
+    assert fake_ddb.items == before
+    status, v = post(app, v, "part_c", "accept")                     # and as rendered it is accepted
+    assert status == 201, v
+
+
+# --- P2 ----------------------------------------------------------------------------------------------
+# CLASS: what the reader accepts must be exactly what the writer can store. Codex's case: a stored PART A
+# decision numbered 100, with its counter at 100, was read back and survived finalisation, although the
+# writer stops at REC.MAX_SEQ (99: `review_limit`, and review_record.sort_key refuses the key). What the
+# writer stores about sequence, and so what is held on every load:
+#   - a counter (`seqs`) per unit that has ever been decided: a whole number from 1 to 99, under a unit's key;
+#   - a decision's `seq` is its unit's counter (both are set by the same write; a decision is only ever
+#     replaced or dropped, never left behind a later one);
+#   - a decision is an object of exactly seq, action and bound — and steps, for a document.
+# The counters, and a decision that a final text is stored under, are held before anything is dropped;
+# every decision that is KEPT is held after. A refusal closes the review: 409 not_reviewable, every route.
+
+def _one_of_each(gate, fake_ddb):
+    """5a edited (1), 5b edited (2), PART A edited with its text (1), PART B accepted with its text (1)."""
+    app, v = _honest_review(gate, fake_ddb)
+    assert _review(fake_ddb)["seqs"] == {U5A: 1, U5B: 2, "part_a": 1, "part_b": 1}
+    return app, v
+
+
+def _with_a_rejection(gate, fake_ddb):
+    """Both steps decided and PART B rejected: a document decision with no final text."""
+    app, _ = gate()
+    v = through_steps(app)
+    status, v = post(app, v, "part_b", "reject")
+    assert status == 201 and "part_b" not in _review(fake_ddb)["finals"]
+    return app, v
+
+
+def _numbered(unit, n, *, stale=False):
+    def apply(r, v):
+        r["units"][unit]["seq"] = r["seqs"][unit] = n
+        if stale:
+            r["units"][unit]["bound"] = "0" * 64
+    return apply
+
+
+def _stale(unit, then):
+    def apply(r, v):
+        r["units"][unit]["bound"] = "0" * 64
+        then(r, v)
+    return apply
+
+
+DECIDED = (U5A, U5B, "part_a", "part_b")
+SEQUENCE_REFUSED = {      # name: (the review it starts from, the change to what is stored)
+    # Codex's case, for each kind of decision: numbered 100, the counter with it.
+    **{f"{u}_numbered_100": (_one_of_each, _numbered(u, 100)) for u in DECIDED},
+    "part_a_numbered_101": (_one_of_each, _numbered("part_a", 101)),
+    "a_rejected_document_numbered_100": (_with_a_rejection, _numbered("part_b", 100)),
+    # ... and stale: refused before it is dropped.
+    **{f"a_stale_{u}_numbered_100": (_one_of_each, _numbered(u, 100, stale=True)) for u in DECIDED},
+    # The counter alone, for a unit with no decision.
+    "a_counter_of_100": (_one_of_each, lambda r, v: r["seqs"].update(part_c=100)),
+    "a_counter_of_0": (_one_of_each, lambda r, v: r["seqs"].update(part_c=0)),
+    "a_counter_below_0": (_one_of_each, lambda r, v: r["seqs"].update(part_c=-1)),
+    "a_counter_that_is_true": (_one_of_each, lambda r, v: r["seqs"].update(part_c=True)),
+    "a_counter_that_is_a_string": (_one_of_each, lambda r, v: r["seqs"].update(part_c="1")),
+    "a_counter_that_is_a_fraction": (_one_of_each, lambda r, v: r["seqs"].update(part_c=1.0)),
+    "a_counter_that_is_null": (_one_of_each, lambda r, v: r["seqs"].update(part_c=None)),
+    "a_counter_that_is_a_list": (_one_of_each, lambda r, v: r["seqs"].update(part_c=[1])),
+    "a_counter_under_a_key_that_is_no_unit": (_one_of_each, lambda r, v: r["seqs"].update(part_d=1)),
+    "the_counters_are_a_list": (_one_of_each, lambda r, v: r.update(seqs=[])),
+    "the_counters_are_null": (_one_of_each, lambda r, v: r.update(seqs=None)),
+    "the_counters_are_a_string": (_one_of_each, lambda r, v: r.update(seqs="part_a")),
+    "no_counters": (_one_of_each, lambda r, v: r.pop("seqs")),
+    # A decision's number is its unit's counter.
+    **{f"{u}_behind_its_counter": (_one_of_each, lambda r, v, u=u: r["seqs"].update({u: r["seqs"][u] + 1})) for u in DECIDED},
+    **{f"{u}_ahead_of_its_counter": (_one_of_each, lambda r, v, u=u: r["units"][u].update(seq=r["seqs"][u] + 1)) for u in DECIDED},
+    **{f"{u}_with_no_counter": (_one_of_each, lambda r, v, u=u: r["seqs"].pop(u)) for u in DECIDED},
+    "a_rejected_document_behind_its_counter": (_with_a_rejection, lambda r, v: r["seqs"].update(part_b=2)),
+    "a_stale_part_a_behind_its_counter": (_one_of_each, _stale("part_a", lambda r, v: r["seqs"].update(part_a=2))),
+    "a_stale_part_b_ahead_of_its_counter": (_one_of_each, _stale("part_b", lambda r, v: r["units"]["part_b"].update(seq=2))),
+    # A number that only EQUALS the counter: true is 1 and 2.0 is 2, and neither is a number the writer stores.
+    "5a_numbered_true": (_one_of_each, lambda r, v: r["units"][U5A].update(seq=True)),
+    "5b_numbered_2_point_0": (_one_of_each, lambda r, v: r["units"][U5B].update(seq=2.0)),
+    "a_rejected_document_numbered_true": (_with_a_rejection, lambda r, v: r["units"]["part_b"].update(seq=True)),
+    # A decision that is kept is a decision as stored: a step unit's has exactly seq, action and bound ...
+    "5a_with_one_field_more": (_one_of_each, lambda r, v: r["units"][U5A].update(note="x")),
+    "5b_with_a_documents_steps": (_one_of_each, lambda r, v: r["units"][U5B].update(
+        steps=[v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]])),
+    "5a_with_no_seq": (_one_of_each, lambda r, v: r["units"][U5A].pop("seq")),
+    "5b_with_no_seq_and_no_counter": (_one_of_each, lambda r, v: (r["units"][U5B].pop("seq"), r["seqs"].pop(U5B))),
+    "5a_numbered_with_a_string": (_one_of_each, lambda r, v: r["units"][U5A].update(seq="1")),
+    "5b_numbered_null": (_one_of_each, lambda r, v: r["units"][U5B].update(seq=None)),
+    # ... and a document's with no final text (a rejection) has its steps as well.
+    "a_rejected_document_with_no_steps": (_with_a_rejection, lambda r, v: r["units"]["part_b"].pop("steps")),
+    "a_rejected_document_whose_steps_are_no_hashes": (_with_a_rejection, lambda r, v: r["units"]["part_b"].update(steps=["x", "y"])),
+    "a_rejected_document_whose_steps_are_one_hash": (_with_a_rejection, lambda r, v: r["units"]["part_b"].update(steps=["0" * 64])),
+    "a_rejected_document_with_one_field_more": (_with_a_rejection, lambda r, v: r["units"]["part_b"].update(note="x")),
+    "a_rejected_document_with_no_seq": (_with_a_rejection, lambda r, v: r["units"]["part_b"].pop("seq")),
+}
+
+
+@pytest.mark.parametrize("name", sorted(SEQUENCE_REFUSED))
+def test_codex_a_stored_number_or_decision_the_writer_cannot_store_closes_the_review(gate, fake_ddb, name):
+    start, change = SEQUENCE_REFUSED[name]
+    app, v = start(gate, fake_ddb)
+    review = _review(fake_ddb)
+    change(review, v)
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+@pytest.mark.parametrize("unit", DECIDED)
+def test_a_current_decision_numbered_99_is_kept_and_its_unit_cannot_be_decided_again(gate, fake_ddb, unit):
+    """99 is the last number the writer stores: read back, it stands. The next would be 100: review_limit."""
+    app, v0 = _one_of_each(gate, fake_ddb)
+    review = _review(fake_ddb)
+    _numbered(unit, 99)(review, v0)
+    _store_review(fake_ddb, review)
+    v = view(app)
+    assert v["units"][unit]["state"] == {"action": v0["units"][unit]["state"]["action"], "seq": 99}
+    assert {u: v["units"][u]["state"] for u in RR.UNITS if u != unit} == {u: v0["units"][u]["state"] for u in RR.UNITS if u != unit}
+    before = snapshot(fake_ddb)
+    assert post(app, v, unit, "accept") == (409, {"ok": False, "error": "review_limit"})
+    assert fake_ddb.items == before
+
+
+@pytest.mark.parametrize("doc", ["part_a", "part_b"])
+def test_a_stale_decision_numbered_99_is_dropped_with_its_text_as_before(gate, fake_ddb, doc):
+    app, v0 = _one_of_each(gate, fake_ddb)
+    review = _review(fake_ddb)
+    _numbered(doc, 99, stale=True)(review, v0)
+    _store_review(fake_ddb, review)
+    v = view(app)
+    assert v["units"][doc]["state"] is None and v["units"][doc]["final_text"] is None
+    other = "part_b" if doc == "part_a" else "part_a"
+    assert v["units"][other]["state"] == v0["units"][other]["state"]
+    assert post(app, v, doc, "accept") == (409, {"ok": False, "error": "review_limit"})      # its counter is still 99
+
+
+def test_a_counter_of_99_for_a_unit_with_no_decision_is_kept(gate, fake_ddb):
+    app, v0 = _one_of_each(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["seqs"]["part_c"] = 99
+    _store_review(fake_ddb, review)
+    v = view(app)
+    assert v == v0
+    assert post(app, v, "part_c", "accept") == (409, {"ok": False, "error": "review_limit"})
+
+
+@pytest.mark.parametrize("number,finalises", [(99, True), (100, False), (101, False)])
+def test_codex_a_stored_part_a_numbered_past_the_limit_cannot_reach_finalisation(gate, fake_ddb, number, finalises):
+    """Codex's path: PART A accepted and stored with its number and counter; the documents left are then
+    accepted. With 100 and with 101 this finished with 201 and can_release."""
+    app, _ = gate()
+    v = through_steps(app)
+    status, v = post(app, v, "part_a", "accept")
+    assert status == 201, v
+    review = _review(fake_ddb)
+    _numbered("part_a", number)(review, v)
+    _store_review(fake_ddb, review)
+    if not finalises:
+        _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+        # ... and with the review already marked finalised around it: no view, so nothing to release.
+        review["finalised_at"] = "2026-12-12T15:00:00+00:00"
+        _store_review(fake_ddb, review)
+        F.gen_row(fake_ddb)["draft"] = {"BOOL": False}
+        status, body, _resp = call(app, "GET")
+        assert (status, body) == (409, {"ok": False, "error": "not_reviewable"}) and "can_release" not in json.dumps(body)
+        return
+    v = view(app)
+    for doc in ("part_b", "part_c"):
+        status, v = post(app, v, doc, "accept")
+        assert status == 201, v
+    assert v["finalised"] is True and v["units"]["part_a"]["state"] == {"action": "accepted_unchanged", "seq": 99}
+    assert all(v["units"][d]["can_release"] for d in RR.DOCS)
+    _same_on_the_next_read(app, v)
+
+
+def test_a_stale_decision_with_no_text_is_dropped_whatever_its_number_and_its_counter_is_still_held(gate, fake_ddb):
+    """Unchanged (round 1's ruling): a decision that is no longer current and has no final text is
+    dropped, not judged — it is not accepted. Its unit's COUNTER is never dropped, so it is held."""
+    app, v0 = _with_a_rejection(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["units"]["part_b"].update(bound="0" * 64, seq=7)          # stale, and not its counter (1)
+    _store_review(fake_ddb, review)
+    v = view(app)
+    assert v["units"]["part_b"]["state"] is None and v["units"][U5A]["state"] == v0["units"][U5A]["state"]
+    review["seqs"]["part_b"] = 100
+    _store_review(fake_ddb, review)
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+def test_every_review_state_the_function_stores_is_read_back_by_the_stricter_reader(gate, fake_ddb):
+    """The other direction of the class: the new checks refuse nothing this function stores. A long
+    review — every unit decided, edited, rejected and reset, a document dropped by a step edit — is
+    read back after every write, and what is stored keeps each decision's number at its counter."""
+    app, _ = gate()
+    v = view(app)
+    script = [(U5A, "edit", "confirm"), (U5B, "accept", None), ("part_a", "accept", None), ("part_b", "reject", None),
+              (U5B, "edit", {"advice": "Rest at home."}), ("part_a", "edit", "prose"), ("part_b", "accept", None),
+              (U5B, "reject", None), (U5B, "edit", {"advice": "Rest."}), (U5A, "edit", "confirm"),
+              ("part_a", "reject", None), ("part_a", "accept", None), ("part_b", "edit", "prose"),
+              (U5B, "edit", {"advice": ""}), ("part_b", "accept", None), ("part_a", "accept", None), ("part_c", "accept", None)]
+    for unit, action, edit in script:
+        if edit == "confirm":
+            edit = confirm_all(v)
+        elif edit == "prose":
+            edit = {"text": v["units"][unit]["text"].replace("1 week", "7 days")}
+        status, v = post(app, v, unit, action, edit)
+        assert status == 201, (unit, action, v)
+        stored = _review(fake_ddb)
+        assert all(d["seq"] == stored["seqs"][u] for u, d in stored["units"].items()), stored
+        assert all(type(n) is int and 1 <= n <= REC.MAX_SEQ and u in RR.UNITS for u, n in stored["seqs"].items())
+        assert all(app._is_decision(u, d) for u, d in stored["units"].items())
+        _same_on_the_next_read(app, v)
+    assert v["finalised"] is True and _review(fake_ddb)["seqs"] == {U5A: 2, U5B: 5, "part_a": 4, "part_b": 4, "part_c": 1}
+

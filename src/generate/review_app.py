@@ -82,7 +82,8 @@ null; stored_advice), and each decision that is still current — its recorded a
 for a document its final text (State.hold_retained). A stored final text is judged BY THE
 PATH THAT MADE IT (review_render.stored_final): an accepted document holds the rendered
 text, which may hold what no typed edit may; an edit is stored with the one final newline
-the server adds. So the load accepts everything this function stores. One that
+the server adds. So the load accepts everything this function stores. A final text is
+stored only under a document that has a decision (State.hold_final_keys). One that
 fails closes the review: 409 `not_reviewable`, on GET and POST alike, before and after the
 flip. A finalised review whose stored text fails is closed too: no view is served, so no
 final text and no `can_release` reach the SPA, and nothing can be copied or downloaded
@@ -258,6 +259,7 @@ class State:
                 RR.stored_5a(self.gen_5a, recon)
             RR.stored_advice(advice)
             self.set_edits(recon, advice)
+            self.hold_final_keys()
             self.drop_stale()
             self.hold_retained()
         except (RR.ReviewError, KeyError, TypeError, AttributeError, ValueError):
@@ -283,6 +285,18 @@ class State:
         self.review["units"] = {u: d for u, d in self.review["units"].items() if self.is_current(u, d)}
         self.review["finals"] = {d: t for d, t in self.review["finals"].items()
                                  if d in self.review["units"]}
+
+    def hold_final_keys(self) -> None:
+        """A final text is stored only for a document that has a decision (Codex re-check 1
+        on PR #24, P2 3). Before anything is dropped: a `finals` entry under a step unit's
+        key, under a key that is no unit, or under a document with no decision at all closes
+        the review. (A document whose decision is no longer current is dropped next, with
+        its text; one whose decision is a rejection is refused by hold_retained.)"""
+        decisions, finals = self.review["units"], self.review["finals"]
+        if not isinstance(decisions, dict) or not isinstance(finals, dict):
+            raise RR.ReviewError("edit_invalid", {"field": "text"})
+        if any(key not in RR.DOCS or key not in decisions for key in finals):
+            raise RR.ReviewError("edit_invalid", {"field": "text"})
 
     def hold_retained(self) -> None:
         """Hold every RETAINED decision to the rules in force (Codex round 1 on PR #24, P1 1).

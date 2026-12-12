@@ -3185,9 +3185,13 @@ def test_a_stored_acceptance_of_a_part_c_that_holds_a_note_to_the_clinician_clos
 
 
 # --- new P1 2 --------------------------------------------------------------------------------------
-# CLASS: a text refused although an arrangement exists that gives every required block a qualifying
-# place with no two places overlapping. Taking each block's first place in a fixed order is not the
-# rule; searching for an arrangement is.
+# CLASS (as ruled at re-check 1): a text refused although an arrangement exists that gives every
+# required block a qualifying place with no two places overlapping.
+# AFTER RE-CHECK 2 (the author's ruling of 12 Dec 2026): that rule, and its search, are gone. A final
+# text keeps the blocks IN THE ORDER THEY WERE RENDERED. So Codex's re-check 1 case has two halves
+# now: with the quotation in the advice and the sections as rendered, the text is accepted, as
+# before; with the advice section MOVED above the box it is refused. The sentence shown is today's
+# ("... is missing or changed ..."); the word "moved" is carried to PR B's wording review.
 
 def _advice_that_quotes_the_box(gate):
     app, _ = gate(recon=_recon("listed", _clean_entries("amoxicillin")))
@@ -3205,17 +3209,29 @@ def _advice_that_quotes_the_box(gate):
     return app, v, c, moved, box_text, section
 
 
-@pytest.mark.parametrize("order", ["as_rendered", "advice_section_moved_above_the_box"])
-def test_codex_typed_advice_that_quotes_the_box_is_accepted_in_either_order_of_the_two_sections(gate, fake_ddb, order):
-    """Codex's case. Both sections are there, whole and apart, each ending as it must. With the
-    advice section first, the first place that reads as the box is the quotation inside the
-    advice; taking it left no place for the section, and the edit was refused (422)."""
-    app, v, c, moved, _box, _section = _advice_that_quotes_the_box(gate)
-    text = c.replace("1 week", "7 days") if order == "as_rendered" else moved
+def test_codex_typed_advice_that_quotes_the_box_is_accepted_with_the_two_sections_as_rendered(gate, fake_ddb):
+    """Codex's re-check 1 case, the half that still holds. Both sections are there, whole and
+    apart, each ending as it must, in the order rendered; the quotation of the box is inside the
+    advice section and is the section's text."""
+    app, v, c, _moved, _box, _section = _advice_that_quotes_the_box(gate)
+    text = c.replace("1 week", "7 days")
     status, v = post(app, v, "part_c", "edit", {"text": text})
     assert status == 201, v
     assert v["units"]["part_c"]["final_text"] == text
     _same_on_the_next_read(app, v)
+
+
+def test_with_the_advice_section_moved_above_the_box_the_text_is_refused(gate, fake_ddb):
+    """The other half, INVERTED by the ruling of 12 Dec 2026: cfb55a0 accepted this text (201).
+    A protected block moved out of its rendered order is refused. The block named is the one
+    that no longer follows the block rendered before it: the advice section."""
+    app, v, c, moved, _box, _section = _advice_that_quotes_the_box(gate)
+    before = snapshot(fake_ddb)
+    assert post(app, v, "part_c", "edit", {"text": moved}) == (
+        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "safety_net"}})
+    assert fake_ddb.items == before
+    status, v = post(app, v, "part_c", "accept")                       # as rendered, it is accepted
+    assert status == 201, v
 
 
 @pytest.mark.parametrize("order", ["as_rendered", "advice_section_moved_above_the_box"])
@@ -3231,12 +3247,14 @@ def test_with_the_real_box_deleted_the_quotation_in_the_advice_is_still_not_the_
     assert fake_ddb.items == before
 
 
-def test_a_decision_saved_with_the_two_sections_moved_reopens(gate, fake_ddb):
-    """Codex: the previous head's saved decision reopened as 409 not_reviewable on this head."""
+def test_a_decision_saved_with_the_two_sections_moved_closes_the_review_the_version_boundary(gate, fake_ddb):
+    """THE VERSION BOUNDARY (the author's ruling of 12 Dec 2026; ADR-013). cfb55a0 stored this
+    decision and reopened it. A final text with its protected blocks out of the rendered order
+    is not one this function stores any more, so the stored decision closes the review, as
+    every stored text the rules refuse does: 409 not_reviewable. Nothing is live before W11."""
     app, v, _c, moved, _box, _section = _advice_that_quotes_the_box(gate)
     _store_document_decision(fake_ddb, v, "part_c", moved)
-    v = view(app)
-    assert v["units"]["part_c"]["state"]["action"] == "edited" and v["units"]["part_c"]["final_text"] == moved
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
 
 
 # --- new P2 3 --------------------------------------------------------------------------------------

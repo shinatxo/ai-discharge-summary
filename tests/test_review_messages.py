@@ -350,7 +350,8 @@ def test_the_strings_the_spa_checks_the_step_blocks_with_are_the_servers(message
     source = REVIEW_RENDER.read_text(encoding="utf-8")
     assert 'meds_block = [AS.label("medications")] + ' in source
     assert 'advice_lines = [AS.label("safety_net")] + sn["part_ab"].split("\\n")' in source
-    assert '"blocks": {UNIT_5A: _block(a_lines, meds_block), UNIT_5B: _block(a_lines, advice_lines)}' in source
+    assert '"blocks": {UNIT_5A: _step_block(required["part_a"], BLOCK_MEDS, meds_block),' in source
+    assert 'UNIT_5B: _step_block(required["part_a"], BLOCK_SAFETY_NET, advice_lines)}}' in source
 
 
 @pytest.mark.parametrize("documented", [True, False])

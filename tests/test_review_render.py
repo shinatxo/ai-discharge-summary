@@ -302,6 +302,15 @@ ANCHOR_REFUSED = {
         reported=[{"block": "re_line", "start": 0, "end": 2}, {"block": "sign_off", "start": 1, "end": 3}]),
     "a_span_of_no_lines": lambda: dict(reported=_changed(0, end=2)),
     "a_span_past_the_end": lambda: dict(reported=_changed(4, end=99)),
+    # numbers that would slice to the very lines of the block, and are not a place in the document
+    "numbers_below_zero_that_count_from_the_end": lambda: dict(reported=_changed(0, start=2 - len(DOC), end=3 - len(DOC))),
+    "a_start_that_is_false_for_a_block_on_the_first_line": lambda: dict(
+        doc=["ID", ""], derived=[("identifiers_line", "ID")], held=(), reported=[{"block": "identifiers_line", "start": False, "end": 1}]),
+    "an_end_that_is_true_for_a_block_on_the_first_line": lambda: dict(
+        doc=["ID", ""], derived=[("identifiers_line", "ID")], held=(), reported=[{"block": "identifiers_line", "start": 0, "end": True}]),
+    "a_start_that_is_a_fraction": lambda: dict(reported=_changed(0, start=2.0)),
+    "an_end_that_is_a_string": lambda: dict(reported=_changed(0, end="3")),
+    "a_span_that_is_a_list": lambda: dict(reported=[["identifiers_line", 2, 3]] + REPORTED[1:]),
 }
 
 
@@ -1020,6 +1029,11 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
     "the_whole_section_gone": (C3, MB + ["", "Ask the ward.", ""], "safety_net"),
     "the_section_gone_and_the_pinned_sentence_left_alone": (C3, MB + ["", PIN, ""], "safety_net"),
     "the_box_gone_and_the_pinned_line_changed": (C3, SB[:3] + ["x", ""], "medications"),
+    # `pinned_line` is named for the advice section only, and only where there is a pinned line.
+    "the_boxs_last_line_changed_is_the_box_not_the_pinned_line": (C3, MB[:2] + ["- z", ""] + SB + [""], "medications"),
+    "the_last_line_of_a_section_with_no_pinned_line_changed_is_the_section": (
+        (("medications", MB), ("safety_net", ["SAFETY NET:", "s1", "Pinned:", PIN])),
+        MB + ["", "SAFETY NET:", "s1", "Pinned:", "x", ""], "safety_net"),
     # Codex re-check 2, P1 1: advice that quotes the pinned sentence before the real one.
     "advice_that_quotes_the_pinned_sentence_as_rendered": (
         (("medications", MB), ("pinned_line", [PIN]), ("safety_net", QUOTING)), MB + [""] + QUOTING + [""], None),

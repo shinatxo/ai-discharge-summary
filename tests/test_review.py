@@ -3314,6 +3314,15 @@ FINALS_WHERE_NONE_BELONGS = {
     "under_a_decision_whose_steps_are_one_hash": lambda r, v: r["units"]["part_b"].update(steps=["0" * 64]),
     "under_a_decision_whose_steps_are_no_hashes": lambda r, v: r["units"]["part_b"].update(steps=["x", "y"]),
     "under_a_decision_whose_steps_are_a_string": lambda r, v: r["units"]["part_b"].update(steps="0" * 64),
+    "under_a_decision_whose_steps_are_an_object_keyed_by_two_hashes": lambda r, v: r["units"]["part_b"].update(
+        steps={h: 1 for h in r["units"]["part_b"]["steps"]}),
+    "under_a_decision_whose_steps_are_three_hashes": lambda r, v: r["units"]["part_b"].update(
+        steps=r["units"]["part_b"]["steps"] + ["0" * 64]),
+    "under_a_decision_whose_bound_is_in_capitals": lambda r, v: r["units"]["part_b"].update(
+        bound=r["units"]["part_b"]["bound"].upper() if r["units"]["part_b"]["bound"].upper() != r["units"]["part_b"]["bound"] else "A" * 64),
+    # A step unit's own decision has no `steps`; one dressed as a document's decision is still a step's.
+    "under_a_step_whose_decision_has_a_documents_fields": lambda r, v: (
+        r["units"][U5B].update(steps=[v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]), r["finals"].update({U5B: "x\n"})),
 }
 
 
@@ -3329,6 +3338,46 @@ def test_a_final_text_stored_where_none_belongs_closes_the_review(gate, fake_ddb
     FINALS_WHERE_NONE_BELONGS[name](review, v)
     _store_review(fake_ddb, review)
     _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
+GOOD_DECISION = {"seq": 1, "action": "edited", "bound": "a" * 64, "steps": ["b" * 64, "c" * 64]}
+NOT_A_DECISION = {
+    "null": None, "an_empty_object": {}, "a_string": "edited", "a_number": 1, "true": True, "a_list": [GOOD_DECISION],
+    "no_seq": {k: v for k, v in GOOD_DECISION.items() if k != "seq"},
+    "no_action": {k: v for k, v in GOOD_DECISION.items() if k != "action"},
+    "no_bound": {k: v for k, v in GOOD_DECISION.items() if k != "bound"},
+    "no_steps": {k: v for k, v in GOOD_DECISION.items() if k != "steps"},
+    "one_field_more": dict(GOOD_DECISION, note="x"),
+    "seq_0": dict(GOOD_DECISION, seq=0), "seq_below_0": dict(GOOD_DECISION, seq=-1), "seq_true": dict(GOOD_DECISION, seq=True),
+    "seq_a_string": dict(GOOD_DECISION, seq="1"), "seq_a_fraction": dict(GOOD_DECISION, seq=1.0), "seq_null": dict(GOOD_DECISION, seq=None),
+    "an_action_the_record_does_not_know": dict(GOOD_DECISION, action="approved"), "action_null": dict(GOOD_DECISION, action=None),
+    "action_a_list": dict(GOOD_DECISION, action=["edited"]),
+    "bound_short": dict(GOOD_DECISION, bound="a" * 63), "bound_long": dict(GOOD_DECISION, bound="a" * 65),
+    "bound_not_hex": dict(GOOD_DECISION, bound="g" * 64), "bound_in_capitals": dict(GOOD_DECISION, bound="A" * 64),
+    "bound_null": dict(GOOD_DECISION, bound=None), "bound_a_number": dict(GOOD_DECISION, bound=5),
+    "steps_one_hash": dict(GOOD_DECISION, steps=["b" * 64]), "steps_three_hashes": dict(GOOD_DECISION, steps=["b" * 64] * 3),
+    "steps_empty": dict(GOOD_DECISION, steps=[]), "steps_not_hashes": dict(GOOD_DECISION, steps=["b" * 64, "x"]),
+    "steps_a_number_among_them": dict(GOOD_DECISION, steps=["b" * 64, 5]),
+    "steps_a_string": dict(GOOD_DECISION, steps="b" * 64), "steps_null": dict(GOOD_DECISION, steps=None),
+    "steps_an_object_keyed_by_two_hashes": dict(GOOD_DECISION, steps={"b" * 64: 1, "c" * 64: 2}),
+}
+
+
+def test_the_shape_of_a_document_decision_is_what_this_function_stores(gate, fake_ddb):
+    app, _ = gate()
+    for action in ("accepted_unchanged", "edited", "rejected"):
+        assert app._is_document_decision(dict(GOOD_DECISION, action=action)) is True
+    assert app._is_document_decision(dict(GOOD_DECISION, seq=7)) is True
+    for name, value in NOT_A_DECISION.items():
+        assert app._is_document_decision(value) is False, name
+    # ... and it is the shape of the decisions a real review stores for its documents.
+    v = through_steps(app)
+    for doc, action in (("part_a", "accept"), ("part_b", "reject")):
+        status, v = post(app, v, doc, action)
+        assert status == 201, v
+    stored = _review(fake_ddb)["units"]
+    assert app._is_document_decision(stored["part_a"]) and app._is_document_decision(stored["part_b"])
+    assert not app._is_document_decision(stored[U5A]) and not app._is_document_decision(stored[U5B])    # a step's has no `steps`
 
 
 def test_a_final_text_under_a_document_whose_decision_is_no_longer_current_is_dropped_with_it(gate, fake_ddb):

@@ -607,7 +607,7 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
               and [heading for name, heading, _s, _e in told if name == BLOCK_HELD] == list(held)
               and all(type(start) is int and type(end) is int and 0 <= start < end <= len(lines_of)
                       for start, end in where.values()))
-    except (KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError):
         ok = False
     if not ok:
         raise ReviewError("block_not_found")

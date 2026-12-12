@@ -218,7 +218,7 @@ def _is_document_decision(d) -> bool:
     current (State.is_current) or allowed (State.hold_retained)."""
     return (isinstance(d, dict) and set(d) == {"seq", "action", "bound", "steps"}
             and type(d["seq"]) is int and d["seq"] >= 1
-            and isinstance(d["action"], str) and d["action"] in REC.ACTIONS
+            and d["action"] in REC.ACTIONS
             and _is_sha256(d["bound"])
             and isinstance(d["steps"], list) and len(d["steps"]) == len(RR.STEP_UNITS)
             and all(_is_sha256(h) for h in d["steps"]))

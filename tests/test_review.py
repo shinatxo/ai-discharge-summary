@@ -3171,6 +3171,19 @@ def test_a_medicine_the_model_wrote_with_a_tab_can_be_accepted_in_5a_but_not_sen
     _same_on_the_next_read(app, v)
 
 
+def test_a_stored_acceptance_of_a_part_c_that_holds_a_note_to_the_clinician_closes_the_review(gate, fake_ddb):
+    """Judging an accepted text by its path keeps that path's checks. PART C cannot be accepted
+    while it holds a note to the clinician (here: no medicines are recorded). So a stored
+    accepted_unchanged for it, with the rendered text to the letter, is not a decision this
+    function stores."""
+    app, _ = gate(recon=_recon("not_documented", []))
+    v = _steps_accepted(app)
+    assert "[" in _body_of(v, "part_c")
+    assert post(app, v, "part_c", "accept") == (422, {"ok": False, "error": "clinician_note_in_part_c"})
+    _store_document_decision(fake_ddb, v, "part_c", _body_of(v, "part_c"), action="accepted_unchanged")
+    _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
+
+
 # --- new P1 2 --------------------------------------------------------------------------------------
 # CLASS: a text refused although an arrangement exists that gives every required block a qualifying
 # place with no two places overlapping. Taking each block's first place in a fixed order is not the

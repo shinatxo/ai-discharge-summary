@@ -991,6 +991,44 @@ def test_where_two_blocks_could_share_a_line_without_one_holding_the_other_there
     assert RR.missing_block(["a", "b", "", "b", "c"], blocks) is None
 
 
+@pytest.mark.parametrize("x,y,fused", [
+    (["a", "b"], ["b", "c"], [("re_line", "sign_off")]),                 # the end of one is the start of the other
+    (["a", "b", "c"], ["b", "c", "d"], [("re_line", "sign_off")]),
+    (["a"], ["a", "b"], []),                                             # x is wholly the start of y: it lies inside y
+    (["a", "b"], ["a", "b", "c"], []),
+    (["b"], ["a", "b"], []),                                             # x is wholly the end of y: it lies inside y
+    (["b", "c"], ["a", "b", "c"], []),
+    (["a", "b"], ["c", "d"], []),
+    (["a"], ["a"], []),
+], ids=["end_is_start", "two_lines_shared", "wholly_the_start_one_line", "wholly_the_start", "wholly_the_end_one_line",
+        "wholly_the_end", "nothing_shared", "the_same_line"])
+def test_two_blocks_are_fused_only_when_neither_holds_the_other(x, y, fused):
+    """A block that is wholly the start, or wholly the end, of another lies INSIDE it wherever
+    the two overlap: that is containment, which the naming rule handles, and not a fused pair."""
+    assert RR.fused_blocks(_blocks(("re_line", x), ("sign_off", y))) == fused
+
+
+def test_the_render_keeps_the_documents_own_lines_where_step_7_put_space_around_a_box():
+    """Step 7's box section is the token and may carry space around it, so the box's first
+    line can start with space and its last line end with it. The lines kept for the block
+    are the DOCUMENT's lines at its place, not the lines the box was built from: they are
+    what a final text must hold to the letter, and what PART C accepted as rendered holds."""
+    i, step7 = _confirmed_inputs()
+    next(s for s in step7["sections"] if s["heading"] == "medicines")["text"] = "  {{MEDICATIONS}}  "
+    out = RR.render(i, step7)
+    box = next(b for b in out["required"]["part_c"] if b["block"] == RR.BLOCK_MEDS)
+    built = RN_box_lines(i)
+    lines = out["c_body"].split("\n")
+    assert box["lines"] == lines[box["start"]:box["start"] + len(built)]
+    assert box["lines"] != built and [line.strip() for line in box["lines"]] == built
+    assert box["lines"][1].startswith("  - ") and box["lines"][-1].endswith("  ")
+    assert RR.final_document("part_c", out, None) == out["c_body"]           # accepted as rendered
+    assert RR.stored_final("part_c", out, "accepted_unchanged", out["c_body"]) == out["c_body"]
+    with pytest.raises(RR.ReviewError) as refused:                           # the built lines are not the document's
+        RR.final_document("part_c", out, out["c_body"].replace("\n".join(box["lines"]), "\n".join(built)).replace("1 week", "7 days"))
+    assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": "medications"})
+
+
 def test_the_render_keeps_the_first_arrangement_and_the_documents_own_lines(monkeypatch):
     """At render too the blocks are placed by search. With a quotation of PART C's medicines box
     typed as advice, the box and the section are each located at their own place, with the
@@ -1016,7 +1054,22 @@ def RN_box_lines(i):
 
 # --- new P1 1: a stored final text is judged by the path that made it ------------------------------
 
+STORED_FINAL_ROWS = (
+    "accepted_the_rendered_text", "accepted_the_rendered_text_with_a_tab", "accepted_part_c_without_its_banner_with_a_tab",
+    "accepted_but_part_c_keeps_its_banner", "accepted_part_c_that_holds_a_note_to_the_clinician",
+    "accepted_but_a_word_differs", "accepted_but_a_line_is_added", "accepted_but_the_final_newline_is_gone",
+    "edited_a_word", "edited_part_c_a_word", "edited_typed_at_the_limit_stored_one_over", "edited_two_over_the_limit",
+    "edited_without_the_final_newline", "edited_with_two_final_newlines", "edited_with_space_before_the_final_newline",
+    "edited_but_it_is_the_rendered_text", "edited_with_a_tab_from_the_draft", "edited_with_a_placeholder",
+    "edited_without_the_medicines_box", "edited_part_c_with_a_square_bracket", "edited_part_c_still_with_its_banner",
+    "edited_only_a_newline", "edited_empty", "edited_not_a_string", "edited_a_list",
+    "an_action_that_releases_no_text", "an_unknown_action", "not_a_string",
+)
+
+
 def _stored_final_rows():
+    """Built inside the test, not at import: these rows call the renderer, and a fault in the
+    renderer must fail a test by name, not stop the file from being collected."""
     i, step7 = _confirmed_inputs()
     i["reconciliation"]["reconciliation"][0]["frequency"] = "TDS\tdaily"      # written by the model: no edit may hold it
     out = RR.render(i, step7)
@@ -1029,6 +1082,9 @@ def _stored_final_rows():
     assert len(at_limit) == RR.MAX_DOCUMENT_CHARS
     edited = pa.replace("1 week", "7 days")
     edited_c = pc.replace("1 week", "7 days")
+    noted_i, noted_7, _ = inputs()                              # no entry confirmed: PART C holds notes to the clinician
+    noted = RR.render(noted_i, noted_7)
+    assert "[" in noted["c_body"]
     A, E = "accepted_unchanged", "edited"
     return {
         # name: (the render, the document, the recorded action, the stored text, is it what that path stores)
@@ -1036,6 +1092,8 @@ def _stored_final_rows():
         "accepted_the_rendered_text_with_a_tab": (out, "part_a", A, a, True),
         "accepted_part_c_without_its_banner_with_a_tab": (out, "part_c", A, c, True),
         "accepted_but_part_c_keeps_its_banner": (out, "part_c", A, out["part_c"], False),
+        # The rendered text to the letter, and still refused: accepting keeps PART C's checks.
+        "accepted_part_c_that_holds_a_note_to_the_clinician": (noted, "part_c", A, noted["c_body"], False),
         "accepted_but_a_word_differs": (plain, "part_a", A, edited, False),
         "accepted_but_a_line_is_added": (plain, "part_a", A, pa + "PS\n", False),
         "accepted_but_the_final_newline_is_gone": (plain, "part_a", A, pa.rstrip("\n"), False),
@@ -1054,15 +1112,19 @@ def _stored_final_rows():
         "edited_part_c_still_with_its_banner": (plain, "part_c", E, plain["part_c"].replace("1 week", "7 days"), False),
         "edited_only_a_newline": (plain, "part_a", E, "\n", False),
         "edited_empty": (plain, "part_a", E, "", False),
+        "edited_not_a_string": (plain, "part_a", E, 5, False),
+        "edited_a_list": (plain, "part_a", E, [pa], False),
         "an_action_that_releases_no_text": (plain, "part_a", "rejected", pa, False),
         "an_unknown_action": (plain, "part_a", "approved", pa, False),
         "not_a_string": (plain, "part_a", A, None, False),
     }
 
 
-@pytest.mark.parametrize("name", sorted(_stored_final_rows()))
+@pytest.mark.parametrize("name", STORED_FINAL_ROWS)
 def test_a_stored_final_text_is_what_its_recorded_action_stores_or_it_is_refused(name):
-    rendered, doc, action, text, ok = _stored_final_rows()[name]
+    rows = _stored_final_rows()
+    assert tuple(rows) == STORED_FINAL_ROWS                       # every row is run, and none is spare
+    rendered, doc, action, text, ok = rows[name]
     if ok:
         assert RR.stored_final(doc, rendered, action, text) == text
     else:

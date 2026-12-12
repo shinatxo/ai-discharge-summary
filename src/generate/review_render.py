@@ -29,7 +29,8 @@ only where it qualifies (`occurrences`, `location_order`, `missing_block`); and 
 edit and stored advice are held to the rules in force (`stored_5a`, `stored_advice`).
 
 After Codex re-check 1 on PR #24: the blocks are placed by SEARCH, not first fit — a text
-qualifies when an arrangement of all its required blocks exists (`arrange`).
+qualifies when an arrangement of all its required blocks exists (`arrange`); and a stored
+final text is judged by the path that made it (`stored_final`).
 
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
@@ -904,6 +905,43 @@ def final_document(doc: str, rendered: dict, text) -> str:
     if missing is not None:
         raise ReviewError("required_block_missing", {"block": missing})
     return final
+
+
+_AS_RENDERED, _EDITED = "accepted_unchanged", "edited"     # review_record's two words for a released text
+
+
+def stored_final(doc: str, rendered: dict, action: str, text) -> str:
+    """A STORED final text, judged by the path that made it (the author's ruling of 12 Dec
+    2026; Codex re-check 1 on PR #24, P1 1). The check on load must accept everything this
+    function stores, and it stores what no clinician could send:
+
+      accepted_unchanged   the RENDERED text. It may hold what a typed edit may not: a
+                           character the model wrote (a tab in a medicine), more characters
+                           than an edit may have. It is re-derived — `final_document` with
+                           no text, which keeps the required-block and PART C checks — and
+                           the stored text must be it, to the letter.
+      edited               the canonical form the edit path stores: what was typed, without
+                           PART C's banner, with space at the end taken off and ONE final
+                           newline added by the server. So a text typed at the limit is
+                           stored one character over it. The stored text less that newline
+                           is put through `final_document` as the edit it came from (the
+                           limit, the characters, the blocks, PART C's rules), and what
+                           comes back must be the stored text. And it is not the rendered
+                           text: that would have been recorded as accepted_unchanged.
+
+    Anything else — another action, a value that is not a string — is refused."""
+    if not isinstance(text, str):
+        raise ReviewError("edit_invalid", {"field": "text"})
+    if action == _AS_RENDERED:
+        ok = text == final_document(doc, rendered, None)
+    elif action == _EDITED:
+        ok = (text.endswith("\n") and final_document(doc, rendered, text[:-1]) == text
+              and text != generated_body(doc, rendered))
+    else:
+        ok = False
+    if not ok:
+        raise ReviewError("edit_invalid", {"field": "text"})
+    return text
 
 
 def generated_body(doc: str, rendered: dict) -> str:

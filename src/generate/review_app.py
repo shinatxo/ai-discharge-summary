@@ -79,7 +79,10 @@ it to the content; they do not show that the rules in force still allow it. So o
 load, before anything stored is used, it is held to the rules exactly as a fresh request
 would be: the stored 5a edit (review_render.stored_5a), the stored advice (a string or
 null; stored_advice), and each decision that is still current — its recorded action, and
-for a document its final text against the current render (State.hold_retained). One that
+for a document its final text (State.hold_retained). A stored final text is judged BY THE
+PATH THAT MADE IT (review_render.stored_final): an accepted document holds the rendered
+text, which may hold what no typed edit may; an edit is stored with the one final newline
+the server adds. So the load accepts everything this function stores. One that
 fails closes the review: 409 `not_reviewable`, on GET and POST alike, before and after the
 flip. A finalised review whose stored text fails is closed too: no view is served, so no
 final text and no `can_release` reach the SPA, and nothing can be copied or downloaded
@@ -288,12 +291,13 @@ class State:
           a step decision that is not a rejection   its recorded action is the one this
                                                     content would be given now, and 5a's
                                                     content passes check_5a;
-          a document decision that is not one       it has a final text; `final_document`
-                                                    accepts that text against the current
-                                                    render (the required blocks, where they
-                                                    end, PART C's rules) and returns it
-                                                    unchanged; and its recorded action is the
-                                                    one that text would be given now;
+          a document decision that is not one       it has a final text, and that text is
+                                                    what its recorded action stores
+                                                    (review_render.stored_final): the
+                                                    rendered text for accepted_unchanged,
+                                                    the canonical form of an edit for
+                                                    edited — judged by the path that made
+                                                    it, not as if it had just been typed;
           a rejection                               it has no final text.
         Raises ReviewError (or a KeyError / TypeError on a malformed state): the caller
         closes the review."""
@@ -314,11 +318,7 @@ class State:
                 if doc in finals:
                     raise RR.ReviewError("edit_invalid", {"field": "text"})
                 continue
-            text = finals[doc]
-            if not isinstance(text, str) or RR.final_document(doc, self.render, text) != text:
-                raise RR.ReviewError("edit_invalid", {"field": "text"})
-            if d["action"] != (REC.ACCEPTED if text == RR.generated_body(doc, self.render) else REC.EDITED):
-                raise RR.ReviewError("edit_invalid", {"field": "text"})
+            RR.stored_final(doc, self.render, d["action"], finals[doc])
 
     def set_edits(self, recon, advice) -> None:
         """Take a (possibly new) pair of step edits as current and re-render from them."""

@@ -83,7 +83,9 @@ for a document its final text (State.hold_retained). A stored final text is judg
 PATH THAT MADE IT (review_render.stored_final): an accepted document holds the rendered
 text, which may hold what no typed edit may; an edit is stored with the one final newline
 the server adds. So the load accepts everything this function stores. A final text is
-stored only under a document that has a decision (State.hold_final_keys). One that
+stored only under a document that has a decision, in the shape this function stores one
+(State.hold_final_keys; a decision that is well formed and out of date is dropped with its
+text, as before). One that
 fails closes the review: 409 `not_reviewable`, on GET and POST alike, before and after the
 flip. A finalised review whose stored text fails is closed too: no view is served, so no
 final text and no `can_release` reach the SPA, and nothing can be copied or downloaded
@@ -207,6 +209,21 @@ def _empty_review() -> dict:
             "finalised_at": None}
 
 
+def _is_sha256(value) -> bool:
+    return isinstance(value, str) and _HEX64.fullmatch(value) is not None
+
+
+def _is_document_decision(d) -> bool:
+    """The shape of a document decision as `_record` stores it — nothing about whether it is
+    current (State.is_current) or allowed (State.hold_retained)."""
+    return (isinstance(d, dict) and set(d) == {"seq", "action", "bound", "steps"}
+            and type(d["seq"]) is int and d["seq"] >= 1
+            and isinstance(d["action"], str) and d["action"] in REC.ACTIONS
+            and _is_sha256(d["bound"])
+            and isinstance(d["steps"], list) and len(d["steps"]) == len(RR.STEP_UNITS)
+            and all(_is_sha256(h) for h in d["steps"]))
+
+
 class State:
     """One generation as the gate sees it now: generated and current content, the current
     render, a hash per unit, and the decisions still bound to those hashes."""
@@ -287,13 +304,19 @@ class State:
                                  if d in self.review["units"]}
 
     def hold_final_keys(self) -> None:
-        """A final text is stored only for a document that has a decision (Codex re-check 1
-        on PR #24, P2 3). Before anything is dropped: a `finals` entry under a step unit's
-        key, under a key that is no unit, or under a document with no decision at all closes
-        the review. (A document whose decision is no longer current is dropped next, with
-        its text; one whose decision is a rejection is refused by hold_retained.)"""
+        """A final text is stored only for a document that has a DECISION (Codex re-check 1
+        on PR #24, P2 3; re-check 2, P2 3). Before anything is dropped: a `finals` entry
+        under a step unit's key, under a key that is no unit, or under a document whose
+        decision is missing or is not a decision as this function stores one closes the
+        review. A decision as stored: an object of exactly seq (a whole number from 1),
+        action (one the record knows), bound (a sha256) and steps (the two step hashes).
+        Null, an empty object, a string, an object with a field missing or one more: none of
+        them is a decision, and a text under it is a text under nothing.
+
+        (A WELL-FORMED decision whose hashes are behind is not refused here: it is dropped
+        next, with its text. One that is a current rejection is refused by hold_retained.)"""
         decisions, finals = self.review["units"], self.review["finals"]
-        if any(key not in RR.DOCS or key not in decisions for key in finals):
+        if any(key not in RR.DOCS or not _is_document_decision(decisions.get(key)) for key in finals):
             raise RR.ReviewError("edit_invalid", {"field": "text"})
 
     def hold_retained(self) -> None:

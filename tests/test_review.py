@@ -1253,18 +1253,27 @@ def test_an_edited_document_is_dropped_when_5b_changes_and_so_is_every_other(gat
 
 def test_a_stored_edited_decision_with_no_record_of_the_step_content_is_not_a_decision(gate, fake_ddb):
     """The rule is one function, applied on every read as well: an edited document whose
-    record does not say which step content it was decided against fails closed."""
+    record does not say which step content it was decided against fails closed.
+
+    HOW it fails closed changed at Codex re-check 2 on PR #24 (P2 3; the author's ruling of 12
+    Dec 2026). A decision that is well formed and whose hashes are behind is dropped with its
+    text, as before. One that is NOT a decision as this function stores it — no `steps`, an
+    action the record does not know — has a final text stored under it, and a text under
+    nothing closes the review (409 not_reviewable). It used to be dropped silently too."""
     app, _ = gate()
     v = _b_decided(app, "edited")
     state = json.loads(F.res_row(fake_ddb)["review_json"]["S"])
     assert state["units"]["part_b"]["steps"] == [v["units"][U5A]["sha256"], v["units"][U5B]["sha256"]]
-    for change in (lambda d: d.pop("steps"), lambda d: d.update(steps=["0" * 64, d["steps"][1]]),
-                   lambda d: d.update(action="approved")):
+    behind = json.loads(json.dumps(state))
+    behind["units"]["part_b"].update(steps=["0" * 64, state["units"]["part_b"]["steps"][1]])
+    F.res_row(fake_ddb)["review_json"] = {"S": json.dumps(behind)}
+    now = view(app)
+    assert now["units"]["part_b"]["state"] is None and now["units"]["part_b"]["final_text"] is None
+    for change in (lambda d: d.pop("steps"), lambda d: d.update(action="approved")):
         broken = json.loads(json.dumps(state))
         change(broken["units"]["part_b"])
         F.res_row(fake_ddb)["review_json"] = {"S": json.dumps(broken)}
-        now = view(app)
-        assert now["units"]["part_b"]["state"] is None and now["units"]["part_b"]["final_text"] is None
+        assert call(app, "GET")[:2] == (409, {"ok": False, "error": "not_reviewable"})
 
 
 # --- finding 2 ----------------------------------------------------------------------------------

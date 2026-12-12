@@ -1257,7 +1257,8 @@ The same class from typed advice is closed with it: a copy of PART C's medicines
 PART B's "Re:" line, typed as advice no longer stands in for the real one.
 
 - **Not caught, and recorded with the residual of 4 Dec 2026:** a copy inside a *second* copy of
-  a block that the clinician pasted elsewhere in the text.
+  a block that the clinician pasted elsewhere in the text. (The author's decision 2 of 12 Dec
+  2026, about 15:55, records an example and why it stays: "After Codex re-check 3 on PR #24".)
 - **Carried to the next pull request:** the same imitation inside model-written step-7 prose, as
   a copy before the real block (the locator takes the first place that qualifies). It predates
   this pull request. It goes with its root, a model-written 5a value that holds a line break,
@@ -1553,7 +1554,9 @@ Codex re-checked the pull request at `1218ca6` and replied "Do not merge". Of re
 findings it found the tripwire (new P1 1) resolved, the fused pair (new P2 2) resolved, and the
 malformed document decision (new P2 3) changed: an impossible sequence number still passed.
 It raised three findings. The author (CSO) ruled each of them, as its class, on 12 Dec 2026 at
-about 14:55.
+about 14:55. While those rulings were built, Claude Code found one case the first rule did not
+cover, and the two audits the rulings asked for found four older places. It stopped before the
+push. The author ruled all five at about 15:55 (decisions 1 to 5, below).
 
 **1. A refusal named an unchanged pinned sentence (P1, blocking under merge rule (f)).**
 
@@ -1566,12 +1569,20 @@ about 14:55.
 - The class. The `pinned_line` clause of `missing_block` counted a place of the advice
   section's other lines (every line but its last) wherever they stood, inside another protected
   block included. Step 1 of the naming rule already refuses that kind of place.
-- **The rule.** `pinned_line` is named only when the advice section is the block to name,
-  stands nowhere whole, and its other lines stand at a place of their own: a place that is not
-  inside a place where another required block stands. Otherwise the advice section is named.
-  The clause and step 1 now ask one function (`own`).
-- The edge of the rule. Free text is not a place where another required block stands. A
-  heading parted from its pinned line by a typed line still names `pinned_line`.
+- The rule at about 14:55: the section's other lines must stand at a place that is not inside
+  a place where another required block stands, which is step 1's test.
+- **Decision 1 (about 15:55): the rule now.** "Not inside" left the medicine of re-check 2's
+  new P2 2, whose last lines read as the advice section's first lines. There the section's
+  other lines stand on the last lines of the medicines box and the blank line under it: a
+  place that shares lines with the box and is not inside it. With only the real heading
+  deleted, `pinned_line` was still named. So: **`pinned_line` is named only when the advice
+  section is the block to name, stands nowhere whole, and its other lines stand at a place
+  that shares no line with any place where another required block stands.** Otherwise the
+  advice section is named. Naming the whole section is never untrue, so the stricter check
+  can only fall back to the true name. Step 1 keeps "not inside", unchanged.
+- The edge of the rule. Free text is not a place where another required block stands, and
+  touching a block is not sharing a line with it. A heading parted from its pinned line by a
+  typed line still names `pinned_line`.
 - The test oracle repeated the code's assumption. Its pinned rule is written again from the
   ruling, on the text itself, without the code's helpers. The random test counts the class.
 - On the 594 texts of the earlier comparison (582 damaged, 12 as rendered) the block named is
@@ -1580,6 +1591,8 @@ about 14:55.
   every one and the block named differs in 6, all from `pinned_line` to the advice section:
   the real heading changed or deleted (4; `cfb55a0` named the section) and the whole section
   deleted (2; the section is named, as in every other render since the anchored-block design).
+  On 119 more, from the render with decision 1's medicine, it differs in 3, of the same two
+  classes (2 and 1).
 
 **2. A stored decision numbered 100 passed on load (P2).**
 
@@ -1603,6 +1616,23 @@ about 14:55.
 - The new checks refuse nothing this function stores: a long real review is read back after
   every write, and one earlier test that had stored a counter ahead of its decision now moves
   both.
+- **Decision 4 (about 15:55): `finalised_at`.** It was not checked at all: any stored value
+  that was not empty made the view say the review was finalised, with `can_release` for each
+  decided document, while the audit row was still a draft. Now it is null, or exactly what the
+  flip writes: a string that reads as a UTC time and is that time's own `isoformat`. A value
+  that is not null also needs the flip's conditions (both step units decided and not rejected,
+  all three documents decided, one of them not rejected), judged on the decisions as stored,
+  before anything is dropped. So a decision that a later deploy puts out of date does not close
+  a review that was finalised properly. The writer and the load ask one function for those
+  conditions. No finalised review this function stores is refused.
+  - Not checked, and why: that `finalised_at` and the audit row's `draft` agree. The two rows
+    are read one after the other, so a review that another request finalises between the two
+    reads would be refused.
+- **Decision 5 (about 15:55): the state's own keys, and an edit that is the draft.** The stored
+  state has exactly its seven keys. A stored 5a edit, or stored advice, that is the draft
+  closes the review: the writer stores null for an edit that changes nothing (and records the
+  unit as accepted unchanged; it does not refuse the edit). The load asks the writer's own
+  comparison.
 
 **3. The pointer self-check did not hold the physical order (P3).**
 
@@ -1614,33 +1644,32 @@ about 14:55.
   only blocks with a derived order: every other block is one of a kind, and its place in the
   order is taken from where the layout reports it.
 
-**Found by the two audits and not changed in this round.** The author asked for a list of every
-search of a final text or a render, and a table of what the writer stores against what the
-reader checks. Both are in the pull request's body. They found places that are older than this
-round and outside the three rulings, and one case that the rule of finding 1, as ruled, does
-not cover. They are with the author for ruling and are not changed here:
+**Recorded and not fixed (the author, about 15:55: decisions 2 and 3).** The author asked for a
+list of every search of a final text or a render, and a table of what the writer stores against
+what the reader checks. Both are in the pull request's body.
 
-- finding 1's rule and the medicine of re-check 2's new P2 2, whose last lines read as the
-  advice section's first lines. The section's other lines then stand on the last lines of the
-  medicines box and the blank line under it. That place shares lines with the box and is not
-  inside it, so with only the real heading deleted `pinned_line` is still named. The base and
-  `cfb55a0` named the section;
-- a final text is accepted when a block stands only inside a second copy of another block (the
-  medicines box quoted in typed advice, the real box deleted and the advice section pasted
-  twice). The same at `cfb55a0`; the base accepted more;
-- the audit summary of a document edit (`changed_document`) reads a section label inside a
-  protected block as the start of that section, so `sections_changed` can name the wrong
-  section. The same at the base. Counts and fixed words only; nothing shown or released;
-- `finalised_at` is not held to what the writer stores: any value that is not empty makes the
-  view say the review is finalised, without the flip on the audit row. The same at the base;
-- an unknown key at the top of the stored state is kept and written back, and a stored 5a edit
-  or stored advice that equals the generated content is taken as an edit.
+- **Decision 2, under the residual of 4 Dec 2026: a block that stands only inside a second,
+  pasted copy of another block.** The ordered pass gives each block the earliest place after
+  the one before it, and a second copy of a block is free text. Example: typed advice quotes
+  PART C's medicines box; PART C is then sent with the real box deleted and the advice section
+  pasted twice. The box takes the place inside the first copy of the section, the section takes
+  the second copy, and the text is accepted. Every line of the box is in it. It passed at
+  `cfb55a0` too, and the base accepted more (the box deleted and the section once). It is not
+  refused, because refusing it would let a chance copy close a document as rendered: a block
+  whose real place happens to lie inside lines that read as another block would have no place
+  to take.
+- **Decision 3, to the edit-accounting pull request: `changed_document` reads a section label
+  inside a protected block as the start of that section.** With a medicine that holds the line
+  "Advice and getting help", a line typed under the medicines box is recorded as a change to
+  `safety_net`. The same at the base. It touches the audit summary's fixed words only; nothing
+  is shown or released. That pull request rewrites the same function.
 
 **No pipeline change.** No file under `src/generate/pipeline/` changes in this round, so
 `pipeline_version` stays `a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
 
-**Change control.** Clinical behaviour: yes (the review gate), as before. P1 changes only which
-fixed word a refusal carries. P2 and P3 only close a review that was open before.
+**Change control.** Clinical behaviour: yes (the review gate), as before. P1 and decision 1
+change only which fixed word a refusal carries. P2, P3 and decisions 4 and 5 only close a
+review that was open before.
 
 ## Considered and rejected
 

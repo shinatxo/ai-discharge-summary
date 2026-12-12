@@ -105,7 +105,10 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
 - **What is read back is what the function can store.** The sequence counters are whole numbers
   from 1 to 99 under a unit's key; a decision that is kept, or that a final text is stored
   under, has exactly the fields the function stores, and its number is its unit's counter. A
-  stored decision numbered 100 closes the review (ADR-013, "After Codex re-check 3 on PR #24").
+  stored decision numbered 100 closes the review. The stored state has exactly its seven keys.
+  `finalised_at` is null or the time the flip writes, and then the flip's conditions hold of
+  what is stored. A stored 5a edit or stored advice is never the draft itself: the function
+  stores null for an edit that changes nothing (ADR-013, "After Codex re-check 3 on PR #24").
 - **A required block stands where the layout code put it** (ADR-013, "After Codex re-check 2 on
   PR #24: the anchored-block design"). At render no block is searched for: 8a and PART C's
   assembly report each protected block's lines, and the review checks the lines there and
@@ -114,8 +117,8 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   they were rendered**, each after the one before it ends; a block moved out of that order is
   refused. A refusal names the first block with no place of its own, or, if every block has
   one, the first that cannot follow the blocks before it. It names PART C's pinned line in
-  place of the advice section only when the section's other lines stand at a place of their
-  own, outside every other protected block. The "Held back" pointers must stand in the order
+  place of the advice section only when the section's other lines stand at a place that
+  shares no line with another protected block. The "Held back" pointers must stand in the order
   they were derived in.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
   (`edit_invalid` with the field), never by an exception.

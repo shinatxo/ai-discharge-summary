@@ -153,6 +153,29 @@ def test_the_count_of_a_step_units_lines_only_refuses(copies, ok):
     assert code(RR._stands_once, near, unit) == "block_not_found"
 
 
+def test_the_render_holds_both_step_units_to_standing_once_in_part_a(monkeypatch):
+    """Both units, as the search at cfb55a0 held both. A second copy of 5b's block cannot reach the
+    count through a render (a second "SAFETY NET:" heading is advice_not_readable first), so the
+    call is held here: PART A's lines, and each unit's lines as the SPA is shown them."""
+    i, step7, _ = inputs(advice=True)
+    asked = []
+    monkeypatch.setattr(RR, "_stands_once", lambda a_lines, unit: asked.append((list(a_lines), list(unit))))
+    out = RR.render(i, step7)
+    a = out["part_a"].split("\n")
+    units = [a[out["blocks"][u]["start_line"]:out["blocks"][u]["end_line"]] for u in (RR.UNIT_5A, RR.UNIT_5B)]
+    assert asked == [(a, units[0]), (a, units[1])]
+    assert units[0][0] == "MEDICATIONS:" and units[1][0] == "SAFETY NET:"
+    monkeypatch.undo()
+    refuse = {"n": 0}
+
+    def second_unit_refused(a_lines, unit):
+        refuse["n"] += 1
+        if unit[0] == "SAFETY NET:":
+            raise RR.ReviewError("block_not_found")
+    monkeypatch.setattr(RR, "_stands_once", second_unit_refused)
+    assert code(RR.render, i, step7) == "block_not_found" and refuse["n"] == 2
+
+
 def test_a_render_that_8a_refuses_is_render_failed_with_the_step_code_only():
     i, step7, _ = inputs()
     i["reconciliation"]["reconciliation"][0]["tag"] = "doubled"

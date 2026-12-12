@@ -38,7 +38,8 @@ the rendered text and the search chose a place that was not the block. So:
     each protected block; `render` checks that the lines at each reported place are the
     block's (`_anchored`: a self-check, never a search) and fails closed otherwise. PART C's
     pinned line is the last line of its advice section, derived from that section's place
-    and never found by itself;
+    and never found by itself. (One count is kept, which only refuses: a step unit's lines
+    must stand exactly once in PART A — `_stands_once`);
   - a final text must hold the blocks to the letter IN THE RENDERED ORDER, each after the
     one before it ends (`missing_block`). The earliest place for each, in order, decides it
     exactly; there is no search for an arrangement.
@@ -634,9 +635,26 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
     return located
 
 
+def _stands_once(a_lines: list[str], block_lines: list[str]) -> None:
+    """A step unit's lines must stand EXACTLY ONCE in PART A, to the letter, or the render
+    closes (the author's ruling of 12 Dec 2026, about 12:45). This only REFUSES: the unit's
+    place comes from 8a (`_step_block`) and is never chosen here. It is matched as the search
+    it replaces matched (`_block`, to `cfb55a0`): every line of the unit, whole, next to each
+    other, with no end rule.
+
+    Why it is kept although nothing is searched for: model prose in PART A can hold the
+    medicines block to the letter, label and all. With the copy the draft would open; a 5a
+    edit would then render the real box again and leave the copy as generated, and the summary
+    the clinician signs would show two medicines boxes, one of them stale. The base refused
+    such a draft, and this function makes none reviewable that the base refused."""
+    if len(occurrences(a_lines, block_lines)) != 1:
+        raise ReviewError("block_not_found")
+
+
 def _step_block(located: list[dict], name: str, block_lines: list[str]) -> dict:
     """The line range of a step unit inside PART A: the anchored block of that name, whose
-    lines are the unit's to the letter."""
+    lines are the unit's to the letter. (`render` also holds those lines to standing once in
+    PART A: `_stands_once`.)"""
     block = next(b for b in located if b["block"] == name)
     if block["lines"] != block_lines:
         raise ReviewError("block_not_found")
@@ -713,6 +731,8 @@ def render(inputs: dict, step7: dict) -> dict:
         raise ReviewError("block_not_found") from None
     required = {doc: _anchored(doc_lines[doc], blocks, pointers.get(doc, []), reported[doc])
                 for doc, blocks in expected.items()}
+    for unit_lines in (meds_block, advice_lines):        # refuses a second copy; chooses no place
+        _stands_once(a_lines, unit_lines)
     return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
             "warnings": warnings, "required": required,
             "blocks": {UNIT_5A: _step_block(required["part_a"], BLOCK_MEDS, meds_block),

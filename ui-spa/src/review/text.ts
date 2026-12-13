@@ -1,4 +1,5 @@
 import raw from './messages.json';
+import { MARK_NOT_TYPABLE } from './types';
 import type { DocKey, Entry } from './types';
 
 /**
@@ -88,8 +89,19 @@ export function reviewMessage(
 
   if (status === 409 && code === 'marks_unresolved') {
     const marked = names(detail.entries);
-    const template = marked.length === 1 ? M.review.marks_unresolved_one : entry.text;
-    return { text: fmt(template, { n: marked.length, names: joinNames(marked) }), after };
+    // Which of them can never be confirmed (W10 PR B, S3): the server's indices, and only
+    // those that are among the entries it names as still marked.
+    const still = Array.isArray(detail.entries) ? detail.entries : [];
+    const held = names((Array.isArray(detail.not_typable) ? detail.not_typable : []).filter((i) => still.includes(i)));
+    const vars = { n: marked.length, names: joinNames(marked) };
+    if (held.length === 0) {
+      return { text: fmt(marked.length === 1 ? M.review.marks_unresolved_one : entry.text, vars), after };
+    }
+    const said = M.review.marks_unresolved_not_typable;
+    if (marked.length === 1) return { text: fmt(said.one, vars), after };
+    if (held.length === marked.length) return { text: fmt(said.all, vars), after };
+    const them = held.length === 1 ? said.them.one : said.them.many;
+    return { text: fmt(said.some, { ...vars, held: joinNames(held), them }), after };
   }
   if (status === 409 && code === 'status_contradicts_entries') {
     const reasons = M.review.reasons as Record<string, string>;
@@ -201,11 +213,22 @@ export function markSentences(entry: Entry): string[] {
   for (const mark of entry.marks) {
     if (mark === 'unverified' && entry.failsafe_reasons.length > 0) {
       for (const reason of entry.failsafe_reasons) if (has(failsafe, reason)) out.push(failsafe[reason]);
+    } else if (mark === MARK_NOT_TYPABLE) {
+      // S1 (13 Dec 2026): the reason, with the fields the view names by their labels here.
+      const labels = M.medicines.fields as Record<string, string>;
+      const fields = entry.not_typable_fields.filter((f) => has(labels, f)).map((f) => labels[f]).join(', ');
+      out.push(fmt(marks[mark], { ...LIMIT_VARS, fields }));
     } else if (has(marks, mark)) {
       out.push(marks[mark]);
     }
   }
   return out;
+}
+
+/** True for an entry with the review's own mark: it cannot be confirmed as written, so it has
+ *  no confirm tick, and S2 stands in place of the marked sentence (W10 PR B). */
+export function cannotBeConfirmed(entry: Entry): boolean {
+  return entry.marks.includes(MARK_NOT_TYPABLE);
 }
 
 /** The checks on an entry (CSO ruling 11, 5 Dec 2026). They are shown on an entry the

@@ -15,6 +15,10 @@ export interface UnitState { action: Recorded; seq: number }
 export const TEXT_FIELDS = ['drug', 'dose', 'route', 'frequency', 'previous_dose', 'previous_frequency'] as const;
 export type TextField = (typeof TEXT_FIELDS)[number];
 
+/** The review's own mark (W10 PR B, R2): an entry the draft wrote with something no clinician
+ *  could have typed into the same box. It is never confirmed: the entry is changed or removed. */
+export const MARK_NOT_TYPABLE = 'not_typable';
+
 export interface Cite { role: string; lines: string[] | null; quote: string | null }
 
 export interface Entry {
@@ -27,6 +31,9 @@ export interface Entry {
   previous_dose: string | null;
   previous_frequency: string | null;
   marks: string[];
+  /** The fields that hold the review's mark, by name; empty unless `marks` has it. Each of
+   *  those values is given as the draft wrote it, not stripped. */
+  not_typable_fields: string[];
   clinician: null | 'confirmed' | 'edited' | 'added';
   cites: Cite[];
   failsafe_reasons: string[];
@@ -48,6 +55,8 @@ export interface AdviceUnit {
   edited: boolean;
   pinned_line: string | null;
   advice_text: string;
+  /** False when the draft's advice could not have been typed here: it is edited or rejected. */
+  can_confirm: boolean;
 }
 
 export interface BlockRange { start_line: number; end_line: number }

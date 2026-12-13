@@ -1,10 +1,11 @@
 import { useState } from 'react';
 
 import { newRowKey, normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
-import { M, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
+import { shown, typed } from './hidden';
+import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
-import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
+import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitKey } from './types';
 import { LINE_ID } from './validate';
 
 export interface Outgoing {
@@ -57,6 +58,14 @@ interface Props {
  * tick that has a checkbox, which no view of the server's has; if one does, the untick is
  * kept for that row until the clinician ticks it again or the editor starts again from a
  * new view. The view's own tick does not come back over it.
+ *
+ * A VALUE THE DRAFT WROTE THAT COULD NOT HAVE BEEN TYPED (W10 PR B; the author's rules and
+ * rulings of 13 Dec 2026). An entry with the review's own mark has no confirm tick: it is
+ * changed or removed. The editor never sends a value the clinician did not see: a hidden
+ * character in a box is drawn as its control picture, one for one (hidden.ts), and the
+ * state behind the box is what the picture stands for. And such an entry's values are
+ * compared to the letter: the view gives a held field as the draft wrote it, so the same
+ * text typed again without a tab at its end is a change, and is sent as one.
  */
 export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
@@ -117,9 +126,15 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   const confirm = () => {
     const payload = payloadOf(draft);
     const base = payloadOf(pristine());
+    // A held field is compared to the letter (ruling 9): the server records any value that
+    // passes its typed check as a change of one that fails it, whatever was at the ends.
+    const heldChanged = draft.rows.some((r) => {
+      const e = entryOf(r);
+      return !!e && !r.removed && e.not_typable_fields.some((f) => r[f as TextField] !== (e[f as TextField] ?? ''));
+    });
     // Compared as the server would see the two lists: space typed at the ends of a field
     // is not a change, so it is not an edit and it warns of no lost edits.
-    if (normalPayload(payload) === normalPayload(base)) {
+    if (!heldChanged && normalPayload(payload) === normalPayload(base)) {
       onDecide({
         unit: UNIT_5A, action: 'accept', ctx: { drugNames: unit.entries.map((e) => e.drug ?? '') },
       });
@@ -171,7 +186,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           if (row.removed) {
             return (
               <li key={row.key} className="entry entry-removed">
-                <p>{row.drug} — {M.medicines.state_removed}</p>
+                <p>{shown(row.drug)} — {M.medicines.state_removed}</p>
                 <button type="button" className="secondary" disabled={off}
                   onClick={() => setRow(row.key, { removed: false })}>{M.buttons.put_back}</button>
               </li>
@@ -179,6 +194,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           }
           number += 1;
           const marked = !!entry && entry.marks.length > 0;
+          const held = !!entry && cannotBeConfirmed(entry);
           // A citation is shown only with a well-formed line id; any other id is not shown.
           const cites = entry && entry.clinician !== 'added'
             ? entry.cites.map((c) => ({ ...c, lines: (c.lines ?? []).filter((l) => LINE_ID.test(l)) })).filter((c) => c.lines.length > 0)
@@ -191,7 +207,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           return (
             <li key={row.key} className={`entry ${marked ? 'entry-marked' : ''}`}>
               <p className="entry-head">
-                <strong>{fmt(M.medicines.entry, { n: number })}{row.drug ? `: ${row.drug}` : ''}</strong>
+                <strong>{fmt(M.medicines.entry, { n: number })}{row.drug ? `: ${shown(row.drug)}` : ''}</strong>
                 {entry?.clinician && <span className="muted"> — {stateWords[entry.clinician]}</span>}
                 {!entry && <span className="muted"> — {M.medicines.state_added}</span>}
               </p>
@@ -200,8 +216,9 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                   {TEXT_FIELDS.map((f) => (
                     <label key={f}>
                       {fieldWords[f]}
-                      <input type="text" value={row[f]} disabled={off}
-                        onChange={(e) => setRow(row.key, { [f]: e.target.value })} />
+                      {/* What is drawn is what is sent: a picture in the box is its character. */}
+                      <input type="text" value={shown(row[f])} disabled={off}
+                        onChange={(e) => setRow(row.key, { [f]: typed(e.target.value) })} />
                     </label>
                   ))}
                   <label>
@@ -217,16 +234,19 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
               )}
               {marked && entry && (
                 <div className="marked">
-                  <p>{M.medicines.marked_entry}</p>
+                  <p>{held ? M.medicines.marked_entry_not_typable : M.medicines.marked_entry}</p>
                   <ul>
                     {markSentences(entry).map((s) => <li key={s}>{s}</li>)}
                     {unknown && <li>{M.medicines.unknown_reason}</li>}
                   </ul>
-                  <label htmlFor={tickId}>
-                    <input id={tickId} type="checkbox" checked={row.confirmed} disabled={off}
-                      onChange={(e) => setTick(row, e.target.checked)} />
-                    {' '}{M.medicines.confirm_tick}
-                  </label>
+                  {/* No tick on an entry that cannot be confirmed as written. */}
+                  {!held && (
+                    <label htmlFor={tickId}>
+                      <input id={tickId} type="checkbox" checked={row.confirmed} disabled={off}
+                        onChange={(e) => setTick(row, e.target.checked)} />
+                      {' '}{M.medicines.confirm_tick}
+                    </label>
+                  )}
                 </div>
               )}
               {reasons.length > 0 && <ul className="checks">{reasons.map((s) => <li key={s}>{s}</li>)}</ul>}

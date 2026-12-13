@@ -1,5 +1,5 @@
 import raw from './messages.json';
-import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
+import { DOCS, MARK_NOT_TYPABLE, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
 import type { ReviewView } from './types';
 
 /**
@@ -59,6 +59,12 @@ function entryOk(v: unknown): boolean {
   if (!own(raw.medicines.tags, v.tag)) return false;
   if (!(v.clinician === null || (isStr(v.clinician) && CLINICIAN.includes(v.clinician)))) return false;
   if (!strings(v.marks) || !strings(v.failsafe_reasons) || !strings(v.checks)) return false;
+  // THE REVIEW'S OWN MARK DECIDES WHAT IS SENT (W10 PR B): an entry that has it gets no confirm
+  // tick. So what the view says about it must be whole: the fields are ones this app has a
+  // label for, and they are named exactly when the mark is there.
+  const held = v.not_typable_fields;
+  if (!strings(held) || !held.every((f) => (TEXT_FIELDS as readonly string[]).includes(f))) return false;
+  if ((held.length > 0) !== v.marks.includes(MARK_NOT_TYPABLE)) return false;
   if (!Array.isArray(v.cites)) return false;
   return v.cites.every((c) => isObj(c) && own(raw.medicines.cite_roles, c.role)
     && (c.lines === null || strings(c.lines)) && strOrNull(c.quote));
@@ -165,7 +171,7 @@ export function readView(body: unknown, jobId: string): ReviewView | null {
 
   const advice = units[UNIT_5B];
   if (!unitBase(advice) || !isStr(advice.advice_text) || !isStr(advice.pinned_line)) return null;
-  if (typeof advice.edited !== 'boolean') return null;
+  if (typeof advice.edited !== 'boolean' || typeof advice.can_confirm !== 'boolean') return null;
 
   for (const doc of DOCS) if (!documentOk(units[doc], doc)) return null;
   const partA = units.part_a as Obj;

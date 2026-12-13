@@ -130,8 +130,8 @@ describe('a block\'s label is what its document prints (T11)', () => {
 describe('why an entry is marked (T2)', () => {
   const entry = (over: Partial<Entry>): Entry => ({
     entry_id: 'reconciliation.0', drug: 'x', tag: 'continued', dose: null, route: null, frequency: null,
-    previous_dose: null, previous_frequency: null, marks: [], clinician: null, cites: [], failsafe_reasons: [],
-    checks: [], ...over,
+    previous_dose: null, previous_frequency: null, marks: [], not_typable_fields: [], clinician: null, cites: [],
+    failsafe_reasons: [], checks: [], ...over,
   });
 
   it('a fail-safe mark shows its reasons and never the unverified sentence', () => {

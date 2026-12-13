@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { normalAdvice, setAside, unitBaseOf } from './drafts';
+import { shown, typed } from './hidden';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
 import { UNIT_5B } from './types';
@@ -27,6 +28,13 @@ interface Props {
  * WHAT IS ATTESTED IS WHAT IS SENT (Codex round 1, finding 2). Typed advice exists only in
  * the open editor. Closing the editor sets it aside, read-only: Confirm then sends an
  * accept of the advice on screen, never the text that was typed and hidden.
+ *
+ * THE DRAFT'S ADVICE THAT COULD NOT HAVE BEEN TYPED (W10 PR B; S6, the author, 13 Dec 2026).
+ * When the view says the advice cannot be confirmed, the unit says so before any button is
+ * pressed. Confirm is not disabled: pressed with the advice as it stands, the server answers
+ * with the same sentence, and it is then shown once, as that answer. In the advice box a
+ * hidden character other than a line break is drawn as its control picture (hidden.ts), so
+ * that it can be seen and taken out.
  */
 export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
   const unit = view.units[UNIT_5B];
@@ -68,6 +76,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
   const stateWord = unit.state && {
     accepted_unchanged: M.screen.step_confirmed, edited: M.screen.step_edited, rejected: M.screen.step_rejected,
   }[unit.state.action];
+  const cannotConfirm = fmt(M.advice.cannot_confirm, LIMIT_VARS);
 
   return (
     <section className="unit" aria-label={M.advice.heading} data-unit={UNIT_5B}>
@@ -76,11 +85,13 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
 
       {unit.advice_text === '' && <p>{M.advice.empty}</p>}
 
+      {!unit.can_confirm && notice !== cannotConfirm && <p className="warn">{cannotConfirm}</p>}
+
       {editing && (
         <div>
           <label htmlFor="advice-box" className="label">{M.advice.box_label}</label>
-          <textarea id="advice-box" className="notes" rows={6} value={text} disabled={locked || busy}
-            onChange={(e) => setText(e.target.value)} />
+          <textarea id="advice-box" className="notes" rows={6} value={shown(text, { keepLineBreaks: true })}
+            disabled={locked || busy} onChange={(e) => setText(typed(e.target.value))} />
           <p className="muted">{fmt(M.advice.hint, LIMIT_VARS)}</p>
           <p className="warn">{M.advice.unchecked}</p>
         </div>

@@ -83,7 +83,8 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts its
   list (`status_contradicts_entries`: nothing-to-list beside an active entry, or `listed` over
   no entry); PART C's final text has no draft banner, no
-  square bracket and none of the flag wording (`clinician_note_in_part_c`); a document's final text keeps, verbatim, every
+  square bracket in any width and none of the flag wording (`clinician_note_in_part_c`; a
+  single brace stays allowed in a document); a document's final text keeps, verbatim, every
   block code rendered from 5a, 5b or the notes' facts, and the lines completed in the record
   (`required_block_missing`; ADR-013, decision 15), and the medicines box and the safety-net
   block must also end where the rendered one ends (a blank line or the end of the text after
@@ -95,10 +96,11 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   a typed 5a field or typed advice and on a value the model wrote: at most 120 characters in a
   field (4,000 in the advice), no control character (the advice may hold line breaks), no
   square bracket or brace, none of the flag wording, and a string UTF-8 can encode. The flag
-  wording is one list, `FLAG_WORDING`, built from the pipeline's own constants, and matched in
-  one normal form (`normal_form`: NFKC, format characters removed, every Unicode dash and the
-  minus sign made one, white space made one space, casefolded); brackets and braces count in
-  any width. A test fails when `render.py` or `assemble.py` gains a module-level string that
+  wording is one list, `FLAG_WORDING`, built from the pipeline's own constants, and matched on
+  letters and digits only (`match_form`: NFKC, then casefold, then only the characters for
+  which `str.isalnum()` is true; a text holds a note when the note's form is a substring of
+  the text's): every space, punctuation mark, dash, symbol, control character and format
+  character is ignored. Brackets and braces count in any width (the NFKC form). A test fails when `render.py` or `assemble.py` gains a module-level string that
   is neither on the list, nor in a written exclusion, nor excluded by a rule that cannot hold
   wording. A 5a entry that fails carries the review's mark `not_typable`: it is
   never confirmed, only changed or removed, and the view names its fields

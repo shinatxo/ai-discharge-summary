@@ -1363,7 +1363,7 @@ def test_r6_through_the_handler_the_draft_is_closed_at_load_with_the_closed_sent
 # =================================================================================================
 # Codex round 1 on PR #25 (at 9abdca6), 13 Dec 2026. The author's rulings of the same day, about 17:30.
 # =================================================================================================
-# P1 2 (the normal form) and P2 (the drift test) are held above, where the list is. Here: what the
+# P1 2 (the match) and P2 (the drift test) are held above, where the list is. Here: what the
 # server answers when the screen sends a value exactly (P1 1), and what a refusal's indices mean (P1 3).
 
 # --- P1 1: a value that holds a control character, sent exactly, is refused and nothing is recorded ----

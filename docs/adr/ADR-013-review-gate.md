@@ -1812,11 +1812,13 @@ and the wording.
   - taken in on the plan (ruling 4): `MED_STATUS`'s `not_documented` and
     `referenced_not_listed` lines, `route.FLAGGED_NOT_QUOTED` and `compose.HELD_MARK`.
 
-  Matching: each note with its outer bracket or parenthesis removed; the value and the note
-  both put in one normal form (`normal_form`: Unicode NFKC; every format character removed;
-  every Unicode dash (category Pd) and the minus sign made one hyphen-minus; every run of
-  white space made one space; casefolded; "After Codex round 1 on PR #25", below); the value
-  holds the note's text anywhere. **The list holds no text that a released
+  Matching: **letters and digits only.** Each note has its outer bracket or parenthesis
+  removed; the value and the note are both put in one form (`match_form`: Unicode NFKC, then
+  casefold, then only the characters for which `str.isalnum()` is true, in order); the value
+  holds the note when the note's form is a substring of the value's form. Every space,
+  punctuation mark, dash, symbol, control character and format character is ignored, inside
+  a word or between words ("After Codex round 1 on PR #25" and its follow-on rulings, below).
+  **The list holds no text that a released
   PART C must keep.** It is held against values and against PART C's final text only, never
   against PART A or PART B. Every other wording constant of the two files is a written
   exclusion with its reason (`FLAG_WORDING_EXCLUDED`): the required-block texts of A and B,
@@ -1831,7 +1833,9 @@ and the wording.
     until someone classifies it. *Outside the test, and recorded:* a note written inline in a
     function body; a compiled pattern; a docstring.
 - **R4. PART C's final text** holds no square bracket and none of the flag wording, accepted or
-  typed. Same code, `clinician_note_in_part_c`; its sentence is S7.
+  typed. Same code, `clinician_note_in_part_c`; its sentence is S7. It is checked for square
+  brackets only, in any width (the NFKC form); a single brace stays allowed in a document, as
+  before (the document rule is double braces).
 - **R5. The control characters of a document edit**, as amended on the plan (rulings 1, 2 and
   7). A line break, always. A tab, anywhere. Any other control character only if the draft of
   that document already holds that character: the text the clinician was shown to edit
@@ -1912,10 +1916,15 @@ fixed words of `typed_faults`.
   repeated anywhere in that document's text (R5 is per character, not per place). The
   clinician cannot see it in the document editor: the medicines and advice boxes draw a
   control character as its picture, and the document editor does not.
-- The normal form does not fold letters of another script that look like Latin ones
-  (Cyrillic, Greek). Recorded with it by the build: a character that looks like a dash and is
-  neither category Pd nor the minus sign (the hyphen bullet, a box-drawing line); and a format
-  character standing in place of a space, which reads as two words run together.
+- The flag-wording match reads letters and digits only, so it does not see: a letter of
+  another script that looks like a Latin one (Cyrillic, Greek); a digit standing for a letter.
+  Met while building, and of the same kind, because each is a letter to Unicode and the rule
+  keeps it: a letter that looks like a dash (U+30FC, the katakana long mark, which the ruling's
+  own list of dash look-alikes names; U+4E00), and a Latin letter with an accent.
+- The cost of that match: a text that repeats a note's words in order, with only characters
+  that are not letters or digits between them, is the note, and so is one in which that
+  sequence starts or ends inside a longer word ("footnotes disagree: confirm"). It is refused
+  in a value and in PART C's final text. S4, S5 and S7 stay true of the refusal.
 
 ### Measurement
 
@@ -1947,24 +1956,39 @@ character once the pictures are read back.
   A tick given against a value is not carried to that value with a control character added.
 - The server's typed check then refuses it: S4 for a field, S5 for the advice. Both name tabs,
   a line break ("on one line", for a field) and a character that cannot be sent.
-- *As built, and for the author to confirm:* a held value the draft wrote, left untouched, is
-  equal to itself to the letter, so the list is still sent as an accept and refused with S3,
-  and the draft's advice with S6, as ruled on the plan. "Always an edit" is true of every
-  value the clinician typed.
+- A value the clinician typed with a control character always makes an edit. A held value
+  the draft wrote, left untouched, is equal to itself to the letter: the list is sent as an
+  accept and refused with S3, and the draft's advice with S6 (the build's reading, kept by
+  the author's follow-on ruling 2).
 
 **P1 2. Flag wording reached a released PART C through U+2011.** The code listed seven
 dashes, from the wording of R3, which was Cowork's; the non-breaking hyphen was not one of
-them. *Ruled as its class:* one normal form for every check that matches the flag wording
-(`review_render.normal_form`): Unicode NFKC; every format character (category Cf) removed;
-every Unicode dash (category Pd) and the minus sign made one hyphen-minus; every run of white
-space made one space; casefolded. The list's entries are put in the same form. The bracket and
-brace check of the typed check, and the bracket check of PART C's final text, read the NFKC
-form, so a full-width bracket is a bracket. S7 is unchanged and stays true.
-- *One step is the build's, not the ruling's:* with the format characters, a control character
-  that is not white space is removed too. A typed document may keep one its draft holds (R5),
-  most are drawn as nothing, and one inside a word would hide a note as a format character
-  would.
-- The residual is under "Recorded, not fixed", above.
+them. *Ruled as its class, at about 17:30:* one normal form for every check that matches the
+flag wording: Unicode NFKC; every format character (category Cf) removed; every Unicode dash
+(category Pd) and the minus sign made one hyphen-minus; every run of white space made one
+space; casefolded. Built so at `1f2c043`, with one step of the build's own (a control
+character that is not white space removed too). The bracket and brace check of the typed
+check, and the bracket check of PART C's final text, read the NFKC form, so a full-width
+bracket is a bracket. S7 is unchanged and stays true.
+- **Follow-on ruling (about 18:00): the match reads letters and digits only.** That form
+  still leaked. It dropped a control character only when it was not white space, and Python
+  counts U+001C to U+001F, U+0085, the vertical tab and the form feed as white space: they
+  became word breaks, and "source not veri", U+001F, "fied — check the notes" in PART C's
+  text was not matched. It was the second patch on one class (the seven dashes, then this),
+  so the design changed and not the patch. `review_render.match_form`: Unicode NFKC, then
+  casefold, then only the characters for which `str.isalnum()` is true, in order; a text
+  holds a note when the note's form is a substring of the text's form. A list of what to
+  ignore is never complete; what is kept is one closed rule. It replaces `normal_form`,
+  which nothing but the match read, and supersedes the build's own step. The two bracket
+  checks still read the NFKC form.
+- **A false-match count** (`tests/test_review_values.py`, counts only): the match run over
+  every synthetic text the repository may be read for — the canary scenarios' notes; every
+  document, advice, field value, citation, note and normalising case of the review
+  fixtures; every string value of `tests/fixtures/*.json` — outside text the pipeline itself
+  printed as a note and the values this pull request's fixtures plant to be refused.
+  9,846 texts, 304,210 characters; 90 printed notes and 5 planted values taken out; 0
+  matched.
+- The residuals and the cost are under "Recorded, not fixed", above.
 
 **P1 3. The still-marked refusal could name two entries the same way.** "Example SR" and
 "Example", a tab, "SR" both read "Example SR" in the sentence. *Ruled, with its wording:*

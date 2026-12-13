@@ -112,6 +112,7 @@
   "medicines": {
     "heading": "Medicines list",
     "entry": "Entry {n}",
+    "entry_named": "{name} (entry {n})",
     "status_label": "Discharge medicines:",
     "status": {
       "listed": "Listed below",

@@ -1,4 +1,6 @@
+import { shown } from './hidden';
 import raw from './messages.json';
+import { pyStrip } from './notesHash';
 import { MARK_NOT_TYPABLE } from './types';
 import type { DocKey, Entry } from './types';
 
@@ -52,9 +54,23 @@ function joinNames(names: string[]): string {
   return names.join(', ');
 }
 
+/** How a refusal names one entry (Codex round 1 on PR #25, P1 3; wording: Shina, author/CSO,
+ *  13 Dec 2026): "{name} (entry {n})". The name is drawn as the entry's heading draws it
+ *  (control pictures), and `n` is the number in that heading, so two names that read the same
+ *  are still two entries. With no name, the heading's "Entry {n}" alone. */
+export function entryName(name: string | undefined, n: number): string {
+  const drawn = shown(name ?? '');
+  return pyStrip(drawn) === '' ? fmt(M.medicines.entry, { n }) : fmt(M.medicines.entry_named, { name: drawn, n });
+}
+
 /** What the SPA knows about the request a refusal answers: the rows it sent (or the
  *  entries on screen), so an index in `detail` can be shown as a medicine's name. The
- *  name comes from the browser's own state, never from the server's answer. */
+ *  name comes from the browser's own state, never from the server's answer.
+ *
+ *  `drugNames` is the list the server was asked about, in its order: the view's entries for
+ *  an accept, the entries AS SENT for an edit (a removed entry left out). An index of a
+ *  refusal is a place in that list, and place i is the entry whose heading reads "Entry
+ *  {i + 1}", because the headings leave a removed entry out too. */
 export interface RefusalContext {
   drugNames?: string[];
   doc?: DocKey;
@@ -85,7 +101,7 @@ export function reviewMessage(
   const names = (indices: unknown): string[] =>
     (Array.isArray(indices) ? indices : [])
       .filter((i): i is number => typeof i === 'number')
-      .map((i) => ctx.drugNames?.[i] ?? fmt(M.medicines.entry, { n: i + 1 }));
+      .map((i) => entryName(ctx.drugNames?.[i], i + 1));
 
   if (status === 409 && code === 'marks_unresolved') {
     const marked = names(detail.entries);

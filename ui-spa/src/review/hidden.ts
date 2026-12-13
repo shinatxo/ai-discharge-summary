@@ -46,6 +46,20 @@ export function shown(value: string, options: { keepLineBreaks?: boolean } = {})
   return value.replace(/[\u0000-\u001f\u007f]/g, (c) => (options.keepLineBreaks && c === LINE_BREAK ? c : pictureOf(c)));
 }
 
+/** True when `value` holds a control character (below U+0020, or U+007F). `allowLineBreaks`:
+ *  for a box of several lines, where a line break is not one.
+ *
+ *  THE SCREEN NEVER CHANGES SUCH A VALUE (Codex round 1 on PR #25, P1 1; the author's ruling 1
+ *  of 13 Dec 2026). The screen copies Python's strip to decide what is empty and what has
+ *  changed, and Python's strip removes a tab and a line break from the ends of a value. So a
+ *  tab alone was sent as no value at all, and a tab after an unchanged value as no change.
+ *  A value for which this is true is sent exactly, compared to the letter, and so always
+ *  sent as an edit when it was typed: the server's typed check is what refuses it. */
+export function holdsControl(value: string, options: { allowLineBreaks?: boolean } = {}): boolean {
+  // eslint-disable-next-line no-control-regex
+  return (options.allowLineBreaks ? /[\u0000-\u0009\u000b-\u001f\u007f]/ : /[\u0000-\u001f\u007f]/).test(value);
+}
+
 /** What was typed into a box, as the value it stands for: each picture as its character. */
 export function typed(value: string): string {
   return value.replace(/[␀-␟␡␤]/g, characterOf);

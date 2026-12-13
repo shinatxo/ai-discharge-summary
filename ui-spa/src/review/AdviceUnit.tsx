@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { normalAdvice, setAside, unitBaseOf } from './drafts';
+import { adviceChanged, setAside, unitBaseOf } from './drafts';
 import { shown, typed } from './hidden';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
@@ -66,7 +66,9 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
   };
 
   const confirm = () => {
-    if (text !== null && normalAdvice(text) !== unit.advice_text) {
+    // Advice that holds a control character is compared to the letter, so it is always sent
+    // as an edit when it was typed, and the server's check answers (drafts.ts, `adviceChanged`).
+    if (text !== null && adviceChanged(text, unit.advice_text)) {
       onDecide({ unit: UNIT_5B, action: 'edit', edit: { advice: text }, typed: { text, opened: drafts.advice?.opened ?? unit.advice_text } });
     } else {
       onDecide({ unit: UNIT_5B, action: 'accept' });

@@ -201,6 +201,25 @@ describe('the editor never sends a value the clinician did not see', () => {
     expect(body.edit?.entries[1]).toMatchObject({ entry_id: 'reconciliation.1', dose: '500mg' });
   });
 
+  it('a held value that is over the limit only by the spaces at its ends: the same text without them is sent as an edit', async () => {
+    // No hidden character here, so nothing but the comparison to the letter of a HELD field makes
+    // this an edit: compared as the server strips a field, the two are the same value.
+    const text = 'x'.repeat(119);
+    const view = viewOf('held_one');
+    view.units[UNIT_5A].entries[1].dose = `${text}  `;
+    const api = await openReview(view);
+    api.onPostReview = () => ({ status: 409, body: fixtures.refusals.stale });
+    fireEvent.click(button(medicines(), M.buttons.edit_medicines));
+    expect(box(1, 'Dose').value).toBe(`${text}  `);
+    fireEvent.change(box(1, 'Dose'), { target: { value: text } });
+    fireEvent.click(tick(medicines(), M.screen.attest_medicines));
+    fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    const body = api.posts()[0].body as Edit;
+    expect(body.action).toBe('edit');
+    expect(body.edit?.entries[1]).toMatchObject({ entry_id: 'reconciliation.1', dose: text });
+  });
+
   it('a picture typed into a box is the character it stands for, a pasted tab is shown, and both are sent as they are', async () => {
     const api = await openReview(viewOf('steps_decided'));
     api.onPostReview = () => ({ status: 422, body: fixtures.refusals.edit_invalid_field });

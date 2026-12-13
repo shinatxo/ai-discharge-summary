@@ -629,6 +629,23 @@ def test_a_hidden_character_at_the_end_of_a_value_is_shown_and_retyping_the_valu
 
 
 @pytest.mark.parametrize("field", FIELDS)
+def test_a_value_over_the_limit_only_by_the_spaces_at_its_ends_is_held_and_the_same_text_without_them_is_a_change(field):
+    """Ruling 9, where no hidden character is involved: 119 characters and two spaces. The typed
+    check counts what was written, so the entry is held; the view gives the value with its spaces;
+    and the text without them passes the check, so it is a change. (The screen must then send an
+    edit, not an accept: ui-spa/src/review/values.test.tsx.)"""
+    text = "x" * (RR.MAX_FIELD_CHARS - 1)
+    g = RR.generated_5a(recon_with(field, text + "  ", marked=False))
+    assert g["entries"][0]["marks"] == [MARK] and g["entries"][0][field] == text + "  "
+    rows = rows_as_shown(g)
+    rows[0][field] = text
+    content = RR.apply_5a_edit(g, edit_of(g, rows))
+    assert content["entries"][0]["clinician"] == "edited" and content["entries"][0][field] == text
+    assert RR.changed_5a(g, content)["edited"] == [{"entry": 0, "fields": [field]}]
+    assert RR.stored_5a(g, content) == content
+
+
+@pytest.mark.parametrize("field", FIELDS)
 def test_a_value_the_clinician_could_have_typed_is_shown_stripped_and_carries_no_mark(field):
     """The control: spaces at the ends are what a clinician can type. Nothing changes for them."""
     g = RR.generated_5a(recon_with(field, "  5mg  ", marked=False))

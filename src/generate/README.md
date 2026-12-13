@@ -95,9 +95,12 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   a typed 5a field or typed advice and on a value the model wrote: at most 120 characters in a
   field (4,000 in the advice), no control character (the advice may hold line breaks), no
   square bracket or brace, none of the flag wording, and a string UTF-8 can encode. The flag
-  wording is one list, `FLAG_WORDING`, built from the pipeline's own constants; a test fails
-  when `render.py` or `assemble.py` gains a wording constant that is neither on it nor in a
-  written exclusion. A 5a entry that fails carries the review's mark `not_typable`: it is
+  wording is one list, `FLAG_WORDING`, built from the pipeline's own constants, and matched in
+  one normal form (`normal_form`: NFKC, format characters removed, every Unicode dash and the
+  minus sign made one, white space made one space, casefolded); brackets and braces count in
+  any width. A test fails when `render.py` or `assemble.py` gains a module-level string that
+  is neither on the list, nor in a written exclusion, nor excluded by a rule that cannot hold
+  wording. A 5a entry that fails carries the review's mark `not_typable`: it is
   never confirmed, only changed or removed, and the view names its fields
   (`not_typable_fields`) and gives each as the draft wrote it. The draft's advice that fails
   cannot be accepted (`advice_not_typable`; the view's `can_confirm`). A stored acceptance

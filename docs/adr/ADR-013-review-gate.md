@@ -1813,18 +1813,23 @@ and the wording.
     `referenced_not_listed` lines, `route.FLAGGED_NOT_QUOTED` and `compose.HELD_MARK`.
 
   Matching: each note with its outer bracket or parenthesis removed; the value and the note
-  both casefolded, every run of white space made one space, every dash (— – ‒ ― − ‐ -) made
-  one; the value holds the note's text anywhere. **The list holds no text that a released
+  both put in one normal form (`normal_form`: Unicode NFKC; every format character removed;
+  every Unicode dash (category Pd) and the minus sign made one hyphen-minus; every run of
+  white space made one space; casefolded; "After Codex round 1 on PR #25", below); the value
+  holds the note's text anywhere. **The list holds no text that a released
   PART C must keep.** It is held against values and against PART C's final text only, never
   against PART A or PART B. Every other wording constant of the two files is a written
   exclusion with its reason (`FLAG_WORDING_EXCLUDED`): the required-block texts of A and B,
   the translation header, titles and labels, wording for the patient or the GP, and "Not
   documented".
   - **The drift test** (`tests/test_review_values.py`). Every module-level string of
-    `render.py` and `assemble.py` that holds a space, by itself, inside a tuple or a dict, or
-    imported by name, must be on the list or in a written exclusion. A new wording constant
-    fails until someone classifies it. *Outside the test, and recorded:* a note written inline
-    in a function body.
+    `render.py` and `assemble.py`, by itself, as a key or a value inside a tuple, a list, a
+    set or a dict, or imported by name, must be on the list, in a written exclusion, or
+    excluded by a rule that cannot hold wording (`NOT_WORDING_RULES`: a single lower-case
+    identifier). There is no filter on spaces or length (so it stood after Codex round 1 on
+    PR #25; until then a string without a space was not looked at). A new constant fails
+    until someone classifies it. *Outside the test, and recorded:* a note written inline in a
+    function body; a compiled pattern; a docstring.
 - **R4. PART C's final text** holds no square bracket and none of the flag wording, accepted or
   typed. Same code, `clinician_note_in_part_c`; its sentence is S7.
 - **R5. The control characters of a document edit**, as amended on the plan (rulings 1, 2 and
@@ -1869,6 +1874,7 @@ and the wording.
 | S6 | `advice.cannot_confirm`, `review.by_status.409.advice_not_typable` | on the advice unit; the new refusal |
 | S7 | `review.by_status.422.clinician_note_in_part_c` | PART C's final text |
 | S8 | `review.edit_invalid.text` | 422 `edit_invalid` for a document |
+| | `medicines.entry_named` (`{name} (entry {n})`, ruled after Codex round 1) | each entry a refusal lists |
 
 S1 and S6 are the texts as widened on the plan ("another hidden character"). pytest holds each
 sentence to the letter (`tests/test_review_messages.py`), and holds what S1 and S6 list to the
@@ -1889,6 +1895,10 @@ fixed words of `typed_faults`.
   read as its character.
 - A held field is compared to the letter when the screen chooses between an accept and an
   edit, so the same text without the tab at its end is sent as an edit (ruling 9).
+- A value that holds a control character is never emptied, trimmed or normalised by the
+  screen: it is sent exactly, and a list or advice in which one was typed is sent as an edit
+  ("After Codex round 1 on PR #25", below).
+- A refusal that lists entries names each one `{name} (entry {n})` (`medicines.entry_named`).
 - The advice unit shows S6 when the view says so. Confirm advice is not disabled; its refusal
   is the same sentence, shown once.
 
@@ -1897,9 +1907,15 @@ fixed words of `typed_faults`.
 - U+0085, U+2028 and U+2029 are not control characters to the check, so it passes them. The
   gate splits lines on the line feed only, so they cannot imitate a block for the gate; a text
   viewer may still break a line there.
-- A document with a control character the model wrote, other than a tab, can be edited only
-  by keeping or deleting that character where the draft has it; the clinician cannot see it in
-  the document editor. (The medicines and advice boxes draw it; the document editor does not.)
+- A document edit may keep a tab anywhere, and any other control character only if the draft
+  of that document holds that character; such a character may then be kept, deleted, moved or
+  repeated anywhere in that document's text (R5 is per character, not per place). The
+  clinician cannot see it in the document editor: the medicines and advice boxes draw a
+  control character as its picture, and the document editor does not.
+- The normal form does not fold letters of another script that look like Latin ones
+  (Cyrillic, Greek). Recorded with it by the build: a character that looks like a dash and is
+  neither category Pd nor the minus sign (the hyphen bullet, a box-drawing line); and a format
+  character standing in place of a space, which reads as two words run together.
 
 ### Measurement
 
@@ -1910,6 +1926,74 @@ functions of `review_render` that take step outputs only. `generated_5a`, `not_t
 `generated_advice` and `advice_faults` for (b) advice that cannot be confirmed;
 `block_copies` for (c) generations R6 closes, by document and block; `draft_controls` for (d)
 documents whose draft holds a control character other than the tab and the line break.
+
+### After Codex round 1 on PR #25 (13 Dec 2026)
+
+Codex reviewed the head at `9abdca6` and said "Do not merge": three P1, one P2, one P3. Cowork
+checked each against the code and all five held. Shina (author/CSO) ruled all five the same
+day at about 17:30.
+
+**P1 1. A visible control picture could delete a dose.** The screen copies Python's strip to
+decide what is empty and what has changed, and that strip removes a tab and a line break from
+the ends of a value. So "␉" alone in the dose box was sent as no dose, and the server recorded
+the medicine without one; and "␉" after an unchanged value was sent as an accept. *Ruled as
+its class:* every step between a box and what is sent, for a value that holds a control
+character once the pictures are read back.
+- The screen never changes such a value before sending it: no null for it, no trim, no
+  normalisation (`drafts.ts`: `payloadOf`, `normalPayload`, `snapshotOf`, `adviceChanged`;
+  `hidden.ts`: `holdsControl`).
+- Such a value is compared to the letter, so a list or advice in which one was typed is always
+  sent as an edit, and the "lost edits" warning, which reads the same choice, is shown for it.
+  A tick given against a value is not carried to that value with a control character added.
+- The server's typed check then refuses it: S4 for a field, S5 for the advice. Both name tabs,
+  a line break ("on one line", for a field) and a character that cannot be sent.
+- *As built, and for the author to confirm:* a held value the draft wrote, left untouched, is
+  equal to itself to the letter, so the list is still sent as an accept and refused with S3,
+  and the draft's advice with S6, as ruled on the plan. "Always an edit" is true of every
+  value the clinician typed.
+
+**P1 2. Flag wording reached a released PART C through U+2011.** The code listed seven
+dashes, from the wording of R3, which was Cowork's; the non-breaking hyphen was not one of
+them. *Ruled as its class:* one normal form for every check that matches the flag wording
+(`review_render.normal_form`): Unicode NFKC; every format character (category Cf) removed;
+every Unicode dash (category Pd) and the minus sign made one hyphen-minus; every run of white
+space made one space; casefolded. The list's entries are put in the same form. The bracket and
+brace check of the typed check, and the bracket check of PART C's final text, read the NFKC
+form, so a full-width bracket is a bracket. S7 is unchanged and stays true.
+- *One step is the build's, not the ruling's:* with the format characters, a control character
+  that is not white space is removed too. A typed document may keep one its draft holds (R5),
+  most are drawn as nothing, and one inside a word would hide a note as a format character
+  would.
+- The residual is under "Recorded, not fixed", above.
+
+**P1 3. The still-marked refusal could name two entries the same way.** "Example SR" and
+"Example", a tab, "SR" both read "Example SR" in the sentence. *Ruled, with its wording:*
+every refusal that lists entries names each one `{name} (entry {n})`. The name is drawn as the
+entry's heading draws it (control pictures), and `n` is the number in that heading. With no
+name, the heading's "Entry {n}" alone. It is used in every case of S3, in `{held}`, and in the
+status reason that lists entries.
+- *Why `n` is the heading's number.* A refusal's index is a place in the list the server was
+  asked about: the view's list for an accept, the list as sent for an edit. The screen's
+  headings count the entries that are not removed, in order, and the list as sent leaves the
+  same entries out. So place `i` is the entry whose heading reads "Entry {i + 1}". Tests hold
+  both halves: the server's indices with an entry removed or added
+  (`tests/test_review_values.py`), and the names against the headings on the screen
+  (`round1.test.tsx`).
+
+**P2. The drift test skipped a string without a space.** A new constant "[confirm]" or
+"(unverified)" was never classified. *Ruled:* no filter on spaces or length; an exclusion by
+rule only where the rule cannot hold wording. One rule: a single lower-case identifier. Four
+written exclusions were added for the strings it does not cover (the tag words, and the three
+tables of placeholder tokens). Codex's three probes, and seven more, are regression tests.
+
+**P3. This ADR understated R5.** Corrected under "Recorded, not fixed".
+
+**Existing assertions that changed.** Every SPA assertion that prints a name in a refusal
+(P1 3). In `recheck2.test.tsx`, two rows of U4.4 and one line of U4.5, which said a field of a
+tab, or of U+001F, alone is sent as null (P1 1). The seven-dash test and the three drift tests
+of `tests/test_review_values.py` (P1 2, P2).
+
+No pipeline change: `pipeline_version` is unchanged.
 
 ### What moved to PR B2
 

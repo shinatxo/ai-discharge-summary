@@ -38,8 +38,9 @@ the rendered text and the search chose a place that was not the block. So:
     each protected block; `render` checks that the lines at each reported place are the
     block's (`_anchored`: a self-check, never a search) and fails closed otherwise. PART C's
     pinned line is the last line of its advice section, derived from that section's place
-    and never found by itself. (One count is kept, which only refuses: a step unit's lines
-    must stand exactly once in PART A — `_stands_once`);
+    and never found by itself. (One count is kept, which only refuses: the medicines box and
+    the safety-net block must each stand exactly once in a document — `_stands_once`; in
+    PART A only until W10 PR B, in every document since);
   - a final text must hold the blocks to the letter IN THE RENDERED ORDER, each after the
     one before it ends (`missing_block`). The earliest place for each, in order, decides it
     exactly; there is no search for an arrangement.
@@ -52,7 +53,14 @@ can hold what no clinician could have typed into the same box. So:
     built from the pipeline's own constants);
   - a generated 5a entry that fails carries the review's own mark (`MARK_NOT_TYPABLE`): never
     confirmed, only changed or removed. The draft's advice that fails cannot be accepted
-    (`advice_faults`; the handler's `advice_not_typable`).
+    (`advice_faults`; the handler's `advice_not_typable`);
+  - PART C's final text holds no square bracket and none of that wording (R4); a typed document
+    may keep a tab, and another control character only where its draft holds it (R5);
+  - the medicines box and the safety-net block stand once in EVERY document, counted outside the
+    other of the two (R6): a draft whose model prose copies one is closed at load.
+For the counts-only measurement, pure functions that take step outputs only: `generated_5a`,
+`not_typable_fields`, `typed_faults`, `flag_wording_in`, `advice_faults`, `block_copies`,
+`draft_controls`.
 
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
@@ -868,30 +876,57 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
     return located
 
 
-def _stands_once(a_lines: list[str], block_lines: list[str]) -> None:
-    """A step unit's lines must stand EXACTLY ONCE in PART A, to the letter, or the render
-    closes (the author's ruling of 12 Dec 2026, about 12:45). This only REFUSES: the unit's
-    place comes from 8a (`_step_block`) and is never chosen here. It is matched as the search
-    it replaces matched (`_block`, to `cfb55a0`): every line of the unit, whole, next to each
-    other, with no end rule.
+def _places_outside(doc_lines: list[str], block_lines: list[str], outside: tuple[int, int] | None) -> list[int]:
+    """Where a block's lines stand in a document, to the letter (`occurrences`, with no end
+    rule), leaving out every place that lies whole inside `outside`: the place (start, end,
+    end exclusive) of the OTHER of the two blocks a review can change. Lines that read as a
+    block and stand inside the other one are that block's text."""
+    n = len(block_lines)
+    return [at for at in occurrences(doc_lines, block_lines)
+            if outside is None or not (outside[0] <= at and at + n <= outside[1])]
 
-    Why it is kept although nothing is searched for: model prose in PART A can hold the
-    medicines block to the letter, label and all. With the copy the draft would open; a 5a
-    edit would then render the real box again and leave the copy as generated, and the summary
-    the clinician signs would show two medicines boxes, one of them stale. The base refused
-    such a draft, and this function makes none reviewable that the base refused."""
-    if len(occurrences(a_lines, block_lines)) != 1:
+
+def _stands_once(doc_lines: list[str], block_lines: list[str], outside: tuple[int, int] | None = None) -> None:
+    """The medicines box and the safety-net block must each stand EXACTLY ONCE in a document,
+    to the letter, or the render closes. This only REFUSES: a block's place comes from the
+    layout code and is never chosen here. It is matched as the search it replaced matched
+    (`_block`, to `cfb55a0`): every line of the block, whole, next to each other, with no end
+    rule.
+
+    First for PART A's two step units (the author's ruling of 12 Dec 2026, about 12:45): model
+    prose in PART A can hold the medicines block to the letter, label and all. With the copy
+    the draft would open; a 5a edit would then render the real box again and leave the copy as
+    generated, and the summary the clinician signs would show two medicines boxes, one of them
+    stale.
+
+    Since W10 PR B (R6; the author's rules and ruling 3 of 13 Dec 2026) in EVERY document, A, B
+    and C alike, and counted OUTSIDE the other of the two blocks (`outside`): a copy of one
+    inside the other is that block's text. A copy of PART C's advice section inside a medicine
+    the model wrote with line breaks is the box's: that entry carries the review's mark (R2),
+    so no decided document can hold the copy. A quotation of PART C's medicines box inside typed
+    advice is the advice's. Every other required block is fixed for a generation: a copy of
+    one stays the accepted residual of 4 Dec 2026."""
+    if len(_places_outside(doc_lines, block_lines, outside)) != 1:
         raise ReviewError("block_not_found")
 
 
 def _step_block(located: list[dict], name: str, block_lines: list[str]) -> dict:
     """The line range of a step unit inside PART A: the anchored block of that name, whose
     lines are the unit's to the letter. (`render` also holds those lines to standing once in
-    PART A: `_stands_once`.)"""
+    every document: `_stands_once`.)"""
     block = next(b for b in located if b["block"] == name)
     if block["lines"] != block_lines:
         raise ReviewError("block_not_found")
     return {"start_line": block["start"], "end_line": block["start"] + len(block["lines"])}
+
+
+def _two_blocks(required: dict):
+    """Per document, each of the two blocks a review can change with the place of the other:
+    (doc, the block, the other block's (start, end)). A, B and C each anchor both."""
+    for doc in DOCS:
+        two = {b["block"]: b for b in required[doc] if b["block"] in ENDING_BLOCKS}
+        for name, other in ((BLOCK_MEDS, BLOCK_SAFETY_NET), (BLOCK_SAFETY_NET, BLOCK_MEDS)):
+            yield doc, two[name], (two[other]["start"], two[other]["start"] + len(two[other]["lines"]))
 
 
 def render(inputs: dict, step7: dict) -> dict:
@@ -901,7 +936,41 @@ def render(inputs: dict, step7: dict) -> dict:
     names, per document, the fixed safety blocks its final text must keep: each
     {block, lines (the document's own), ends (must a blank line or the end follow it),
     start (the index of its first line in the document; PART C's without the banner)}.
-    Each stands where the layout code reports it (`_anchored`); none is searched for."""
+    Each stands where the layout code reports it (`_anchored`); none is searched for.
+    And the medicines box and the safety-net block each stand once in every document
+    (`_stands_once`, R6): a draft whose model prose copies one is closed."""
+    out, doc_lines = _laid_out(inputs, step7)
+    for doc, block, other in _two_blocks(out["required"]):      # refuses a second copy; chooses no place
+        _stands_once(doc_lines[doc], block["lines"], other)
+    return out
+
+
+def block_copies(inputs: dict, step7: dict) -> list[dict]:
+    """For a count, not for the gate (W10 PR B, the measurement): where R6 would close a draft.
+    One {"doc", "block", "places"} for each of the two blocks, in each document, that does not
+    stand exactly once outside the other; `places` is how often it stands there. An empty list
+    for a draft R6 leaves open. Fixed words and numbers only. Raises what `render` raises for
+    any other fault of the draft."""
+    out, doc_lines = _laid_out(inputs, step7)
+    found = []
+    for doc, block, other in _two_blocks(out["required"]):
+        places = len(_places_outside(doc_lines[doc], block["lines"], other))
+        if places != 1:
+            found.append({"doc": doc, "block": block["block"], "places": places})
+    return found
+
+
+def draft_controls(inputs: dict, step7: dict) -> dict[str, list[int]]:
+    """For a count (the measurement, (d)): per document, the code points of the control
+    characters, other than the tab and the line break, that its draft holds: the text a
+    clinician is shown to edit (`generated_body`). R5 lets an edit keep exactly these."""
+    out, _doc_lines = _laid_out(inputs, step7)
+    return {doc: sorted(ord(c) for c in other_controls(generated_body(doc, out))) for doc in DOCS}
+
+
+def _laid_out(inputs: dict, step7: dict) -> tuple[dict, dict]:
+    """`render`'s result and each document's lines, with every check but the count of copies
+    (`_stands_once`), so that `block_copies` can count where `render` refuses."""
     try:
         clinical, spans = AS.clinical_with_spans(inputs)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
@@ -964,12 +1033,10 @@ def render(inputs: dict, step7: dict) -> dict:
         raise ReviewError("block_not_found") from None
     required = {doc: _anchored(doc_lines[doc], blocks, pointers.get(doc, []), reported[doc])
                 for doc, blocks in expected.items()}
-    for unit_lines in (meds_block, advice_lines):        # refuses a second copy; chooses no place
-        _stands_once(a_lines, unit_lines)
-    return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
-            "warnings": warnings, "required": required,
-            "blocks": {UNIT_5A: _step_block(required["part_a"], BLOCK_MEDS, meds_block),
-                       UNIT_5B: _step_block(required["part_a"], BLOCK_SAFETY_NET, advice_lines)}}
+    return ({"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
+             "warnings": warnings, "required": required,
+             "blocks": {UNIT_5A: _step_block(required["part_a"], BLOCK_MEDS, meds_block),
+                        UNIT_5B: _step_block(required["part_a"], BLOCK_SAFETY_NET, advice_lines)}}, doc_lines)
 
 
 def generated(item_docs: dict, item_hashes: dict, units: dict, templates: dict, generated_on: str) -> dict:

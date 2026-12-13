@@ -62,14 +62,15 @@ describe('messages built from the refusal\'s detail', () => {
 
   it('marks_unresolved names the entries from the browser\'s own rows', () => {
     const many = reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved.detail, { drugNames });
-    expect(many.text).toBe('3 entries are still marked: ramipril, zyxoprine, paracetamol. Confirm, change or remove each one.');
+    // Each entry by its name and the number in its heading (Codex round 1 on PR #25, P1 3; the author, 13 Dec 2026).
+    expect(many.text).toBe('3 entries are still marked: ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Confirm, change or remove each one.');
     const one = reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved_one.detail, { drugNames });
-    expect(one.text).toBe('1 entry is still marked: ramipril. Confirm, change or remove it.');
+    expect(one.text).toBe('1 entry is still marked: ramipril (entry 2). Confirm, change or remove it.');
   });
 
   it('status_contradicts_entries has a sentence for each reason', () => {
     const active = reviewMessage(409, 'status_contradicts_entries', fixtures.refusals.status_active.detail, { drugNames });
-    expect(active.text).toContain('amoxicillin, ramipril, zyxoprine, paracetamol');
+    expect(active.text).toContain(': amoxicillin (entry 1), ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Change the status');
     expect(active.text).toContain('not stopped or withheld');
     const empty = reviewMessage(409, 'status_contradicts_entries', fixtures.refusals.status_empty.detail, { drugNames });
     expect(empty.text).toBe(M.review.reasons.listed_without_entries);
@@ -78,7 +79,8 @@ describe('messages built from the refusal\'s detail', () => {
 
   it('edit_invalid quotes the server\'s limits for the field that was refused', () => {
     const field = reviewMessage(422, 'edit_invalid', fixtures.refusals.edit_invalid_field.detail);
-    expect(field.text).toBe('Dose in entry 3 cannot be saved. It must be 120 characters or fewer, with no square brackets or braces. The drug name cannot be empty.');
+    // W10 PR B (S4, 13 Dec 2026).
+    expect(field.text).toBe('Dose in entry 3 cannot be saved. It must be 120 characters or fewer, on one line, with no tabs, square brackets or braces, none of the wording this system adds to flag something for you, and no character that cannot be sent (usually from copying and pasting). The drug name cannot be empty.');
     expect(reviewMessage(422, 'edit_invalid', fixtures.refusals.edit_invalid_advice.detail).text).toContain('4,000 characters');
     expect(reviewMessage(422, 'edit_invalid', fixtures.refusals.edit_invalid_text.detail).text).toContain('60,000 characters');
     for (const detail of [{ field: 'edit' }, { entry: 0, field: 'tag' }, { entry: 0, field: 'entry_id' }, {}]) {
@@ -129,8 +131,8 @@ describe('a block\'s label is what its document prints (T11)', () => {
 describe('why an entry is marked (T2)', () => {
   const entry = (over: Partial<Entry>): Entry => ({
     entry_id: 'reconciliation.0', drug: 'x', tag: 'continued', dose: null, route: null, frequency: null,
-    previous_dose: null, previous_frequency: null, marks: [], clinician: null, cites: [], failsafe_reasons: [],
-    checks: [], ...over,
+    previous_dose: null, previous_frequency: null, marks: [], not_typable_fields: [], clinician: null, cites: [],
+    failsafe_reasons: [], checks: [], ...over,
   });
 
   it('a fail-safe mark shows its reasons and never the unverified sentence', () => {

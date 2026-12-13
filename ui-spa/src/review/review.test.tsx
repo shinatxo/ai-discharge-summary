@@ -421,7 +421,7 @@ describe('a refusal that leaves the editor open', () => {
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(
-      '3 entries are still marked: ramipril, zyxoprine, paracetamol. Confirm, change or remove each one.'));
+      '3 entries are still marked: ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Confirm, change or remove each one.'));
     expect(api.posts()[0].body).toMatchObject({ unit: UNIT_5A, action: 'accept' });
     expect(api.gets()).toHaveLength(1);
   });
@@ -534,7 +534,7 @@ describe('the medicines list', () => {
     const api = await openReview(view);
     api.onPostReview = () => ({ status: 201, body: later(view, 'medicines_edited') });
     fireEvent.click(button(medicines(), M.buttons.edit_medicines));
-    expect(medicines().textContent).toContain('Up to 120 characters in each box. No square brackets or braces.');
+    expect(medicines().textContent).toContain('Up to 120 characters in each box. No tabs, square brackets or braces, and none of the wording this system adds to flag something for you.');   // S4, 13 Dec 2026
     const first = medicines().querySelectorAll('.entry')[0] as HTMLElement;
     fireEvent.change(within(first).getByLabelText('Dose'), { target: { value: '250mg' } });
     fireEvent.click(button(first, 'Remove entry'));

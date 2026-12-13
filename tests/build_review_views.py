@@ -39,6 +39,53 @@ CONFLICT = [F._cite("L004", "ramipril 5mg OD"), F._cite("L005", "ramipril 2.5mg 
 # Every block of ADR-013 decision 15 is rendered by this generation.
 RICH = dict(contradiction=CONFLICT, language=True, advice=True, held=True, resus_documented=True)
 B_BEFORE, B_AFTER = "Right lower lobe pneumonia.", "Right lower lobe pneumonia, improving on treatment."
+# W10 PR B: what the model is made to have written into a medicine, and into the notes' advice.
+HELD_DOSE = "500mg (source not verified — check the notes)"       # the pipeline's own wording, in a value
+HELD_FREQUENCY = "OD\tfor 5 days\nthen stop"                       # a tab and a line break
+HELD_PREVIOUS_DOSE = "5mg\t"                                       # a tab at the end: Python's strip removes it
+HELD_ADVICE = "return [see the leaflet] if breathing gets worse"
+
+
+def held_recon() -> dict:
+    """The invented list with two entries no clinician could have typed: the first carries no mark
+    of 8a's, the second does (the notes disagree). The other two are marked by 8a only."""
+    recon = F.reconciliation()
+    first, second = recon["reconciliation"][0], recon["reconciliation"][1]
+    first["dose"] = HELD_DOSE
+    second["frequency"] = HELD_FREQUENCY
+    second["previous"] = {"dose": HELD_PREVIOUS_DOSE, "frequency": None}
+    return recon
+
+
+def same_names_recon() -> dict:
+    """Codex round 1 on PR #25, P1 3: two entries marked by 8a whose names differ only by a tab.
+    Only the second could not have been typed."""
+    base = F.reconciliation()["reconciliation"][0]
+    entries = [dict(copy.deepcopy(base), entry_id=f"reconciliation.{i}", drug=drug, citation_status="citation_unverified")
+               for i, drug in enumerate(("Example SR", "Example\tSR"))]
+    return dict(F.reconciliation(), reconciliation=entries)
+
+
+def two_alike_recon() -> dict:
+    """Codex re-check 1 on PR #25, P1: amoxicillin, then two entries both named ramipril. The first
+    ramipril holds a tab in its dose (it cannot be confirmed as written); the second is marked by
+    8a and can be confirmed."""
+    base = F.reconciliation()["reconciliation"][0]
+    entries = [dict(copy.deepcopy(base), entry_id=f"reconciliation.{i}", drug=drug)
+               for i, drug in enumerate(("amoxicillin", "ramipril", "ramipril"))]
+    entries[1]["dose"] = "2.5mg\tstat"
+    entries[2].update(dose="5mg", citation_status="citation_unverified")
+    return dict(F.reconciliation(), reconciliation=entries)
+
+
+def clean_recon(*held: int) -> dict:
+    """Three medicines with no mark of 8a's; those named hold a tab in the dose."""
+    base = F.reconciliation()["reconciliation"][0]
+    entries = [dict(copy.deepcopy(base), entry_id=f"reconciliation.{i}", drug=drug)
+               for i, drug in enumerate(("amoxicillin", "ramipril", "paracetamol"))]
+    for i in held:
+        entries[i]["dose"] = "500mg\tstat"
+    return dict(F.reconciliation(), reconciliation=entries)
 
 
 class _Clock:
@@ -305,7 +352,7 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
 
     typed = ["500mg", " 500mg", "500mg ", "  500mg  ", "\x85500mg\x85", "\xa0500mg\xa0", "\u3000500mg", "500mg\u2028",
              "500 mg  twice", "", "   ", " \xa0\u3000 ", None, "\ufeff500mg\ufeff", "\u200b500mg", "\x1c500mg", "500mg\t",
-             "[500mg]", "x" * 121]
+             "[500mg]", "x" * 121, HELD_DOSE]
     fields, fields_refused = [], []
     for raw in typed:
         try:
@@ -314,6 +361,56 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
             assert exc.code == "edit_invalid", exc.code
             fields_refused.append(raw)
     assert len(fields) >= 12 and len(fields_refused) >= 3
+
+    # --- W10 PR B: a value the draft wrote ----------------------------------------------------
+    # (Seeded last, so that every earlier generation keeps the job id it had.)
+    # Entries the review marks because no clinician could have typed them, the refusal that names
+    # them (S3 (c): several marked, some of them these), the same entries sent back as written
+    # (S4), and the list once each has been changed.
+    job = seed("held_entries", recon=held_recon(), advice=True)
+    views["held_entries"] = v = get(job)
+    assert [e["not_typable_fields"] for e in v["units"][U5A]["entries"]] == [
+        ["dose"], ["frequency", "previous_dose"], [], []]
+    refusals["marks_unresolved_not_typable_some"] = post(job, v, U5A, "accept", expect=409)
+    refusals["edit_invalid_held_field"] = post(job, v, U5A, "edit", expect=422, edit={
+        "discharge_status": "listed", "entries": rows(v)})
+    fixed = rows(v)
+    fixed[0]["dose"], fixed[1]["frequency"], fixed[1]["previous_dose"] = "500mg", "OD", "5mg"
+    views["held_entries_changed"] = post(job, v, U5A, "edit", {"discharge_status": "listed", "entries": fixed})
+    # S3 (a) and (b): one entry and it is such an entry; several and all are.
+    job = seed("held_one", recon=clean_recon(1))
+    views["held_one"] = v = get(job)
+    refusals["marks_unresolved_not_typable_one"] = post(job, v, U5A, "accept", expect=409)
+    job = seed("held_all", recon=clean_recon(0, 2))
+    refusals["marks_unresolved_not_typable_all"] = post(job, get(job), U5A, "accept", expect=409)
+    # The draft's advice that cannot be confirmed as written (S6), and its refusal.
+    job = seed("advice_not_typable", advice=HELD_ADVICE)
+    views["advice_not_typable"] = v = get(job)
+    assert v["units"][U5B]["can_confirm"] is False
+    refusals["advice_not_typable"] = post(job, v, U5B, "accept", expect=409)
+
+    # --- Codex round 1 on PR #25 ---------------------------------------------------------------
+    # P1 3: a refusal names entries by place. Two entries that read the same in a sentence; and the
+    # places of a list sent with its first entry removed (every later entry is one place earlier,
+    # as its heading on the screen is one number lower).
+    job = seed("same_names", recon=same_names_recon())
+    views["same_names"] = v = get(job)
+    refusals["marks_unresolved_same_names"] = post(job, v, U5A, "accept", expect=409)
+    job, v = jobs["fresh"], views["fresh"]
+    refusals["marks_unresolved_first_removed"] = post(job, v, U5A, "edit", expect=409, edit={
+        "discharge_status": "listed", "entries": rows(v, confirmed=False)[1:]})
+    refusals["status_active_first_removed"] = post(job, v, U5A, "edit", expect=409, edit={
+        "discharge_status": "none_required", "entries": rows(v)[1:]})
+
+    # --- Codex re-check 1 on PR #25 ---------------------------------------------------------------
+    # P1: a refusal describes the list as it was sent. Codex's list, the refusal of its accept,
+    # and the refusal of the same list sent again with its first entry removed: the held ramipril
+    # is entry 2 in the first and entry 1 in the second.
+    job = seed("two_alike", recon=two_alike_recon())
+    views["two_alike"] = v = get(job)
+    refusals["marks_unresolved_two_alike"] = post(job, v, U5A, "accept", expect=409)
+    refusals["edit_invalid_two_alike_first_removed"] = post(job, v, U5A, "edit", expect=422, edit={
+        "discharge_status": "listed", "entries": rows(v, confirmed=False)[1:]})
 
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "

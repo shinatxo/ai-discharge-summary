@@ -38,16 +38,34 @@ the rendered text and the search chose a place that was not the block. So:
     each protected block; `render` checks that the lines at each reported place are the
     block's (`_anchored`: a self-check, never a search) and fails closed otherwise. PART C's
     pinned line is the last line of its advice section, derived from that section's place
-    and never found by itself. (One count is kept, which only refuses: a step unit's lines
-    must stand exactly once in PART A — `_stands_once`);
+    and never found by itself. (One count is kept, which only refuses: the medicines box and
+    the safety-net block must each stand exactly once in a document — `_stands_once`; in
+    PART A only until W10 PR B, in every document since);
   - a final text must hold the blocks to the letter IN THE RENDERED ORDER, each after the
     one before it ends (`missing_block`). The earliest place for each, in order, decides it
     exactly; there is no search for an arrangement.
 
+W10 PR B — A VALUE THE DRAFT WROTE (ADR-013, "PR B: a value the draft wrote"; the author's
+rules R1-R6 and rulings of 13 Dec 2026). The model writes values and prose, and a value it wrote
+can hold what no clinician could have typed into the same box. So:
+  - ONE function says what can be typed (`typed_faults`): a typed field or advice, and a value
+    the draft wrote, are the same call. It refuses the flag wording too (`FLAG_WORDING`, one list
+    built from the pipeline's own constants);
+  - a generated 5a entry that fails carries the review's own mark (`MARK_NOT_TYPABLE`): never
+    confirmed, only changed or removed. The draft's advice that fails cannot be accepted
+    (`advice_faults`; the handler's `advice_not_typable`);
+  - PART C's final text holds no square bracket and none of that wording (R4); a typed document
+    may keep a tab, and another control character only where its draft holds it (R5);
+  - the medicines box and the safety-net block stand once in EVERY document, counted outside the
+    other of the two (R6): a draft whose model prose copies one is closed at load.
+For the counts-only measurement, pure functions that take step outputs only: `generated_5a`,
+`not_typable_fields`, `typed_faults`, `flag_wording_in`, `advice_faults`, `block_copies`,
+`draft_controls`.
+
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
 marks_unresolved, status_contradicts_entries, clinician_note_in_part_c,
-required_block_missing.
+required_block_missing. (`advice_not_typable` is raised by the handler, review_app.py.)
 """
 
 from __future__ import annotations
@@ -57,6 +75,7 @@ import difflib
 import hashlib
 import json
 import re
+import unicodedata
 
 from pipeline import assemble as AS
 from pipeline import render as RN
@@ -77,7 +96,12 @@ UNITS = STEP_UNITS + DOCS
 DOC_ATTRIBUTE = {"part_a": "summary", "part_b": "gp_letter", "part_c": "patient"}
 
 VALUE_FIELDS = ("drug", "tag", "dose", "route", "frequency", "previous_dose", "previous_frequency")
+TEXT_FIELDS = tuple(f for f in VALUE_FIELDS if f != "tag")
 MARK_CONFLICT, MARK_INFERRED, MARK_UNVERIFIED = "notes_disagree", "inferred", "unverified"
+# The review's own mark (W10 PR B, R2): an entry the draft wrote with something no clinician
+# could have typed into the same box. Not one 8a / 8b print, so `entry_marks` does not give it:
+# `generated_5a` adds it. It is never confirmed: the entry is changed or removed.
+MARK_NOT_TYPABLE = "not_typable"
 CLINICIAN_STATES = ("confirmed", "edited", "added")
 
 MAX_ENTRIES = 60
@@ -89,6 +113,295 @@ MAX_DOCUMENT_CHARS = 60_000
 _FORBIDDEN = re.compile(r"[\[\]{}]")
 _PLACEHOLDER = re.compile(r"\{\{[^{}]*\}\}")
 _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLINICIAN REVIEW"
+
+# --- the flag wording (W10 PR B, R3; the author's rulings of 13 Dec 2026) ----------------------
+# ONE list of the wording the pipeline adds to flag something for the reviewing clinician, built
+# from the pipeline's own constants (imported, never edited: nothing here moves pipeline_version).
+# It is held against two things only: a value (a typed 5a field or advice, and a value the draft
+# wrote: `typed_faults`) and PART C's final text (`final_document`). Never against PART A or
+# PART B, whose marks the review exists to resolve. So the list holds no text that a released
+# PART C must keep.
+#
+# Each entry is (where the constant lives, the note with its outer bracket or parenthesis
+# removed). MATCHING (`flag_wording_in`): LETTERS AND DIGITS ONLY. The value and the note are
+# both put in one form (`match_form`), and the value holds the note when the note's form is a
+# substring of the value's form.
+def _bare(note: str) -> str:
+    note = note.strip()
+    if note[:1] in "[(":
+        note = note[1:]
+    if note[-1:] in "])":
+        note = note[:-1]
+    return note
+
+
+FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
+    # PART C's notes (render.py): each names a gap to close before the leaflet is handed over
+    ("render.NOTE_CONFLICT", RN.NOTE_CONFLICT),
+    ("render.NOTE_INFERRED", RN.NOTE_INFERRED),
+    ("render.NOTE_UNVERIFIED", RN.NOTE_UNVERIFIED),
+    ("render.NOTE_FAILSAFE", RN.NOTE_FAILSAFE),
+    ("render.NOTE_STATUS_DISAGREES", RN.NOTE_STATUS_DISAGREES),
+    ("render.STATUS_LINES.not_documented", RN.STATUS_LINES["not_documented"]),
+    ("render.STATUS_LINES.referenced_not_listed", RN.STATUS_LINES["referenced_not_listed"]),
+    # PART A's and PART B's marks and notes (assemble.py)
+    ("assemble.INFERRED_MARK", AS.INFERRED_MARK),
+    ("assemble.STATUS_INCONSISTENT", AS.STATUS_INCONSISTENT),
+    ("assemble.UNVERIFIED_MARK", AS.UNVERIFIED_MARK),
+    ("assemble.FAILSAFE_MARK", AS.FAILSAFE_MARK),
+    ("assemble.NOT_EXTRACTED", AS.NOT_EXTRACTED),
+    ("assemble.NOTE_CONFLICT", AS.NOTE_CONFLICT),
+    ("assemble.NOTE_INFERRED", AS.NOTE_INFERRED),
+    ("assemble.NOTE_STATUS_DISAGREES", AS.NOTE_STATUS_DISAGREES),
+    ("assemble.C_UNVERIFIED_NOTE", AS.C_UNVERIFIED_NOTE),
+    ("assemble.C_BANNER", AS.C_BANNER.split("{", 1)[0]),      # the banner's opening: before its first placeholder
+    # Taken in on the plan (ruling 4): the two status lines of the A / B medicines box that are
+    # the twins of PART C's two above, and two notes assemble.py prints from another module.
+    ("assemble.MED_STATUS.not_documented", AS.MED_STATUS["not_documented"]),
+    ("assemble.MED_STATUS.referenced_not_listed", AS.MED_STATUS["referenced_not_listed"]),
+    ("route.FLAGGED_NOT_QUOTED", AS.FLAGGED_NOT_QUOTED),
+    ("compose.HELD_MARK", AS.HELD_MARK),
+))
+
+# EVERY OTHER STRING of render.py and assemble.py, written down BY ITS PLACE AND ITS EXACT VALUE,
+# a table's members one by one, under its constant's reason (the author's ruling 2 on Codex
+# re-check 1 on PR #25, 13 Dec 2026, about 18:50). Each constant: (the reason, {where in it: the
+# string to the letter}). "" is the constant itself; "new" a dict's value under that key and
+# "new:key" the key; "0" a tuple's first member; a set's member stands under itself.
+#
+# tests/test_review_values.py reads every module-level string of the two files (by itself, or as
+# a key or a value in a tuple, a list, a set or a dict at any depth, or imported by name) and
+# fails unless it is a constant the list was built from, to the letter, or is here with this
+# very value. So a new string, a new member of a table, or a changed value fails until someone
+# classifies it. There is NO exclusion by rule: a lower-case word may be an identifier or an
+# instruction ("confirm"), and no rule tells them apart (until then one rule passed every
+# lower-case identifier, and a table was excluded whole). Outside that test: a note written
+# inline in a function body; a compiled pattern; a docstring.
+_REQUIRED = "required block of PART A or PART B: it must stay in the document, and the list is never held against A or B"
+_PATIENT = "wording for the patient (and the keys or shorthand it is looked up by), not a flag for the clinician"
+_LABEL = "a title, heading or label (and the keys it is looked up by), not a note"
+_KEY = "a key, an enum word or a block's name that code compares; no document prints it as a note"
+_TOKEN = "a placeholder that code fills, and its key; its braces are refused in a value anyway"
+FLAG_WORDING_EXCLUDED = {
+    # --- render.py --------------------------------------------------------------------------------
+    "render.AUDIENCES": (_KEY, {"0": "adult", "1": "parent_or_carer"}),
+    "render.TITLES": (_LABEL, {
+        "adult:key": "adult", "adult": "Your discharge information", "parent_or_carer:key": "parent_or_carer",
+        "parent_or_carer": "Discharge information for parents and carers",
+    }),
+    "render.HEADINGS": (_LABEL, {
+        "adult:key": "adult", "adult.why_in_hospital:key": "why_in_hospital",
+        "adult.why_in_hospital": "Why you were in hospital", "adult.what_we_did:key": "what_we_did",
+        "adult.what_we_did": "What we did", "adult.medicines:key": "medicines", "adult.medicines": "Your medicines",
+        "adult.next_steps:key": "next_steps", "adult.next_steps": "What happens next",
+        "adult.safety_net:key": "safety_net", "adult.safety_net": "Advice and getting help",
+        "parent_or_carer:key": "parent_or_carer", "parent_or_carer.why_in_hospital:key": "why_in_hospital",
+        "parent_or_carer.why_in_hospital": "Why your child was in hospital",
+        "parent_or_carer.what_we_did:key": "what_we_did", "parent_or_carer.what_we_did": "What we did",
+        "parent_or_carer.medicines:key": "medicines", 'parent_or_carer.medicines': "Your child's medicines",
+        "parent_or_carer.next_steps:key": "next_steps", "parent_or_carer.next_steps": "What happens next",
+        "parent_or_carer.safety_net:key": "safety_net", "parent_or_carer.safety_net": "Advice and getting help",
+    }),
+    "render.ORDER": (_KEY, {
+        "0": "why_in_hospital", "1": "what_we_did", "2": "medicines", "3": "next_steps", "4": "safety_net",
+    }),
+    "render.BOX_TOKENS": (_TOKEN, {
+        "medicines:key": "medicines", "medicines": "{{MEDICATIONS}}", "safety_net:key": "safety_net",
+        "safety_net": "{{SAFETY_NET}}",
+    }),
+    "render.TRANSLATION_HEADER": ("required block of PART C: a released PART C must keep it (and the audiences' keys)", {
+        "adult:key": "adult",
+        "adult": "FOR TRANSLATION — do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.",
+        "parent_or_carer:key": "parent_or_carer",
+        "parent_or_carer": "FOR TRANSLATION — do not hand to the parent or carer untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.",
+    }),
+    "render.TAG_TEXT": (_PATIENT, {
+        "new:key": "new", "new": "new medicine", "continued:key": "continued", "continued": "keep taking as before",
+        "increased:key": "increased", "increased": "dose increased", "decreased:key": "decreased",
+        "decreased": "dose lowered", "changed:key": "changed", "changed": "changed", "stopped:key": "stopped",
+        "stopped": "stop taking this", "withheld:key": "withheld", "withheld": "do not take this for now",
+    }),
+    "render.WITH_PREVIOUS": (_KEY, {"0": "increased", "1": "decreased", "2": "changed"}),
+    "render.NAME_ONLY": (_KEY, {"0": "stopped", "1": "withheld"}),
+    "render.STATUS_LINES": ("the statuses' keys, and the statement for the patient under none_required; the two bracketed lines are on the list", {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required",
+        "none_required": "The notes say no medicines are needed on discharge.",
+    }),
+    "render.FREQUENCY": (_PATIENT, {
+        "od:key": "od", "od": "once a day", "bd:key": "bd", "bd": "twice a day", "tds:key": "tds",
+        "tds": "three times a day", "qds:key": "qds", "qds": "four times a day", "on:key": "on", "on": "at night",
+        "nocte:key": "nocte", "nocte": "at night", "prn:key": "prn", "prn": "when needed", "mane:key": "mane",
+        "mane": "in the morning",
+    }),
+    "render.ROUTE_OMIT": ("shorthand the renderer reads in a route, never printed", {
+        "0": "oral", "1": "po", "2": "by mouth",
+    }),
+    "render.ROUTE": (_PATIENT, {
+        "subcut:key": "subcut", "subcut": "injection under the skin", "sc:key": "sc",
+        "sc": "injection under the skin", "s/c:key": "s/c", "s/c": "injection under the skin",
+        "subcutaneous:key": "subcutaneous", "subcutaneous": "injection under the skin", "iv:key": "iv",
+        "iv": "into a vein", "intravenous:key": "intravenous", "intravenous": "into a vein",
+    }),
+    "render.SPAN_TRANSLATION": (_KEY, {"": "translation_header"}),
+    "render.SPAN_OF_BOX": (_KEY, {
+        "medicines:key": "medicines", "medicines": "medications", "safety_net:key": "safety_net",
+        "safety_net": "safety_net",
+    }),
+    # --- assemble.py --------------------------------------------------------------------------------
+    "assemble.A_HEADINGS": (_KEY, {
+        "0": "presenting_complaint", "1": "diagnosis", "2": "key_investigations", "3": "treatment",
+        "4": "resuscitation_status", "5": "risk_assessment", "6": "medications", "7": "medication_conflicts",
+        "8": "allergies", "9": "follow_up", "10": "gp_actions", "11": "safety_net", "12": "vte_assessment",
+    }),
+    "assemble.B_HEADINGS": (_KEY, {
+        "0": "opening", "1": "admission_summary", "2": "diagnosis", "3": "resuscitation_status", "4": "medications",
+        "5": "medication_conflicts", "6": "gp_actions", "7": "follow_up", "8": "pending_results", "9": "safety_net",
+    }),
+    "assemble.BOXES_6": (_TOKEN, {
+        "medications:key": "medications", "medications": "{{MEDICATIONS}}",
+        "resuscitation_status:key": "resuscitation_status", "resuscitation_status": "{{RESUS}}",
+        "safety_net:key": "safety_net", "safety_net": "{{SAFETY_NET}}",
+    }),
+    "assemble.RESUS_CONFLICT_TEXT": (_REQUIRED + " (a line of the contradictions block; step 6 is told to write it too)", {
+        "": "Notes conflict about resuscitation status — requires clarification.",
+    }),
+    "assemble.BOXES_7": (_TOKEN, {
+        "medicines:key": "medicines", "medicines": "{{MEDICATIONS}}", "safety_net:key": "safety_net",
+        "safety_net": "{{SAFETY_NET}}",
+    }),
+    "assemble.GUARD_RULES": ("the names of step 1's rules (the values are compiled patterns, never printed)", {
+        "override_instructions:key": "override_instructions", "role_claim:key": "role_claim",
+        "output_control:key": "output_control", "delimiter_markup:key": "delimiter_markup",
+    }),
+    "assemble.FIELD_NAMES": (_KEY, {
+        "0": "age_sex", "1": "specialty", "2": "legal_status", "3": "weight", "4": "admission_date",
+        "5": "discharge_date", "6": "presenting_complaint", "7": "diagnosis_primary", "8": "diagnosis_secondary",
+        "9": "diagnosis_background", "10": "key_investigations", "11": "treatment", "12": "risk_assessment",
+        "13": "allergies", "14": "follow_up", "15": "gp_actions", "16": "vte_assessment",
+    }),
+    "assemble.TITLE_A": (_LABEL, {"": "PART A — CLINICAL SUMMARY"}),
+    "assemble.TITLE_B": (_LABEL, {"": "PART B — LETTER TO THE GP"}),
+    "assemble.IDENTIFIERS_LINE": (_REQUIRED, {
+        "": "PATIENT IDENTIFIERS: not extracted — confirm from the patient record",
+    }),
+    "assemble.NOT_DOCUMENTED": ("ordinary words a clinician may type in a field (a dose that is not documented)", {
+        "": "Not documented",
+    }),
+    "assemble.HELD_BACK_LINE": (_REQUIRED, {
+        "": "Held back — these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.",
+    }),
+    "assemble.LANGUAGE_LINE": (_REQUIRED, {
+        "": "LANGUAGE: the notes record an interpreter or language need ({ids}) — arrange an interpreter; the patient version is marked for translation.",
+    }),
+    "assemble.CONFLICT_HEAD": (_REQUIRED, {
+        "": "NOTES CONFLICT — requires clarification before relying on these entries:",
+    }),
+    "assemble.B_DEAR": (_LABEL, {"": "Dear Colleague,"}),
+    "assemble.B_RE": (_REQUIRED, {"": "Re: patient identifiers not extracted — confirm from the patient record"}),
+    "assemble.B_SIGN_OFF": (_REQUIRED, {
+        "0": "Yours sincerely,", "1": "[Responsible clinician — name, grade, contact — to be completed]",
+    }),
+    "assemble.SPAN_IDENTIFIERS": (_KEY, {"": "identifiers_line"}),
+    "assemble.SPAN_LANGUAGE": (_KEY, {"": "language_line"}),
+    "assemble.SPAN_CONFLICTS": (_KEY, {"": "contradictions"}),
+    "assemble.SPAN_HELD": (_KEY, {"": "held_back"}),
+    "assemble.SPAN_RE": (_KEY, {"": "re_line"}),
+    "assemble.SPAN_SIGN_OFF": (_KEY, {"": "sign_off"}),
+    "assemble.TAG_WORD": ("the tags' keys, and the word PART A and PART B print for each (NEW, STOPPED): a label, not a note", {
+        "new:key": "new", "new": "NEW", "continued:key": "continued", "continued": "CONTINUED",
+        "increased:key": "increased", "increased": "INCREASED", "decreased:key": "decreased",
+        "decreased": "DECREASED", "changed:key": "changed", "changed": "CHANGED", "stopped:key": "stopped",
+        "stopped": "STOPPED", "withheld:key": "withheld", "withheld": "WITHHELD",
+    }),
+    "assemble.MED_STATUS": ("the statuses' keys, and the statement for the GP under none_required; the other two lines are on the list", {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines required on discharge (as documented)",
+    }),
+    "assemble.MED_STATUSES": (_KEY, {
+        "0": "listed", "1": "not_documented", "2": "referenced_not_listed", "3": "none_required",
+    }),
+    "assemble.B_NO_CHANGES": ("a statement for the GP in PART B's medicines box, not a flag", {
+        "": "No changes to regular medicines.",
+    }),
+    "assemble.B_CONTINUED": ("a statement for the GP in PART B's medicines box, not a flag", {
+        "": "Continued unchanged: {n} medicine{s} — full list in the discharge summary.",
+    }),
+    "assemble.HEADER_LABELS": (_LABEL, {
+        "0.0": "age_sex", "0.1": "AGE / SEX", "1.0": "specialty", "1.1": "SPECIALTY", "2.0": "legal_status",
+        "2.1": "LEGAL STATUS", "3.0": "weight", "3.1": "WEIGHT",
+    }),
+    "assemble.WARNING_KINDS": (_KEY, {
+        "0": "unit_added", "1": "dose_outside_box", "2": "drug_not_in_cited_facts", "3": "cause_added",
+        "4": "certainty_added", "5": "qualifier_dropped", "6": "test_term_added", "7": "diagnosis_unreached",
+    }),
+    "assemble.INPUT_KEYS_8A": (_KEY, {
+        "composition": "composition", "facts": "facts", "flags": "flags", "generated_on": "generated_on",
+        "language": "language", "reconciliation": "reconciliation", "resus": "resus", "safety_net": "safety_net",
+    }),
+    "assemble.INPUT_KEYS_8B": (_KEY, {
+        "clinical": "clinical", "composition": "composition", "facts": "facts", "flags": "flags",
+        "generated_on": "generated_on", "language": "language", "lines": "lines", "patient": "patient",
+        "reconciliation": "reconciliation", "resus": "resus", "safety_net": "safety_net",
+    }),
+}
+
+
+def excluded_strings() -> dict[str, tuple[str, str]]:
+    """FLAG_WORDING_EXCLUDED, one string at a time: its place -> (its exact value, the reason)."""
+    return {constant + ("." + where if where else ""): (value, reason)
+            for constant, (reason, members) in FLAG_WORDING_EXCLUDED.items() for where, value in members.items()}
+
+
+def nfkc(text: str) -> str:
+    """Unicode's compatibility form: a full-width or small or vertical form of a character is
+    the character. The bracket and brace check of the typed check, and the bracket check of
+    PART C's final text, read this form, so "［" is a square bracket."""
+    return unicodedata.normalize("NFKC", text)
+
+
+def match_form(text: str) -> str:
+    """THE form the flag-wording match reads: LETTERS AND DIGITS ONLY (the author's ruling 2 on
+    Codex round 1 on PR #25, as revised on 13 Dec 2026 at about 18:00). Unicode NFKC, then
+    casefold, then only the characters for which `str.isalnum()` is true, in order.
+
+    So the match ignores every character that is NEITHER A LETTER NOR A DIGIT AFTER NFKC,
+    inside a word or between words: a space, a punctuation mark, a dash, a control character,
+    a format character. "source not veri<U+001F>fied – check the notes" and
+    "SOURCE-NOT-VERIFIED/CHECK THE NOTES" both read "sourcenotverifiedcheckthenotes". It does
+    NOT ignore every symbol: one that NFKC turns into letters or digits is kept as those
+    ("™" is read "tm").
+
+    Why the design and not a third patch. The first rule listed seven dashes and missed
+    U+2011. The second removed format characters and folded Unicode's dashes and white space,
+    and still let a note through with U+001F inside a word, because Python counts U+001C to
+    U+001F, U+0085, the vertical tab and the form feed as white space. A list of what to
+    ignore is never complete; what is KEPT is one closed rule.
+
+    THE COST, recorded (ADR-013): a text that repeats a note's words in order, with only
+    characters that are not letters or digits between them, is the note, and so is one in
+    which that sequence starts or ends inside a longer word. It is refused in a value and in
+    PART C's final text; S4, S5 and S7 stay true of that refusal.
+
+    NOT SEEN, recorded as one class (the author's ruling 4 on Codex re-check 1, 13 Dec 2026):
+    a character that is a letter or a digit to Unicode, or that NFKC turns into letters or
+    digits, inserted into a note's wording or put in place of its letters. Look-alike letters
+    of other scripts (Cyrillic, Greek); a digit for a letter; letters that look like a dash
+    (U+30FC, U+4E00); a Latin letter with an accent; blank letters (the Hangul fillers
+    U+115F, U+1160, U+3164, U+FFA0); symbols NFKC expands into letters ("™"). Closing it needs
+    Unicode's confusable-skeleton data (UTS #39), for later."""
+    return "".join(c for c in nfkc(text).casefold() if c.isalnum())
+
+
+_FLAG_FORMS = tuple((name, match_form(note)) for name, note in FLAG_WORDING)
+
+
+def flag_wording_in(text: str) -> list[str]:
+    """The entries of FLAG_WORDING that `text` holds, by name, in the list's order: those whose
+    form is a substring of the text's form (`match_form`)."""
+    form = match_form(text)
+    return [name for name, note in _FLAG_FORMS if note in form]
+
 
 # A discharge status that says there are no discharge medicines to list cannot stand
 # beside an active entry: 5a's own rule, reconcile.active_where_none_documented.
@@ -139,8 +452,48 @@ def sha256_json(obj) -> str:
     return sha256_text(json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
 
 
-def _has_control(text: str, allow_newline: bool) -> bool:
-    return any((ord(c) < 32 and not (allow_newline and c == "\n")) or ord(c) == 127 for c in text)
+def other_controls(text: str) -> frozenset[str]:
+    """The control characters of `text` other than the tab and the line break: code points
+    below 32, and 127. (U+0085, U+2028 and U+2029 are not control characters here.)"""
+    return frozenset(c for c in text if (ord(c) < 32 or ord(c) == 127) and c not in "\t\n")
+
+
+# WHAT CAN BE TYPED (W10 PR B, R1). The fixed words `typed_faults` answers with.
+FAULTS = ("not_text", "too_long", "tab", "line_break", "other_control", "bracket_or_brace", "flag_wording",
+          "not_encodable")
+
+
+def typed_faults(raw, *, max_chars: int, newline: bool) -> list[str]:
+    """Why `raw` could not have been typed into a box of the review screen: fixed words, in
+    FAULTS' order; an empty list when it could. ONE function (R1): a typed 5a field
+    (`_text_field`), typed advice (`clean_advice`), a field of an entry the draft wrote
+    (`not_typable_fields`) and the draft's advice (`advice_faults`) are all this call, so what
+    may be typed and what may be confirmed as written cannot drift apart.
+
+    `max_chars`: the box's limit. `newline`: may it hold a line break (the advice box)."""
+    if not isinstance(raw, str):
+        return ["not_text"]
+    found = set()
+    if len(raw) > max_chars:
+        found.add("too_long")
+    if "\t" in raw:
+        found.add("tab")
+    if "\n" in raw and not newline:
+        found.add("line_break")
+    if other_controls(raw):
+        found.add("other_control")
+    if _FORBIDDEN.search(nfkc(raw)):          # in any width (ruling 2 on Codex round 1)
+        found.add("bracket_or_brace")
+    if flag_wording_in(raw):
+        found.add("flag_wording")
+    if not encodable(raw):
+        found.add("not_encodable")
+    return [f for f in FAULTS if f in found]
+
+
+def advice_faults(raw) -> list[str]:
+    """`typed_faults` with the advice box's limits: line breaks allowed, MAX_ADVICE_CHARS."""
+    return typed_faults(raw, max_chars=MAX_ADVICE_CHARS, newline=True)
 
 
 def encodable(text: str) -> bool:
@@ -185,15 +538,58 @@ def entry_values(e: dict) -> dict:
             "previous_dose": _clean(prev.get("dose")), "previous_frequency": _clean(prev.get("frequency"))}
 
 
+def as_written(e: dict) -> dict:
+    """The six text fields of a stored 5a entry exactly as the draft wrote them: not stripped."""
+    prev = e.get("previous") or {}
+    return {"drug": e.get("drug"), "dose": e.get("dose"), "route": e.get("route"), "frequency": e.get("frequency"),
+            "previous_dose": prev.get("dose"), "previous_frequency": prev.get("frequency")}
+
+
+def not_typable_fields(e: dict) -> list[str]:
+    """The text fields of a stored 5a entry whose value, AS THE DRAFT WROTE IT, the typed check
+    refuses (R1, R2): field names only, in TEXT_FIELDS' order. The check is the typed check
+    itself (`_text_field`), on the value before anything is stripped: PART C prints a dose
+    as written, so a tab or a line break at its end is in the document."""
+    raw, held = as_written(e), []
+    for f in TEXT_FIELDS:
+        try:
+            _text_field(raw[f], 0, f, required=(f == "drug"))
+        except ReviewError:
+            held.append(f)
+    return held
+
+
 def generated_5a(recon: dict) -> dict:
-    """5a's stored output -> review content: one row per entry, in order."""
-    return {"discharge_status": recon["discharge_status"],
-            "entries": [dict(entry_values(e), entry_id=e["entry_id"], marks=entry_marks(e), clinician=None)
-                        for e in recon["reconciliation"]]}
+    """5a's stored output -> review content: one row per entry, in order.
+
+    An entry with a field that could not have been typed carries MARK_NOT_TYPABLE, and that
+    field's value is given AS THE DRAFT WROTE IT, not stripped (the author's ruling 9 of 13 Dec
+    2026): a hidden character at the end of a value is then shown, and the same text typed
+    again is a change of it. Every other value is stripped, as before."""
+    entries = []
+    for e in recon["reconciliation"]:
+        values, marks = entry_values(e), entry_marks(e)
+        held = not_typable_fields(e)
+        if held:
+            raw = as_written(e)
+            values.update({f: raw[f] for f in held})
+            marks.append(MARK_NOT_TYPABLE)
+        entries.append(dict(values, entry_id=e["entry_id"], marks=marks, clinician=None))
+    return {"discharge_status": recon["discharge_status"], "entries": entries}
 
 
 def unresolved(content: dict) -> list[int]:
     return [i for i, e in enumerate(content["entries"]) if e["marks"]]
+
+
+def _still_marked(indices: list[int], not_typable: list[int]) -> ReviewError:
+    """marks_unresolved. `entries`: every entry still marked. `not_typable`: those of them that
+    can never be confirmed, only changed or removed; the key is there only when one is (so the
+    refusal is as it was where none is). Indices only."""
+    detail = {"entries": indices}
+    if not_typable:
+        detail[MARK_NOT_TYPABLE] = not_typable
+    return ReviewError("marks_unresolved", detail)
 
 
 def status_conflict(content: dict) -> dict | None:
@@ -223,7 +619,8 @@ def check_5a(content: dict) -> None:
     """The two things 5a's final content may never hold, however it was reached (accept or
     edit): an entry still marked, and a status that contradicts its list."""
     if unresolved(content):
-        raise ReviewError("marks_unresolved", {"entries": unresolved(content)})
+        raise _still_marked(unresolved(content), [i for i, e in enumerate(content["entries"])
+                                                  if MARK_NOT_TYPABLE in e["marks"]])
     conflict = status_conflict(content)
     if conflict:
         raise ReviewError("status_contradicts_entries", conflict)
@@ -238,8 +635,7 @@ def _text_field(raw, index: int, field: str, required: bool):
         if required:
             raise _field_error(index, field)
         return None
-    if not isinstance(raw, str) or len(raw) > MAX_FIELD_CHARS or _has_control(raw, False) \
-            or _FORBIDDEN.search(raw) or not encodable(raw):
+    if typed_faults(raw, max_chars=MAX_FIELD_CHARS, newline=False):
         raise _field_error(index, field)
     value = _clean(raw)
     if required and value is None:
@@ -255,7 +651,13 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     "confirmed"}]} — the FINAL list, in order. A generated entry that is left out is
     removed. A generated entry sent back with its values unchanged stays as generated; if
     it carries a mark it must come with "confirmed": true, or the edit is refused
-    (marks_unresolved): every marked entry is confirmed, changed or removed."""
+    (marks_unresolved): every marked entry is confirmed, changed or removed.
+
+    An entry with MARK_NOT_TYPABLE is never confirmed (W10 PR B, R2). Sent back as the view
+    gives it, it is refused by the typed check on its held field (edit_invalid). Sent with
+    values that pass the typed check it is recorded as edited, even where they are the held
+    value with its ends stripped: the value as written fails the check, so one that passes is
+    a change (ruling 9)."""
     if not isinstance(payload, dict) or set(payload) != {"discharge_status", "entries"}:
         raise ReviewError("edit_invalid", {"field": "edit"})
     status, rows = payload["discharge_status"], payload["entries"]
@@ -265,7 +667,7 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     if not isinstance(rows, list) or len(rows) > MAX_ENTRIES:
         raise ReviewError("edit_invalid", {"field": "entries"})
     by_id = {e["entry_id"]: e for e in generated["entries"]}
-    seen, out, unconfirmed = set(), [], []
+    seen, out, unconfirmed, never = set(), [], [], []
     for i, row in enumerate(rows):
         if not isinstance(row, dict) or not set(row) <= set(VALUE_FIELDS) | {"entry_id", "confirmed"}:
             raise _field_error(i, "entry")
@@ -289,12 +691,17 @@ def apply_5a_edit(generated: dict, payload) -> dict:
             out.append(dict(values, entry_id=entry_id, marks=[], clinician="edited"))
         elif not g["marks"]:
             out.append(dict(g))
+        elif MARK_NOT_TYPABLE in g["marks"]:
+            # The guard behind the construction above: whatever its values and its tick, an
+            # entry that carries this mark and reaches here unchanged is not confirmed.
+            unconfirmed.append(i)
+            never.append(i)
         elif row.get("confirmed") is True:
             out.append(dict(g, marks=[], clinician="confirmed"))
         else:
             unconfirmed.append(i)
     if unconfirmed:
-        raise ReviewError("marks_unresolved", {"entries": unconfirmed})
+        raise _still_marked(unconfirmed, never)
     content = {"discharge_status": status, "entries": out}
     check_5a(content)
     return content
@@ -381,8 +788,7 @@ def generated_advice(sn: dict) -> str:
 
 
 def clean_advice(raw) -> str:
-    if not isinstance(raw, str) or len(raw) > MAX_ADVICE_CHARS or _has_control(raw, True) \
-            or _FORBIDDEN.search(raw) or not encodable(raw):
+    if advice_faults(raw):
         raise ReviewError("edit_invalid", {"field": "advice"})
     return "\n".join(line.rstrip() for line in raw.strip().split("\n"))
 
@@ -662,30 +1068,57 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
     return located
 
 
-def _stands_once(a_lines: list[str], block_lines: list[str]) -> None:
-    """A step unit's lines must stand EXACTLY ONCE in PART A, to the letter, or the render
-    closes (the author's ruling of 12 Dec 2026, about 12:45). This only REFUSES: the unit's
-    place comes from 8a (`_step_block`) and is never chosen here. It is matched as the search
-    it replaces matched (`_block`, to `cfb55a0`): every line of the unit, whole, next to each
-    other, with no end rule.
+def _places_outside(doc_lines: list[str], block_lines: list[str], outside: tuple[int, int] | None) -> list[int]:
+    """Where a block's lines stand in a document, to the letter (`occurrences`, with no end
+    rule), leaving out every place that lies whole inside `outside`: the place (start, end,
+    end exclusive) of the OTHER of the two blocks a review can change. Lines that read as a
+    block and stand inside the other one are that block's text."""
+    n = len(block_lines)
+    return [at for at in occurrences(doc_lines, block_lines)
+            if outside is None or not (outside[0] <= at and at + n <= outside[1])]
 
-    Why it is kept although nothing is searched for: model prose in PART A can hold the
-    medicines block to the letter, label and all. With the copy the draft would open; a 5a
-    edit would then render the real box again and leave the copy as generated, and the summary
-    the clinician signs would show two medicines boxes, one of them stale. The base refused
-    such a draft, and this function makes none reviewable that the base refused."""
-    if len(occurrences(a_lines, block_lines)) != 1:
+
+def _stands_once(doc_lines: list[str], block_lines: list[str], outside: tuple[int, int] | None = None) -> None:
+    """The medicines box and the safety-net block must each stand EXACTLY ONCE in a document,
+    to the letter, or the render closes. This only REFUSES: a block's place comes from the
+    layout code and is never chosen here. It is matched as the search it replaced matched
+    (`_block`, to `cfb55a0`): every line of the block, whole, next to each other, with no end
+    rule.
+
+    First for PART A's two step units (the author's ruling of 12 Dec 2026, about 12:45): model
+    prose in PART A can hold the medicines block to the letter, label and all. With the copy
+    the draft would open; a 5a edit would then render the real box again and leave the copy as
+    generated, and the summary the clinician signs would show two medicines boxes, one of them
+    stale.
+
+    Since W10 PR B (R6; the author's rules and ruling 3 of 13 Dec 2026) in EVERY document, A, B
+    and C alike, and counted OUTSIDE the other of the two blocks (`outside`): a copy of one
+    inside the other is that block's text. A copy of PART C's advice section inside a medicine
+    the model wrote with line breaks is the box's: that entry carries the review's mark (R2),
+    so no decided document can hold the copy. A quotation of PART C's medicines box inside typed
+    advice is the advice's. Every other required block is fixed for a generation: a copy of
+    one stays the accepted residual of 4 Dec 2026."""
+    if len(_places_outside(doc_lines, block_lines, outside)) != 1:
         raise ReviewError("block_not_found")
 
 
 def _step_block(located: list[dict], name: str, block_lines: list[str]) -> dict:
     """The line range of a step unit inside PART A: the anchored block of that name, whose
     lines are the unit's to the letter. (`render` also holds those lines to standing once in
-    PART A: `_stands_once`.)"""
+    every document: `_stands_once`.)"""
     block = next(b for b in located if b["block"] == name)
     if block["lines"] != block_lines:
         raise ReviewError("block_not_found")
     return {"start_line": block["start"], "end_line": block["start"] + len(block["lines"])}
+
+
+def _two_blocks(required: dict):
+    """Per document, each of the two blocks a review can change with the place of the other:
+    (doc, the block, the other block's (start, end)). A, B and C each anchor both."""
+    for doc in DOCS:
+        two = {b["block"]: b for b in required[doc] if b["block"] in ENDING_BLOCKS}
+        for name, other in ((BLOCK_MEDS, BLOCK_SAFETY_NET), (BLOCK_SAFETY_NET, BLOCK_MEDS)):
+            yield doc, two[name], (two[other]["start"], two[other]["start"] + len(two[other]["lines"]))
 
 
 def render(inputs: dict, step7: dict) -> dict:
@@ -695,7 +1128,41 @@ def render(inputs: dict, step7: dict) -> dict:
     names, per document, the fixed safety blocks its final text must keep: each
     {block, lines (the document's own), ends (must a blank line or the end follow it),
     start (the index of its first line in the document; PART C's without the banner)}.
-    Each stands where the layout code reports it (`_anchored`); none is searched for."""
+    Each stands where the layout code reports it (`_anchored`); none is searched for.
+    And the medicines box and the safety-net block each stand once in every document
+    (`_stands_once`, R6): a draft whose model prose copies one is closed."""
+    out, doc_lines = _laid_out(inputs, step7)
+    for doc, block, other in _two_blocks(out["required"]):      # refuses a second copy; chooses no place
+        _stands_once(doc_lines[doc], block["lines"], other)
+    return out
+
+
+def block_copies(inputs: dict, step7: dict) -> list[dict]:
+    """For a count, not for the gate (W10 PR B, the measurement): where R6 would close a draft.
+    One {"doc", "block", "places"} for each of the two blocks, in each document, that does not
+    stand exactly once outside the other; `places` is how often it stands there. An empty list
+    for a draft R6 leaves open. Fixed words and numbers only. Raises what `render` raises for
+    any other fault of the draft."""
+    out, doc_lines = _laid_out(inputs, step7)
+    found = []
+    for doc, block, other in _two_blocks(out["required"]):
+        places = len(_places_outside(doc_lines[doc], block["lines"], other))
+        if places != 1:
+            found.append({"doc": doc, "block": block["block"], "places": places})
+    return found
+
+
+def draft_controls(inputs: dict, step7: dict) -> dict[str, list[int]]:
+    """For a count (the measurement, (d)): per document, the code points of the control
+    characters, other than the tab and the line break, that its draft holds: the text a
+    clinician is shown to edit (`generated_body`). R5 lets an edit keep exactly these."""
+    out, _doc_lines = _laid_out(inputs, step7)
+    return {doc: sorted(ord(c) for c in other_controls(generated_body(doc, out))) for doc in DOCS}
+
+
+def _laid_out(inputs: dict, step7: dict) -> tuple[dict, dict]:
+    """`render`'s result and each document's lines, with every check but the count of copies
+    (`_stands_once`), so that `block_copies` can count where `render` refuses."""
     try:
         clinical, spans = AS.clinical_with_spans(inputs)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
@@ -758,12 +1225,10 @@ def render(inputs: dict, step7: dict) -> dict:
         raise ReviewError("block_not_found") from None
     required = {doc: _anchored(doc_lines[doc], blocks, pointers.get(doc, []), reported[doc])
                 for doc, blocks in expected.items()}
-    for unit_lines in (meds_block, advice_lines):        # refuses a second copy; chooses no place
-        _stands_once(a_lines, unit_lines)
-    return {"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
-            "warnings": warnings, "required": required,
-            "blocks": {UNIT_5A: _step_block(required["part_a"], BLOCK_MEDS, meds_block),
-                       UNIT_5B: _step_block(required["part_a"], BLOCK_SAFETY_NET, advice_lines)}}
+    return ({"part_a": part_a, "part_b": part_b, "part_c": part_c, "banner": banner, "c_body": c_body,
+             "warnings": warnings, "required": required,
+             "blocks": {UNIT_5A: _step_block(required["part_a"], BLOCK_MEDS, meds_block),
+                        UNIT_5B: _step_block(required["part_a"], BLOCK_SAFETY_NET, advice_lines)}}, doc_lines)
 
 
 def generated(item_docs: dict, item_hashes: dict, units: dict, templates: dict, generated_on: str) -> dict:
@@ -787,7 +1252,17 @@ def final_document(doc: str, rendered: dict, text) -> str:
     """The text a document review releases. `text` None = accepted as rendered. PART C is
     released WITHOUT its draft banner, and never with a note to the clinician in it: a
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
-    lines and notes are addressed to the reviewing clinician, not the patient).
+    lines and notes are addressed to the reviewing clinician, not the patient), and so is
+    any of the flag wording, with or without its brackets (W10 PR B, R4: FLAG_WORDING). Both
+    on the text that would be released, accepted or typed. The bracket is one in any width
+    (`nfkc`); a single brace stays allowed in a document, as before. The wording is matched on
+    letters and digits only (`match_form`). Neither is asked of PART A or B.
+
+    THE CONTROL CHARACTERS OF A TYPED TEXT (R5, as amended by the author on 13 Dec 2026). A
+    line break, always. A tab, anywhere. Any other control character only if the draft of
+    that document already holds that character: the text the clinician was shown to edit
+    (`generated_body` of this render). The test is per character, not per place. So a
+    character the model wrote can be kept, and one that was typed or pasted is refused.
 
     A whole-document edit may change the prose and the header fields, but not the blocks
     in `rendered["required"]`: what code renders from an attested step unit (the medicines
@@ -811,7 +1286,8 @@ def final_document(doc: str, rendered: dict, text) -> str:
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
-        if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS or _has_control(text, True) \
+        if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS \
+                or other_controls(text) - other_controls(generated_body(doc, rendered)) \
                 or _PLACEHOLDER.search(text) or not encodable(text):
             raise ReviewError("edit_invalid", {"field": "text"})
         final = text
@@ -821,8 +1297,10 @@ def final_document(doc: str, rendered: dict, text) -> str:
     # Every check below is on the text that would be released — after the banner is gone.
     if not final.strip():
         raise ReviewError("edit_invalid", {"field": "text"})
-    if doc == "part_c" and (_BANNER_OPENING in final or "[" in final or "]" in final):
-        raise ReviewError("clinician_note_in_part_c")
+    if doc == "part_c":
+        compatible = nfkc(final)                  # a square bracket in any width (ruling 2 on Codex round 1)
+        if _BANNER_OPENING in final or "[" in compatible or "]" in compatible or flag_wording_in(final):
+            raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
     missing = missing_block(final_lines, rendered["required"][doc])
     if missing is not None:
@@ -838,9 +1316,9 @@ def stored_final(doc: str, rendered: dict, action: str, text) -> str:
     2026; Codex re-check 1 on PR #24, P1 1). The check on load must accept everything this
     function stores, and it stores what no clinician could send:
 
-      accepted_unchanged   the RENDERED text. It may hold what a typed edit may not: a
-                           character the model wrote (a tab in a medicine), more characters
-                           than an edit may have. It is re-derived — `final_document` with
+      accepted_unchanged   the RENDERED text. It may hold what a typed edit may not: more
+                           characters than an edit may have. (Until W10 PR B also a
+                           character the model wrote; an edit may now keep one: R5.) It is re-derived — `final_document` with
                            no text, which keeps the required-block and PART C checks — and
                            the stored text must be it, to the letter.
       edited               the canonical form the edit path stores: what was typed, without

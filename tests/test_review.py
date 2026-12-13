@@ -2786,6 +2786,35 @@ def _steps_accepted(app):
 GP_POINTER = ["GP ACTIONS:", AS.HELD_BACK_LINE]
 
 
+# W10 PR B (R2; the author's rules of 13 Dec 2026). A medicine the model wrote with a line break
+# carries the review's own mark: 5a cannot be accepted with it, so no document that holds it can be
+# decided through the handler. The draft still OPENS, which is what the tests below were written
+# for, and where its blocks stand is still held. What a document's final text may hold with such a
+# value in the box is asked of the gate's own function, on the gate's own render (`_judged`): the
+# rule is kept as it was, though the handler no longer reaches it this way.
+
+def _held_by_the_mark(app):
+    """The view of a draft whose one medicine holds a line break; 5a is refused as it stands."""
+    v = view(app)
+    assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "marks_unresolved",
+                                                 "detail": {"entries": [0], "not_typable": [0]}})
+    return v
+
+
+def _judged(app, doc, text):
+    """review_render.final_document on the review's current render, answered as the handler answers
+    a document decision: (201, the final text), or (422, the refusal's body). `text` None: accepted
+    as rendered."""
+    st = app._load(F.USER, F.JOB, {})
+    try:
+        return 201, RR.final_document(doc, st.render, text)
+    except RR.ReviewError as exc:
+        body = {"ok": False, "error": exc.code}
+        if exc.detail:
+            body["detail"] = exc.detail
+        return 422, body
+
+
 @pytest.mark.parametrize("indent", ["  ", ""], ids=["an_indented_copy", "an_exact_copy"])
 def test_codex_a_copy_of_the_pointer_inside_a_medicine_does_not_stand_in_for_the_real_one(gate, fake_ddb, indent):
     """Codex P1 2. PART B's GP-actions heading and its "Held back" pointer are copied inside a
@@ -2795,18 +2824,17 @@ def test_codex_a_copy_of_the_pointer_inside_a_medicine_does_not_stand_in_for_the
     b = outcome.bundle["part_b"]
     assert b.count("\n" + indent + GP_POINTER[0] + "\n" + indent + GP_POINTER[1] + "\n") == (2 if indent == "" else 1)
     assert b.count("\nGP ACTIONS:\n" + AS.HELD_BACK_LINE + "\n\n") == 1                 # the genuine pair
-    v = _steps_accepted(app)
+    v = _held_by_the_mark(app)
     assert v["units"]["part_b"]["required_blocks"].count("held_back") == 1
     assert _block_lines(app, "part_b", "held_back") == GP_POINTER
     text = v["units"]["part_b"]["text"]
     without_the_real_one = text.replace("\nGP ACTIONS:\n" + AS.HELD_BACK_LINE + "\n\n", "\n", 1)
     assert without_the_real_one != text and AS.HELD_BACK_LINE in without_the_real_one   # the copy is still there
     before = snapshot(fake_ddb)
-    assert post(app, v, "part_b", "edit", {"text": without_the_real_one}) == (
+    assert _judged(app, "part_b", without_the_real_one) == (
         422, {"ok": False, "error": "required_block_missing", "detail": {"block": "held_back"}})
     assert fake_ddb.items == before
-    status, v = post(app, v, "part_b", "edit", {"text": text.replace("1 week", "7 days")})
-    assert status == 201                                                                # with the real one kept
+    assert _judged(app, "part_b", text.replace("1 week", "7 days"))[0] == 201           # with the real one kept
 
 
 def test_codex_a_pointer_line_inside_a_medicine_does_not_close_a_generation_that_holds_nothing(gate, fake_ddb):
@@ -2815,12 +2843,11 @@ def test_codex_a_pointer_line_inside_a_medicine_does_not_close_a_generation_that
     whole; it is not a pointer, and it is not counted as one."""
     app, outcome = gate(recon=_with_lines_inside(AS.HELD_BACK_LINE, indent=""))
     assert outcome.bundle["part_a"].count("\n" + AS.HELD_BACK_LINE + "\n") == 1
-    v = _steps_accepted(app)
+    v = _held_by_the_mark(app)
     assert all("held_back" not in v["units"][d]["required_blocks"] for d in RR.DOCS)
     for doc in ("part_a", "part_b"):
         assert AS.HELD_BACK_LINE in "\n".join(_block_lines(app, doc, "medications"))
-        status, v = post(app, v, doc, "accept")
-        assert status == 201
+        assert _judged(app, doc, None)[0] == 201
 
 
 def test_codex_a_copy_of_the_advice_section_inside_a_medicine_does_not_close_the_generation(gate, fake_ddb):
@@ -2829,7 +2856,7 @@ def test_codex_a_copy_of_the_advice_section_inside_a_medicine_does_not_close_the
     end, so the render was refused (409 rerender_mismatch). The base reviewed it."""
     app, outcome = gate(recon=_with_lines_inside("Advice and getting help", SN.ADULT_LINE))
     assert outcome.bundle["part_c"].count(SN.ADULT_LINE) == 2
-    v = _steps_accepted(app)
+    v = _held_by_the_mark(app)
     assert _block_lines(app, "part_c", "safety_net") == ["Advice and getting help", SN.ADULT_LINE]
     assert _block_lines(app, "part_c", "pinned_line") == [SN.ADULT_LINE]               # the real line, not the copy
     c = _body_of(v, "part_c")
@@ -2837,13 +2864,10 @@ def test_codex_a_copy_of_the_advice_section_inside_a_medicine_does_not_close_the
     # The real section cannot be deleted while the copy stays ...
     without_the_real_one = c[:c.rindex("Advice and getting help\n")] + "Ask the ward.\n"
     assert SN.ADULT_LINE in without_the_real_one
-    status, body = post(app, v, "part_c", "edit", {"text": without_the_real_one})
+    status, body = _judged(app, "part_c", without_the_real_one)
     assert (status, body["error"]) == (422, "required_block_missing") and body["detail"]["block"] in ("pinned_line", "safety_net")
-    # ... and the document is reviewed as any other.
-    for doc in RR.DOCS:
-        status, v = post(app, v, doc, "accept")
-        assert status == 201
-    assert v["finalised"] is True
+    # ... and each document as rendered is a text the gate would take.
+    assert all(_judged(app, doc, None)[0] == 201 for doc in RR.DOCS)
 
 
 def test_a_copy_of_the_advice_section_that_ends_inside_a_medicine_is_still_the_boxs_text(gate, fake_ddb):
@@ -2853,14 +2877,13 @@ def test_a_copy_of_the_advice_section_that_ends_inside_a_medicine_is_still_the_b
     app, outcome = gate(recon=_with_lines_inside("Advice and getting help", SN.ADULT_LINE, ""))
     c = outcome.bundle["part_c"]
     assert "\n  Advice and getting help\n  " + SN.ADULT_LINE + "\n  \n" in c
-    v = _steps_accepted(app)
+    v = _held_by_the_mark(app)
     assert _block_lines(app, "part_c", "safety_net") == ["Advice and getting help", SN.ADULT_LINE]
     body = _body_of(v, "part_c")
     without_the_real_one = body[:body.rindex("Advice and getting help\n")] + "Ask the ward.\n"
-    status, refused = post(app, v, "part_c", "edit", {"text": without_the_real_one})
+    status, refused = _judged(app, "part_c", without_the_real_one)
     assert (status, refused["error"]) == (422, "required_block_missing")
-    status, v = post(app, v, "part_c", "accept")
-    assert status == 201
+    assert _judged(app, "part_c", None)[0] == 201
 
 
 @pytest.mark.parametrize("doc,block", REQUIRED)
@@ -3007,6 +3030,20 @@ def _with_in_a_medicine(character):
     return _recon("listed", entries)
 
 
+def _with_in_the_prose(character):
+    """Model prose with that character in PART A, PART B and PART C (W10 PR B, R2: a medicine that
+    holds one can no longer be accepted as written, so the character is put where a document
+    accepted as rendered can still hold it)."""
+    comp, pv = F.composition(), F.patient_version()
+    for section in comp["sections"]:
+        if section["heading"] == "follow_up":
+            assert section["text"] == "GP to recheck U&E in 1 week."
+            section["text"] = "GP to recheck" + character + "U&E in 1 week."
+    assert pv["sections"][3]["text"] == "Your GP will check your blood test in 1 week."
+    pv["sections"][3]["text"] = "Your GP will check" + character + "your blood test in 1 week."
+    return dict(recon=_recon("listed", _clean_entries("amoxicillin")), composition_=comp, patient=pv)
+
+
 def _same_on_the_next_read(app, v):
     """The property's first half: the view a POST answered with is the view the next GET gives."""
     status, again, _resp = call(app, "GET")
@@ -3017,10 +3054,12 @@ def _same_on_the_next_read(app, v):
 
 @pytest.mark.parametrize("name", sorted(REFUSED_WHEN_TYPED))
 def test_codex_a_document_accepted_with_a_character_no_edit_may_hold_reopens(gate, fake_ddb, name):
-    """Codex's first route: a medicine frequency with an interior tab. Each document is accepted
-    as rendered (201), the review finalises with can_release true, and it reopens."""
+    """Codex's first route was a medicine frequency with an interior tab; since W10 PR B (R2) such
+    a medicine cannot be accepted as written, and the same route runs through model prose. Each
+    document is accepted as rendered (201), the review finalises with can_release true, and it
+    reopens."""
     character = REFUSED_WHEN_TYPED[name]
-    app, outcome = gate(recon=_with_in_a_medicine(character))
+    app, outcome = gate(**_with_in_the_prose(character))
     assert all(character in outcome.bundle[d] for d in RR.DOCS)
     v = _steps_accepted(app)
     for doc in RR.DOCS:
@@ -3031,7 +3070,8 @@ def test_codex_a_document_accepted_with_a_character_no_edit_may_hold_reopens(gat
     assert v["finalised"] is True and all(v["units"][d]["can_release"] for d in RR.DOCS)
     assert post(app, v, "part_c", "accept") == (409, {"ok": False, "error": "finalised"})
     _same_on_the_next_read(app, v)
-    # Recorded, not in this pull request: such a document can be accepted or rejected, not edited.
+    # W10 PR B (R5, as amended): such a document can also be edited. An edit may keep a tab anywhere,
+    # and another control character where the draft of that document already holds it.
     assert view(app)["units"]["part_a"]["text"].count(character) == 1
 
 
@@ -3206,18 +3246,22 @@ def test_whatever_a_step_edit_stores_the_next_get_and_post_accept(gate, fake_ddb
     assert v["finalised"] is True
 
 
-def test_a_medicine_the_model_wrote_with_a_tab_can_be_accepted_in_5a_but_not_sent_back_in_an_edit(gate, fake_ddb):
+def test_a_medicine_the_model_wrote_with_a_tab_cannot_be_accepted_in_5a_nor_sent_back_in_an_edit(gate, fake_ddb):
     """Why no stored 5a edit can hold such a value: every row of an edit goes through the typed
-    rules, the unchanged ones too, so the edit is refused and nothing is stored. Accepting 5a
-    stores no content, and the review reads back. (That such an entry cannot be kept in an edit
-    is the root carried to the next pull request.)"""
+    rules, the unchanged ones too, so the edit is refused and nothing is stored. And since W10
+    PR B (R2) the entry cannot be accepted as written either: it carries the review's own mark,
+    and is changed or removed (tests/test_review_values.py has the class)."""
     app, _ = gate(recon=_with_in_a_medicine("\t"))
     v = view(app)
     before = snapshot(fake_ddb)
     status, body = post(app, v, U5A, "edit", confirm_all(v))
     assert (status, body) == (422, {"ok": False, "error": "edit_invalid", "detail": {"entry": 0, "field": "frequency"}})
+    assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "marks_unresolved",
+                                                 "detail": {"entries": [0], "not_typable": [0]}})
     assert fake_ddb.items == before
-    status, v = post(app, v, U5A, "accept")
+    edit = confirm_all(v)
+    edit["entries"][0]["frequency"] = "TDS daily"
+    status, v = post(app, v, U5A, "edit", edit)
     assert status == 201
     _same_on_the_next_read(app, v)
 
@@ -3558,7 +3602,7 @@ def test_codex_a_review_saved_by_the_head_before_reopens_when_the_advice_quotes_
 
 def _a_box_that_ends_as_the_section_begins(gate):
     app, _ = gate(recon=_with_lines_inside("Advice and getting help", "Rest at home.", indent=""))
-    v = _steps_accepted(app)
+    v = _held_by_the_mark(app)
     status, v = post(app, v, U5B, "edit", {"advice": "Rest at home.\ndaily — new medicine"})
     return app, status, v
 
@@ -3575,9 +3619,7 @@ def test_codex_a_medicine_whose_last_lines_read_as_the_first_lines_of_the_advice
     assert lines[box["start"]:box_end] == box["lines"] and lines[section["start"]:section_end] == section["lines"]
     assert box_end < section["start"]                                  # apart, and in order, as rendered
     # As rendered: accepted, with or without an edit to the prose.
-    status, _v = post(app, v, "part_c", "edit", {"text": c.replace("1 week", "7 days")})
-    assert status == (201 if "1 week" in c else 422)
-    v = view(app)
+    assert "1 week" in c and _judged(app, "part_c", c.replace("1 week", "7 days"))[0] == 201
     # Overlapping — everything between the two deleted, and the box's last lines made to serve as the
     # section's first lines. Each block still reads whole, to the letter, and ends: refused all the same.
     fused_lines = lines[:box_end] + section["lines"][shared:] + lines[section_end:]
@@ -3585,11 +3627,10 @@ def test_codex_a_medicine_whose_last_lines_read_as_the_first_lines_of_the_advice
     at = box_end - shared
     assert fused_lines[at:at + len(section["lines"])] == section["lines"] and fused_lines[box["start"]:box_end] == box["lines"]
     before = snapshot(fake_ddb)
-    assert post(app, v, "part_c", "edit", {"text": fused}) == (
+    assert _judged(app, "part_c", fused) == (
         422, {"ok": False, "error": "required_block_missing", "detail": {"block": "safety_net"}})
     assert fake_ddb.items == before
-    status, v = post(app, v, "part_c", "accept")
-    assert status == 201, v
+    assert _judged(app, "part_c", None)[0] == 201
 
 
 # =====================================================================================================
@@ -3633,7 +3674,7 @@ def test_codex_a_copy_of_the_sections_other_lines_inside_a_medicine_does_not_cha
     and cfb55a0 named the advice section)."""
     others = [HEADING_C] + ([advice, ""] if advice else [])          # the section's lines, less its last
     app, _ = gate(recon=_with_lines_inside(*(others if copy_inside else ["with food"]), indent=""))
-    v = _steps_accepted(app)
+    v = _held_by_the_mark(app)
     if advice:
         status, v = post(app, v, U5B, "edit", {"advice": advice})
         assert status == 201, v
@@ -3650,11 +3691,10 @@ def test_codex_a_copy_of_the_sections_other_lines_inside_a_medicine_does_not_cha
         assert text.count(SN.ADULT_LINE) == 1 and text.rstrip("\n").endswith("\n" + SN.ADULT_LINE)
         assert text.count(HEADING_C) == (1 if copy_inside else 0)
     before = snapshot(fake_ddb)
-    assert post(app, v, "part_c", "edit", {"text": text}) == (
+    assert _judged(app, "part_c", text) == (
         422, {"ok": False, "error": "required_block_missing", "detail": {"block": named}})
     assert fake_ddb.items == before
-    status, v = post(app, v, "part_c", "accept")                     # and as rendered it is accepted
-    assert status == 201, v
+    assert _judged(app, "part_c", None)[0] == 201                     # and as rendered it is a text the gate takes
 
 
 # The author's ruling of 12 Dec 2026, about 15:55 (decision 1): "not inside" did not close the class. With the
@@ -3682,11 +3722,10 @@ def test_the_sections_other_lines_on_lines_shared_with_the_medicines_box_do_not_
     if name == "only_the_real_heading_deleted":
         assert text.count(SN.ADULT_LINE) == 1 and text.rstrip("\n").endswith("\n" + SN.ADULT_LINE)
     before = snapshot(fake_ddb)
-    assert post(app, v, "part_c", "edit", {"text": text}) == (
+    assert _judged(app, "part_c", text) == (
         422, {"ok": False, "error": "required_block_missing", "detail": {"block": named}})
     assert fake_ddb.items == before
-    status, v = post(app, v, "part_c", "accept")
-    assert status == 201, v
+    assert _judged(app, "part_c", None)[0] == 201                     # and as rendered it is a text the gate takes
 
 
 # --- P2 ----------------------------------------------------------------------------------------------

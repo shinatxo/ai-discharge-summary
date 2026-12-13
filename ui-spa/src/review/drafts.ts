@@ -1,3 +1,4 @@
+import { holdsControl } from './hidden';
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
@@ -59,6 +60,24 @@ export function normalAdvice(text: string): string {
   return pyStrip(text).split('\n').map(pyRstrip).join('\n');
 }
 
+// --- a value that holds a control character is never changed here (Codex round 1 on PR #25, P1 1) ---
+
+/** A field as it is COMPARED: normalised as the server normalises it, unless it holds a control
+ *  character. Then it is itself, to the letter, and equal to no normalised value (hidden.ts,
+ *  `holdsControl`). So a tab typed after an unchanged dose is a change, and a tick given
+ *  against the dose is not carried to it. */
+function comparable(value: string | null): string | null | { exactly: string } {
+  return value !== null && holdsControl(value) ? { exactly: value } : normalField(value);
+}
+
+/** Is the advice in the box a change of the advice the view records? Compared as the server
+ *  cleans advice (space at the ends is no change), unless either holds a control character
+ *  other than a line break: then to the letter. */
+export function adviceChanged(text: string, recorded: string): boolean {
+  const exact = holdsControl(text, { allowLineBreaks: true }) || holdsControl(recorded, { allowLineBreaks: true });
+  return exact ? text !== recorded : normalAdvice(text) !== recorded;
+}
+
 // --- the medicines list -------------------------------------------------------------------------
 
 /** A row's key. ONE ENTRY, ONE ROW (Codex re-check 2, finding 6): a view never repeats an
@@ -76,7 +95,7 @@ export function newRowKey(rowCount: number): string {
 /** An entry's values as one comparable word, normalised: what a confirm tick is given
  *  against (re-check 1, finding 1). Space at the ends of a field is not a difference. */
 export function snapshotOf(row: Pick<Row, 'tag' | (typeof TEXT_FIELDS)[number]>): string {
-  return JSON.stringify([row.tag, ...TEXT_FIELDS.map((f) => normalField(row[f]))]);
+  return JSON.stringify([row.tag, ...TEXT_FIELDS.map((f) => comparable(row[f]))]);
 }
 
 export function rowsFromView(view: ReviewView): Row[] {
@@ -99,26 +118,40 @@ export function rowsFromView(view: ReviewView): Row[] {
   });
 }
 
+/** The medicines list as it stands ON THE SCREEN, as one comparable word: the discharge status,
+ *  and for each row whether it is removed, its tick, its change word and its six boxes to the
+ *  letter. Whether the editor is open is not part of it. A refusal that names entries is true
+ *  of the list that was sent; when this word changes, that refusal is cleared (Codex re-check 1
+ *  on PR #25, P1). To the letter, not as the server normalises: a space typed in a box is a
+ *  change of what is on the screen. */
+export function listOnScreen(draft: Pick<MedicinesDraft, 'status' | 'rows'>): string {
+  return JSON.stringify([draft.status, draft.rows.map((r) => [r.key, r.removed, r.confirmed, r.tag, ...TEXT_FIELDS.map((f) => r[f])])]);
+}
+
 /** The 5a edit the server accepts: the FINAL list, in order, and the discharge status
  *  (ADR-013 decision 7). A generated entry that is left out is removed.
  *
  *  ONE NORMALISATION FOR WHAT IS SENT (Codex re-check 2, finding 5). A field is sent as
  *  null exactly when the server's own rule would empty it (`normalField`), never by
  *  JavaScript's trim(): trim() also removes U+FEFF, which the server keeps, and a tick
- *  given against that value would then have been sent with another. */
+ *  given against that value would then have been sent with another.
+ *
+ *  AND NEVER FOR A VALUE THAT HOLDS A CONTROL CHARACTER (Codex round 1 on PR #25, P1 1). That
+ *  rule of the server's strips a tab and a line break, so "a tab alone" was sent as null: the
+ *  dose removed, and recorded so. Such a value is sent exactly, and the server refuses it. */
 export function payloadOf(draft: Pick<MedicinesDraft, 'status' | 'rows'>) {
   return {
     discharge_status: draft.status,
     entries: draft.rows.filter((r) => !r.removed).map((r) => {
       const row: Record<string, unknown> = { entry_id: r.entry_id, tag: r.tag };
-      for (const f of TEXT_FIELDS) row[f] = normalField(r[f]) === null ? null : r[f];
+      for (const f of TEXT_FIELDS) row[f] = !holdsControl(r[f]) && normalField(r[f]) === null ? null : r[f];
       if (r.entry_id !== null) row.confirmed = r.confirmed;
       return row;
     }),
   };
 }
 
-const fieldOf = (value: unknown): string | null => normalField(typeof value === 'string' ? value : null);
+const fieldOf = (value: unknown) => comparable(typeof value === 'string' ? value : null);
 
 /** A list as the server would see it: every field normalised. Two lists that are equal
  *  here are the same list to the server, whatever space was typed (re-check 1, finding 9). */

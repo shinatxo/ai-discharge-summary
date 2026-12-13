@@ -6,7 +6,7 @@ import { DocumentPanel } from './DocumentPanel';
 import { answersNotHeard, clearUnit, lostEdits, reconcile, setAside, setAsideAll } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
-import { M, ageText, docTitle, fmt, listOfDocs, localDateTime, localTime, reviewMessage } from './text';
+import { M, ageText, describesTheList, docTitle, fmt, listOfDocs, localDateTime, localTime, reviewMessage } from './text';
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, JobDrafts, Recovery, ReviewView, StepKey, UnitKey } from './types';
 import { UnsentText } from './UnsentText';
@@ -21,7 +21,9 @@ interface Props {
   onFinalised: () => void;
 }
 
-interface Notice { unit: UnitKey; text: string }
+/** A refusal that stays on its unit. `ofList`: its sentence describes the medicines list as it
+ *  was sent (text.ts, `describesTheList`), and is cleared when that list changes on the screen. */
+interface Notice { unit: UnitKey; text: string; ofList: boolean }
 // "Removed: " and "Added: ", said in words as well as shown by the strike-through and the
 // underline (CSO ruling 4 of 5 Dec 2026). The line itself goes in the <del> or <ins>.
 const [REMOVED] = M.screen.lost_removed.split('{line}');
@@ -224,10 +226,11 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     }
     const lost = answer.kind === 'network';
     const message = lost ? null : reviewMessage(answer.status, answer.code, answer.detail, out.ctx);
+    const ofList = !lost && describesTheList(answer.status, answer.code, answer.detail);
     if (message && message.after === 'closed') {
       close(message.text);
     } else if (message && message.after === 'stay') {
-      setNotice({ unit: out.unit, text: message.text });
+      setNotice({ unit: out.unit, text: message.text, ofList });
     } else {
       // Never sent again. A refusal this app has its own sentence for (`stale`, `finalised`,
       // a record that exists) wrote nothing: that is known. No answer, a server failure and
@@ -266,6 +269,14 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     }
     void send(out);
   };
+
+  /** A REFUSAL THAT NAMES ENTRIES DOES NOT OUTLIVE THE LIST IT WAS SENT FOR (Codex re-check 1 on
+   *  PR #25, P1; the author's ruling of 13 Dec 2026). "ramipril (entry 2) cannot be confirmed"
+   *  is true of the list the server was asked about. Remove entry 1 and entry 2 is another
+   *  medicine. So that sentence goes as soon as the list on the screen changes; pressing
+   *  Confirm again gives a fresh one. Nothing else is cleared: not a message that describes
+   *  no list, and not another unit's. */
+  const listChanged = () => setNotice((n) => (n && n.unit === UNIT_5A && n.ofList ? null : n));
 
   /** Something on screen changed while a decision was waiting: it is no longer what the
    *  clinician is looking at, so it is cancelled. */
@@ -322,7 +333,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
 
   const renderUnit = (unit: StepKey, blockLines: string[]) => (unit === UNIT_5A ? (
     <MedicinesUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
-      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} onTouch={touch} onDecide={decide} />
+      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} onTouch={touch} onListChanged={listChanged}
+      onDecide={decide} />
   ) : (
     <AdviceUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
       locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} onTouch={touch} onDecide={decide} />

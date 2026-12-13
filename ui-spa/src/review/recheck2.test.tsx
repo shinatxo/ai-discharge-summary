@@ -5,6 +5,7 @@ import { FakeApi, TITLES, deferred, fixtures, generate, openReview, openTab, sta
 import type { Reply, ViewName } from '../test/harness';
 import * as draftsModule from './drafts';
 import { normalField, payloadOf, rowsFromView } from './drafts';
+import { holdsControl } from './hidden';
 import raw from './messages.json';
 import { M, dispatchMessage } from './text';
 import { TEXT_FIELDS, UNIT_5A, UNIT_5B, emptyDrafts } from './types';
@@ -782,16 +783,25 @@ describe('U4 (finding 5): a field is sent as null exactly when the server would 
     expect(rowsWith('route', ` ${BOM} `)).toBe(` ${BOM} `);
   });
 
-  it.each([['ordinary space', '   '], ['a tab and a no-break space', '\t '], ['U+0085', '\u0085'], ['U+001F', '\u001f'], ['the empty string', '']])(
+  it.each([['ordinary space', '   '], ['a no-break space', ' '], ['U+0085', '\u0085'], ['the empty string', '']])(
     'U4.4 %s only is sent as null', (_name, value) => {
       expect(rowsWith('route', value)).toBeNull();
     });
 
-  it('U4.5 for every value: null exactly when the server\'s rule says empty, and otherwise as typed', () => {
+  // Codex round 1 on PR #25, P1 1 (the author's ruling 1 of 13 Dec 2026). Python's strip removes a
+  // tab and U+001F, so the server's rule calls these empty, and until then they were sent as null:
+  // a tab picture typed in place of a dose removed the dose. A value that holds a control
+  // character is sent exactly, and the server refuses it (round1.test.tsx has the class).
+  it.each([['a tab and a no-break space', '\t '], ['U+001F', '\u001f'], ['a tab', '\t'], ['a line break', '\n']])(
+    'U4.4 %s only is NOT sent as null: it is sent exactly', (_name, value) => {
+      expect(rowsWith('route', value)).toBe(value);
+    });
+
+  it('U4.5 for every value: null exactly when the server\'s rule says empty and it holds no control character, and otherwise as typed', () => {
     const values = ['', ' ', BOM, ` ${BOM}`, `${BOM}\t`, '\u0085', '\u001c\u001d', ' ', '​', 'oral', ' oral ', '　', '0'];
     for (const value of values) {
       const sent = rowsWith('dose', value);
-      expect([value, sent === null]).toEqual([value, normalField(value) === null]);
+      expect([value, sent === null]).toEqual([value, normalField(value) === null && !holdsControl(value)]);
       if (sent !== null) expect(sent).toBe(value);
     }
   });

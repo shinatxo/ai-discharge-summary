@@ -107,6 +107,20 @@ hold of them; a final text stands only under a decision that is not a rejection.
 checked, because it needs another row: anything against the audit table (the `draft` flag,
 `reviewed_at`, the REV# items a counter stands for).
 
+A VALUE THE DRAFT WROTE (W10 PR B; the author's rules and rulings of 13 Dec 2026). A value the
+model wrote can be confirmed as written only if the clinician could have typed it: one function
+decides both (review_render.typed_faults). A 5a entry that fails carries the review's own mark,
+`not_typable`: it is unresolved, so 5a cannot be accepted with it (`marks_unresolved`, whose
+detail names such entries by index), and it is never confirmed, only changed or removed. The view
+names its fields (`not_typable_fields`) and gives each as the draft wrote it. The draft's advice
+that fails cannot be accepted: 409 `advice_not_typable`; the view says so first (`can_confirm`).
+On load, a stored acceptance these rules refuse closes the review, and so does a FINALISED review
+whose 5a still holds an unresolved mark or whose advice cannot be confirmed, judged before
+anything is dropped (State.hold_finalised): the mark changes 5a's content hash, so the stored
+acceptance would otherwise only be dropped and the review stay released. Every hash of stored
+content is taken where a failure closes the review: a stored value UTF-8 cannot encode is 409
+`not_reviewable`, never a 500.
+
 CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. One that
 UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
 field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the body itself.
@@ -114,7 +128,7 @@ field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the bod
 Fixed error codes: unauthenticated, method_not_allowed, not_found, not_complete,
 outputs_unavailable, not_reviewable, rerender_mismatch, bad_request, payload_too_large,
 stale, finalised, unit_order, review_limit, marks_unresolved, status_contradicts_entries,
-edit_invalid, clinician_note_in_part_c, required_block_missing, advice_not_readable,
+advice_not_typable, edit_invalid, clinician_note_in_part_c, required_block_missing, advice_not_readable,
 render_failed, placeholder_unfilled, pinned_line_missing, block_not_found,
 review_state_too_large, review_record_exists, review_record_invalid, lookup_failed,
 review_write_failed, review_error.
@@ -311,6 +325,11 @@ class State:
                 raise ValueError("state version, or not exactly the state's keys")
             self.gen_5a = RR.generated_5a(self.units["reconciliation"])
             self.gen_advice = RR.generated_advice(self.units["safety_net"])
+            # Hashed HERE, where a failure closes the review (the author's ruling 6 of 13 Dec
+            # 2026): a stored value UTF-8 cannot encode (a lone surrogate, which JSON carries as
+            # an escape) raises a UnicodeEncodeError, which is a ValueError. It used to be a 500.
+            self.gen_hash = {RR.UNIT_5A: RR.sha256_json(self.gen_5a),
+                             RR.UNIT_5B: RR.sha256_json(RR.content_5b(self.units["safety_net"]))}
         except (KeyError, TypeError, ValueError, AttributeError):
             raise Refuse(409, "not_reviewable") from None
         self.completed_at = (res.get("completed_at") or {}).get("S")
@@ -328,8 +347,8 @@ class State:
                 raise RR.ReviewError("advice_not_readable")
         except RR.ReviewError as exc:
             raise Refuse(409, exc.code) from None
-        self.gen_hash = {RR.UNIT_5A: RR.sha256_json(self.gen_5a),
-                         RR.UNIT_5B: RR.sha256_json(RR.content_5b(self.units["safety_net"]))}
+        except ValueError:          # a rendered or stored document UTF-8 cannot encode (ruling 6)
+            raise Refuse(409, "not_reviewable") from None
         # STORED DECISIONS (the module docstring): everything this function stored is held to
         # the rules in force, as a fresh request would be, before any of it is used.
         try:
@@ -429,6 +448,13 @@ class State:
         flipped = all(self.as_stored(u, units.get(u)) for u in RR.UNITS) and _flips(units)
         if (at is not None) != flipped or not (at is None or _is_flip_time(at)):
             raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
+        # W10 PR B (the author's ruling 5 of 13 Dec 2026). A finalised review whose 5a content
+        # still holds an unresolved mark, or whose advice cannot be confirmed, is one the rules in
+        # force cannot have finalised. Judged here, before anything is dropped: the review's own
+        # mark changes 5a's hash, so the acceptance stored before it is out of date, and dropping
+        # it would leave the review released.
+        if at is not None and (RR.unresolved(self.cur_5a) or not self.can_confirm_advice()):
+            raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
 
     def as_stored(self, unit: str, d) -> bool:
         """Is `d` a decision as `_post` stores one for this unit: its shape (a document's or
@@ -464,8 +490,9 @@ class State:
         A decision's hashes bind it to the content it was made on; they say nothing about
         whether the rules still allow it. So, for each decision `drop_stale` kept:
           a step decision that is not a rejection   its recorded action is the one this
-                                                    content would be given now, and 5a's
-                                                    content passes check_5a;
+                                                    content would be given now; 5a's content
+                                                    passes check_5a, and 5b's advice is advice
+                                                    that can be confirmed (W10 PR B, R2);
           a document decision that is not one       it has a final text, and that text is
                                                     what its recorded action stores
                                                     (review_render.stored_final): the
@@ -494,6 +521,8 @@ class State:
                 raise RR.ReviewError("edit_invalid", {"field": "edit"})
             if unit == RR.UNIT_5A:
                 RR.check_5a(self.cur_5a)
+            elif not self.can_confirm_advice():          # W10 PR B, R2: as a fresh accept would be
+                raise RR.ReviewError("advice_not_typable")
         for doc in RR.DOCS:
             d = decisions.get(doc)
             if d is None:
@@ -524,6 +553,12 @@ class State:
         self.hash = {RR.UNIT_5A: RR.sha256_json(self.cur_5a), RR.UNIT_5B: RR.sha256_json(RR.content_5b(sn))}
         self.hash.update({d: RR.sha256_text(self.render[d]) for d in RR.DOCS})
 
+    def can_confirm_advice(self) -> bool:
+        """Can the advice as it stands be confirmed (W10 PR B, R2)? The draft's own advice only
+        if a clinician could have typed it; advice the clinician typed always can (it was held
+        to the same function when it was saved, and is again on every load: stored_advice)."""
+        return not RR.advice_faults(self.cur_advice)
+
     @property
     def finalised(self) -> bool:
         return bool(self.review.get("finalised_at")) or not self.draft
@@ -544,6 +579,10 @@ class State:
             src = by_id.get(e["entry_id"]) or {}
             entries.append(dict(
                 e,
+                # The fields that hold the review's mark, by name (for the screen's sentence).
+                # Only an entry still as the draft wrote it has any.
+                not_typable_fields=(RR.not_typable_fields(src)
+                                    if e["clinician"] is None and RR.MARK_NOT_TYPABLE in e["marks"] else []),
                 cites=[{"role": role, "lines": c.get("lines"), "quote": c.get("quote")}
                        for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites"))
                        for c in src.get(key) or []],
@@ -581,7 +620,9 @@ class State:
                 RR.UNIT_5B: {"sha256": self.hash[RR.UNIT_5B], "state": state(RR.UNIT_5B),
                              "edited": self.review["advice"] is not None,
                              "route": sn.get("route"), "audience": sn.get("audience"),
-                             "pinned_line": sn.get("pinned_line"), "advice_text": self.cur_advice},
+                             "pinned_line": sn.get("pinned_line"), "advice_text": self.cur_advice,
+                             # Whether "accept" would be taken: said before the button is pressed.
+                             "can_confirm": self.can_confirm_advice()},
                 **documents,
             },
             "warnings": self.render["warnings"],
@@ -640,6 +681,10 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
         text = RR.clean_advice(edit["advice"])
         advice = None if st.is_draft_advice(text) else text
+    elif action == "accept" and not st.can_confirm_advice():
+        # W10 PR B, R2: the draft's advice holds what no clinician could have typed. It is
+        # edited or rejected. (409: nothing is wrong with the request; the editor stays.)
+        raise RR.ReviewError("advice_not_typable")
     if action == "edit":
         st.set_edits(recon, advice)                     # re-render; raises on an unusable edit
         st.review["recon"], st.review["advice"] = recon, advice

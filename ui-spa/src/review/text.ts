@@ -1,4 +1,7 @@
+import { shown } from './hidden';
 import raw from './messages.json';
+import { pyStrip } from './notesHash';
+import { MARK_NOT_TYPABLE } from './types';
 import type { DocKey, Entry } from './types';
 
 /**
@@ -51,13 +54,46 @@ function joinNames(names: string[]): string {
   return names.join(', ');
 }
 
+/** How a refusal names one entry (Codex round 1 on PR #25, P1 3; wording: Shina, author/CSO,
+ *  13 Dec 2026): "{name} (entry {n})". The name is drawn as the entry's heading draws it
+ *  (control pictures), and `n` is the number in that heading, so two names that read the same
+ *  are still two entries. With no name, the heading's "Entry {n}" alone. */
+export function entryName(name: string | undefined, n: number): string {
+  const drawn = shown(name ?? '');
+  return pyStrip(drawn) === '' ? fmt(M.medicines.entry, { n }) : fmt(M.medicines.entry_named, { name: drawn, n });
+}
+
 /** What the SPA knows about the request a refusal answers: the rows it sent (or the
  *  entries on screen), so an index in `detail` can be shown as a medicine's name. The
- *  name comes from the browser's own state, never from the server's answer. */
+ *  name comes from the browser's own state, never from the server's answer.
+ *
+ *  `drugNames` is the list the server was asked about, in its order: the view's entries for
+ *  an accept, the entries AS SENT for an edit (a removed entry left out). An index of a
+ *  refusal is a place in that list, and place i is the entry whose heading reads "Entry
+ *  {i + 1}", because the headings leave a removed entry out too. */
 export interface RefusalContext {
   drugNames?: string[];
   doc?: DocKey;
   docText?: string;
+}
+
+/**
+ * Does this refusal's sentence describe the medicines list AS IT WAS SENT (Codex re-check 1 on
+ * PR #25, P1; the author's ruling of 13 Dec 2026, about 18:50)? The still-marked refusal in
+ * all its cases, the two status reasons, and "{field} in entry {n} cannot be saved": each
+ * names entries by number or by name, or says what the list holds. It is true of the list the
+ * server was asked about, and must not outlive it: the screen clears it as soon as the list
+ * on the screen changes (ReviewScreen). This is the one place that says which refusals those
+ * are; `reviewMessage` asks it for the entry-field sentence.
+ */
+export function describesTheList(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
+  if (status === 409 && (code === 'marks_unresolved' || code === 'status_contradicts_entries')) return true;
+  return status === 422 && code === 'edit_invalid' && namesAnEntryField(detail);
+}
+
+function namesAnEntryField(detail: Record<string, unknown>): boolean {
+  const field = typeof detail.field === 'string' ? detail.field : '';
+  return typeof detail.entry === 'number' && has(M.medicines.fields, field);
 }
 
 export function blockName(block: string, doc: DocKey, docText: string): string {
@@ -84,12 +120,23 @@ export function reviewMessage(
   const names = (indices: unknown): string[] =>
     (Array.isArray(indices) ? indices : [])
       .filter((i): i is number => typeof i === 'number')
-      .map((i) => ctx.drugNames?.[i] ?? fmt(M.medicines.entry, { n: i + 1 }));
+      .map((i) => entryName(ctx.drugNames?.[i], i + 1));
 
   if (status === 409 && code === 'marks_unresolved') {
     const marked = names(detail.entries);
-    const template = marked.length === 1 ? M.review.marks_unresolved_one : entry.text;
-    return { text: fmt(template, { n: marked.length, names: joinNames(marked) }), after };
+    // Which of them can never be confirmed (W10 PR B, S3): the server's indices, and only
+    // those that are among the entries it names as still marked.
+    const still = Array.isArray(detail.entries) ? detail.entries : [];
+    const held = names((Array.isArray(detail.not_typable) ? detail.not_typable : []).filter((i) => still.includes(i)));
+    const vars = { n: marked.length, names: joinNames(marked) };
+    if (held.length === 0) {
+      return { text: fmt(marked.length === 1 ? M.review.marks_unresolved_one : entry.text, vars), after };
+    }
+    const said = M.review.marks_unresolved_not_typable;
+    if (marked.length === 1) return { text: fmt(said.one, vars), after };
+    if (held.length === marked.length) return { text: fmt(said.all, vars), after };
+    const them = held.length === 1 ? said.them.one : said.them.many;
+    return { text: fmt(said.some, { ...vars, held: joinNames(held), them }), after };
   }
   if (status === 409 && code === 'status_contradicts_entries') {
     const reasons = M.review.reasons as Record<string, string>;
@@ -100,9 +147,9 @@ export function reviewMessage(
   if (status === 422 && code === 'edit_invalid') {
     const field = typeof detail.field === 'string' ? detail.field : '';
     const labels = M.medicines.fields as Record<string, string>;
-    if (typeof detail.entry === 'number' && Object.prototype.hasOwnProperty.call(labels, field)) {
+    if (namesAnEntryField(detail)) {
       return {
-        text: fmt(M.review.edit_invalid.entry_field, { ...LIMIT_VARS, field: labels[field], n: detail.entry + 1 }),
+        text: fmt(M.review.edit_invalid.entry_field, { ...LIMIT_VARS, field: labels[field], n: (detail.entry as number) + 1 }),
         after,
       };
     }
@@ -119,7 +166,8 @@ export function reviewMessage(
     const name = blockName(block, ctx.doc, ctx.docText ?? '');
     return { text: `${fmt(M.blocks.frame, { block: name })} ${ways[block]}`, after };
   }
-  return { text: entry.text, after };
+  // A sentence may quote a limit (409 `advice_not_typable`, S6 of 13 Dec 2026): the server's own.
+  return { text: fmt(entry.text, LIMIT_VARS), after };
 }
 
 /** The sentence for an answered refusal of POST /generate. A 5xx with a code the dispatcher
@@ -200,11 +248,22 @@ export function markSentences(entry: Entry): string[] {
   for (const mark of entry.marks) {
     if (mark === 'unverified' && entry.failsafe_reasons.length > 0) {
       for (const reason of entry.failsafe_reasons) if (has(failsafe, reason)) out.push(failsafe[reason]);
+    } else if (mark === MARK_NOT_TYPABLE) {
+      // S1 (13 Dec 2026): the reason, with the fields the view names by their labels here.
+      const labels = M.medicines.fields as Record<string, string>;
+      const fields = entry.not_typable_fields.filter((f) => has(labels, f)).map((f) => labels[f]).join(', ');
+      out.push(fmt(marks[mark], { ...LIMIT_VARS, fields }));
     } else if (has(marks, mark)) {
       out.push(marks[mark]);
     }
   }
   return out;
+}
+
+/** True for an entry with the review's own mark: it cannot be confirmed as written, so it has
+ *  no confirm tick, and S2 stands in place of the marked sentence (W10 PR B). */
+export function cannotBeConfirmed(entry: Entry): boolean {
+  return entry.marks.includes(MARK_NOT_TYPABLE);
 }
 
 /** The checks on an entry (CSO ruling 11, 5 Dec 2026). They are shown on an entry the

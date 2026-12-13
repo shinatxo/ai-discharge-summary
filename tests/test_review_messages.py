@@ -260,7 +260,8 @@ def test_the_warning_headings_are_the_labels_the_documents_print(messages):
 
 def test_marks_failsafe_reasons_checks_statuses_and_tags_are_the_servers_sets(messages):
     med = messages["medicines"]
-    assert set(med["marks"]) == {RR.MARK_CONFLICT, RR.MARK_INFERRED, RR.MARK_UNVERIFIED}
+    # W10 PR B (R2): the review's own mark, for an entry that could not have been typed.
+    assert set(med["marks"]) == {RR.MARK_CONFLICT, RR.MARK_INFERRED, RR.MARK_UNVERIFIED, RR.MARK_NOT_TYPABLE}
     assert set(med["failsafe"]) == set(RC.FAILSAFE_REASONS)
     assert set(med["checks"]) == set(RC.CHECKS)
     assert set(med["status"]) == set(AS.MED_STATUSES)
@@ -314,10 +315,14 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
         assert isinstance(view["units"]["part_c"]["banner"], str)
         meds = view["units"][RR.UNIT_5A]
         for entry in meds["entries"]:
-            assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks"} <= set(entry)
+            assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks",
+                    "not_typable_fields"} <= set(entry)
             assert all(set(c) == {"role", "lines", "quote"} for c in entry["cites"])
-        assert {"advice_text", "pinned_line", "edited"} <= set(view["units"][RR.UNIT_5B])
-        assert type(view["units"][RR.UNIT_5B]["edited"]) is bool
+            # W10 PR B: field names only, the server's own; and there exactly with the mark.
+            assert set(entry["not_typable_fields"]) <= set(RR.TEXT_FIELDS)
+            assert bool(entry["not_typable_fields"]) is (RR.MARK_NOT_TYPABLE in entry["marks"])
+        assert {"advice_text", "pinned_line", "edited", "can_confirm"} <= set(view["units"][RR.UNIT_5B])
+        assert type(view["units"][RR.UNIT_5B]["edited"]) is bool and type(view["units"][RR.UNIT_5B]["can_confirm"]) is bool
         assert all(set(w) == {"part", "heading", "kind", "sentence"} for w in view["warnings"])
 
 
@@ -487,7 +492,9 @@ def test_every_refusal_the_status_endpoint_can_send_has_a_message(messages):
 def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
     known = {"label", "time", "state", "age", "documents", "id", "n", "error_code", "names", "field",
              "block", "found", "role", "lines", "quote", "heading", "text", "line",
-             "field_chars", "advice_chars", "document_chars", "notes_chars"}
+             "field_chars", "advice_chars", "document_chars", "notes_chars",
+             "fields", "held", "them",          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
+             "name"}                            # Codex round 1 on PR #25: "{name} (entry {n})"
     composed = 0
 
     def walk(node, path):
@@ -506,3 +513,110 @@ def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
             assert set(re.findall(r"\{(\w*)\}", node)) <= known, path
     walk(messages, [])
     assert composed == 3        # the three messages built from parts (see the test above)
+
+
+# --- W10 PR B: the sentences ruled on 13 Dec 2026, word for word ------------------------------------
+# Shina (author/CSO) ruled each of these before any code. S1 and S6 are the widened texts of the
+# rulings on the plan (stop items 1, 2 and 7: "another hidden character").
+
+S1 = ("This entry cannot be confirmed as written. Something in it could not have been typed here: square brackets, "
+      "braces, a tab, a line break or another hidden character, more than {field_chars} characters in one box, or "
+      "wording this system adds to flag something for you (such as \"source not verified — check the notes\"). "
+      "Found in: {fields}.")
+S2 = "This entry is marked. Check it against the notes, then change it or remove it."
+S3A = "1 entry is still marked: {names}. It cannot be confirmed as written: change or remove it."
+S3B = "{n} entries are still marked: {names}. They cannot be confirmed as written: change or remove each one."
+S3C = ("{n} entries are still marked: {names}. Confirm, change or remove each one. {held} cannot be confirmed as "
+       "written: change or remove {them}.")
+S4 = ("{field} in entry {n} cannot be saved. It must be {field_chars} characters or fewer, on one line, with no tabs, "
+      "square brackets or braces, none of the wording this system adds to flag something for you, and no character "
+      "that cannot be sent (usually from copying and pasting). The drug name cannot be empty.")
+S4_HINT = ("Up to {field_chars} characters in each box. No tabs, square brackets or braces, and none of the wording "
+           "this system adds to flag something for you.")
+S5 = ("The advice cannot be saved. It must be {advice_chars} characters or fewer, with no tabs, square brackets or "
+      "braces, none of the wording this system adds to flag something for you, and no character that cannot be sent "
+      "(usually from copying and pasting).")
+S5_HINT = ("Up to {advice_chars} characters. No tabs, square brackets or braces, and none of the wording this system "
+           "adds to flag something for you. No line may look like a heading: words in capitals followed by a colon or "
+           "standing alone on a line, or a line that starts \"Safety net\" or \"Patient advice\".")
+S6 = ("This advice cannot be confirmed as written. Something in it could not have been typed here: square brackets, "
+      "braces, a tab or another hidden character, more than {advice_chars} characters, or wording this system adds "
+      "to flag something for you. Change it with Edit advice, or reject it.")
+S7 = ("The patient version still has a note meant for you: square brackets, or wording this system adds to flag "
+      "something for you. The patient version cannot contain either. Remove each one from the text. If one is in "
+      "the medicines or the advice, change the medicines list or the safety-net advice instead.")
+S8 = ("The document cannot be saved. It cannot be empty, must be {document_chars} characters or fewer, and cannot "
+      "contain double braces or a character that cannot be sent (usually from copying and pasting; retype that part).")
+
+
+def test_the_sentences_ruled_on_13_dec_2026_are_in_the_file_word_for_word(messages):
+    med, review, advice = messages["medicines"], messages["review"], messages["advice"]
+    assert med["marks"][RR.MARK_NOT_TYPABLE] == S1
+    assert med["marked_entry_not_typable"] == S2
+    assert review["marks_unresolved_not_typable"] == {"one": S3A, "all": S3B, "some": S3C,
+                                                      "them": {"one": "it", "many": "them"}}
+    assert review["edit_invalid"]["entry_field"] == S4 and med["hint_fields"] == S4_HINT
+    assert review["edit_invalid"]["advice"] == S5 and advice["hint"] == S5_HINT
+    assert advice["cannot_confirm"] == S6
+    assert review["by_status"]["409"]["advice_not_typable"] == {"text": S6, "after": "stay"}
+    assert review["by_status"]["422"]["clinician_note_in_part_c"] == {"text": S7, "after": "stay"}
+    assert review["edit_invalid"]["text"] == S8
+    assert "13 Dec" in messages["_about"]
+
+
+def test_the_sentences_that_were_not_ruled_again_are_as_they_were(messages):
+    """S2 replaces `marked_entry` only on an entry with the new mark, and S3 is unchanged when no
+    named entry has it: the earlier sentences stay in the file, to the letter."""
+    assert messages["medicines"]["marked_entry"] == (
+        "This entry is marked. Check it against the notes, then confirm, change or remove it.")
+    assert messages["review"]["marks_unresolved_one"] == "1 entry is still marked: {names}. Confirm, change or remove it."
+    assert messages["review"]["by_status"]["409"]["marks_unresolved"] == {
+        "text": "{n} entries are still marked: {names}. Confirm, change or remove each one.", "after": "stay"}
+
+
+def test_what_s1_s4_s5_s6_and_s8_say_cannot_be_typed_is_what_the_server_refuses():
+    """Each sentence lists reasons. Every reason it lists is one the one function gives, and every
+    fault the function can give is covered by a reason in each sentence that answers it."""
+    assert RR.FAULTS == ("not_text", "too_long", "tab", "line_break", "other_control", "bracket_or_brace",
+                         "flag_wording", "not_encodable")
+    said_by = {      # the fault -> the words of the sentence that cover it
+        "too_long": ("more than {field_chars} characters", "more than {advice_chars} characters"),
+        "tab": ("a tab", "a tab"),
+        "line_break": ("a line break", None),                     # the advice may hold line breaks
+        "other_control": ("another hidden character", "another hidden character"),
+        "bracket_or_brace": ("square brackets, braces", "square brackets, braces"),
+        "flag_wording": ("wording this system adds to flag something for you",) * 2,
+    }
+    for fault, (in_s1, in_s6) in said_by.items():
+        assert in_s1 in S1, fault
+        assert in_s6 is None or in_s6 in S6, fault
+    # A value that is not text, or that UTF-8 cannot encode, never reaches S1 or S6: the stored unit
+    # that holds one closes the review (not_reviewable; tests/test_review_values.py).
+    assert set(RR.FAULTS) - set(said_by) == {"not_text", "not_encodable"}
+    for words in ("characters or fewer", "on one line", "no tabs", "square brackets or braces",
+                  "none of the wording this system adds to flag something for you", "no character that cannot be sent"):
+        assert words in S4, words
+    for words in ("characters or fewer", "no tabs", "square brackets or braces",
+                  "none of the wording this system adds to flag something for you", "no character that cannot be sent"):
+        assert words in S5, words
+
+
+def test_a_refusal_that_lists_entries_names_each_one_with_its_number(messages):
+    """Codex round 1 on PR #25, P1 3; wording ruled by Shina (author/CSO), 13 Dec 2026, about 17:30.
+    Two entries can read the same in a sentence; the number is the one in the entry's heading.
+    Every sentence that lists entries takes its names through {names} or {held}, and the server
+    gives them as indices only (review_render: "Indices only")."""
+    assert messages["medicines"]["entry_named"] == "{name} (entry {n})"
+    assert messages["medicines"]["entry"] == "Entry {n}"                     # where the name is empty
+    listing = [messages["review"]["marks_unresolved_one"], messages["review"]["by_status"]["409"]["marks_unresolved"]["text"],
+               messages["review"]["reasons"][RR.REASON_ACTIVE]]
+    listing += [messages["review"]["marks_unresolved_not_typable"][k] for k in ("one", "all", "some")]
+    assert all("{names}" in text for text in listing)
+    assert "{held}" in messages["review"]["marks_unresolved_not_typable"]["some"]
+    assert "{names}" not in messages["review"]["reasons"][RR.REASON_EMPTY]
+
+    def holding(node):
+        if isinstance(node, dict):
+            return [t for v in node.values() for t in holding(v)]
+        return [node] if isinstance(node, str) and ("{names}" in node or "{held}" in node) else []
+    assert sorted(holding(messages)) == sorted(listing)                     # and no other sentence lists entries

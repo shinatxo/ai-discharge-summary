@@ -153,27 +153,49 @@ def test_the_count_of_a_step_units_lines_only_refuses(copies, ok):
     assert code(RR._stands_once, near, unit) == "block_not_found"
 
 
-def test_the_render_holds_both_step_units_to_standing_once_in_part_a(monkeypatch):
-    """Both units, as the search at cfb55a0 held both. A second copy of 5b's block cannot reach the
-    count through a render (a second "SAFETY NET:" heading is advice_not_readable first), so the
-    call is held here: PART A's lines, and each unit's lines as the SPA is shown them."""
+def test_the_render_holds_both_blocks_to_standing_once_in_every_document(monkeypatch):
+    """W10 PR B (R6): the medicines box and the safety-net block, in PART A, B and C, each counted
+    outside the other's place. (Until then: both step units, in PART A only.) The call is held
+    here: each document's lines, the block's own lines there, and where the other block stands."""
     i, step7, _ = inputs(advice=True)
     asked = []
-    monkeypatch.setattr(RR, "_stands_once", lambda a_lines, unit: asked.append((list(a_lines), list(unit))))
+    monkeypatch.setattr(RR, "_stands_once", lambda lines, block, outside=None: asked.append((list(lines), list(block), outside)))
     out = RR.render(i, step7)
-    a = out["part_a"].split("\n")
+    docs = {"part_a": out["part_a"].split("\n"), "part_b": out["part_b"].split("\n"), "part_c": out["c_body"].split("\n")}
+    want = []
+    for doc in RR.DOCS:
+        two = {b["block"]: b for b in out["required"][doc] if b["block"] in RR.ENDING_BLOCKS}
+        assert set(two) == set(RR.ENDING_BLOCKS)
+        for name, other in ((RR.BLOCK_MEDS, RR.BLOCK_SAFETY_NET), (RR.BLOCK_SAFETY_NET, RR.BLOCK_MEDS)):
+            place = (two[other]["start"], two[other]["start"] + len(two[other]["lines"]))
+            want.append((docs[doc], two[name]["lines"], place))
+    assert asked == want and len(asked) == 6
+    a = docs["part_a"]
     units = [a[out["blocks"][u]["start_line"]:out["blocks"][u]["end_line"]] for u in (RR.UNIT_5A, RR.UNIT_5B)]
-    assert asked == [(a, units[0]), (a, units[1])]
-    assert units[0][0] == "MEDICATIONS:" and units[1][0] == "SAFETY NET:"
+    assert [asked[0][1], asked[1][1]] == units and units[0][0] == "MEDICATIONS:" and units[1][0] == "SAFETY NET:"
     monkeypatch.undo()
     refuse = {"n": 0}
 
-    def second_unit_refused(a_lines, unit):
+    def last_one_refused(lines, block, outside=None):
         refuse["n"] += 1
-        if unit[0] == "SAFETY NET:":
+        if refuse["n"] == 6:
             raise RR.ReviewError("block_not_found")
-    monkeypatch.setattr(RR, "_stands_once", second_unit_refused)
-    assert code(RR.render, i, step7) == "block_not_found" and refuse["n"] == 2
+    monkeypatch.setattr(RR, "_stands_once", last_one_refused)
+    assert code(RR.render, i, step7) == "block_not_found" and refuse["n"] == 6
+
+
+@pytest.mark.parametrize("outside,ok", [(None, False), ((2, 5), True), ((6, 9), True), ((1, 5), True), ((3, 5), False),
+                                        ((2, 4), False), ((5, 6), False)])
+def test_a_copy_is_not_counted_only_where_it_stands_whole_inside_the_other_blocks_place(outside, ok):
+    """R6, ruling 3. Two places: lines 2-4 and 6-8. `outside` is the other block's place (start,
+    end, end exclusive): a place wholly inside it is that block's text and is not counted."""
+    unit = ["MEDICATIONS:", "- a", "- b"]
+    lines = ["t", ""] + unit + [""] + unit + ["", "end"]
+    assert RR.occurrences(lines, unit) == [2, 6]
+    if ok:
+        assert RR._stands_once(lines, unit, outside) is None
+    else:
+        assert code(RR._stands_once, lines, unit, outside) == "block_not_found"
 
 
 def test_a_render_that_8a_refuses_is_render_failed_with_the_step_code_only():
@@ -1594,7 +1616,8 @@ def _stored_final_rows():
         "edited_with_two_final_newlines": (plain, "part_a", E, edited + "\n", False),
         "edited_with_space_before_the_final_newline": (plain, "part_a", E, edited.rstrip("\n") + " \n", False),
         "edited_but_it_is_the_rendered_text": (plain, "part_a", E, pa, False),
-        "edited_with_a_tab_from_the_draft": (out, "part_a", E, a.replace("1 week", "7 days"), False),
+        # W10 PR B (R5): a document edit may keep a tab.
+        "edited_with_a_tab_from_the_draft": (out, "part_a", E, a.replace("1 week", "7 days"), True),
         "edited_with_a_placeholder": (plain, "part_a", E, edited + "{{X}}\n", False),
         "edited_without_the_medicines_box": (plain, "part_a", E, edited.replace("MEDICATIONS:", "MEDICINES:"), False),
         "edited_part_c_with_a_square_bracket": (plain, "part_c", E, edited_c + "[check]\n", False),

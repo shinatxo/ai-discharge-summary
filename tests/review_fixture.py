@@ -64,6 +64,16 @@ def _cite(line, quote):
     return {"lines": [line], "quote": quote, "verified": True, "reason": None}
 
 
+def advice_quotes(advice) -> list[str]:
+    """`advice` as `released` takes it: False (none documented), True (the one invented line),
+    or the quote(s) the notes are to hold: a string, or a list of them (one note line each)."""
+    if advice is True:
+        return ["return to A&E if breathing gets worse"]
+    if isinstance(advice, str):
+        return [advice]
+    return list(advice or [])
+
+
 def facts(*, contradiction=None, advice=False) -> dict:
     fields = {n: _field(n) for n in FIELD_NAMES}
     fields.update({
@@ -79,11 +89,9 @@ def facts(*, contradiction=None, advice=False) -> dict:
     if contradiction is not None:
         contradictions.append({"fact_id": "contradictions.0", "value": "Ramipril dose differs between lines",
                                "citation_status": "verified", "cites": contradiction})
-    advice_items = []
-    if advice:
-        advice_items.append({"fact_id": "documented_advice.0", "value": "Return if breathing worsens",
-                             "citation_status": "verified",
-                             "cites": [_cite("L007", "return to A&E if breathing gets worse")]})
+    advice_items = [{"fact_id": f"documented_advice.{i}", "value": "Return if breathing worsens",
+                     "citation_status": "verified", "cites": [_cite(f"L{7 + i:03d}", quote)]}
+                    for i, quote in enumerate(advice_quotes(advice))]
     return {"fields": fields, "contradictions": contradictions, "documented_advice": advice_items,
             "age_group": "adult",
             "medications": {"pre_admission": [], "discharge": [], "discharge_status": "listed"},
@@ -181,11 +189,17 @@ class TraceList:
 
 def released(*, contradiction=None, advice=False, unverified_treatment=False, status="listed",
              recon=None, language=False, held=False, resus_documented=False,
-             generated_on="2026-12-04"):
-    """Run the orchestrator on the invented generation. Returns (outcome, notes, trace)."""
+             generated_on="2026-12-04", composition_=None, patient=None):
+    """Run the orchestrator on the invented generation. Returns (outcome, notes, trace).
+
+    `advice`: see `advice_quotes`. `composition_` and `patient` replace step 6's and step 7's
+    canned output (model prose a test wrote), where a test needs prose of its own."""
     lines = dict(LINES)
-    if advice:
+    if advice is True:
         lines["L007"] = ADVICE_LINE
+    elif advice:
+        assert not language or len(advice_quotes(advice)) == 1, "L008 is the language line"
+        lines.update({f"L{7 + i:03d}": "Advised: " + quote for i, quote in enumerate(advice_quotes(advice))})
     if language:
         lines["L008"] = LANGUAGE_LINE
     f = facts(contradiction=contradiction, advice=advice)
@@ -197,8 +211,9 @@ def released(*, contradiction=None, advice=False, unverified_treatment=False, st
                               "medication": [{"line": "L004"}, {"line": "L005"}]},
         "route_resus": dict(RESUS_DOCUMENTED if resus_documented else RESUS),
         "reconcile_medications": recon if recon is not None else reconciliation(status),
-        "compose_clinical": composition(unverified_treatment=unverified_treatment, held=held),
-        "compose_patient": patient_version(),
+        "compose_clinical": (composition_ if composition_ is not None
+                             else composition(unverified_treatment=unverified_treatment, held=held)),
+        "compose_patient": patient if patient is not None else patient_version(),
     }
 
     def runner(name, inp, *, ctx=None):

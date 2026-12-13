@@ -22,6 +22,9 @@ Built in three pull requests into `feat/agentic-pipeline`:
 4. `task/w10-review-followups` — the follow-ups the first three owed to the review function,
    server side only. **Built** (11 Dec 2026): see "The review follow-ups, PR A". Two follow-ups
    that change the view and the SPA go in the pull request after it.
+5. `task/w10-review-notes` — a value the draft wrote, at the review boundary: the review
+   function and the SPA. **Built** (13 Dec 2026): see "PR B: a value the draft wrote". What it
+   leaves goes in PR B2, built from its merge.
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
 behaviour (CLAUDE.md (h2)): it needs a hazard-log re-assessment entry, and a safety case addendum
@@ -1220,6 +1223,12 @@ alike. A decision that is no longer current is dropped, as before, and is not ju
 - **The same holds at any later deploy that tightens a rule.** A review in progress, or a
   finalised one inside its 24 hours, whose stored state no longer passes is closed. Nothing is
   live before W11.
+- **A finalised review is judged before anything is dropped** (PR B; the author's ruling 5 of
+  13 Dec 2026). A rule that changes a unit's content hash puts the stored acceptance out of
+  date, and a decision that is out of date is dropped, not judged: the review would stay
+  released. So a finalised review closes (`not_reviewable`) when its current 5a content holds
+  an unresolved mark, or its advice is the draft's and cannot be confirmed
+  (`State.hold_finalised`).
 
 **Where a required block is located (P1 2 and P1 3).** A model-written 5a value can hold a line
 break (the facts schema's fields are plain strings), and advice is typed. So the medicines box
@@ -1735,6 +1744,360 @@ recorded and not fixed, unless the code does not do what was decided.
 
 **No pipeline change.** `pipeline_version` stays
 `a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
+
+## PR B: a value the draft wrote (13 Dec 2026)
+
+`task/w10-review-notes`, from `feat/agentic-pipeline` at `90ad457` (the merge of PR #24). The
+review function and the SPA. No file under `src/generate/pipeline/` changes.
+
+**The finding and the class.** PR #23, Codex round 1, P1 2, as the author ruled it on 10 Dec
+2026: a pipeline note's text inside a model-written 5a value prints twice, and a parenthesised
+note survives confirmation into PART C's final text. PR #24 carried three more items into the
+same class: a value the model wrote with a line break; a character the model wrote that a typed
+edit refuses; and an imitation of a required block inside model-written prose. The class is
+one: **the model writes values and prose, and a value it wrote can hold what no clinician could
+have typed into the same box.** Until this pull request such a value could be confirmed as
+written and reach PART A, B and C.
+
+Shina (author/CSO) ruled the rules R1 to R6 and every clinician-facing sentence (S1 to S8) on
+13 Dec 2026, before any code, and split the owed work into two pull requests. He ruled nine
+more items on the plan the same day (about 15:50). Codex found P1 2. Cowork drafted the rules
+and the wording.
+
+### The rules
+
+- **R1. One function.** A value the draft wrote can be confirmed as written only if the
+  clinician could have typed it. `review_render.typed_faults` decides both: a typed 5a field
+  (`_text_field`), typed advice (`clean_advice`), a field of a generated entry
+  (`not_typable_fields`, which calls `_text_field`) and the draft's advice (`advice_faults`) are
+  the same call. It answers with fixed words: `not_text`, `too_long`, `tab`, `line_break`,
+  `other_control`, `bracket_or_brace`, `flag_wording`, `not_encodable`. The check gained one
+  thing: the flag wording (R3).
+- **R2. Every text field of every generated 5a entry, and the draft's advice.**
+  - A 5a entry that fails carries a review mark, `not_typable`. It is the review's own mark,
+    not one 8a or 8b print, so `entry_marks` does not give it: `generated_5a` adds it. It is
+    unresolved, so the accept path refuses it (`marks_unresolved`), and it is never confirmed:
+    the entry is changed or removed. The view names the fields that hold it
+    (`not_typable_fields`, field names only).
+  - The check is made on the value **as the draft wrote it**, before anything is stripped:
+    PART C prints a dose as written, so a tab or a line break at its end is in the document.
+  - *Ruling 9.* The view gives each held field's value as the draft wrote it, unstripped. A
+    held entry sent back with values that pass the typed check is recorded as edited, even
+    where they are the held values with their ends stripped: the value as written fails the
+    check, so a value that passes it is a change. The edit summary (`changed_5a`) names the
+    held fields, and `stored_5a` reads such an edit back. Without this, the same text typed
+    again was read as unchanged, and the entry could only have been removed and added by hand.
+  - Sent back as the view gives it, a held entry is refused by the typed check on its held
+    field: 422 `edit_invalid` with the entry and the field (S4), as at the base.
+  - The draft's advice that fails cannot be accepted: 409 `advice_not_typable` (the editor
+    stays). It is edited or rejected. The view says so before the button is pressed
+    (`can_confirm`).
+  - **Stored decisions.** A stored acceptance that these rules refuse closes the review
+    (`not_reviewable`), as any decision the rules in force refuse. The mark changes 5a's
+    content hash for any generation with such an entry, so a review in progress across the
+    deploy loses its 5a decision and every decision bound to it; and a *finalised* review is
+    judged before anything is dropped (ruling 5; "After Codex round 1 on PR #24", above). The
+    branch is not live.
+  - *Ruling 6.* Every hash of stored content on the load is taken where a failure closes the
+    review. A stored value UTF-8 cannot encode gives 409 `not_reviewable`. It gave 500
+    `review_error` on every request.
+- **R3. The flag wording is one list**, `review_render.FLAG_WORDING`, outside the pipeline
+  package and built from the pipeline's own constants (imported, never edited). Twenty-one
+  entries:
+  - `render.py`: `NOTE_CONFLICT`, `NOTE_INFERRED`, `NOTE_UNVERIFIED`, `NOTE_FAILSAFE`,
+    `NOTE_STATUS_DISAGREES` and the two bracketed `STATUS_LINES`;
+  - `assemble.py`: `INFERRED_MARK`, `STATUS_INCONSISTENT`, `UNVERIFIED_MARK`, `FAILSAFE_MARK`,
+    `NOT_EXTRACTED`, `NOTE_CONFLICT`, `NOTE_INFERRED`, `NOTE_STATUS_DISAGREES`,
+    `C_UNVERIFIED_NOTE` and the banner's opening (the text before its first placeholder);
+  - taken in on the plan (ruling 4): `MED_STATUS`'s `not_documented` and
+    `referenced_not_listed` lines, `route.FLAGGED_NOT_QUOTED` and `compose.HELD_MARK`.
+
+  Matching: **letters and digits only.** Each note has its outer bracket or parenthesis
+  removed; the value and the note are both put in one form (`match_form`: Unicode NFKC, then
+  casefold, then only the characters for which `str.isalnum()` is true, in order); the value
+  holds the note when the note's form is a substring of the value's form. The match ignores
+  every character that is neither a letter nor a digit after NFKC, inside a word or between
+  words: a space, a punctuation mark, a dash, a control character, a format character. Not
+  every symbol: one that NFKC turns into letters or digits is kept as those ("After Codex
+  round 1 on PR #25", its follow-on rulings and "After Codex re-check 1", below).
+  **The list holds no text that a released
+  PART C must keep.** It is held against values and against PART C's final text only, never
+  against PART A or PART B. Every other wording constant of the two files is a written
+  exclusion with its reason (`FLAG_WORDING_EXCLUDED`): the required-block texts of A and B,
+  the translation header, titles and labels, wording for the patient or the GP, and "Not
+  documented".
+  - **The drift test** (`tests/test_review_values.py`). Every module-level string of
+    `render.py` and `assemble.py`, by itself, as a key or a value inside a tuple, a list, a
+    set or a dict, or imported by name, must be a constant the list was built from, to the
+    letter, or be written down in `FLAG_WORDING_EXCLUDED` by its place and its exact value, a
+    table's members one by one. There is no filter on spaces or length, and no exclusion by
+    rule (so it stands after Codex re-check 1 on PR #25; until Codex round 1 a string without
+    a space was not looked at, and until re-check 1 one rule passed every lower-case
+    identifier and a table was excluded whole). A new string, a new member of a table or a
+    changed value fails until someone classifies it. *Outside the test, and recorded:* a note
+    written inline in a function body; a compiled pattern; a docstring.
+- **R4. PART C's final text** holds no square bracket and none of the flag wording, accepted or
+  typed. Same code, `clinician_note_in_part_c`; its sentence is S7. It is checked for square
+  brackets only, in any width (the NFKC form); a single brace stays allowed in a document, as
+  before (the document rule is double braces).
+- **R5. The control characters of a document edit**, as amended on the plan (rulings 1, 2 and
+  7). A line break, always. A tab, anywhere. Any other control character only if the draft of
+  that document already holds that character: the text the clinician was shown to edit
+  (`generated_body` of the current render). The test is per character, not per place. So a
+  character the model wrote can be kept, and one that was typed or pasted is refused, which
+  keeps S8 true. *Read from the code:* no step restricts characters and the dispatcher only
+  strips the ends of the notes. The resuscitation box quotes an uncited note line through
+  `validate.normalise`, which keeps code points 0x00 to 0x08, 0x0E to 0x1B and 0x7F; 5b's
+  quotes and step 2's values keep the same set; 5a's values and the prose of steps 6 and 7 can
+  hold any character.
+- **R6. The medicines box and the safety-net block stand exactly once in every document** at
+  render, as PART A's two step units did (`_stands_once`; the ruling of 12 Dec 2026). The
+  lines held: in PART B, `MEDICATIONS:` and `meds_box_b`, and `SAFETY NET:` and 5b's `part_ab`;
+  in PART C, the medicines heading and `render.medicines_box`, and the advice heading and 5b's
+  `part_c`. A draft whose model prose copies either block, in A, B or C, is closed at load.
+  The render's `block_not_found` reaches the caller as 409 `rerender_mismatch`, with the
+  sentence of every draft that cannot be reviewed.
+  - *Ruling 3.* A copy counts only where it stands outside the other of the two blocks. A copy
+    of PART C's advice section inside a medicine the model wrote with line breaks is the
+    box's text, and R2 marks that entry, so no decided document can hold the copy. A
+    quotation of PART C's medicines box inside typed advice is the advice's text. Both cases
+    of 12 Dec 2026 stay open.
+  - *In PART A the exclusion opens no draft the base closed.* The ruling expected one: a 5a
+    value with a line break that copies PART A's safety-net block inside the box. Read from
+    the code and held by a test: that copy gives PART A two `SAFETY NET:` headings, which the
+    review still refuses (`advice_not_readable`), and which the worker's own check refuses
+    before any review (`gate_cannot_read_a`). So the case does not arise.
+  - Other blocks are fixed for a generation: a copy of one stays the accepted residual of
+    4 Dec 2026.
+
+### The sentences, by key (`ui-spa/src/review/messages.json`)
+
+| | Key | Where |
+|---|---|---|
+| S1 | `medicines.marks.not_typable` | the mark's reason, on the entry, with `{fields}` |
+| S2 | `medicines.marked_entry_not_typable` | in place of `marked_entry` on such an entry; no confirm tick |
+| S3 | `review.marks_unresolved_not_typable` (`one`, `all`, `some`, `them`) | 409 `marks_unresolved` when a named entry has the mark; unchanged otherwise |
+| S4 | `review.edit_invalid.entry_field`, `medicines.hint_fields` | 422 `edit_invalid` with an entry and a field; the editor's hint |
+| S5 | `review.edit_invalid.advice`, `advice.hint` (its first two sentences) | 422 `edit_invalid` for the advice; the hint |
+| S6 | `advice.cannot_confirm`, `review.by_status.409.advice_not_typable` | on the advice unit; the new refusal |
+| S7 | `review.by_status.422.clinician_note_in_part_c` | PART C's final text |
+| S8 | `review.edit_invalid.text` | 422 `edit_invalid` for a document |
+| | `medicines.entry_named` (`{name} (entry {n})`, ruled after Codex round 1) | each entry a refusal lists |
+
+S1 and S6 are the texts as widened on the plan ("another hidden character"). pytest holds each
+sentence to the letter (`tests/test_review_messages.py`), and holds what S1 and S6 list to the
+fixed words of `typed_faults`.
+
+### The view and the screen
+
+- Each 5a entry gains `not_typable_fields`; `select_safety_net` gains `can_confirm`. The SPA
+  reads a view only if the fields are ones it has a label for and are named exactly when the
+  mark is there.
+- An entry with the mark shows S2, S1 among its reasons, and no confirm tick.
+- **The editor never sends a value the clinician did not see.** A text box drops a line break
+  from what it shows while the state behind it keeps it. Each control character in a box is
+  drawn as its Unicode control picture (␉ for a tab, ␤ for a line break), one for one, and a
+  picture in a box reads back as its character (`hidden.ts`). No words are added. The advice
+  box does the same for every control character but the line break, so that S6's "Change it
+  with Edit advice" can be done. The cost: a control picture typed into one of these boxes is
+  read as its character.
+- A held field is compared to the letter when the screen chooses between an accept and an
+  edit, so the same text without the tab at its end is sent as an edit (ruling 9).
+- A value that holds a control character is never emptied, trimmed or normalised by the
+  screen: it is sent exactly, and a list or advice in which one was typed is sent as an edit
+  ("After Codex round 1 on PR #25", below).
+- A refusal that lists entries names each one `{name} (entry {n})` (`medicines.entry_named`).
+- Such a refusal describes the list as it was sent, and is cleared as soon as the medicines
+  list on the screen changes ("After Codex re-check 1 on PR #25", below).
+- The advice unit shows S6 when the view says so. Confirm advice is not disabled; its refusal
+  is the same sentence, shown once.
+
+### Recorded, not fixed
+
+- U+0085, U+2028 and U+2029 are not control characters to the check, so it passes them. The
+  gate splits lines on the line feed only, so they cannot imitate a block for the gate; a text
+  viewer may still break a line there.
+- A document edit may keep a tab anywhere, and any other control character only if the draft
+  of that document holds that character; such a character may then be kept, deleted, moved or
+  repeated anywhere in that document's text (R5 is per character, not per place). The
+  clinician cannot see it in the document editor: the medicines and advice boxes draw a
+  control character as its picture, and the document editor does not.
+- **What the flag-wording match does not see, as one class** (the author's ruling 4 on Codex
+  re-check 1, widening the residual of 18:15). The match ignores every character that is
+  neither a letter nor a digit after NFKC. So a character that *is* a letter or a digit to
+  Unicode, or that NFKC turns into letters or digits, inserted into a note's wording or put
+  in place of its letters, hides the note:
+  - look-alike letters of other scripts (Cyrillic, Greek);
+  - a digit for a letter;
+  - letters that look like a dash (U+30FC, U+4E00);
+  - a Latin letter with an accent;
+  - blank letters: the Hangul fillers U+115F, U+1160, U+3164, U+FFA0;
+  - symbols NFKC expands into letters ("™" becomes "TM").
+
+  Codex showed two of them recorded, finalised and reopened with PART C releasable ("source
+  not verified ™ check the notes"; U+1160 inserted). Closing the class needs Unicode's
+  confusable-skeleton data (UTS #39), for later. Tests pin each kind as it stands.
+- The cost of that match: a text that repeats a note's words in order, with only characters
+  that are not letters or digits between them, is the note, and so is one in which that
+  sequence starts or ends inside a longer word ("footnotes disagree: confirm"). It is refused
+  in a value and in PART C's final text. S4, S5 and S7 stay true of the refusal.
+
+### Measurement
+
+For a counts-only replay over a saved batch's step outputs (Cowork writes it; the author runs
+it; it runs no scorer, and CLAUDE.md (h)'s "the renderer" is R1's `render_patient.py`): pure
+functions of `review_render` that take step outputs only. `generated_5a`, `not_typable_fields`,
+`typed_faults` and `flag_wording_in` for (a) entries that get the mark, by trigger and field;
+`generated_advice` and `advice_faults` for (b) advice that cannot be confirmed;
+`block_copies` for (c) generations R6 closes, by document and block; `draft_controls` for (d)
+documents whose draft holds a control character other than the tab and the line break.
+
+### After Codex round 1 on PR #25 (13 Dec 2026)
+
+Codex reviewed the head at `9abdca6` and said "Do not merge": three P1, one P2, one P3. Cowork
+checked each against the code and all five held. Shina (author/CSO) ruled all five the same
+day at about 17:30.
+
+**P1 1. A visible control picture could delete a dose.** The screen copies Python's strip to
+decide what is empty and what has changed, and that strip removes a tab and a line break from
+the ends of a value. So "␉" alone in the dose box was sent as no dose, and the server recorded
+the medicine without one; and "␉" after an unchanged value was sent as an accept. *Ruled as
+its class:* every step between a box and what is sent, for a value that holds a control
+character once the pictures are read back.
+- The screen never changes such a value before sending it: no null for it, no trim, no
+  normalisation (`drafts.ts`: `payloadOf`, `normalPayload`, `snapshotOf`, `adviceChanged`;
+  `hidden.ts`: `holdsControl`).
+- Such a value is compared to the letter, so a list or advice in which one was typed is always
+  sent as an edit, and the "lost edits" warning, which reads the same choice, is shown for it.
+  A tick given against a value is not carried to that value with a control character added.
+- The server's typed check then refuses it: S4 for a field, S5 for the advice. Both name tabs,
+  a line break ("on one line", for a field) and a character that cannot be sent.
+- A value the clinician typed with a control character always makes an edit. A held value
+  the draft wrote, left untouched, is equal to itself to the letter: the list is sent as an
+  accept and refused with S3, and the draft's advice with S6 (the build's reading, kept by
+  the author's follow-on ruling 2).
+
+**P1 2. Flag wording reached a released PART C through U+2011.** The code listed seven
+dashes, from the wording of R3, which was Cowork's; the non-breaking hyphen was not one of
+them. *Ruled as its class, at about 17:30:* one normal form for every check that matches the
+flag wording: Unicode NFKC; every format character (category Cf) removed; every Unicode dash
+(category Pd) and the minus sign made one hyphen-minus; every run of white space made one
+space; casefolded. Built so at `1f2c043`, with one step of the build's own (a control
+character that is not white space removed too). The bracket and brace check of the typed
+check, and the bracket check of PART C's final text, read the NFKC form, so a full-width
+bracket is a bracket. S7 is unchanged and stays true.
+- **Follow-on ruling (about 18:00): the match reads letters and digits only.** That form
+  still leaked. It dropped a control character only when it was not white space, and Python
+  counts U+001C to U+001F, U+0085, the vertical tab and the form feed as white space: they
+  became word breaks, and "source not veri", U+001F, "fied — check the notes" in PART C's
+  text was not matched. It was the second patch on one class (the seven dashes, then this),
+  so the design changed and not the patch. `review_render.match_form`: Unicode NFKC, then
+  casefold, then only the characters for which `str.isalnum()` is true, in order; a text
+  holds a note when the note's form is a substring of the text's form. A list of what to
+  ignore is never complete; what is kept is one closed rule. It replaces `normal_form`,
+  which nothing but the match read, and supersedes the build's own step. The two bracket
+  checks still read the NFKC form.
+- **A false-match count** (`tests/test_review_values.py`, counts only): the match run over
+  every synthetic text the repository may be read for — the canary scenarios' notes; every
+  document, advice, field value, citation, note and normalising case of the review
+  fixtures; every string value of `tests/fixtures/*.json` — outside text the pipeline itself
+  printed as a note and the values this pull request's fixtures plant to be refused.
+  9,846 texts, 304,210 characters; 90 printed notes and 5 planted values taken out; 0
+  matched.
+- The residuals and the cost are under "Recorded, not fixed", above.
+
+**P1 3. The still-marked refusal could name two entries the same way.** "Example SR" and
+"Example", a tab, "SR" both read "Example SR" in the sentence. *Ruled, with its wording:*
+every refusal that lists entries names each one `{name} (entry {n})`. The name is drawn as the
+entry's heading draws it (control pictures), and `n` is the number in that heading. With no
+name, the heading's "Entry {n}" alone. It is used in every case of S3, in `{held}`, and in the
+status reason that lists entries.
+- *Why `n` is the heading's number.* A refusal's index is a place in the list the server was
+  asked about: the view's list for an accept, the list as sent for an edit. The screen's
+  headings count the entries that are not removed, in order, and the list as sent leaves the
+  same entries out. So place `i` is the entry whose heading reads "Entry {i + 1}". Tests hold
+  both halves: the server's indices with an entry removed or added
+  (`tests/test_review_values.py`), and the names against the headings on the screen
+  (`round1.test.tsx`).
+
+**P2. The drift test skipped a string without a space.** A new constant "[confirm]" or
+"(unverified)" was never classified. *Ruled:* no filter on spaces or length; an exclusion by
+rule only where the rule cannot hold wording. One rule: a single lower-case identifier. Four
+written exclusions were added for the strings it does not cover (the tag words, and the three
+tables of placeholder tokens). Codex's three probes, and seven more, are regression tests.
+(The rule and the whole-table exclusions were withdrawn after re-check 1, below.)
+
+**P3. This ADR understated R5.** Corrected under "Recorded, not fixed".
+
+**Existing assertions that changed.** Every SPA assertion that prints a name in a refusal
+(P1 3). In `recheck2.test.tsx`, two rows of U4.4 and one line of U4.5, which said a field of a
+tab, or of U+001F, alone is sent as null (P1 1). The seven-dash test and the three drift tests
+of `tests/test_review_values.py` (P1 2, P2).
+
+No pipeline change: `pipeline_version` is unchanged.
+
+### After Codex re-check 1 on PR #25 (13 Dec 2026)
+
+Codex re-checked the head at `f0501a8` and said "Do not merge": one P1 that holds under merge
+rule (d), two P2 and one P3. Shina (author/CSO) ruled all four the same day at about 18:50.
+
+**P1. A refusal that numbers entries stayed on the screen after the list changed.** Amoxicillin,
+then two entries named ramipril, the first of them held. The refusal says "ramipril (entry 2)
+cannot be confirmed as written: change or remove it". Entry 1 is removed; the headings
+renumber; entry 2 is now the other ramipril, which has a confirm tick, and the sentence still
+stood. *Ruled as its class:* every message on the medicines unit that names entries by number
+or by name — the still-marked refusal in all its cases, the two status reasons, and "{field}
+in entry {n} cannot be saved" — describes the list as it was sent, and must not outlive it. It
+is cleared as soon as the medicines list on the screen changes in any way: a field typed, a
+tick given or taken, an entry removed, added or put back, a change word, the discharge status.
+Pressing Confirm again gives a fresh refusal, true of the list as it then is.
+- As built: `text.ts` (`describesTheList`) says which refusals those are; `drafts.ts`
+  (`listOnScreen`) is the list as one comparable word, to the letter; `MedicinesUnit`
+  compares it before and after every change; `ReviewScreen` clears the sentence.
+- Nothing else on the screen changes. Opening the editor is not a change of the list, and
+  closing it is one only if a change is discarded. A message that describes no list stays
+  (the record being too large), and so does another unit's.
+
+**P2. The drift test still let wording escape.** A new constant "unverified" or "confirm"
+passed the lower-case identifier rule, and a new "[confirm]" inside `render.TAG_TEXT` passed
+under the table's exclusion. *Ruled:* every excluded string is bound to its place and its exact
+value, a table's members one by one; no exclusion by rule is left. `FLAG_WORDING_EXCLUDED`
+lists the 231 strings of the two files that are not on the list (47 constants);
+`excluded_strings()` gives them one at a time. Codex's three cases and nine changes to
+excluded tables are regression tests.
+
+**P2. A held value deleted and retyped exactly is sent as an accept.** *Ruled acceptable; no
+code change.* The value sent is the draft's to the letter, so S3 ("cannot be confirmed as
+written: change or remove it") and S6 are true of it. It is part of the reading of round 1's
+finding 1: the screen compares values, not keystrokes.
+
+**P3. The docs overstated what the match ignores.** *Ruled:* record it, and correct the docs.
+The residual is one class, under "Recorded, not fixed", above. Every claim that every symbol
+is ignored is corrected, here, in the README and in `match_form`'s docstring: the match
+ignores every character that is neither a letter nor a digit after NFKC.
+
+No pipeline change: `pipeline_version` is unchanged.
+
+### What moved to PR B2
+
+The "moved" and blank-line sentences of `required_block_missing`; the required blocks' line
+ranges in the view (PR #22, ruling a2); and the three P3s of Codex re-check 5 on PR #24.
+
+### Change control
+
+Clinical behaviour (CLAUDE.md (h2): the review gate). It needs a hazard-log re-assessment entry
+before it goes live at W11. Nothing on this branch is live before W11. It bears on, by the
+short titles of `docs/WS4-HAZARD-LOG.md` §4.2: HAZ-04 (Automation bias — no review gate),
+HAZ-06 (Fabrication of a safety-critical field), HAZ-01 (Invented safety-netting advice),
+HAZ-24 (Partial generation shown as complete), HAZ-13 (Rule-scope creep / false assurance),
+HAZ-08 (Prompt injection via the notes: flag wording in a value can come from the notes
+themselves) and HAZ-14 (Service unavailable at discharge: R6 closes more drafts).
+
+No pipeline change. `pipeline_version` stays
+`a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
+
+Nothing new is stored beyond the review view's fixed words and field names; nothing new reaches
+the audit table, the trace or a log.
 
 ## Considered and rejected
 

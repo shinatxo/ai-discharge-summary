@@ -110,65 +110,21 @@ WORDING = {
     "route.FLAGGED_NOT_QUOTED": RT.FLAGGED_NOT_QUOTED,
     "compose.HELD_MARK": CP.HELD_MARK,
 }
-# Every Unicode dash (category Pd) and the minus sign (Codex round 1 on PR #25, P1 2; the author's
-# ruling 2 of 13 Dec 2026, about 17:30). Until then the code listed seven characters, from the
-# wording of R3, and U+2011 NON-BREAKING HYPHEN was not one of them.
+# THE MATCH (the author's ruling 2 on Codex round 1, as revised on 13 Dec 2026 at about 18:00):
+# LETTERS AND DIGITS ONLY. A text and each entry of the list are put in one form - Unicode NFKC,
+# then casefold, then only the characters for which str.isalnum() is true, in order - and a text
+# holds a note when the note's form is a substring of the text's form. Every space, punctuation
+# mark, dash, symbol, control character and format character is ignored, inside a word or between
+# words. Why the design changed and not the patch: the first rule listed seven dashes and missed
+# U+2011; the second (1f2c043) removed format characters and folded Unicode's dashes and white
+# space, and still let "veri\x1ffied" through, because Python counts U+001F as white space.
 DASHES = [c for c in map(chr, range(0x110000)) if unicodedata.category(c) == "Pd"] + ["\u2212"]
-
-
-def test_the_flag_wording_list_is_the_ruled_constants_each_without_its_outer_brackets():
-    assert len(WORDING) == 21
-    assert dict(RR.FLAG_WORDING) == {name: bare(text) for name, text in WORDING.items()}
-    assert len(RR.FLAG_WORDING) == 21 and len({text for _name, text in RR.FLAG_WORDING}) == 21
-    for _name, text in RR.FLAG_WORDING:
-        assert text == text.strip() and text[0] not in "[(" and text[-1] not in "])"
-    # none is short enough to be met in ordinary words: the shortest is "notes disagree — confirm"
-    assert min(len(text) for _name, text in RR.FLAG_WORDING) == 24
-
-
-def _forms(note: str) -> dict:
-    """The ways a value can hold a note and still hold it (R3's matching)."""
-    text = bare(note)
-    forms = {
-        "bare": text,
-        "as_printed": note,
-        "inside_a_value": "Take as before " + text + " daily",
-        "in_capitals": text.upper(),
-        "in_small_letters": text.lower(),
-        "with_wide_spaces": text.replace(" ", "   "),
-        "with_other_white_space": text.replace(" ", "   "),
-        "across_a_line_break": text.replace(" ", "\n", 2),
-    }
-    if "—" in text:
-        for dash in DASHES:
-            forms[f"with_dash_U+{ord(dash):04X}"] = text.replace("—", dash)
-    return forms
-
-
-@pytest.mark.parametrize("name", sorted(WORDING))
-def test_a_value_holds_a_note_whatever_its_case_its_spacing_and_its_dashes(name):
-    forms = _forms(WORDING[name])
-    assert len(forms) in (8, 8 + len(DASHES))
-    for form, value in forms.items():
-        assert name in RR.flag_wording_in(value), (name, form)
-
-
-def test_every_unicode_dash_and_the_minus_sign_is_made_one_in_the_value_and_in_the_note():
-    assert len(DASHES) == 27 and len(set(DASHES)) == 27
-    assert {"-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "\ufe58", "\uff0d"} <= set(DASHES)
-    for dash in DASHES:
-        assert "assemble.UNVERIFIED_MARK" in RR.flag_wording_in(f"source not verified {dash} check the notes"), hex(ord(dash))
-    # the note's own dash is folded too: a hyphen in the value meets the em dash in the note
-    assert RR.flag_wording_in("to be confirmed - source not verified") == ["render.NOTE_UNVERIFIED"]
-
-
-# ONE NORMAL FORM for every check that matches the flag wording (ruling 2): Unicode NFKC; every
-# format character (category Cf) removed; every dash (category Pd) and the minus sign made one
-# hyphen-minus; every run of white space made one space; casefolded. The list's entries are put
-# in the same form.
-
+CONTROLS_ALL = [chr(c) for c in range(0x110000) if unicodedata.category(chr(c)) == "Cc"]
 FORMAT_CHARACTERS = {"a_zero_width_space": "\u200b", "a_soft_hyphen": "\u00ad", "a_word_joiner": "\u2060",
                      "a_zero_width_joiner": "\u200d", "a_byte_order_mark": "\ufeff"}
+DASH_LOOKALIKES = {"a_box_drawing_line": "\u2500", "a_hyphen_bullet": "\u2043", "a_heavy_minus": "\u2796",
+                   "a_modifier_minus": "\u02d7", "an_underscore": "_", "a_tilde": "~", "a_bullet": "\u2022"}
+OTHER_PUNCTUATION = [",", ".", ":", ";", "/", "|", "...", "\u2026", "\u00b7", "*", "=", "->", "(", ")", "'", '"', "!"]
 
 
 def wide(text: str) -> str:
@@ -177,25 +133,106 @@ def wide(text: str) -> str:
     return "".join(chr(ord(c) + 0xFEE0) if 0x21 <= ord(c) <= 0x7E else "\u3000" if c == " " else c for c in text)
 
 
+def letters_and_digits(text: str) -> str:
+    """The form, written again here from the ruling's words."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+def test_the_flag_wording_list_is_the_ruled_constants_each_without_its_outer_brackets():
+    assert len(WORDING) == 21
+    assert dict(RR.FLAG_WORDING) == {name: bare(text) for name, text in WORDING.items()}
+    assert len(RR.FLAG_WORDING) == 21 and len({text for _name, text in RR.FLAG_WORDING}) == 21
+    for _name, text in RR.FLAG_WORDING:
+        assert text == text.strip() and text[0] not in "[(" and text[-1] not in "])"
+    # none is short enough to be met in ordinary words: the shortest is "notes disagree — confirm",
+    # twenty letters in the form the match reads; and no two entries have the same form
+    forms = [letters_and_digits(text) for _name, text in RR.FLAG_WORDING]
+    assert min(forms, key=len) == "notesdisagreeconfirm" and len(set(forms)) == 21
+    assert all(form.isascii() and form.isalnum() and form == form.lower() for form in forms)
+
+
+def test_the_match_reads_letters_and_digits_only_and_the_list_is_put_in_the_same_form():
+    assert RR.match_form("  (Source\u00a0NOT\tveri\u00adfied \u2014\u200b check\n the  notes) ") == "sourcenotverifiedcheckthenotes"
+    assert RR.match_form(wide("Source not verified - check the notes")) == "sourcenotverifiedcheckthenotes"
+    assert RR.match_form("Dose: 2.5 mg, twice-daily [x3] \u00bd") == "dose25mgtwicedailyx312"
+    assert RR.match_form("") == RR.match_form(" \t\n-\u2014[]{}()") == ""
+    for text in ("A\u2011B  \u00adc", "Stra\u00dfe", "\ufb01ne", "x" * 50):
+        assert RR.match_form(RR.match_form(text)) == RR.match_form(text) == letters_and_digits(text)
+    for name, note in RR.FLAG_WORDING:
+        assert RR.flag_wording_in(note) and name in RR.flag_wording_in(note)
+        assert name in RR.flag_wording_in(RR.match_form(note))            # the form of a note holds the note
+
+
+def _forms(note: str) -> dict:
+    """The ways a value can hold a note and still hold it."""
+    text = bare(note)
+    forms = {
+        "bare": text,
+        "as_printed": note,
+        "inside_a_value": "Take as before " + text + " daily",
+        "in_capitals": text.upper(),
+        "in_small_letters": text.lower(),
+        "with_wide_spaces": text.replace(" ", "   "),
+        "with_other_white_space": text.replace(" ", " \u00a0\u2003"),
+        "across_a_line_break": text.replace(" ", "\n", 2),
+        "with_no_space_at_all": text.replace(" ", ""),
+        "in_full_width_forms": wide(text),
+        "in_full_width_capitals": wide(text.upper()),
+    }
+    for dash in DASHES:                                            # in place of the note's own dash, if it has one
+        forms[f"with_dash_U+{ord(dash):04X}"] = text.replace("\u2014", dash)
+    for name, c in DASH_LOOKALIKES.items():
+        forms["with_" + name] = text.replace("\u2014", c) if "\u2014" in text else text.replace(" ", f" {c} ", 1)
+    for n, mark in enumerate(OTHER_PUNCTUATION):                   # other punctuation in place of the note's own
+        forms[f"with_other_punctuation_{n}"] = "".join(mark if not c.isalnum() and not c.isspace() else c for c in text) + mark
+        forms[f"with_punctuation_between_the_words_{n}"] = text.replace(" ", f" {mark} ")
+    return forms
+
+
 @pytest.mark.parametrize("name", sorted(WORDING))
-def test_a_format_character_inside_a_note_does_not_hide_it(name):
+def test_a_value_holds_a_note_whatever_its_case_its_width_its_spacing_its_dashes_and_its_punctuation(name):
+    forms = _forms(WORDING[name])
+    assert len(forms) == 11 + len(DASHES) + len(DASH_LOOKALIKES) + 2 * len(OTHER_PUNCTUATION)
+    for form, value in forms.items():
+        assert name in RR.flag_wording_in(value), (name, form)
+
+
+def test_every_unicode_dash_and_the_minus_sign_is_ignored_and_so_is_no_dash_at_all():
+    assert len(DASHES) == 27 and len(set(DASHES)) == 27
+    assert {"-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "\ufe58", "\uff0d"} <= set(DASHES)
+    for dash in DASHES + list(DASH_LOOKALIKES.values()) + ["", " ", "  "]:
+        assert "assemble.UNVERIFIED_MARK" in RR.flag_wording_in(f"source not verified {dash} check the notes"), repr(dash)
+        assert "assemble.UNVERIFIED_MARK" in RR.flag_wording_in(f"source not verified{dash}check the notes"), repr(dash)
+    assert RR.flag_wording_in("to be confirmed - source not verified") == ["render.NOTE_UNVERIFIED"]
+
+
+@pytest.mark.parametrize("name", sorted(WORDING))
+def test_no_control_character_hides_a_note_inside_a_word_or_between_two_words(name):
+    """Every control character (category Cc), the ones Python counts as white space among them:
+    U+001C to U+001F, U+0085, the vertical tab and the form feed. At 1f2c043 one of those inside a
+    word made two words of it, and the note was not matched."""
+    assert len(CONTROLS_ALL) == 65 and {"\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x1f", "\x85", "\x00", "\x7f"} <= set(CONTROLS_ALL)
+    text = bare(WORDING[name])
+    first, rest = text.split(" ", 1)
+    for c in CONTROLS_ALL:
+        inside = text[:3] + c + text[3:]                      # inside the first word
+        last = text[:-2] + c + text[-2:]                      # inside the last
+        beside = first + c + " " + rest                       # between two words, beside the space
+        instead = first + c + rest                            # between two words, in place of the space
+        every = c.join(text)                                  # after every character
+        for form in (inside, last, beside, instead, every):
+            assert name in RR.flag_wording_in(form), (name, hex(ord(c)))
+
+
+@pytest.mark.parametrize("name", sorted(WORDING))
+def test_no_format_character_hides_a_note_inside_a_word_or_in_place_of_a_space(name):
     text = bare(WORDING[name])
     first, rest = text.split(" ", 1)
     for label, c in FORMAT_CHARACTERS.items():
         assert unicodedata.category(c) == "Cf"
-        between = first + c + " " + rest                      # between two words: beside the space
-        inside = text[:3] + c + text[3:]                      # inside a word
-        every = c.join(text)                                  # after every character
-        for form in (between, inside, every):
+        forms = (text[:3] + c + text[3:], first + c + " " + rest, first + c + rest, text.replace(" ", c), c.join(text))
+        for form in forms:
             assert name in RR.flag_wording_in(form), (name, label)
-
-
-@pytest.mark.parametrize("name", sorted(WORDING))
-def test_a_note_in_full_width_forms_is_the_note(name):
-    text = bare(WORDING[name])
-    assert wide(text) != text and unicodedata.normalize("NFKC", wide(text)) == unicodedata.normalize("NFKC", text)
-    assert name in RR.flag_wording_in(wide(text))
-    assert name in RR.flag_wording_in("Take " + wide(text).upper())
 
 
 def test_codex_a_tab_and_a_non_breaking_hyphen_inside_the_note():
@@ -209,39 +246,88 @@ def test_codex_a_tab_and_a_non_breaking_hyphen_inside_the_note():
     assert "flag_wording" in RR.typed_faults(value, max_chars=120, newline=False)
 
 
-def test_the_list_itself_is_kept_in_the_normal_form():
-    for name, note in RR.FLAG_WORDING:
-        assert RR.flag_wording_in(note) and name in RR.flag_wording_in(note)
-    assert RR.normal_form("  Source\u00a0NOT\tverified \u2014\u200b check\n the  notes ") == "source not verified - check the notes"
-    assert RR.normal_form(wide("Source not verified - check the notes")) == "source not verified - check the notes"
-    assert RR.normal_form(RR.normal_form("Ａ\u2011Ｂ  \u00adc")) == RR.normal_form("Ａ\u2011Ｂ  \u00adc") == "a-b c"
-
-
-def test_a_control_character_that_is_not_white_space_inside_a_note_does_not_hide_it():
-    """Not in the ruling's five steps: added by the build, and said so in the pull request. A
-    typed document may keep a control character its draft holds (R5), most are drawn as nothing,
-    and one inside a word would otherwise hide the note from the check on PART C's text."""
-    assert RR.flag_wording_in("source not veri\x07fied \u2014 check the notes") == ["assemble.UNVERIFIED_MARK"]
-    assert RR.flag_wording_in("source not\x7f verified - check the\x00 notes") == ["assemble.UNVERIFIED_MARK"]
-    i, step7, _ = laid_out(**_with_a_hidden_character("\x07"))
+@pytest.mark.parametrize("c", ["\x1f", "\x1c", "\x85", "\x0b", "\x0c", "\x07", "\x00", "\x7f"])
+def test_the_leak_at_1f2c043_a_control_character_inside_a_word_of_a_note_in_part_cs_text(c):
+    """"source not veri<U+001F>fied — check the notes" in PART C's final text was not matched at
+    1f2c043. A typed document may keep a control character its draft holds (R5), so it could be
+    typed there; and model prose that holds it could be accepted as rendered."""
+    note = "source not veri" + c + "fied \u2014 check the notes"
+    assert RR.flag_wording_in(note) == ["assemble.UNVERIFIED_MARK"]
+    i, step7, _ = laid_out(**_with_a_hidden_character(c))
     out = RR.render(i, step7)
-    typed = out["c_body"].replace(PROSE_C, PROSE_C + " source not veri\x07fied - check the notes")
-    assert "\x07" in out["c_body"] and code(RR.final_document, "part_c", out, typed) == "clinician_note_in_part_c"
+    assert c in out["c_body"]
+    typed = out["c_body"].replace(PROSE_C, PROSE_C + " " + note)
+    assert code(RR.final_document, "part_c", out, typed) == "clinician_note_in_part_c"
+    # ... and written by the model into PART C's prose, it stops the accept
+    step7["sections"][1]["text"] = PROSE_C + " " + note
+    out = RR.render(i, step7)
+    assert code(RR.final_document, "part_c", out, None) == "clinician_note_in_part_c"
 
 
-@pytest.mark.parametrize("value", [
-    "s\u043eurce not verified \u2014 check the notes",       # a Cyrillic o
-    "source not verified \u2014 check the n\u03bftes",       # a Greek omicron
-    "source not verified \u2043 check the notes",            # HYPHEN BULLET: category Po, not a dash to Unicode
-    "source not verified \u2500 check the notes",            # a box-drawing line
-    "source\u200bnot verified \u2014 check the notes",       # a format character IN PLACE of the space: the words are joined
-])
-def test_recorded_and_not_fixed_what_the_normal_form_does_not_fold(value):
-    """The residual, recorded in ADR-013 and the pull request: letters of another script that look
-    like Latin ones are not folded (the author's ruling 2). Recorded with it by the build: a
-    character that looks like a dash and is neither category Pd nor the minus sign; and a format
-    character standing where the space stood, which reads as two words run together."""
+RESIDUALS = {      # recorded in ADR-013 and the pull request, and not fixed
+    "a_cyrillic_letter_that_looks_latin": "s\u043eurce not verified \u2014 check the notes",
+    "a_greek_letter_that_looks_latin": "source not verified \u2014 check the n\u03bftes",
+    "a_digit_standing_for_a_letter": "s0urce not verified \u2014 check the notes",
+    "the_digit_one_standing_for_a_letter": "source not ver1f1ed \u2014 check the notes",
+    # Found while building, and said in the pull request: these are LETTERS to Unicode, so the
+    # ruled rule keeps them. The first is in the ruling's own list of dash look-alikes.
+    "a_letter_that_looks_like_a_dash_the_katakana_long_mark": "source not verified \u30fc check the notes",
+    "a_letter_that_looks_like_a_dash_the_cjk_one": "source not verified \u4e00 check the notes",
+    "a_latin_letter_with_an_accent": "s\u00f3urce not verified \u2014 check the notes",
+}
+
+
+@pytest.mark.parametrize("name", sorted(RESIDUALS))
+def test_recorded_and_not_fixed_what_the_match_does_not_see(name):
+    assert RR.flag_wording_in(RESIDUALS[name]) == []
+
+
+NOT_A_NOTE = [     # ordinary clinical text that shares some of a note's words, but not the whole sequence
+    "", "500mg", "TDS", "one tablet twice a day \u2014 with food", "Not documented", "check the notes", "source not verified",
+    "to be confirmed", "confirm", "inferred", "notes disagree", "held back", "as required (max 8 in 24 hours)",
+    "Source of the infection not verified on imaging; check the wound daily.",
+    "The notes were checked and the source of the bleeding was verified at endoscopy.",
+    "Dose to be confirmed by the renal team once the level is back.",
+    "The patient disagrees with the notes; confirmed with her daughter.",
+    "Inferred from the history; not documented in the ED notes, later confirmed by the GP.",
+    "Check before handing over to the night team: part of this plan depends on the scan.",
+    "Discharge medicines: paracetamol 1g QDS; not documented: any allergy.",
+    "Not extracted \u2014 the tooth was left in place; check with the dental notes.",
+    "Flagged by the ward pharmacist, not by an automatic check.",
+    "Held back from discharge until shown how to use the inhaler.",
+    "The line above the drip site and the medicines below it were checked.",
+    "Medicines: recorded in these notes. Add them to the leaflet before it is given? Done.",
+    "DRAFT FOR CLINICIAN REVIEW", "notes disagreed \u2014 confirm", "to be confirmed \u2014 source verified",
+    SN.ADULT_LINE, SN.PAEDIATRIC_LINE, SN.AB_PINNED_LABEL,
+]
+
+
+@pytest.mark.parametrize("value", NOT_A_NOTE)
+def test_ordinary_clinical_text_that_shares_some_of_a_notes_words_is_not_matched(value):
     assert RR.flag_wording_in(value) == []
+    assert RR.typed_faults(value, max_chars=RR.MAX_ADVICE_CHARS, newline=True) == []
+
+
+@pytest.mark.parametrize("value,name", [
+    ("The notes disagree. Confirm the dose with the GP.", "assemble.NOTE_CONFLICT"),
+    ("Source not verified; check the notes on the ward.", "assemble.UNVERIFIED_MARK"),
+    ("source not verified check the notes", "assemble.UNVERIFIED_MARK"),
+    ("source not verified \u2014check the notes", "assemble.UNVERIFIED_MARK"),
+    ("See the footnotes: disagree? Confirm with the pharmacist.", "assemble.NOTE_CONFLICT"),
+    ("Not extracted. Check the notes.", "assemble.NOT_EXTRACTED"),
+    ("notes disagree \u2014 confirmed", "assemble.NOTE_CONFLICT"),          # the note, and more letters after it
+])
+def test_the_cost_a_text_that_repeats_a_notes_words_in_order_is_refused(value, name):
+    """Recorded in ADR-013 and the pull request. With only characters that are not letters or digits
+    between them - and even where the sequence starts inside a longer word - a note's words in
+    order are the note. S4, S5 and S7 stay true of the refusal: each says "wording this system adds
+    to flag something for you"."""
+    assert RR.flag_wording_in(value) == [name]
+    assert RR.typed_faults(value, max_chars=120, newline=False) == ["flag_wording"]
+    assert code(RR.clean_advice, value) == "edit_invalid"
+    _i, _step7, out = _clean_render()
+    typed = out["c_body"].replace(PROSE_C, PROSE_C + " " + value)
+    assert code(RR.final_document, "part_c", out, typed) == "clinician_note_in_part_c"
 
 
 WIDE_BRACKETS = {"a_full_width_opening_square_bracket": "\uff3b", "a_full_width_closing_square_bracket": "\uff3d",
@@ -275,17 +361,6 @@ def test_s7_a_square_bracket_in_another_width_in_part_cs_final_text(c):
         assert RR.final_document(doc, out, text) == text
     wide_braces = out["c_body"].replace(PROSE_C, PROSE_C + " \uff5bx\uff5d")
     assert RR.final_document("part_c", out, wide_braces) == wide_braces
-
-
-@pytest.mark.parametrize("value", [
-    "", "500mg", "TDS", "one tablet twice a day — with food", "Not documented", "check the notes", "source not verified",
-    "to be confirmed", "confirm", "inferred", "notes disagree", "held back", "as required (max 8 in 24 hours)",
-    "source not verified check the notes",                 # the dash is part of the note
-    "source not verified —check the notes",                # white space is made one space, never removed
-    "Discharge medicines: paracetamol", "DRAFT FOR CLINICIAN REVIEW", SN.ADULT_LINE, SN.AB_PINNED_LABEL,
-])
-def test_wording_that_only_reads_like_a_note_is_not_one(value):
-    assert RR.flag_wording_in(value) == []
 
 
 def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
@@ -1380,3 +1455,100 @@ def test_codex_two_entries_whose_names_differ_only_by_a_tab_are_two_places_and_o
     assert [e["drug"] for e in v["units"][U5A]["entries"]] == ["Example SR", "Example\tSR"]
     assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "marks_unresolved",
                                                  "detail": {"entries": [0, 1], MARK: [1]}})
+
+
+# =================================================================================================
+# The follow-on rulings of 13 Dec 2026, about 18:00: the match reads letters and digits only
+# =================================================================================================
+# The tests of the match itself are above, where the list is. Here: the false-match count the
+# ruling asks for, as counts only. `flag_wording_in` is run over every synthetic text the
+# repository may be read for, outside text the pipeline itself printed as a note, and outside the
+# values this pull request's own fixtures plant to be refused. Expected: none.
+
+FIXTURES_JSON = ROOT / "ui-spa" / "src" / "test" / "fixtures" / "review-views.json"
+SENTINEL = " zqxj "                # letters, so that taking a note out never joins the text on either side of it
+
+
+def _strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _strings(value)
+
+
+def synthetic_texts() -> dict:
+    """source -> the texts: the canary scenarios' notes; every document, advice and field value of
+    the review fixtures (and the notes and the normalising cases they carry); every string value of
+    tests/fixtures/*.json. Never evals/runs/, evals/calibration/ or docs/_local/."""
+    scenarios = json.loads((ROOT / "src" / "canary" / "scenarios.json").read_text(encoding="utf-8"))["scenarios"]
+    fixtures = json.loads(FIXTURES_JSON.read_text(encoding="utf-8"))
+    out = {"canary_notes": [sc["notes"] for sc in scenarios],
+           "review_fixture_notes": [i["notes"] for i in fixtures["inputs"].values()],
+           "review_fixture_documents": [], "review_fixture_advice": [], "review_fixture_fields": [],
+           "review_fixture_citations": [], "review_fixture_normalising_cases": list(_strings(fixtures["normal_cases"]))}
+    for view in fixtures["views"].values():
+        units = view["units"]
+        for doc in RR.DOCS:
+            out["review_fixture_documents"] += [t for t in (units[doc]["text"], units[doc]["final_text"]) if t]
+        out["review_fixture_advice"].append(units[U5B]["advice_text"])
+        for entry in units[U5A]["entries"]:
+            out["review_fixture_fields"] += [entry[f] for f in FIELDS if entry[f]]
+            out["review_fixture_citations"] += [c["quote"] for c in entry["cites"] if c["quote"]]
+    for path in sorted((ROOT / "tests" / "fixtures").glob("*.json")):
+        out["tests_fixtures_" + path.stem] = list(_strings(json.loads(path.read_text(encoding="utf-8"))))
+    return out
+
+
+def _banner_pattern():
+    import re
+    opening, rest = AS.C_BANNER.split("{n}")
+    return re.compile(re.escape(opening) + r"\d+" + re.escape(rest).replace(re.escape("{s}"), "s?"))
+
+
+def count_matches(texts: list[str], planted: list[str]) -> dict:
+    """Counts only. `printed`: notes the pipeline itself printed, to the letter, taken out first.
+    `planted`: values this pull request's fixtures plant to be refused, taken out before them.
+    `matched`: texts in which the match still finds a note: a false match."""
+    printed_as = sorted({note for note in WORDING.values() if note != WORDING["assemble.C_BANNER"]}, key=len, reverse=True)
+    banner = _banner_pattern()
+    counts = {"texts": len(texts), "characters": sum(len(t) for t in texts), "planted": 0, "printed": 0, "matched": 0}
+    for text in texts:
+        for value in planted:
+            counts["planted"] += text.count(value)
+            text = text.replace(value, SENTINEL)
+        text, n = banner.subn(SENTINEL, text)
+        counts["printed"] += n
+        for note in printed_as:
+            counts["printed"] += text.count(note)
+            text = text.replace(note, SENTINEL)
+        counts["matched"] += bool(RR.flag_wording_in(text))
+    return counts
+
+
+def false_match_counts() -> dict:
+    import build_review_views as B
+    return {source: count_matches(texts, [B.HELD_DOSE]) for source, texts in synthetic_texts().items()}
+
+
+def test_the_match_finds_no_note_in_the_repositorys_synthetic_texts_outside_what_the_pipeline_printed():
+    counts = false_match_counts()
+    assert len(counts) == 10 and all(c["texts"] > 0 for c in counts.values()), counts
+    assert sum(c["texts"] for c in counts.values()) > 1000
+    assert counts["canary_notes"]["texts"] == 18 and counts["review_fixture_documents"]["printed"] > 50
+    assert counts["review_fixture_fields"]["planted"] >= 1               # the control: the planted value is seen
+    assert {source: c["matched"] for source, c in counts.items() if c["matched"]} == {}
+
+
+def test_the_false_match_count_can_fire_positive_control():
+    plain = "Seen today.\nSource not verified; check the notes.\nHome tomorrow."
+    assert count_matches([plain], [])["matched"] == 1
+    printed = "- Amoxicillin 500mg TDS \u2014 NEW " + AS.UNVERIFIED_MARK + "\n" + AS.C_BANNER.format(n=3, s="s")
+    assert count_matches([printed], []) == {"texts": 1, "characters": len(printed), "planted": 0, "printed": 2, "matched": 0}
+    # taking a printed note out never joins what stood on either side of it into a note
+    joined = "source not verified " + RN.NOTE_UNVERIFIED + " check the notes"
+    assert count_matches([joined], [])["matched"] == 0
+

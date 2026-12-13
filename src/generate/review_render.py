@@ -75,6 +75,7 @@ import difflib
 import hashlib
 import json
 import re
+import unicodedata
 
 from pipeline import assemble as AS
 from pipeline import render as RN
@@ -122,8 +123,8 @@ _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLI
 # PART C must keep.
 #
 # Each entry is (where the constant lives, the note with its outer bracket or parenthesis
-# removed). MATCHING (`flag_wording_in`): the value and the note are both casefolded, every run
-# of white space made one space and every dash made one; the value holds the note anywhere.
+# removed). MATCHING (`flag_wording_in`): the value and the note are both put in ONE NORMAL
+# FORM (`normal_form`); the value holds the note anywhere.
 def _bare(note: str) -> str:
     note = note.strip()
     if note[:1] in "[(":
@@ -195,20 +196,52 @@ FLAG_WORDING_EXCLUDED = {
     "render.ROUTE_OMIT": "shorthand the renderer reads in a route, never printed",
 }
 
-_DASHES = re.compile("[—–‒―−‐-]")     # em, en, figure, horizontal bar, minus, hyphen, hyphen-minus
+_MINUS_SIGN = "\u2212"
 
 
-def _flat(text: str) -> str:
-    return _DASHES.sub("-", " ".join(text.casefold().split()))
+def nfkc(text: str) -> str:
+    """Unicode's compatibility form: a full-width or small or vertical form of a character is
+    the character. The bracket and brace check of the typed check, and the bracket check of
+    PART C's final text, read this form, so "［" is a square bracket."""
+    return unicodedata.normalize("NFKC", text)
 
 
-_FLAG_FLAT = tuple((name, _flat(note)) for name, note in FLAG_WORDING)
+def normal_form(text: str) -> str:
+    """THE one form for every check that matches the flag wording (the author's ruling 2 of
+    13 Dec 2026, after Codex round 1 on PR #25, P1 2: a list of seven dashes had missed
+    U+2011, the non-breaking hyphen, and a note reached a released PART C through it):
+
+      1. Unicode NFKC (`nfkc`);
+      2. every format character removed (Unicode category Cf: the zero-width space, the soft
+         hyphen, the word joiner and the rest), and with them every control character that
+         is not white space. The second half is the build's addition, not in the ruling: a
+         typed document may keep a control character its draft holds (R5), most are drawn as
+         nothing, and one inside a word would hide a note in PART C just as a format
+         character would;
+      3. every Unicode dash (category Pd) and the minus sign made one hyphen-minus;
+      4. every run of white space made one space;
+      5. casefolded.
+
+    NOT folded, and recorded (ADR-013): letters of another script that look like Latin ones
+    (Cyrillic, Greek); a character that looks like a dash and is neither category Pd nor
+    the minus sign; a format character standing in place of a space, which reads as two
+    words run together."""
+    out = []
+    for c in nfkc(text):
+        category = unicodedata.category(c)
+        if category == "Cf" or (category == "Cc" and not c.isspace()):
+            continue
+        out.append("-" if category == "Pd" or c == _MINUS_SIGN else c)
+    return " ".join("".join(out).split()).casefold()
+
+
+_FLAG_NORMAL = tuple((name, normal_form(note)) for name, note in FLAG_WORDING)
 
 
 def flag_wording_in(text: str) -> list[str]:
     """The entries of FLAG_WORDING that `text` holds, by name, in the list's order."""
-    flat = _flat(text)
-    return [name for name, note in _FLAG_FLAT if note in flat]
+    normal = normal_form(text)
+    return [name for name, note in _FLAG_NORMAL if note in normal]
 
 
 # A discharge status that says there are no discharge medicines to list cannot stand
@@ -290,7 +323,7 @@ def typed_faults(raw, *, max_chars: int, newline: bool) -> list[str]:
         found.add("line_break")
     if other_controls(raw):
         found.add("other_control")
-    if _FORBIDDEN.search(raw):
+    if _FORBIDDEN.search(nfkc(raw)):          # in any width (ruling 2 on Codex round 1)
         found.add("bracket_or_brace")
     if flag_wording_in(raw):
         found.add("flag_wording")
@@ -1062,7 +1095,9 @@ def final_document(doc: str, rendered: dict, text) -> str:
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
     lines and notes are addressed to the reviewing clinician, not the patient), and so is
     any of the flag wording, with or without its brackets (W10 PR B, R4: FLAG_WORDING). Both
-    on the text that would be released, accepted or typed. Neither is asked of PART A or B.
+    on the text that would be released, accepted or typed, and both whatever the width of a
+    character, its case, its dashes or the format characters put inside it (`nfkc`,
+    `normal_form`). Neither is asked of PART A or B.
 
     THE CONTROL CHARACTERS OF A TYPED TEXT (R5, as amended by the author on 13 Dec 2026). A
     line break, always. A tab, anywhere. Any other control character only if the draft of
@@ -1103,8 +1138,10 @@ def final_document(doc: str, rendered: dict, text) -> str:
     # Every check below is on the text that would be released — after the banner is gone.
     if not final.strip():
         raise ReviewError("edit_invalid", {"field": "text"})
-    if doc == "part_c" and (_BANNER_OPENING in final or "[" in final or "]" in final or flag_wording_in(final)):
-        raise ReviewError("clinician_note_in_part_c")
+    if doc == "part_c":
+        compatible = nfkc(final)                  # a square bracket in any width (ruling 2 on Codex round 1)
+        if _BANNER_OPENING in final or "[" in compatible or "]" in compatible or flag_wording_in(final):
+            raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
     missing = missing_block(final_lines, rendered["required"][doc])
     if missing is not None:

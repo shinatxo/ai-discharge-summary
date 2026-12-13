@@ -896,7 +896,8 @@ def test_r5_a_document_edit_may_keep_a_tab_anywhere(doc):
     _i, _step7, out = _clean_render()
     body = RR.generated_body(doc, out)
     assert "\t" not in body
-    typed = body.replace("1 week", "1\tweek") + "\tA line the clinician added.\n"
+    # (a blank line first: PART C ends with its advice section, which must end where it ended)
+    typed = body.replace("1 week", "1\tweek") + "\n\tA line the clinician added.\n"
     assert RR.final_document(doc, out, typed) == typed
     assert RR.stored_final(doc, out, "edited", typed) == typed
 

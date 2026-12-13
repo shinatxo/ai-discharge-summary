@@ -993,7 +993,15 @@ def final_document(doc: str, rendered: dict, text) -> str:
     """The text a document review releases. `text` None = accepted as rendered. PART C is
     released WITHOUT its draft banner, and never with a note to the clinician in it: a
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
-    lines and notes are addressed to the reviewing clinician, not the patient).
+    lines and notes are addressed to the reviewing clinician, not the patient), and so is
+    any of the flag wording, with or without its brackets (W10 PR B, R4: FLAG_WORDING). Both
+    on the text that would be released, accepted or typed. Neither is asked of PART A or B.
+
+    THE CONTROL CHARACTERS OF A TYPED TEXT (R5, as amended by the author on 13 Dec 2026). A
+    line break, always. A tab, anywhere. Any other control character only if the draft of
+    that document already holds that character: the text the clinician was shown to edit
+    (`generated_body` of this render). The test is per character, not per place. So a
+    character the model wrote can be kept, and one that was typed or pasted is refused.
 
     A whole-document edit may change the prose and the header fields, but not the blocks
     in `rendered["required"]`: what code renders from an attested step unit (the medicines
@@ -1017,7 +1025,8 @@ def final_document(doc: str, rendered: dict, text) -> str:
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
-        if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS or other_controls(text) or "\t" in text \
+        if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS \
+                or other_controls(text) - other_controls(generated_body(doc, rendered)) \
                 or _PLACEHOLDER.search(text) or not encodable(text):
             raise ReviewError("edit_invalid", {"field": "text"})
         final = text
@@ -1027,7 +1036,7 @@ def final_document(doc: str, rendered: dict, text) -> str:
     # Every check below is on the text that would be released — after the banner is gone.
     if not final.strip():
         raise ReviewError("edit_invalid", {"field": "text"})
-    if doc == "part_c" and (_BANNER_OPENING in final or "[" in final or "]" in final):
+    if doc == "part_c" and (_BANNER_OPENING in final or "[" in final or "]" in final or flag_wording_in(final)):
         raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
     missing = missing_block(final_lines, rendered["required"][doc])
@@ -1044,9 +1053,9 @@ def stored_final(doc: str, rendered: dict, action: str, text) -> str:
     2026; Codex re-check 1 on PR #24, P1 1). The check on load must accept everything this
     function stores, and it stores what no clinician could send:
 
-      accepted_unchanged   the RENDERED text. It may hold what a typed edit may not: a
-                           character the model wrote (a tab in a medicine), more characters
-                           than an edit may have. It is re-derived — `final_document` with
+      accepted_unchanged   the RENDERED text. It may hold what a typed edit may not: more
+                           characters than an edit may have. (Until W10 PR B also a
+                           character the model wrote; an edit may now keep one: R5.) It is re-derived — `final_document` with
                            no text, which keeps the required-block and PART C checks — and
                            the stored text must be it, to the letter.
       edited               the canonical form the edit path stores: what was typed, without

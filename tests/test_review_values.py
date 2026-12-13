@@ -1551,4 +1551,3 @@ def test_the_false_match_count_can_fire_positive_control():
     # taking a printed note out never joins what stood on either side of it into a note
     joined = "source not verified " + RN.NOTE_UNVERIFIED + " check the notes"
     assert count_matches([joined], [])["matched"] == 0
-

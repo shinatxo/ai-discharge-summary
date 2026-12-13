@@ -1815,9 +1815,11 @@ and the wording.
   Matching: **letters and digits only.** Each note has its outer bracket or parenthesis
   removed; the value and the note are both put in one form (`match_form`: Unicode NFKC, then
   casefold, then only the characters for which `str.isalnum()` is true, in order); the value
-  holds the note when the note's form is a substring of the value's form. Every space,
-  punctuation mark, dash, symbol, control character and format character is ignored, inside
-  a word or between words ("After Codex round 1 on PR #25" and its follow-on rulings, below).
+  holds the note when the note's form is a substring of the value's form. The match ignores
+  every character that is neither a letter nor a digit after NFKC, inside a word or between
+  words: a space, a punctuation mark, a dash, a control character, a format character. Not
+  every symbol: one that NFKC turns into letters or digits is kept as those ("After Codex
+  round 1 on PR #25", its follow-on rulings and "After Codex re-check 1", below).
   **The list holds no text that a released
   PART C must keep.** It is held against values and against PART C's final text only, never
   against PART A or PART B. Every other wording constant of the two files is a written
@@ -1826,12 +1828,14 @@ and the wording.
   documented".
   - **The drift test** (`tests/test_review_values.py`). Every module-level string of
     `render.py` and `assemble.py`, by itself, as a key or a value inside a tuple, a list, a
-    set or a dict, or imported by name, must be on the list, in a written exclusion, or
-    excluded by a rule that cannot hold wording (`NOT_WORDING_RULES`: a single lower-case
-    identifier). There is no filter on spaces or length (so it stood after Codex round 1 on
-    PR #25; until then a string without a space was not looked at). A new constant fails
-    until someone classifies it. *Outside the test, and recorded:* a note written inline in a
-    function body; a compiled pattern; a docstring.
+    set or a dict, or imported by name, must be a constant the list was built from, to the
+    letter, or be written down in `FLAG_WORDING_EXCLUDED` by its place and its exact value, a
+    table's members one by one. There is no filter on spaces or length, and no exclusion by
+    rule (so it stands after Codex re-check 1 on PR #25; until Codex round 1 a string without
+    a space was not looked at, and until re-check 1 one rule passed every lower-case
+    identifier and a table was excluded whole). A new string, a new member of a table or a
+    changed value fails until someone classifies it. *Outside the test, and recorded:* a note
+    written inline in a function body; a compiled pattern; a docstring.
 - **R4. PART C's final text** holds no square bracket and none of the flag wording, accepted or
   typed. Same code, `clinician_note_in_part_c`; its sentence is S7. It is checked for square
   brackets only, in any width (the NFKC form); a single brace stays allowed in a document, as
@@ -1903,6 +1907,8 @@ fixed words of `typed_faults`.
   screen: it is sent exactly, and a list or advice in which one was typed is sent as an edit
   ("After Codex round 1 on PR #25", below).
 - A refusal that lists entries names each one `{name} (entry {n})` (`medicines.entry_named`).
+- Such a refusal describes the list as it was sent, and is cleared as soon as the medicines
+  list on the screen changes ("After Codex re-check 1 on PR #25", below).
 - The advice unit shows S6 when the view says so. Confirm advice is not disabled; its refusal
   is the same sentence, shown once.
 
@@ -1916,11 +1922,21 @@ fixed words of `typed_faults`.
   repeated anywhere in that document's text (R5 is per character, not per place). The
   clinician cannot see it in the document editor: the medicines and advice boxes draw a
   control character as its picture, and the document editor does not.
-- The flag-wording match reads letters and digits only, so it does not see: a letter of
-  another script that looks like a Latin one (Cyrillic, Greek); a digit standing for a letter.
-  Met while building, and of the same kind, because each is a letter to Unicode and the rule
-  keeps it: a letter that looks like a dash (U+30FC, the katakana long mark, which the ruling's
-  own list of dash look-alikes names; U+4E00), and a Latin letter with an accent.
+- **What the flag-wording match does not see, as one class** (the author's ruling 4 on Codex
+  re-check 1, widening the residual of 18:15). The match ignores every character that is
+  neither a letter nor a digit after NFKC. So a character that *is* a letter or a digit to
+  Unicode, or that NFKC turns into letters or digits, inserted into a note's wording or put
+  in place of its letters, hides the note:
+  - look-alike letters of other scripts (Cyrillic, Greek);
+  - a digit for a letter;
+  - letters that look like a dash (U+30FC, U+4E00);
+  - a Latin letter with an accent;
+  - blank letters: the Hangul fillers U+115F, U+1160, U+3164, U+FFA0;
+  - symbols NFKC expands into letters ("™" becomes "TM").
+
+  Codex showed two of them recorded, finalised and reopened with PART C releasable ("source
+  not verified ™ check the notes"; U+1160 inserted). Closing the class needs Unicode's
+  confusable-skeleton data (UTS #39), for later. Tests pin each kind as it stands.
 - The cost of that match: a text that repeats a note's words in order, with only characters
   that are not letters or digits between them, is the note, and so is one in which that
   sequence starts or ends inside a longer word ("footnotes disagree: confirm"). It is refused
@@ -2009,6 +2025,7 @@ status reason that lists entries.
 rule only where the rule cannot hold wording. One rule: a single lower-case identifier. Four
 written exclusions were added for the strings it does not cover (the tag words, and the three
 tables of placeholder tokens). Codex's three probes, and seven more, are regression tests.
+(The rule and the whole-table exclusions were withdrawn after re-check 1, below.)
 
 **P3. This ADR understated R5.** Corrected under "Recorded, not fixed".
 
@@ -2016,6 +2033,48 @@ tables of placeholder tokens). Codex's three probes, and seven more, are regress
 (P1 3). In `recheck2.test.tsx`, two rows of U4.4 and one line of U4.5, which said a field of a
 tab, or of U+001F, alone is sent as null (P1 1). The seven-dash test and the three drift tests
 of `tests/test_review_values.py` (P1 2, P2).
+
+No pipeline change: `pipeline_version` is unchanged.
+
+### After Codex re-check 1 on PR #25 (13 Dec 2026)
+
+Codex re-checked the head at `f0501a8` and said "Do not merge": one P1 that holds under merge
+rule (d), two P2 and one P3. Shina (author/CSO) ruled all four the same day at about 18:50.
+
+**P1. A refusal that numbers entries stayed on the screen after the list changed.** Amoxicillin,
+then two entries named ramipril, the first of them held. The refusal says "ramipril (entry 2)
+cannot be confirmed as written: change or remove it". Entry 1 is removed; the headings
+renumber; entry 2 is now the other ramipril, which has a confirm tick, and the sentence still
+stood. *Ruled as its class:* every message on the medicines unit that names entries by number
+or by name — the still-marked refusal in all its cases, the two status reasons, and "{field}
+in entry {n} cannot be saved" — describes the list as it was sent, and must not outlive it. It
+is cleared as soon as the medicines list on the screen changes in any way: a field typed, a
+tick given or taken, an entry removed, added or put back, a change word, the discharge status.
+Pressing Confirm again gives a fresh refusal, true of the list as it then is.
+- As built: `text.ts` (`describesTheList`) says which refusals those are; `drafts.ts`
+  (`listOnScreen`) is the list as one comparable word, to the letter; `MedicinesUnit`
+  compares it before and after every change; `ReviewScreen` clears the sentence.
+- Nothing else on the screen changes. Opening the editor is not a change of the list, and
+  closing it is one only if a change is discarded. A message that describes no list stays
+  (the record being too large), and so does another unit's.
+
+**P2. The drift test still let wording escape.** A new constant "unverified" or "confirm"
+passed the lower-case identifier rule, and a new "[confirm]" inside `render.TAG_TEXT` passed
+under the table's exclusion. *Ruled:* every excluded string is bound to its place and its exact
+value, a table's members one by one; no exclusion by rule is left. `FLAG_WORDING_EXCLUDED`
+lists the 231 strings of the two files that are not on the list (47 constants);
+`excluded_strings()` gives them one at a time. Codex's three cases and nine changes to
+excluded tables are regression tests.
+
+**P2. A held value deleted and retyped exactly is sent as an accept.** *Ruled acceptable; no
+code change.* The value sent is the draft's to the letter, so S3 ("cannot be confirmed as
+written: change or remove it") and S6 are true of it. It is part of the reading of round 1's
+finding 1: the screen compares values, not keystrokes.
+
+**P3. The docs overstated what the match ignores.** *Ruled:* record it, and correct the docs.
+The residual is one class, under "Recorded, not fixed", above. Every claim that every symbol
+is ignored is corrected, here, in the README and in `match_form`'s docstring: the match
+ignores every character that is neither a letter nor a digit after NFKC.
 
 No pipeline change: `pipeline_version` is unchanged.
 

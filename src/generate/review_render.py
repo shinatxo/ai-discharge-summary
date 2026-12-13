@@ -365,9 +365,12 @@ def match_form(text: str) -> str:
     Codex round 1 on PR #25, as revised on 13 Dec 2026 at about 18:00). Unicode NFKC, then
     casefold, then only the characters for which `str.isalnum()` is true, in order.
 
-    So every space, punctuation mark, dash, symbol, control character and format character is
-    ignored, inside a word or between words: "source not veri<U+001F>fied – check the notes"
-    and "SOURCE-NOT-VERIFIED/CHECK THE NOTES" both read "sourcenotverifiedcheckthenotes".
+    So the match ignores every character that is NEITHER A LETTER NOR A DIGIT AFTER NFKC,
+    inside a word or between words: a space, a punctuation mark, a dash, a control character,
+    a format character. "source not veri<U+001F>fied – check the notes" and
+    "SOURCE-NOT-VERIFIED/CHECK THE NOTES" both read "sourcenotverifiedcheckthenotes". It does
+    NOT ignore every symbol: one that NFKC turns into letters or digits is kept as those
+    ("™" is read "tm").
 
     Why the design and not a third patch. The first rule listed seven dashes and missed
     U+2011. The second removed format characters and folded Unicode's dashes and white space,
@@ -380,10 +383,13 @@ def match_form(text: str) -> str:
     which that sequence starts or ends inside a longer word. It is refused in a value and in
     PART C's final text; S4, S5 and S7 stay true of that refusal.
 
-    NOT SEEN, recorded: a letter of another script that looks like a Latin one (Cyrillic,
-    Greek); a digit standing for a letter. And two more the build met, which are letters to
-    Unicode and so are kept by this rule: a letter that looks like a dash (U+30FC, the
-    katakana long mark; U+4E00), and a Latin letter with an accent."""
+    NOT SEEN, recorded as one class (the author's ruling 4 on Codex re-check 1, 13 Dec 2026):
+    a character that is a letter or a digit to Unicode, or that NFKC turns into letters or
+    digits, inserted into a note's wording or put in place of its letters. Look-alike letters
+    of other scripts (Cyrillic, Greek); a digit for a letter; letters that look like a dash
+    (U+30FC, U+4E00); a Latin letter with an accent; blank letters (the Hangul fillers
+    U+115F, U+1160, U+3164, U+FFA0); symbols NFKC expands into letters ("™"). Closing it needs
+    Unicode's confusable-skeleton data (UTS #39), for later."""
     return "".join(c for c in nfkc(text).casefold() if c.isalnum())
 
 

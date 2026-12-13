@@ -99,10 +99,13 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   wording is one list, `FLAG_WORDING`, built from the pipeline's own constants, and matched on
   letters and digits only (`match_form`: NFKC, then casefold, then only the characters for
   which `str.isalnum()` is true; a text holds a note when the note's form is a substring of
-  the text's): every space, punctuation mark, dash, symbol, control character and format
-  character is ignored. Brackets and braces count in any width (the NFKC form). A test fails when `render.py` or `assemble.py` gains a module-level string that
-  is neither on the list, nor in a written exclusion, nor excluded by a rule that cannot hold
-  wording. A 5a entry that fails carries the review's mark `not_typable`: it is
+  the text's). The match ignores every character that is neither a letter nor a digit after
+  NFKC (a space, a punctuation mark, a dash, a control or format character); a symbol that
+  NFKC turns into letters or digits is kept as those. What it does not see is recorded in
+  ADR-013. Brackets and braces count in any width (the NFKC form). A test fails when
+  `render.py` or `assemble.py` gains a module-level string, a new member of a table or a
+  changed value that is neither a constant the list was built from nor written down in
+  `FLAG_WORDING_EXCLUDED` by its place and its exact value. A 5a entry that fails carries the review's mark `not_typable`: it is
   never confirmed, only changed or removed, and the view names its fields
   (`not_typable_fields`) and gives each as the draft wrote it. The draft's advice that fails
   cannot be accepted (`advice_not_typable`; the view's `can_confirm`). A stored acceptance

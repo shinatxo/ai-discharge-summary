@@ -62,14 +62,15 @@ describe('messages built from the refusal\'s detail', () => {
 
   it('marks_unresolved names the entries from the browser\'s own rows', () => {
     const many = reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved.detail, { drugNames });
-    expect(many.text).toBe('3 entries are still marked: ramipril, zyxoprine, paracetamol. Confirm, change or remove each one.');
+    // Each entry by its name and the number in its heading (Codex round 1 on PR #25, P1 3; the author, 13 Dec 2026).
+    expect(many.text).toBe('3 entries are still marked: ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Confirm, change or remove each one.');
     const one = reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved_one.detail, { drugNames });
-    expect(one.text).toBe('1 entry is still marked: ramipril. Confirm, change or remove it.');
+    expect(one.text).toBe('1 entry is still marked: ramipril (entry 2). Confirm, change or remove it.');
   });
 
   it('status_contradicts_entries has a sentence for each reason', () => {
     const active = reviewMessage(409, 'status_contradicts_entries', fixtures.refusals.status_active.detail, { drugNames });
-    expect(active.text).toContain('amoxicillin, ramipril, zyxoprine, paracetamol');
+    expect(active.text).toContain(': amoxicillin (entry 1), ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Change the status');
     expect(active.text).toContain('not stopped or withheld');
     const empty = reviewMessage(409, 'status_contradicts_entries', fixtures.refusals.status_empty.detail, { drugNames });
     expect(empty.text).toBe(M.review.reasons.listed_without_entries);

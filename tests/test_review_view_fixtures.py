@@ -84,6 +84,12 @@ def test_the_fixtures_hold_what_the_spa_tests_rest_on():
     assert refusals["advice_not_typable"] == {"ok": False, "error": "advice_not_typable"}
     assert views["advice_not_typable"]["units"][RR.UNIT_5B]["can_confirm"] is False
     assert all(v["units"][RR.UNIT_5B]["can_confirm"] is True for n, v in views.items() if n != "advice_not_typable")
+    # Codex round 1 on PR #25, P1 3: the places a refusal names.
+    same = views["same_names"]["units"][RR.UNIT_5A]["entries"]
+    assert [e["drug"] for e in same] == ["Example SR", "Example\tSR"]
+    assert refusals["marks_unresolved_same_names"]["detail"] == {"entries": [0, 1], "not_typable": [1]}
+    assert refusals["marks_unresolved_first_removed"]["detail"] == {"entries": [0, 1, 2]}
+    assert refusals["status_active_first_removed"]["detail"] == {"reason": "active_entry_under_no_list", "entries": [0, 1, 2]}
     # No fixture carries the invented user's sub, and the notes are the invented ones.
     assert F.USER not in B.OUT.read_text(encoding="utf-8")
     assert all("zyxoprine" in i["notes"] for i in data["inputs"].values() if "DH:" in i["notes"])

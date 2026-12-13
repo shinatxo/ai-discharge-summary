@@ -493,7 +493,8 @@ def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
     known = {"label", "time", "state", "age", "documents", "id", "n", "error_code", "names", "field",
              "block", "found", "role", "lines", "quote", "heading", "text", "line",
              "field_chars", "advice_chars", "document_chars", "notes_chars",
-             "fields", "held", "them"}          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
+             "fields", "held", "them",          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
+             "name"}                            # Codex round 1 on PR #25: "{name} (entry {n})"
     composed = 0
 
     def walk(node, path):
@@ -598,3 +599,24 @@ def test_what_s1_s4_s5_s6_and_s8_say_cannot_be_typed_is_what_the_server_refuses(
     for words in ("characters or fewer", "no tabs", "square brackets or braces",
                   "none of the wording this system adds to flag something for you", "no character that cannot be sent"):
         assert words in S5, words
+
+
+def test_a_refusal_that_lists_entries_names_each_one_with_its_number(messages):
+    """Codex round 1 on PR #25, P1 3; wording ruled by Shina (author/CSO), 13 Dec 2026, about 17:30.
+    Two entries can read the same in a sentence; the number is the one in the entry's heading.
+    Every sentence that lists entries takes its names through {names} or {held}, and the server
+    gives them as indices only (review_render: "Indices only")."""
+    assert messages["medicines"]["entry_named"] == "{name} (entry {n})"
+    assert messages["medicines"]["entry"] == "Entry {n}"                     # where the name is empty
+    listing = [messages["review"]["marks_unresolved_one"], messages["review"]["by_status"]["409"]["marks_unresolved"]["text"],
+               messages["review"]["reasons"][RR.REASON_ACTIVE]]
+    listing += [messages["review"]["marks_unresolved_not_typable"][k] for k in ("one", "all", "some")]
+    assert all("{names}" in text for text in listing)
+    assert "{held}" in messages["review"]["marks_unresolved_not_typable"]["some"]
+    assert "{names}" not in messages["review"]["reasons"][RR.REASON_EMPTY]
+
+    def holding(node):
+        if isinstance(node, dict):
+            return [t for v in node.values() for t in holding(v)]
+        return [node] if isinstance(node, str) and ("{names}" in node or "{held}" in node) else []
+    assert sorted(holding(messages)) == sorted(listing)                     # and no other sentence lists entries

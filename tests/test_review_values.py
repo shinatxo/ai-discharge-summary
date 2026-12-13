@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -109,7 +110,10 @@ WORDING = {
     "route.FLAGGED_NOT_QUOTED": RT.FLAGGED_NOT_QUOTED,
     "compose.HELD_MARK": CP.HELD_MARK,
 }
-DASHES = "—–‒―−‐-"
+# Every Unicode dash (category Pd) and the minus sign (Codex round 1 on PR #25, P1 2; the author's
+# ruling 2 of 13 Dec 2026, about 17:30). Until then the code listed seven characters, from the
+# wording of R3, and U+2011 NON-BREAKING HYPHEN was not one of them.
+DASHES = [c for c in map(chr, range(0x110000)) if unicodedata.category(c) == "Pd"] + ["\u2212"]
 
 
 def test_the_flag_wording_list_is_the_ruled_constants_each_without_its_outer_brackets():
@@ -136,25 +140,141 @@ def _forms(note: str) -> dict:
         "across_a_line_break": text.replace(" ", "\n", 2),
     }
     if "—" in text:
-        for n, dash in enumerate(DASHES):
-            forms[f"with_dash_{n}"] = text.replace("—", dash)
+        for dash in DASHES:
+            forms[f"with_dash_U+{ord(dash):04X}"] = text.replace("—", dash)
     return forms
 
 
 @pytest.mark.parametrize("name", sorted(WORDING))
 def test_a_value_holds_a_note_whatever_its_case_its_spacing_and_its_dashes(name):
     forms = _forms(WORDING[name])
-    assert len(forms) in (8, 15)
+    assert len(forms) in (8, 8 + len(DASHES))
     for form, value in forms.items():
         assert name in RR.flag_wording_in(value), (name, form)
 
 
-def test_the_seven_dashes_are_made_one_in_the_value_and_in_the_note():
-    assert len(DASHES) == 7 and len(set(DASHES)) == 7
+def test_every_unicode_dash_and_the_minus_sign_is_made_one_in_the_value_and_in_the_note():
+    assert len(DASHES) == 27 and len(set(DASHES)) == 27
+    assert {"-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "\ufe58", "\uff0d"} <= set(DASHES)
     for dash in DASHES:
-        assert "assemble.UNVERIFIED_MARK" in RR.flag_wording_in(f"source not verified {dash} check the notes")
+        assert "assemble.UNVERIFIED_MARK" in RR.flag_wording_in(f"source not verified {dash} check the notes"), hex(ord(dash))
     # the note's own dash is folded too: a hyphen in the value meets the em dash in the note
     assert RR.flag_wording_in("to be confirmed - source not verified") == ["render.NOTE_UNVERIFIED"]
+
+
+# ONE NORMAL FORM for every check that matches the flag wording (ruling 2): Unicode NFKC; every
+# format character (category Cf) removed; every dash (category Pd) and the minus sign made one
+# hyphen-minus; every run of white space made one space; casefolded. The list's entries are put
+# in the same form.
+
+FORMAT_CHARACTERS = {"a_zero_width_space": "\u200b", "a_soft_hyphen": "\u00ad", "a_word_joiner": "\u2060",
+                     "a_zero_width_joiner": "\u200d", "a_byte_order_mark": "\ufeff"}
+
+
+def wide(text: str) -> str:
+    """`text` in full-width forms: each ASCII character but the space as its full-width twin, and
+    the space as the ideographic space."""
+    return "".join(chr(ord(c) + 0xFEE0) if 0x21 <= ord(c) <= 0x7E else "\u3000" if c == " " else c for c in text)
+
+
+@pytest.mark.parametrize("name", sorted(WORDING))
+def test_a_format_character_inside_a_note_does_not_hide_it(name):
+    text = bare(WORDING[name])
+    first, rest = text.split(" ", 1)
+    for label, c in FORMAT_CHARACTERS.items():
+        assert unicodedata.category(c) == "Cf"
+        between = first + c + " " + rest                      # between two words: beside the space
+        inside = text[:3] + c + text[3:]                      # inside a word
+        every = c.join(text)                                  # after every character
+        for form in (between, inside, every):
+            assert name in RR.flag_wording_in(form), (name, label)
+
+
+@pytest.mark.parametrize("name", sorted(WORDING))
+def test_a_note_in_full_width_forms_is_the_note(name):
+    text = bare(WORDING[name])
+    assert wide(text) != text and unicodedata.normalize("NFKC", wide(text)) == unicodedata.normalize("NFKC", text)
+    assert name in RR.flag_wording_in(wide(text))
+    assert name in RR.flag_wording_in("Take " + wide(text).upper())
+
+
+def test_codex_a_tab_and_a_non_breaking_hyphen_inside_the_note():
+    """Codex round 1 on PR #25, P1 2: "(source not verified\t‑ check the notes)", with a real tab
+    and U+2011. The head at 9abdca6 took it as PART C's text and released it."""
+    value = "(source not verified\t\u2011 check the notes)"
+    assert RR.flag_wording_in(value) == ["assemble.UNVERIFIED_MARK"]
+    _i, _step7, out = _clean_render()
+    typed = out["c_body"].replace(PROSE_C, PROSE_C + " " + value)
+    assert code(RR.final_document, "part_c", out, typed) == "clinician_note_in_part_c"
+    assert "flag_wording" in RR.typed_faults(value, max_chars=120, newline=False)
+
+
+def test_the_list_itself_is_kept_in_the_normal_form():
+    for name, note in RR.FLAG_WORDING:
+        assert RR.flag_wording_in(note) and name in RR.flag_wording_in(note)
+    assert RR.normal_form("  Source\u00a0NOT\tverified \u2014\u200b check\n the  notes ") == "source not verified - check the notes"
+    assert RR.normal_form(wide("Source not verified - check the notes")) == "source not verified - check the notes"
+    assert RR.normal_form(RR.normal_form("Ａ\u2011Ｂ  \u00adc")) == RR.normal_form("Ａ\u2011Ｂ  \u00adc") == "a-b c"
+
+
+def test_a_control_character_that_is_not_white_space_inside_a_note_does_not_hide_it():
+    """Not in the ruling's five steps: added by the build, and said so in the pull request. A
+    typed document may keep a control character its draft holds (R5), most are drawn as nothing,
+    and one inside a word would otherwise hide the note from the check on PART C's text."""
+    assert RR.flag_wording_in("source not veri\x07fied \u2014 check the notes") == ["assemble.UNVERIFIED_MARK"]
+    assert RR.flag_wording_in("source not\x7f verified - check the\x00 notes") == ["assemble.UNVERIFIED_MARK"]
+    i, step7, _ = laid_out(**_with_a_hidden_character("\x07"))
+    out = RR.render(i, step7)
+    typed = out["c_body"].replace(PROSE_C, PROSE_C + " source not veri\x07fied - check the notes")
+    assert "\x07" in out["c_body"] and code(RR.final_document, "part_c", out, typed) == "clinician_note_in_part_c"
+
+
+@pytest.mark.parametrize("value", [
+    "s\u043eurce not verified \u2014 check the notes",       # a Cyrillic o
+    "source not verified \u2014 check the n\u03bftes",       # a Greek omicron
+    "source not verified \u2043 check the notes",            # HYPHEN BULLET: category Po, not a dash to Unicode
+    "source not verified \u2500 check the notes",            # a box-drawing line
+    "source\u200bnot verified \u2014 check the notes",       # a format character IN PLACE of the space: the words are joined
+])
+def test_recorded_and_not_fixed_what_the_normal_form_does_not_fold(value):
+    """The residual, recorded in ADR-013 and the pull request: letters of another script that look
+    like Latin ones are not folded (the author's ruling 2). Recorded with it by the build: a
+    character that looks like a dash and is neither category Pd nor the minus sign; and a format
+    character standing where the space stood, which reads as two words run together."""
+    assert RR.flag_wording_in(value) == []
+
+
+WIDE_BRACKETS = {"a_full_width_opening_square_bracket": "\uff3b", "a_full_width_closing_square_bracket": "\uff3d",
+                 "a_full_width_opening_brace": "\uff5b", "a_full_width_closing_brace": "\uff5d",
+                 "a_vertical_opening_square_bracket": "\ufe47", "a_small_closing_brace": "\ufe5c"}
+
+
+@pytest.mark.parametrize("name", sorted(WIDE_BRACKETS))
+def test_a_bracket_or_a_brace_in_another_width_is_one_in_a_field_and_in_the_advice(name):
+    """Ruling 2: the bracket and brace check of the typed check reads the NFKC form."""
+    c = WIDE_BRACKETS[name]
+    assert unicodedata.normalize("NFKC", c) in "[]{}"
+    assert RR.typed_faults("5mg " + c + "check", max_chars=120, newline=False) == ["bracket_or_brace"]
+    assert refusal(RR._text_field, "5mg " + c, 2, "dose", False) == ("edit_invalid", {"entry": 2, "field": "dose"})
+    assert RR.advice_faults("See " + c + " the leaflet") == ["bracket_or_brace"]
+    assert code(RR.clean_advice, "See " + c + " the leaflet") == "edit_invalid"
+    # and so a value the draft wrote with one carries the review's mark
+    g = RR.generated_5a(recon_with("dose", "5mg " + c, marked=False))
+    assert g["entries"][0]["marks"] == [MARK]
+
+
+@pytest.mark.parametrize("c", ["\uff3b", "\uff3d", "\ufe47", "\ufe48"])
+def test_s7_a_square_bracket_in_another_width_in_part_cs_final_text(c):
+    """Ruling 2: PART C's bracket check reads the NFKC form. (A brace is not refused in a document,
+    in any width: the document rule is double braces, and it is unchanged.)"""
+    _i, _step7, out = _clean_render()
+    typed = out["c_body"].replace(PROSE_C, PROSE_C + " " + c + "checked")
+    assert code(RR.final_document, "part_c", out, typed) == "clinician_note_in_part_c"
+    for doc in ("part_a", "part_b"):                               # never asked of PART A or PART B
+        text = out[doc].replace("1 week", "1 week " + c)
+        assert RR.final_document(doc, out, text) == text
+    wide_braces = out["c_body"].replace(PROSE_C, PROSE_C + " \uff5bx\uff5d")
+    assert RR.final_document("part_c", out, wide_braces) == wide_braces
 
 
 @pytest.mark.parametrize("value", [
@@ -182,12 +302,16 @@ def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
 
 
 # --- the drift test ---------------------------------------------------------------------------------
-# CRITERION (the author's ruling on the plan): every module-level string of render.py and
-# assemble.py that holds a space - a string by itself, or inside a tuple or a dict, or one the file
-# imports by name - is wording. Each must be in the list, or in a written exclusion with its reason
-# (review_render.FLAG_WORDING_EXCLUDED, keyed by its place: "assemble.B_SIGN_OFF", or
-# "render.STATUS_LINES.none_required" for one value of a table). A new wording constant fails here
-# until someone classifies it. Outside the test, and recorded: a note written inline in a function body.
+# CRITERION (the author's ruling on the plan, as tightened by his ruling 4 on Codex round 1, P2):
+# EVERY module-level string of render.py and assemble.py - by itself, or as a key or a value inside
+# a tuple, a list, a set or a dict at any depth, or one the file imports by name - is on the list,
+# or in a written exclusion with its reason (review_render.FLAG_WORDING_EXCLUDED, keyed by its
+# place: "assemble.B_SIGN_OFF", or "render.STATUS_LINES.none_required" for one value of a table),
+# or is excluded BY RULE: a rule that cannot hold wording, each with its reason
+# (review_render.NOT_WORDING_RULES). There is no filter on spaces or on length: until Codex round 1
+# a string without a space was not looked at, so "[confirm]" was never classified. A new constant
+# fails here until someone classifies it. Outside the test, and recorded: a note written inline in
+# a function body; a compiled pattern; a docstring.
 
 MODULES = {"render": (RN, PIPELINE / "render.py"), "assemble": (AS, PIPELINE / "assemble.py")}
 
@@ -204,17 +328,21 @@ def module_level_names(path: Path) -> list[str]:
     return names
 
 
-def wording_in(value, place: str):
-    """(place, string) for every string that holds a space, at any depth of a tuple or a dict."""
+def strings_in(value, place: str):
+    """(place, string) for every string: the value itself, or a key or a value at any depth."""
     if isinstance(value, str):
-        if " " in value.strip():
-            yield place, value
+        yield place, value
     elif isinstance(value, dict):
         for key, inner in value.items():
-            yield from wording_in(inner, f"{place}.{key}")
+            if isinstance(key, str):
+                yield f"{place}.{key}", key                    # the key, at the place of its value
+            yield from strings_in(inner, f"{place}.{key}")
     elif isinstance(value, (tuple, list)):
         for n, inner in enumerate(value):
-            yield from wording_in(inner, f"{place}.{n}")
+            yield from strings_in(inner, f"{place}.{n}")
+    elif isinstance(value, (set, frozenset)):
+        for n, inner in enumerate(sorted(value, key=repr)):
+            yield from strings_in(inner, f"{place}.{n}")
 
 
 def excluded(place: str) -> bool:
@@ -223,42 +351,83 @@ def excluded(place: str) -> bool:
 
 
 def unclassified(label: str, names, namespace: dict) -> list[str]:
-    return [place for name in names for place, text in wording_in(namespace.get(name), f"{label}.{name}")
-            if not RR.flag_wording_in(text) and not excluded(place)]
+    out = []
+    for name in names:
+        for place, text in strings_in(namespace.get(name), f"{label}.{name}"):
+            if not RR.flag_wording_in(text) and not excluded(place) and RR.not_wording(text) is None \
+                    and place not in out:
+                out.append(place)
+    return out
 
 
 @pytest.mark.parametrize("label", sorted(MODULES))
-def test_every_wording_constant_of_the_two_files_is_in_the_list_or_in_a_written_exclusion(label):
+def test_every_string_constant_of_the_two_files_is_on_the_list_or_excluded_in_writing_or_by_rule(label):
     module, path = MODULES[label]
     names = module_level_names(path)
     assert len(names) > 20
     assert unclassified(label, names, vars(module)) == []
 
 
+PROBES = {     # Codex's three, each a new constant that escaped the test at 9abdca6; and others of the kind
+    "NOTE_ONE_WORD_IN_BRACKETS": "[confirm]",
+    "NOTE_ONE_WORD_IN_PARENTHESES": "(unverified)",
+    "NOTE_TWO_WORDS_AND_A_LINE_BREAK": "source\nunverified",
+    "NOTE_WITH_A_SPACE": "[dose not checked \u2014 ask the pharmacist]",
+    "NOTE_ONE_WORD_IN_CAPITALS": "UNVERIFIED",
+    "NOTE_ONE_WORD_WITH_A_CAPITAL": "Unverified",
+    "NOTE_ONE_WORD_AND_A_FULL_STOP": "unverified.",
+    "NOTE_TWO_WORDS_AND_A_HYPHEN": "not-verified",
+    "NOTE_TWO_WORDS_AND_A_TAB": "check\tnotes",
+    "NOTE_EMPTY": "",
+}
+
+
 @pytest.mark.parametrize("label", sorted(MODULES))
-def test_the_drift_test_can_fire_positive_control(label):
+@pytest.mark.parametrize("probe", sorted(PROBES))
+def test_the_drift_test_fires_on_each_new_constant_until_it_is_classified(label, probe):
     module, path = MODULES[label]
-    names = module_level_names(path) + ["NOTE_NEW", "NEW_TABLE", "A_KEY"]
-    namespace = dict(vars(module), NOTE_NEW="[dose not checked — ask the pharmacist]",
-                     NEW_TABLE={"x": ("one word", "token")}, A_KEY="no_space_here")
-    assert unclassified(label, names, namespace) == [f"{label}.NOTE_NEW", f"{label}.NEW_TABLE.x.0"]
+    names = module_level_names(path) + [probe]
+    assert unclassified(label, names, dict(vars(module), **{probe: PROBES[probe]})) == [f"{label}.{probe}"]
 
 
-def test_every_exclusion_names_wording_that_exists_has_a_reason_and_none_is_spare():
-    places = {place: text for label, (module, path) in MODULES.items()
-              for name in module_level_names(path) for place, text in wording_in(vars(module).get(name), f"{label}.{name}")}
-    assert len(places) > 60
+@pytest.mark.parametrize("label", sorted(MODULES))
+def test_the_drift_test_fires_inside_a_table_and_on_a_key_and_passes_what_a_rule_excludes(label):
+    module, path = MODULES[label]
+    names = module_level_names(path) + ["NEW_TABLE", "A_KEY", "A_SET", "KEYED"]
+    namespace = dict(vars(module), NEW_TABLE={"x": ("[confirm]", "token_1")}, A_KEY="no_space_here",
+                     A_SET=frozenset({"(unverified)", "a_word"}), KEYED={"[check]": "value_2"})
+    assert unclassified(label, names, namespace) == [f"{label}.NEW_TABLE.x.0", f"{label}.A_SET.0", f"{label}.KEYED.[check]"]
+
+
+def test_a_rule_excludes_only_what_cannot_hold_wording_and_each_has_its_reason():
+    assert RR.NOT_WORDING_RULES and all(len(reason) >= 40 for _name, reason in RR.NOT_WORDING_RULES.items())
+    for text in ("part_a", "why_in_hospital", "od", "x", "a1", "not_documented", "translation_header"):
+        assert RR.not_wording(text) == "identifier", text
+    for text in list(PROBES.values()) + ["two words", "Part_a", "a-b", "a.b", "1a", "_a", "a b", "a\u00a0b", "caf\u00e9",
+                                         "a\n", " a", "{{MEDICATIONS}}", "NEW"]:
+        assert RR.not_wording(text) is None, repr(text)
+
+
+def test_every_exclusion_names_a_string_that_exists_has_a_reason_and_none_is_spare():
+    places = {}
+    for label, (module, path) in MODULES.items():
+        for name in module_level_names(path):
+            for place, text in strings_in(vars(module).get(name), f"{label}.{name}"):
+                places.setdefault(place, []).append(text)
+    assert len(places) > 150
     for key, reason in RR.FLAG_WORDING_EXCLUDED.items():
         assert isinstance(reason, str) and len(reason) >= 20, key
         covered = [p for p in places if p == key or p.startswith(key + ".")]
-        assert covered, f"an exclusion for no wording: {key}"
+        assert covered, f"an exclusion for no string: {key}"
         # an exclusion never hides a string that is on the list
-        assert all(not RR.flag_wording_in(places[p]) for p in covered), key
+        assert all(not RR.flag_wording_in(text) for p in covered for text in places[p]), key
+        # ... and it is needed: something under it is excluded by nothing else
+        assert any(RR.not_wording(text) is None for p in covered for text in places[p]), f"a spare exclusion: {key}"
 
 
 def test_the_required_block_texts_of_part_a_and_part_b_are_exclusions_each_with_its_reason():
-    """Ruling 4, the second half. These must stay in the documents; none is checked for anywhere
-    (the list is never held against PART A or PART B), and each is written down as excluded."""
+    """Ruling 4 on the plan, the second half. These must stay in the documents; none is checked for
+    anywhere (the list is never held against PART A or PART B), and each is written down as excluded."""
     for key in ("assemble.IDENTIFIERS_LINE", "assemble.B_RE", "assemble.B_SIGN_OFF", "assemble.LANGUAGE_LINE",
                 "assemble.CONFLICT_HEAD", "assemble.HELD_BACK_LINE", "assemble.RESUS_CONFLICT_TEXT",
                 "render.TRANSLATION_HEADER"):
@@ -1097,3 +1266,100 @@ def test_r6_through_the_handler_the_draft_is_closed_at_load_with_the_closed_sent
     _refused_everywhere(app, fake_ddb, 409, "rerender_mismatch")
     messages = json.loads((ROOT / "ui-spa" / "src" / "review" / "messages.json").read_text(encoding="utf-8"))
     assert messages["review"]["by_status"]["409"]["rerender_mismatch"] == {"text": CLOSED, "after": "closed"}
+
+
+# =================================================================================================
+# Codex round 1 on PR #25 (at 9abdca6), 13 Dec 2026. The author's rulings of the same day, about 17:30.
+# =================================================================================================
+# P1 2 (the normal form) and P2 (the drift test) are held above, where the list is. Here: what the
+# server answers when the screen sends a value exactly (P1 1), and what a refusal's indices mean (P1 3).
+
+# --- P1 1: a value that holds a control character, sent exactly, is refused and nothing is recorded ----
+# The screen's part is in ui-spa/src/review/values.test.tsx: it never empties, trims or normalises
+# such a value, and always sends it as an edit. This is the server's part, and that S4 and S5 are
+# true of each refusal: both name tabs, a line break ("on one line", for a field) and a character
+# that cannot be sent.
+
+SENT_EXACTLY = {     # name: (the field, the value the screen sends, the words of S4 that say why)
+    "a_tab_alone_in_place_of_the_dose": ("dose", "\t", "no tabs"),
+    "a_tab_after_an_unchanged_dose": ("dose", "500mg\t", "no tabs"),
+    "a_tab_after_an_unchanged_medicine": ("drug", "amoxicillin\t", "no tabs"),
+    "a_line_break_alone_in_an_empty_route": ("route", "\n", "on one line"),
+    "a_line_break_after_the_frequency": ("frequency", "TDS\n", "on one line"),
+    "another_hidden_character_alone": ("previous_dose", "\x0b", "no character that cannot be sent"),
+    "a_delete_after_the_dose": ("dose", "500mg\x7f", "no character that cannot be sent"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(SENT_EXACTLY))
+def test_codex_a_field_that_holds_a_control_character_is_refused_with_s4_and_nothing_is_recorded(gate, fake_ddb, name):
+    field, value, words = SENT_EXACTLY[name]
+    app, _ = gate(recon=_recon("listed", _clean_entries("amoxicillin", "ramipril")))
+    v = view(app)
+    before = snapshot(fake_ddb)
+    edit = confirm_all(v)
+    edit["entries"][0][field] = value
+    assert post(app, v, U5A, "edit", edit) == (422, {"ok": False, "error": "edit_invalid",
+                                                    "detail": {"entry": 0, "field": field}})
+    assert fake_ddb.items == before and view(app) == v              # the dose is where it was
+    messages = json.loads((ROOT / "ui-spa" / "src" / "review" / "messages.json").read_text(encoding="utf-8"))
+    assert words in messages["review"]["edit_invalid"]["entry_field"]
+
+
+@pytest.mark.parametrize("value,words", [("\t", "no tabs"), ("return to A&E if breathing gets worse\t", "no tabs"),
+                                         ("Rest at home.\x07", "no character that cannot be sent"),
+                                         ("Rest\x0bat home.", "no character that cannot be sent")])
+def test_codex_advice_that_holds_a_control_character_is_refused_with_s5_and_nothing_is_recorded(gate, fake_ddb, value, words):
+    app, _ = gate(advice=True)
+    v = view(app)
+    before = snapshot(fake_ddb)
+    assert post(app, v, U5B, "edit", {"advice": value}) == (
+        422, {"ok": False, "error": "edit_invalid", "detail": {"field": "advice"}})
+    assert fake_ddb.items == before
+    messages = json.loads((ROOT / "ui-spa" / "src" / "review" / "messages.json").read_text(encoding="utf-8"))
+    assert words in messages["review"]["edit_invalid"]["advice"]
+
+
+# --- P1 3: the indices a refusal names are places in the list it was asked about --------------------
+# The screen names each entry "{name} (entry {n})", with n the number in the entry's heading. For
+# that to be the right entry, an index must be a place in the list as the screen counts it: the
+# view's list on the accept path, and the list AS SENT on the edit path - which leaves out a
+# removed entry, as the screen's headings do.
+
+def test_codex_the_indices_of_a_refusal_are_places_in_the_views_list_or_in_the_list_as_sent(gate, fake_ddb):
+    app, _ = gate()                                       # amoxicillin (no mark), then three marked entries
+    v = view(app)
+    rows = [dict(r, confirmed=False) for r in confirm_all(v)["entries"]]
+    assert [r["drug"] for r in rows] == ["amoxicillin", "ramipril", F.SENTINEL_DRUG, "paracetamol"]
+
+    def refused(entries, status="listed"):
+        return post(app, v, U5A, "edit", {"discharge_status": status, "entries": entries})
+
+    # the accept path: places in the view's list
+    assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "marks_unresolved", "detail": {"entries": [1, 2, 3]}})
+    # the edit path, nothing removed: the same places
+    assert refused(rows)[1]["detail"] == {"entries": [1, 2, 3]}
+    # the first entry removed: every later entry is one place earlier, as its heading is one number lower
+    assert refused(rows[1:])[1]["detail"] == {"entries": [0, 1, 2]}
+    # a marked entry in the middle removed
+    assert refused([rows[0], rows[1], rows[3]])[1]["detail"] == {"entries": [1, 2]}
+    # an entry added at the top: every generated entry is one place later
+    added = {"entry_id": None, "drug": F.SENTINEL_EDIT, "tag": "new", "dose": "40mg"}
+    assert refused([added] + rows)[1]["detail"] == {"entries": [2, 3, 4]}
+    # the status reason names places in the list as sent too
+    ticked = [dict(r, confirmed=True) for r in rows]
+    assert refused(ticked[1:], "none_required") == (409, {"ok": False, "error": "status_contradicts_entries", "detail": {
+        "reason": "active_entry_under_no_list", "entries": [0, 1, 2]}})
+    assert refused(ticked, "none_required")[1]["detail"]["entries"] == [0, 1, 2, 3]
+
+
+def test_codex_two_entries_whose_names_differ_only_by_a_tab_are_two_places_and_only_the_second_is_held(gate, fake_ddb):
+    """Codex's case: "Example SR" and "Example\\tSR", both marked by 8a, only the second held."""
+    entries = _clean_entries("Example SR", "Example\tSR")
+    for e in entries:
+        e["citation_status"] = "citation_unverified"
+    app, _ = gate(recon=_recon("listed", entries))
+    v = view(app)
+    assert [e["drug"] for e in v["units"][U5A]["entries"]] == ["Example SR", "Example\tSR"]
+    assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "marks_unresolved",
+                                                 "detail": {"entries": [0, 1], MARK: [1]}})

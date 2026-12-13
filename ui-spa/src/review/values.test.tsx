@@ -223,34 +223,34 @@ describe('S3: the still-marked refusal', () => {
 
   it('(a) one entry, and it cannot be confirmed as written', () => {
     expect(reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved_not_typable_one.detail, { drugNames })).toEqual({
-      text: '1 entry is still marked: ramipril. It cannot be confirmed as written: change or remove it.', after: 'stay',
+      text: '1 entry is still marked: ramipril (entry 2). It cannot be confirmed as written: change or remove it.', after: 'stay',
     });
   });
 
   it('(b) several, and none of them can be', () => {
     expect(reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved_not_typable_all.detail, { drugNames }).text).toBe(
-      '2 entries are still marked: amoxicillin, paracetamol. They cannot be confirmed as written: change or remove each one.');
+      '2 entries are still marked: amoxicillin (entry 1), paracetamol (entry 3). They cannot be confirmed as written: change or remove each one.');
   });
 
   it('(c) several, and some of them cannot be: "them" for more than one, "it" for one', () => {
     const names = ['amoxicillin', 'ramipril', 'zyxoprine', 'paracetamol'];
     expect(reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved_not_typable_some.detail, { drugNames: names }).text).toBe(
-      '4 entries are still marked: amoxicillin, ramipril, zyxoprine, paracetamol. Confirm, change or remove each one. '
-      + 'amoxicillin, ramipril cannot be confirmed as written: change or remove them.');
+      '4 entries are still marked: amoxicillin (entry 1), ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). '
+      + 'Confirm, change or remove each one. amoxicillin (entry 1), ramipril (entry 2) cannot be confirmed as written: change or remove them.');
     expect(reviewMessage(409, 'marks_unresolved', { entries: [0, 1, 2], not_typable: [2] }, { drugNames }).text).toBe(
-      '3 entries are still marked: amoxicillin, ramipril, paracetamol. Confirm, change or remove each one. '
-      + 'paracetamol cannot be confirmed as written: change or remove it.');
+      '3 entries are still marked: amoxicillin (entry 1), ramipril (entry 2), paracetamol (entry 3). Confirm, change or remove each one. '
+      + 'paracetamol (entry 3) cannot be confirmed as written: change or remove it.');
   });
 
   it('is unchanged when no named entry has the mark, and an index that names no marked entry is not read', () => {
     const names = ['amoxicillin', 'ramipril', 'zyxoprine', 'paracetamol'];
     expect(fixtures.refusals.marks_unresolved.detail).toEqual({ entries: [1, 2, 3] });
     expect(reviewMessage(409, 'marks_unresolved', fixtures.refusals.marks_unresolved.detail, { drugNames: names }).text).toBe(
-      '3 entries are still marked: ramipril, zyxoprine, paracetamol. Confirm, change or remove each one.');
+      '3 entries are still marked: ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Confirm, change or remove each one.');
     expect(reviewMessage(409, 'marks_unresolved', { entries: [1], not_typable: [] }, { drugNames: names }).text).toBe(
-      '1 entry is still marked: ramipril. Confirm, change or remove it.');
+      '1 entry is still marked: ramipril (entry 2). Confirm, change or remove it.');
     expect(reviewMessage(409, 'marks_unresolved', { entries: [1, 2], not_typable: [0, 'x', 7] }, { drugNames: names }).text).toBe(
-      '2 entries are still marked: ramipril, zyxoprine. Confirm, change or remove each one.');
+      '2 entries are still marked: ramipril (entry 2), zyxoprine (entry 3). Confirm, change or remove each one.');
   });
 
   it('on the screen: Confirm medicines with such an entry untouched is refused with the names from the screen', async () => {
@@ -259,8 +259,8 @@ describe('S3: the still-marked refusal', () => {
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(
-      '4 entries are still marked: amoxicillin, ramipril, zyxoprine, paracetamol. Confirm, change or remove each one. '
-      + 'amoxicillin, ramipril cannot be confirmed as written: change or remove them.'));
+      '4 entries are still marked: amoxicillin (entry 1), ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). '
+      + 'Confirm, change or remove each one. amoxicillin (entry 1), ramipril (entry 2) cannot be confirmed as written: change or remove them.'));
     expect(api.posts()[0].body).toMatchObject({ unit: UNIT_5A, action: 'accept' });
   });
 
@@ -270,7 +270,7 @@ describe('S3: the still-marked refusal', () => {
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(
-      '1 entry is still marked: ramipril. It cannot be confirmed as written: change or remove it.'));
+      '1 entry is still marked: ramipril (entry 2). It cannot be confirmed as written: change or remove it.'));
   });
 });
 

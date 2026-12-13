@@ -71,6 +71,11 @@
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA13",
    "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
   },
+  "same_names": {
+   "input_sha256": "9db5daa134fcacf5c5078948d5097cf94165cdb7f93a8be5b84d0e84f5e81ac9",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA19",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week."
+  },
   "step_rejected": {
    "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA10",
@@ -612,6 +617,17 @@
    "error": "marks_unresolved",
    "ok": false
   },
+  "marks_unresolved_first_removed": {
+   "detail": {
+    "entries": [
+     0,
+     1,
+     2
+    ]
+   },
+   "error": "marks_unresolved",
+   "ok": false
+  },
   "marks_unresolved_not_typable_all": {
    "detail": {
     "entries": [
@@ -663,6 +679,19 @@
    "error": "marks_unresolved",
    "ok": false
   },
+  "marks_unresolved_same_names": {
+   "detail": {
+    "entries": [
+     0,
+     1
+    ],
+    "not_typable": [
+     1
+    ]
+   },
+   "error": "marks_unresolved",
+   "ok": false
+  },
   "not_found": {
    "error": "not_found",
    "message": "no such generation for this user",
@@ -694,6 +723,18 @@
      1,
      2,
      3
+    ],
+    "reason": "active_entry_under_no_list"
+   },
+   "error": "status_contradicts_entries",
+   "ok": false
+  },
+  "status_active_first_removed": {
+   "detail": {
+    "entries": [
+     0,
+     1,
+     2
     ],
     "reason": "active_entry_under_no_list"
    },
@@ -3382,6 +3423,157 @@
       "action": "accepted_unchanged",
       "seq": 1
      }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "same_names": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": false,
+   "expires_at": 1796466690,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA19",
+   "ok": true,
+   "review_rev": 0,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 27,
+       "start_line": 24
+      },
+      "select_safety_net": {
+       "end_line": 39,
+       "start_line": 37
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      "identifiers_line",
+      "resuscitation_status",
+      "medications",
+      "safety_net"
+     ],
+     "sha256": "bd48a1876da86185d1b2fa7a7c95d416b4d0f6c3b4e2901e2726fbb9b646c754",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nTreated with an oral antibiotic.\n\nRESUSCITATION STATUS\nNot documented.\n\nMEDICATIONS:\n- Example SR 500mg TDS \u2014 NEW (source not verified \u2014 check the notes)\n- Example\tSR 500mg TDS \u2014 NEW (source not verified \u2014 check the notes)\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      "re_line",
+      "medications",
+      "safety_net",
+      "sign_off"
+     ],
+     "sha256": "cb7eac5c796fc6006823956d3d83a255fc7299bb035f3079112d6c357397294d",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nMEDICATIONS:\n- Example SR 500mg TDS \u2014 NEW (source not verified \u2014 check the notes)\n- Example\tSR 500mg TDS \u2014 NEW (source not verified \u2014 check the notes)\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      "medications",
+      "pinned_line",
+      "safety_net"
+     ],
+     "sha256": "76dc26172e913d1004701126cfccced0ef39d20d3c4e721a8e0e18c054ab8d38",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Example SR 500mg three times a day \u2014 new medicine [to be confirmed \u2014 source not verified]\n- Example\tSR 500mg three times a day \u2014 new medicine [to be confirmed \u2014 source not verified]\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": false,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "Example SR",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [
+        "unverified"
+       ],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "Example\tSR",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [
+        "unverified",
+        "not_typable"
+       ],
+       "not_typable_fields": [
+        "drug"
+       ],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "71cb4415838ba27490cff100e2baaa0ebd1371c65f0fa528363cffcc0ee1f874",
+     "state": null,
+     "unresolved": [
+      0,
+      1
+     ]
+    },
+    "select_safety_net": {
+     "advice_text": "",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "fallback",
+     "sha256": "a544f98b6b2460d18d61f315199c8f8b2166b92fa2e31b62843425b5d47e14bb",
+     "state": null
     }
    },
    "warnings": [

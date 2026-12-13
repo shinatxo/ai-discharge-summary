@@ -57,6 +57,15 @@ def held_recon() -> dict:
     return recon
 
 
+def same_names_recon() -> dict:
+    """Codex round 1 on PR #25, P1 3: two entries marked by 8a whose names differ only by a tab.
+    Only the second could not have been typed."""
+    base = F.reconciliation()["reconciliation"][0]
+    entries = [dict(copy.deepcopy(base), entry_id=f"reconciliation.{i}", drug=drug, citation_status="citation_unverified")
+               for i, drug in enumerate(("Example SR", "Example\tSR"))]
+    return dict(F.reconciliation(), reconciliation=entries)
+
+
 def clean_recon(*held: int) -> dict:
     """Three medicines with no mark of 8a's; those named hold a tab in the dose."""
     base = F.reconciliation()["reconciliation"][0]
@@ -367,6 +376,19 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     views["advice_not_typable"] = v = get(job)
     assert v["units"][U5B]["can_confirm"] is False
     refusals["advice_not_typable"] = post(job, v, U5B, "accept", expect=409)
+
+    # --- Codex round 1 on PR #25 ---------------------------------------------------------------
+    # P1 3: a refusal names entries by place. Two entries that read the same in a sentence; and the
+    # places of a list sent with its first entry removed (every later entry is one place earlier,
+    # as its heading on the screen is one number lower).
+    job = seed("same_names", recon=same_names_recon())
+    views["same_names"] = v = get(job)
+    refusals["marks_unresolved_same_names"] = post(job, v, U5A, "accept", expect=409)
+    job, v = jobs["fresh"], views["fresh"]
+    refusals["marks_unresolved_first_removed"] = post(job, v, U5A, "edit", expect=409, edit={
+        "discharge_status": "listed", "entries": rows(v, confirmed=False)[1:]})
+    refusals["status_active_first_removed"] = post(job, v, U5A, "edit", expect=409, edit={
+        "discharge_status": "none_required", "entries": rows(v)[1:]})
 
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "

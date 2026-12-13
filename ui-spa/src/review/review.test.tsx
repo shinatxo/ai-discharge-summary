@@ -421,7 +421,7 @@ describe('a refusal that leaves the editor open', () => {
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(
-      '3 entries are still marked: ramipril, zyxoprine, paracetamol. Confirm, change or remove each one.'));
+      '3 entries are still marked: ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Confirm, change or remove each one.'));
     expect(api.posts()[0].body).toMatchObject({ unit: UNIT_5A, action: 'accept' });
     expect(api.gets()).toHaveLength(1);
   });

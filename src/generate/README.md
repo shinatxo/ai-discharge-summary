@@ -82,14 +82,32 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
 - **Rules a caller meets:** both step units before any document (`unit_order`); 5a cannot be
   accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts its
   list (`status_contradicts_entries`: nothing-to-list beside an active entry, or `listed` over
-  no entry); PART C's final text has no draft banner and no
-  square bracket (`clinician_note_in_part_c`); a document's final text keeps, verbatim, every
+  no entry); PART C's final text has no draft banner, no
+  square bracket and none of the flag wording (`clinician_note_in_part_c`); a document's final text keeps, verbatim, every
   block code rendered from 5a, 5b or the notes' facts, and the lines completed in the record
   (`required_block_missing`; ADR-013, decision 15), and the medicines box and the safety-net
   block must also end where the rendered one ends (a blank line or the end of the text after
   them); a request behind the stored revision or hash is
   refused (`stale`); after the flip every decision is refused (`finalised`); a missing, expired
   or `ttl`-less `RES#` item is 410.
+- **A value the draft wrote is confirmed as written only if it could have been typed** (ADR-013,
+  "PR B: a value the draft wrote"). One function, `review_render.typed_faults`, is the check on
+  a typed 5a field or typed advice and on a value the model wrote: at most 120 characters in a
+  field (4,000 in the advice), no control character (the advice may hold line breaks), no
+  square bracket or brace, none of the flag wording, and a string UTF-8 can encode. The flag
+  wording is one list, `FLAG_WORDING`, built from the pipeline's own constants; a test fails
+  when `render.py` or `assemble.py` gains a wording constant that is neither on it nor in a
+  written exclusion. A 5a entry that fails carries the review's mark `not_typable`: it is
+  never confirmed, only changed or removed, and the view names its fields
+  (`not_typable_fields`) and gives each as the draft wrote it. The draft's advice that fails
+  cannot be accepted (`advice_not_typable`; the view's `can_confirm`). A stored acceptance
+  these rules refuse closes the review, and so does a finalised review whose 5a still holds an
+  unresolved mark.
+- **A document edit may keep a tab**, and any other control character only where the draft of
+  that document already holds that character (`edit_invalid` otherwise).
+- **The medicines box and the safety-net block stand once in every document**, counted outside
+  the other of the two. A draft whose model prose copies one is closed at load
+  (`rerender_mismatch`).
 - **A view must show the advice it records.** In PART A, B and C the safety-net block is exactly
   the advice in `advice_text` (the draft's quotes, or the clinician's lines), and the pinned line
   alone exactly when there is none. A draft that fails this cannot be reviewed
@@ -127,7 +145,9 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   shares no line with another protected block. The "Held back" pointers must stand in the order
   they were derived in.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
-  (`edit_invalid` with the field), never by an exception.
+  (`edit_invalid` with the field), never by an exception. A stored value that holds one
+  closes the review (`not_reviewable`): every hash of stored content on the load is taken
+  where a failure does that.
 - **A cancelled write** is answered from one table, one reason per operation; a reason without
   an explicit known code is `review_write_failed` (ADR-013, "The review follow-ups, PR A").
 - **A hand-edited document is dropped by any change to 5a's or 5b's content**, even when its

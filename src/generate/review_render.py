@@ -163,61 +163,194 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     ("compose.HELD_MARK", AS.HELD_MARK),
 ))
 
-# Strings of render.py and assemble.py that are NOT on the list, each with its reason, keyed by
-# its place ("<file>.<NAME>", or "<file>.<NAME>.<key>" for one value of a table).
-# tests/test_review_values.py fails when either file gains a module-level string (by itself, or
-# as a key or a value in a tuple, a list, a set or a dict, or imported by name) that is neither
-# on the list, nor here, nor excluded by a rule that cannot hold wording (NOT_WORDING_RULES).
-# There is no filter on spaces or length (Codex round 1 on PR #25, P2: "[confirm]" used to
-# pass unseen). Outside that test: a note written inline in a function body; a compiled
-# pattern; a docstring.
+# EVERY OTHER STRING of render.py and assemble.py, written down BY ITS PLACE AND ITS EXACT VALUE,
+# a table's members one by one, under its constant's reason (the author's ruling 2 on Codex
+# re-check 1 on PR #25, 13 Dec 2026, about 18:50). Each constant: (the reason, {where in it: the
+# string to the letter}). "" is the constant itself; "new" a dict's value under that key and
+# "new:key" the key; "0" a tuple's first member; a set's member stands under itself.
+#
+# tests/test_review_values.py reads every module-level string of the two files (by itself, or as
+# a key or a value in a tuple, a list, a set or a dict at any depth, or imported by name) and
+# fails unless it is a constant the list was built from, to the letter, or is here with this
+# very value. So a new string, a new member of a table, or a changed value fails until someone
+# classifies it. There is NO exclusion by rule: a lower-case word may be an identifier or an
+# instruction ("confirm"), and no rule tells them apart (until then one rule passed every
+# lower-case identifier, and a table was excluded whole). Outside that test: a note written
+# inline in a function body; a compiled pattern; a docstring.
 _REQUIRED = "required block of PART A or PART B: it must stay in the document, and the list is never held against A or B"
-_PATIENT = "wording for the patient, not a flag for the clinician; a released PART C keeps it"
-_LABEL = "a title, heading or label, not a note"
+_PATIENT = "wording for the patient (and the keys or shorthand it is looked up by), not a flag for the clinician"
+_LABEL = "a title, heading or label (and the keys it is looked up by), not a note"
+_KEY = "a key, an enum word or a block's name that code compares; no document prints it as a note"
+_TOKEN = "a placeholder that code fills, and its key; its braces are refused in a value anyway"
 FLAG_WORDING_EXCLUDED = {
-    "assemble.IDENTIFIERS_LINE": _REQUIRED,
-    "assemble.B_RE": _REQUIRED,
-    "assemble.B_SIGN_OFF": _REQUIRED,
-    "assemble.LANGUAGE_LINE": _REQUIRED,
-    "assemble.CONFLICT_HEAD": _REQUIRED,
-    "assemble.HELD_BACK_LINE": _REQUIRED,
-    "assemble.RESUS_CONFLICT_TEXT": _REQUIRED + " (a line of the contradictions block; step 6 is told to write it too)",
-    "render.TRANSLATION_HEADER": "required block of PART C: a released PART C must keep it",
-    "assemble.TITLE_A": _LABEL,
-    "assemble.TITLE_B": _LABEL,
-    "assemble.B_DEAR": _LABEL,
-    "assemble.HEADER_LABELS": _LABEL,
-    "render.TITLES": _LABEL,
-    "render.HEADINGS": _LABEL,
-    "assemble.NOT_DOCUMENTED": "ordinary words a clinician may type in a field (a dose that is not documented)",
-    "assemble.MED_STATUS.none_required": "a statement for the GP, not a flag; its PART C twin is a statement for the patient",
-    "assemble.B_NO_CHANGES": "a statement for the GP in PART B's medicines box, not a flag",
-    "assemble.B_CONTINUED": "a statement for the GP in PART B's medicines box, not a flag",
-    "render.STATUS_LINES.none_required": _PATIENT,
-    "render.TAG_TEXT": _PATIENT,
-    "render.FREQUENCY": _PATIENT,
-    "render.ROUTE": _PATIENT,
-    "render.ROUTE_OMIT": "shorthand the renderer reads in a route, never printed",
-    # Strings with no space in them: looked at since Codex round 1 on PR #25 (P2).
-    "assemble.TAG_WORD": "the word PART A and PART B print for a medicine's tag (NEW, STOPPED): a label, not a note",
-    "render.BOX_TOKENS": "a placeholder that code fills, never printed; its braces are refused in a value anyway",
-    "assemble.BOXES_6": "a placeholder that code fills, never printed; its braces are refused in a value anyway",
-    "assemble.BOXES_7": "a placeholder that code fills, never printed; its braces are refused in a value anyway",
+    # --- render.py --------------------------------------------------------------------------------
+    "render.AUDIENCES": (_KEY, {"0": "adult", "1": "parent_or_carer"}),
+    "render.TITLES": (_LABEL, {
+        "adult:key": "adult", "adult": "Your discharge information", "parent_or_carer:key": "parent_or_carer",
+        "parent_or_carer": "Discharge information for parents and carers",
+    }),
+    "render.HEADINGS": (_LABEL, {
+        "adult:key": "adult", "adult.why_in_hospital:key": "why_in_hospital",
+        "adult.why_in_hospital": "Why you were in hospital", "adult.what_we_did:key": "what_we_did",
+        "adult.what_we_did": "What we did", "adult.medicines:key": "medicines", "adult.medicines": "Your medicines",
+        "adult.next_steps:key": "next_steps", "adult.next_steps": "What happens next",
+        "adult.safety_net:key": "safety_net", "adult.safety_net": "Advice and getting help",
+        "parent_or_carer:key": "parent_or_carer", "parent_or_carer.why_in_hospital:key": "why_in_hospital",
+        "parent_or_carer.why_in_hospital": "Why your child was in hospital",
+        "parent_or_carer.what_we_did:key": "what_we_did", "parent_or_carer.what_we_did": "What we did",
+        "parent_or_carer.medicines:key": "medicines", 'parent_or_carer.medicines': "Your child's medicines",
+        "parent_or_carer.next_steps:key": "next_steps", "parent_or_carer.next_steps": "What happens next",
+        "parent_or_carer.safety_net:key": "safety_net", "parent_or_carer.safety_net": "Advice and getting help",
+    }),
+    "render.ORDER": (_KEY, {
+        "0": "why_in_hospital", "1": "what_we_did", "2": "medicines", "3": "next_steps", "4": "safety_net",
+    }),
+    "render.BOX_TOKENS": (_TOKEN, {
+        "medicines:key": "medicines", "medicines": "{{MEDICATIONS}}", "safety_net:key": "safety_net",
+        "safety_net": "{{SAFETY_NET}}",
+    }),
+    "render.TRANSLATION_HEADER": ("required block of PART C: a released PART C must keep it (and the audiences' keys)", {
+        "adult:key": "adult",
+        "adult": "FOR TRANSLATION — do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.",
+        "parent_or_carer:key": "parent_or_carer",
+        "parent_or_carer": "FOR TRANSLATION — do not hand to the parent or carer untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.",
+    }),
+    "render.TAG_TEXT": (_PATIENT, {
+        "new:key": "new", "new": "new medicine", "continued:key": "continued", "continued": "keep taking as before",
+        "increased:key": "increased", "increased": "dose increased", "decreased:key": "decreased",
+        "decreased": "dose lowered", "changed:key": "changed", "changed": "changed", "stopped:key": "stopped",
+        "stopped": "stop taking this", "withheld:key": "withheld", "withheld": "do not take this for now",
+    }),
+    "render.WITH_PREVIOUS": (_KEY, {"0": "increased", "1": "decreased", "2": "changed"}),
+    "render.NAME_ONLY": (_KEY, {"0": "stopped", "1": "withheld"}),
+    "render.STATUS_LINES": ("the statuses' keys, and the statement for the patient under none_required; the two bracketed lines are on the list", {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required",
+        "none_required": "The notes say no medicines are needed on discharge.",
+    }),
+    "render.FREQUENCY": (_PATIENT, {
+        "od:key": "od", "od": "once a day", "bd:key": "bd", "bd": "twice a day", "tds:key": "tds",
+        "tds": "three times a day", "qds:key": "qds", "qds": "four times a day", "on:key": "on", "on": "at night",
+        "nocte:key": "nocte", "nocte": "at night", "prn:key": "prn", "prn": "when needed", "mane:key": "mane",
+        "mane": "in the morning",
+    }),
+    "render.ROUTE_OMIT": ("shorthand the renderer reads in a route, never printed", {
+        "0": "oral", "1": "po", "2": "by mouth",
+    }),
+    "render.ROUTE": (_PATIENT, {
+        "subcut:key": "subcut", "subcut": "injection under the skin", "sc:key": "sc",
+        "sc": "injection under the skin", "s/c:key": "s/c", "s/c": "injection under the skin",
+        "subcutaneous:key": "subcutaneous", "subcutaneous": "injection under the skin", "iv:key": "iv",
+        "iv": "into a vein", "intravenous:key": "intravenous", "intravenous": "into a vein",
+    }),
+    "render.SPAN_TRANSLATION": (_KEY, {"": "translation_header"}),
+    "render.SPAN_OF_BOX": (_KEY, {
+        "medicines:key": "medicines", "medicines": "medications", "safety_net:key": "safety_net",
+        "safety_net": "safety_net",
+    }),
+    # --- assemble.py --------------------------------------------------------------------------------
+    "assemble.A_HEADINGS": (_KEY, {
+        "0": "presenting_complaint", "1": "diagnosis", "2": "key_investigations", "3": "treatment",
+        "4": "resuscitation_status", "5": "risk_assessment", "6": "medications", "7": "medication_conflicts",
+        "8": "allergies", "9": "follow_up", "10": "gp_actions", "11": "safety_net", "12": "vte_assessment",
+    }),
+    "assemble.B_HEADINGS": (_KEY, {
+        "0": "opening", "1": "admission_summary", "2": "diagnosis", "3": "resuscitation_status", "4": "medications",
+        "5": "medication_conflicts", "6": "gp_actions", "7": "follow_up", "8": "pending_results", "9": "safety_net",
+    }),
+    "assemble.BOXES_6": (_TOKEN, {
+        "medications:key": "medications", "medications": "{{MEDICATIONS}}",
+        "resuscitation_status:key": "resuscitation_status", "resuscitation_status": "{{RESUS}}",
+        "safety_net:key": "safety_net", "safety_net": "{{SAFETY_NET}}",
+    }),
+    "assemble.RESUS_CONFLICT_TEXT": (_REQUIRED + " (a line of the contradictions block; step 6 is told to write it too)", {
+        "": "Notes conflict about resuscitation status — requires clarification.",
+    }),
+    "assemble.BOXES_7": (_TOKEN, {
+        "medicines:key": "medicines", "medicines": "{{MEDICATIONS}}", "safety_net:key": "safety_net",
+        "safety_net": "{{SAFETY_NET}}",
+    }),
+    "assemble.GUARD_RULES": ("the names of step 1's rules (the values are compiled patterns, never printed)", {
+        "override_instructions:key": "override_instructions", "role_claim:key": "role_claim",
+        "output_control:key": "output_control", "delimiter_markup:key": "delimiter_markup",
+    }),
+    "assemble.FIELD_NAMES": (_KEY, {
+        "0": "age_sex", "1": "specialty", "2": "legal_status", "3": "weight", "4": "admission_date",
+        "5": "discharge_date", "6": "presenting_complaint", "7": "diagnosis_primary", "8": "diagnosis_secondary",
+        "9": "diagnosis_background", "10": "key_investigations", "11": "treatment", "12": "risk_assessment",
+        "13": "allergies", "14": "follow_up", "15": "gp_actions", "16": "vte_assessment",
+    }),
+    "assemble.TITLE_A": (_LABEL, {"": "PART A — CLINICAL SUMMARY"}),
+    "assemble.TITLE_B": (_LABEL, {"": "PART B — LETTER TO THE GP"}),
+    "assemble.IDENTIFIERS_LINE": (_REQUIRED, {
+        "": "PATIENT IDENTIFIERS: not extracted — confirm from the patient record",
+    }),
+    "assemble.NOT_DOCUMENTED": ("ordinary words a clinician may type in a field (a dose that is not documented)", {
+        "": "Not documented",
+    }),
+    "assemble.HELD_BACK_LINE": (_REQUIRED, {
+        "": "Held back — these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.",
+    }),
+    "assemble.LANGUAGE_LINE": (_REQUIRED, {
+        "": "LANGUAGE: the notes record an interpreter or language need ({ids}) — arrange an interpreter; the patient version is marked for translation.",
+    }),
+    "assemble.CONFLICT_HEAD": (_REQUIRED, {
+        "": "NOTES CONFLICT — requires clarification before relying on these entries:",
+    }),
+    "assemble.B_DEAR": (_LABEL, {"": "Dear Colleague,"}),
+    "assemble.B_RE": (_REQUIRED, {"": "Re: patient identifiers not extracted — confirm from the patient record"}),
+    "assemble.B_SIGN_OFF": (_REQUIRED, {
+        "0": "Yours sincerely,", "1": "[Responsible clinician — name, grade, contact — to be completed]",
+    }),
+    "assemble.SPAN_IDENTIFIERS": (_KEY, {"": "identifiers_line"}),
+    "assemble.SPAN_LANGUAGE": (_KEY, {"": "language_line"}),
+    "assemble.SPAN_CONFLICTS": (_KEY, {"": "contradictions"}),
+    "assemble.SPAN_HELD": (_KEY, {"": "held_back"}),
+    "assemble.SPAN_RE": (_KEY, {"": "re_line"}),
+    "assemble.SPAN_SIGN_OFF": (_KEY, {"": "sign_off"}),
+    "assemble.TAG_WORD": ("the tags' keys, and the word PART A and PART B print for each (NEW, STOPPED): a label, not a note", {
+        "new:key": "new", "new": "NEW", "continued:key": "continued", "continued": "CONTINUED",
+        "increased:key": "increased", "increased": "INCREASED", "decreased:key": "decreased",
+        "decreased": "DECREASED", "changed:key": "changed", "changed": "CHANGED", "stopped:key": "stopped",
+        "stopped": "STOPPED", "withheld:key": "withheld", "withheld": "WITHHELD",
+    }),
+    "assemble.MED_STATUS": ("the statuses' keys, and the statement for the GP under none_required; the other two lines are on the list", {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines required on discharge (as documented)",
+    }),
+    "assemble.MED_STATUSES": (_KEY, {
+        "0": "listed", "1": "not_documented", "2": "referenced_not_listed", "3": "none_required",
+    }),
+    "assemble.B_NO_CHANGES": ("a statement for the GP in PART B's medicines box, not a flag", {
+        "": "No changes to regular medicines.",
+    }),
+    "assemble.B_CONTINUED": ("a statement for the GP in PART B's medicines box, not a flag", {
+        "": "Continued unchanged: {n} medicine{s} — full list in the discharge summary.",
+    }),
+    "assemble.HEADER_LABELS": (_LABEL, {
+        "0.0": "age_sex", "0.1": "AGE / SEX", "1.0": "specialty", "1.1": "SPECIALTY", "2.0": "legal_status",
+        "2.1": "LEGAL STATUS", "3.0": "weight", "3.1": "WEIGHT",
+    }),
+    "assemble.WARNING_KINDS": (_KEY, {
+        "0": "unit_added", "1": "dose_outside_box", "2": "drug_not_in_cited_facts", "3": "cause_added",
+        "4": "certainty_added", "5": "qualifier_dropped", "6": "test_term_added", "7": "diagnosis_unreached",
+    }),
+    "assemble.INPUT_KEYS_8A": (_KEY, {
+        "composition": "composition", "facts": "facts", "flags": "flags", "generated_on": "generated_on",
+        "language": "language", "reconciliation": "reconciliation", "resus": "resus", "safety_net": "safety_net",
+    }),
+    "assemble.INPUT_KEYS_8B": (_KEY, {
+        "clinical": "clinical", "composition": "composition", "facts": "facts", "flags": "flags",
+        "generated_on": "generated_on", "language": "language", "lines": "lines", "patient": "patient",
+        "reconciliation": "reconciliation", "resus": "resus", "safety_net": "safety_net",
+    }),
 }
 
-# EXCLUDED BY RULE (the author's ruling 4 on Codex round 1, P2). The drift test looks at EVERY
-# module-level string of the two files, with no filter on spaces or length. A string is passed
-# without a written exclusion only by a rule that cannot hold wording, each with its reason.
-_IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
-NOT_WORDING_RULES = {
-    "identifier": ("a single lower-case identifier of ASCII letters, digits and underscores (a key, an enum word, a "
-                   "block's name): it holds no space, no bracket, no capital and no punctuation, so it is no note"),
-}
 
-
-def not_wording(text: str) -> str | None:
-    """The name of the rule that excludes `text` from the drift test, or None."""
-    return "identifier" if _IDENTIFIER.fullmatch(text) else None
+def excluded_strings() -> dict[str, tuple[str, str]]:
+    """FLAG_WORDING_EXCLUDED, one string at a time: its place -> (its exact value, the reason)."""
+    return {constant + ("." + where if where else ""): (value, reason)
+            for constant, (reason, members) in FLAG_WORDING_EXCLUDED.items() for where, value in members.items()}
 
 
 def nfkc(text: str) -> str:

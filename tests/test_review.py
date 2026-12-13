@@ -3007,6 +3007,20 @@ def _with_in_a_medicine(character):
     return _recon("listed", entries)
 
 
+def _with_in_the_prose(character):
+    """Model prose with that character in PART A, PART B and PART C (W10 PR B, R2: a medicine that
+    holds one can no longer be accepted as written, so the character is put where a document
+    accepted as rendered can still hold it)."""
+    comp, pv = F.composition(), F.patient_version()
+    for section in comp["sections"]:
+        if section["heading"] == "follow_up":
+            assert section["text"] == "GP to recheck U&E in 1 week."
+            section["text"] = "GP to recheck" + character + "U&E in 1 week."
+    assert pv["sections"][3]["text"] == "Your GP will check your blood test in 1 week."
+    pv["sections"][3]["text"] = "Your GP will check" + character + "your blood test in 1 week."
+    return dict(recon=_recon("listed", _clean_entries("amoxicillin")), composition_=comp, patient=pv)
+
+
 def _same_on_the_next_read(app, v):
     """The property's first half: the view a POST answered with is the view the next GET gives."""
     status, again, _resp = call(app, "GET")
@@ -3017,10 +3031,12 @@ def _same_on_the_next_read(app, v):
 
 @pytest.mark.parametrize("name", sorted(REFUSED_WHEN_TYPED))
 def test_codex_a_document_accepted_with_a_character_no_edit_may_hold_reopens(gate, fake_ddb, name):
-    """Codex's first route: a medicine frequency with an interior tab. Each document is accepted
-    as rendered (201), the review finalises with can_release true, and it reopens."""
+    """Codex's first route was a medicine frequency with an interior tab; since W10 PR B (R2) such
+    a medicine cannot be accepted as written, and the same route runs through model prose. Each
+    document is accepted as rendered (201), the review finalises with can_release true, and it
+    reopens."""
     character = REFUSED_WHEN_TYPED[name]
-    app, outcome = gate(recon=_with_in_a_medicine(character))
+    app, outcome = gate(**_with_in_the_prose(character))
     assert all(character in outcome.bundle[d] for d in RR.DOCS)
     v = _steps_accepted(app)
     for doc in RR.DOCS:
@@ -3031,7 +3047,8 @@ def test_codex_a_document_accepted_with_a_character_no_edit_may_hold_reopens(gat
     assert v["finalised"] is True and all(v["units"][d]["can_release"] for d in RR.DOCS)
     assert post(app, v, "part_c", "accept") == (409, {"ok": False, "error": "finalised"})
     _same_on_the_next_read(app, v)
-    # Recorded, not in this pull request: such a document can be accepted or rejected, not edited.
+    # W10 PR B (R5, as amended): such a document can also be edited. An edit may keep a tab anywhere,
+    # and another control character where the draft of that document already holds it.
     assert view(app)["units"]["part_a"]["text"].count(character) == 1
 
 
@@ -3206,18 +3223,22 @@ def test_whatever_a_step_edit_stores_the_next_get_and_post_accept(gate, fake_ddb
     assert v["finalised"] is True
 
 
-def test_a_medicine_the_model_wrote_with_a_tab_can_be_accepted_in_5a_but_not_sent_back_in_an_edit(gate, fake_ddb):
+def test_a_medicine_the_model_wrote_with_a_tab_cannot_be_accepted_in_5a_nor_sent_back_in_an_edit(gate, fake_ddb):
     """Why no stored 5a edit can hold such a value: every row of an edit goes through the typed
-    rules, the unchanged ones too, so the edit is refused and nothing is stored. Accepting 5a
-    stores no content, and the review reads back. (That such an entry cannot be kept in an edit
-    is the root carried to the next pull request.)"""
+    rules, the unchanged ones too, so the edit is refused and nothing is stored. And since W10
+    PR B (R2) the entry cannot be accepted as written either: it carries the review's own mark,
+    and is changed or removed (tests/test_review_values.py has the class)."""
     app, _ = gate(recon=_with_in_a_medicine("\t"))
     v = view(app)
     before = snapshot(fake_ddb)
     status, body = post(app, v, U5A, "edit", confirm_all(v))
     assert (status, body) == (422, {"ok": False, "error": "edit_invalid", "detail": {"entry": 0, "field": "frequency"}})
+    assert post(app, v, U5A, "accept") == (409, {"ok": False, "error": "marks_unresolved",
+                                                 "detail": {"entries": [0], "not_typable": [0]}})
     assert fake_ddb.items == before
-    status, v = post(app, v, U5A, "accept")
+    edit = confirm_all(v)
+    edit["entries"][0]["frequency"] = "TDS daily"
+    status, v = post(app, v, U5A, "edit", edit)
     assert status == 201
     _same_on_the_next_read(app, v)
 

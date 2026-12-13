@@ -64,6 +64,26 @@ def test_the_fixtures_hold_what_the_spa_tests_rest_on():
     before, after = views["before_step_edit"], views["after_step_edit"]
     assert before["units"]["part_b"]["state"]["action"] == "edited"
     assert all(after["units"][d]["state"] is None for d in RR.DOCS)
+    # W10 PR B: the entries the review marks, each with the fields that hold the mark and the value
+    # as the draft wrote it; the refusals that name them by index; and the advice that cannot be confirmed.
+    held = views["held_entries"]["units"][RR.UNIT_5A]["entries"]
+    assert [(e["marks"], e["not_typable_fields"]) for e in held] == [
+        (["not_typable"], ["dose"]), (["notes_disagree", "not_typable"], ["frequency", "previous_dose"]),
+        (["inferred"], []), (["unverified"], [])]
+    assert held[0]["dose"] == B.HELD_DOSE and held[1]["frequency"] == B.HELD_FREQUENCY
+    assert held[1]["previous_dose"] == B.HELD_PREVIOUS_DOSE                  # not stripped (ruling 9)
+    changed = views["held_entries_changed"]["units"][RR.UNIT_5A]
+    assert changed["unresolved"] == [] and all(e["not_typable_fields"] == [] for e in changed["entries"])
+    assert [e["clinician"] for e in changed["entries"]] == ["edited", "edited", "confirmed", "confirmed"]
+    refusals = data["refusals"]
+    assert refusals["marks_unresolved_not_typable_one"]["detail"] == {"entries": [1], "not_typable": [1]}
+    assert refusals["marks_unresolved_not_typable_all"]["detail"] == {"entries": [0, 2], "not_typable": [0, 2]}
+    assert refusals["marks_unresolved_not_typable_some"]["detail"] == {"entries": [0, 1, 2, 3], "not_typable": [0, 1]}
+    assert refusals["marks_unresolved"]["detail"] == {"entries": [1, 2, 3]}  # as it was: none of them is such an entry
+    assert refusals["edit_invalid_held_field"]["detail"] == {"entry": 0, "field": "dose"}
+    assert refusals["advice_not_typable"] == {"ok": False, "error": "advice_not_typable"}
+    assert views["advice_not_typable"]["units"][RR.UNIT_5B]["can_confirm"] is False
+    assert all(v["units"][RR.UNIT_5B]["can_confirm"] is True for n, v in views.items() if n != "advice_not_typable")
     # No fixture carries the invented user's sub, and the notes are the invented ones.
     assert F.USER not in B.OUT.read_text(encoding="utf-8")
     assert all("zyxoprine" in i["notes"] for i in data["inputs"].values() if "DH:" in i["notes"])

@@ -315,10 +315,14 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
         assert isinstance(view["units"]["part_c"]["banner"], str)
         meds = view["units"][RR.UNIT_5A]
         for entry in meds["entries"]:
-            assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks"} <= set(entry)
+            assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks",
+                    "not_typable_fields"} <= set(entry)
             assert all(set(c) == {"role", "lines", "quote"} for c in entry["cites"])
-        assert {"advice_text", "pinned_line", "edited"} <= set(view["units"][RR.UNIT_5B])
-        assert type(view["units"][RR.UNIT_5B]["edited"]) is bool
+            # W10 PR B: field names only, the server's own; and there exactly with the mark.
+            assert set(entry["not_typable_fields"]) <= set(RR.TEXT_FIELDS)
+            assert bool(entry["not_typable_fields"]) is (RR.MARK_NOT_TYPABLE in entry["marks"])
+        assert {"advice_text", "pinned_line", "edited", "can_confirm"} <= set(view["units"][RR.UNIT_5B])
+        assert type(view["units"][RR.UNIT_5B]["edited"]) is bool and type(view["units"][RR.UNIT_5B]["can_confirm"]) is bool
         assert all(set(w) == {"part", "heading", "kind", "sentence"} for w in view["warnings"])
 
 

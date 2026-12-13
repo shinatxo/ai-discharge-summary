@@ -77,6 +77,25 @@ export interface RefusalContext {
   docText?: string;
 }
 
+/**
+ * Does this refusal's sentence describe the medicines list AS IT WAS SENT (Codex re-check 1 on
+ * PR #25, P1; the author's ruling of 13 Dec 2026, about 18:50)? The still-marked refusal in
+ * all its cases, the two status reasons, and "{field} in entry {n} cannot be saved": each
+ * names entries by number or by name, or says what the list holds. It is true of the list the
+ * server was asked about, and must not outlive it: the screen clears it as soon as the list
+ * on the screen changes (ReviewScreen). This is the one place that says which refusals those
+ * are; `reviewMessage` asks it for the entry-field sentence.
+ */
+export function describesTheList(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
+  if (status === 409 && (code === 'marks_unresolved' || code === 'status_contradicts_entries')) return true;
+  return status === 422 && code === 'edit_invalid' && namesAnEntryField(detail);
+}
+
+function namesAnEntryField(detail: Record<string, unknown>): boolean {
+  const field = typeof detail.field === 'string' ? detail.field : '';
+  return typeof detail.entry === 'number' && has(M.medicines.fields, field);
+}
+
 export function blockName(block: string, doc: DocKey, docText: string): string {
   const names = M.blocks.names as Record<string, Partial<Record<DocKey, { find: string[]; name: string }>>>;
   const entry = has(names, block) ? names[block][doc] : undefined;
@@ -128,9 +147,9 @@ export function reviewMessage(
   if (status === 422 && code === 'edit_invalid') {
     const field = typeof detail.field === 'string' ? detail.field : '';
     const labels = M.medicines.fields as Record<string, string>;
-    if (typeof detail.entry === 'number' && Object.prototype.hasOwnProperty.call(labels, field)) {
+    if (namesAnEntryField(detail)) {
       return {
-        text: fmt(M.review.edit_invalid.entry_field, { ...LIMIT_VARS, field: labels[field], n: detail.entry + 1 }),
+        text: fmt(M.review.edit_invalid.entry_field, { ...LIMIT_VARS, field: labels[field], n: (detail.entry as number) + 1 }),
         after,
       };
     }

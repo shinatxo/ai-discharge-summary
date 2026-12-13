@@ -118,6 +118,16 @@ export function rowsFromView(view: ReviewView): Row[] {
   });
 }
 
+/** The medicines list as it stands ON THE SCREEN, as one comparable word: the discharge status,
+ *  and for each row whether it is removed, its tick, its change word and its six boxes to the
+ *  letter. Whether the editor is open is not part of it. A refusal that names entries is true
+ *  of the list that was sent; when this word changes, that refusal is cleared (Codex re-check 1
+ *  on PR #25, P1). To the letter, not as the server normalises: a space typed in a box is a
+ *  change of what is on the screen. */
+export function listOnScreen(draft: Pick<MedicinesDraft, 'status' | 'rows'>): string {
+  return JSON.stringify([draft.status, draft.rows.map((r) => [r.key, r.removed, r.confirmed, r.tag, ...TEXT_FIELDS.map((f) => r[f])])]);
+}
+
 /** The 5a edit the server accepts: the FINAL list, in order, and the discharge status
  *  (ADR-013 decision 7). A generated entry that is left out is removed.
  *

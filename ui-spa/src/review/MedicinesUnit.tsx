@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { newRowKey, normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
+import { listOnScreen, newRowKey, normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
 import { shown, typed } from './hidden';
 import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
@@ -29,6 +29,10 @@ interface Props {
   notice: string | null;
   /** Something on screen changed: a decision waiting to be sent is no longer what is shown. */
   onTouch: () => void;
+  /** The medicines list on the screen changed: a field, a tick, an entry removed, added or put
+   *  back, a change word, the discharge status. A refusal that named entries of the list as it
+   *  was sent no longer describes what is shown (Codex re-check 1 on PR #25, P1). */
+  onListChanged: () => void;
   onDecide: (out: Outgoing) => void;
 }
 
@@ -67,7 +71,7 @@ interface Props {
  * compared to the letter: the view gives a held field as the draft wrote it, so the same
  * text typed again without a tab at its end is a change, and is sent as one.
  */
-export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
+export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onListChanged, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
   const pristine = (): MedicinesDraft =>
     ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unitBaseOf(view, UNIT_5A) });
@@ -78,10 +82,14 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   const recorded = new Map(rowsFromView(view).filter((r) => r.confirmed).map((r) => [r.key, r.tickedFor]));
 
   const setDraft = (next: MedicinesDraft) => {
+    // Opening the editor changes no entry, and closing it changes one only if a change is
+    // discarded: so the list is compared, not the act.
+    const changed = listOnScreen(next) !== listOnScreen(draft);
     drafts.medicines = next;           // kept for THIS generation only (ruling a5)
     setDraftState(next);
     setAttested(false);
     onTouch();
+    if (changed) onListChanged();
   };
   /** Change one entry. Its tick survives only if the entry is still what was ticked; and
    *  the view's own tick is there whenever the entry is as the view records it. */

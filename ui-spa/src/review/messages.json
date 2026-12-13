@@ -1,5 +1,5 @@
 {
-  "_about": "Every clinician-facing sentence of the review gate (W10, ADR-013). The SPA imports this file; tests/test_review_messages.py reads it and holds it to the codes, blocks, reasons, warning kinds and limits in the server's own code. Wording: Shina (author/CSO), 4 and 5 Dec 2026.",
+  "_about": "Every clinician-facing sentence of the review gate (W10, ADR-013). The SPA imports this file; tests/test_review_messages.py reads it and holds it to the codes, blocks, reasons, warning kinds and limits in the server's own code. Wording: Shina (author/CSO), 4 and 5 Dec and 13 Dec 2026.",
   "limits": {
     "field_chars": 120,
     "advice_chars": 4000,
@@ -137,9 +137,10 @@
       "previous_dose": "Previous dose",
       "previous_frequency": "Previous frequency"
     },
-    "hint_fields": "Up to {field_chars} characters in each box. No square brackets or braces.",
+    "hint_fields": "Up to {field_chars} characters in each box. No tabs, square brackets or braces, and none of the wording this system adds to flag something for you.",
     "hint_previous": "Shown as \"(was …)\" when the medicine is increased, decreased or changed.",
     "marked_entry": "This entry is marked. Check it against the notes, then confirm, change or remove it.",
+    "marked_entry_not_typable": "This entry is marked. Check it against the notes, then change it or remove it.",
     "confirm_tick": "I have checked this entry against the notes. It is correct as shown.",
     "state_confirmed": "Confirmed by you",
     "state_edited": "Changed by you",
@@ -148,7 +149,8 @@
     "marks": {
       "notes_disagree": "The notes disagree about this medicine.",
       "inferred": "This medicine is not in the discharge medicines in the notes. It was taken from the drug history and assumed to continue.",
-      "unverified": "The source for this entry could not be verified against the notes."
+      "unverified": "The source for this entry could not be verified against the notes.",
+      "not_typable": "This entry cannot be confirmed as written. Something in it could not have been typed here: square brackets, braces, a tab, a line break or another hidden character, more than {field_chars} characters in one box, or wording this system adds to flag something for you (such as \"source not verified — check the notes\"). Found in: {fields}."
     },
     "failsafe": {
       "change_previous_missing": "The draft shows a change to this medicine but gives no earlier dose or frequency to compare with.",
@@ -175,9 +177,10 @@
   "advice": {
     "heading": "Safety-net advice",
     "box_label": "Advice for this patient",
-    "hint": "Up to {advice_chars} characters. No square brackets or braces. No line may look like a heading: words in capitals followed by a colon or standing alone on a line, or a line that starts \"Safety net\" or \"Patient advice\".",
+    "hint": "Up to {advice_chars} characters. No tabs, square brackets or braces, and none of the wording this system adds to flag something for you. No line may look like a heading: words in capitals followed by a colon or standing alone on a line, or a line that starts \"Safety net\" or \"Patient advice\".",
     "empty": "There is no advice from the notes. Only the standard seek-help line will be shown unless you add advice.",
     "unchecked": "Advice you type here is not checked against the notes. It is your advice to this patient.",
+    "cannot_confirm": "This advice cannot be confirmed as written. Something in it could not have been typed here: square brackets, braces, a tab or another hidden character, more than {advice_chars} characters, or wording this system adds to flag something for you. Change it with Edit advice, or reject it.",
     "pinned_label": "Standard seek-help line",
     "pinned_fixed": "This line is fixed and is always included."
   },
@@ -296,14 +299,20 @@
       "unknown": "The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again."
     },
     "marks_unresolved_one": "1 entry is still marked: {names}. Confirm, change or remove it.",
+    "marks_unresolved_not_typable": {
+      "one": "1 entry is still marked: {names}. It cannot be confirmed as written: change or remove it.",
+      "all": "{n} entries are still marked: {names}. They cannot be confirmed as written: change or remove each one.",
+      "some": "{n} entries are still marked: {names}. Confirm, change or remove each one. {held} cannot be confirmed as written: change or remove {them}.",
+      "them": { "one": "it", "many": "them" }
+    },
     "reasons": {
       "active_entry_under_no_list": "The status says there are no discharge medicines to list, but the list has medicines that are not stopped or withheld: {names}. Change the status or the entries.",
       "listed_without_entries": "The status says the medicines are listed, but the list is empty. Add the medicines, or choose \"none required\" or \"not documented\"."
     },
     "edit_invalid": {
-      "entry_field": "{field} in entry {n} cannot be saved. It must be {field_chars} characters or fewer, with no square brackets or braces. The drug name cannot be empty.",
-      "advice": "The advice cannot be saved. It must be {advice_chars} characters or fewer, with no square brackets or braces.",
-      "text": "The document cannot be saved. It cannot be empty, must be {document_chars} characters or fewer, and cannot contain double braces.",
+      "entry_field": "{field} in entry {n} cannot be saved. It must be {field_chars} characters or fewer, on one line, with no tabs, square brackets or braces, none of the wording this system adds to flag something for you, and no character that cannot be sent (usually from copying and pasting). The drug name cannot be empty.",
+      "advice": "The advice cannot be saved. It must be {advice_chars} characters or fewer, with no tabs, square brackets or braces, none of the wording this system adds to flag something for you, and no character that cannot be sent (usually from copying and pasting).",
+      "text": "The document cannot be saved. It cannot be empty, must be {document_chars} characters or fewer, and cannot contain double braces or a character that cannot be sent (usually from copying and pasting; retype that part).",
       "other": "The app sent something the server did not accept. Nothing was saved. Reload the page."
     },
     "by_status": {
@@ -336,6 +345,7 @@
         "unit_order": { "text": "Confirm or correct the medicines list and the safety-net advice before any document.", "after": "stay" },
         "review_limit": { "text": "This part has been decided 99 times and cannot be decided again. Start a new generation.", "after": "stay" },
         "marks_unresolved": { "text": "{n} entries are still marked: {names}. Confirm, change or remove each one.", "after": "stay" },
+        "advice_not_typable": { "text": "This advice cannot be confirmed as written. Something in it could not have been typed here: square brackets, braces, a tab or another hidden character, more than {advice_chars} characters, or wording this system adds to flag something for you. Change it with Edit advice, or reject it.", "after": "stay" },
         "status_contradicts_entries": { "text": "", "after": "stay" },
         "review_record_exists": { "text": "This decision could not be recorded. Nothing was saved. The screen shows what is recorded.", "after": "refresh" }
       },
@@ -348,7 +358,7 @@
       },
       "422": {
         "edit_invalid": { "text": "", "after": "stay" },
-        "clinician_note_in_part_c": { "text": "The patient version still has a note to you in square brackets. Deal with each note and remove it. The patient version cannot contain square brackets.", "after": "stay" },
+        "clinician_note_in_part_c": { "text": "The patient version still has a note meant for you: square brackets, or wording this system adds to flag something for you. The patient version cannot contain either. Remove each one from the text. If one is in the medicines or the advice, change the medicines list or the safety-net advice instead.", "after": "stay" },
         "required_block_missing": { "text": "", "after": "stay" },
         "advice_not_readable": { "text": "The advice cannot be saved as written, because one of its lines reads as a heading. That happens when a line starts with words in capitals followed by a colon or by nothing else (such as \"FOLLOW UP:\" or \"URGENT\" on its own line), or starts with \"Safety net\", \"Patient advice\", \"Parent advice\", \"Carer advice\" or \"Author:\". Reword that line.", "after": "stay" },
         "render_failed": { "text": "This change could not be built into the documents. It was not saved. Change it and try again. If it keeps happening, start a new generation or write the documents by hand.", "after": "stay" },

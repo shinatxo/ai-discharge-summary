@@ -119,7 +119,8 @@ export function reviewMessage(
     const name = blockName(block, ctx.doc, ctx.docText ?? '');
     return { text: `${fmt(M.blocks.frame, { block: name })} ${ways[block]}`, after };
   }
-  return { text: entry.text, after };
+  // A sentence may quote a limit (409 `advice_not_typable`, S6 of 13 Dec 2026): the server's own.
+  return { text: fmt(entry.text, LIMIT_VARS), after };
 }
 
 /** The sentence for an answered refusal of POST /generate. A 5xx with a code the dispatcher

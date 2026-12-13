@@ -44,10 +44,20 @@ the rendered text and the search chose a place that was not the block. So:
     one before it ends (`missing_block`). The earliest place for each, in order, decides it
     exactly; there is no search for an arrangement.
 
+W10 PR B — A VALUE THE DRAFT WROTE (ADR-013, "PR B: a value the draft wrote"; the author's
+rules R1-R6 and rulings of 13 Dec 2026). The model writes values and prose, and a value it wrote
+can hold what no clinician could have typed into the same box. So:
+  - ONE function says what can be typed (`typed_faults`): a typed field or advice, and a value
+    the draft wrote, are the same call. It refuses the flag wording too (`FLAG_WORDING`, one list
+    built from the pipeline's own constants);
+  - a generated 5a entry that fails carries the review's own mark (`MARK_NOT_TYPABLE`): never
+    confirmed, only changed or removed. The draft's advice that fails cannot be accepted
+    (`advice_faults`; the handler's `advice_not_typable`).
+
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
 marks_unresolved, status_contradicts_entries, clinician_note_in_part_c,
-required_block_missing.
+required_block_missing. (`advice_not_typable` is raised by the handler, review_app.py.)
 """
 
 from __future__ import annotations
@@ -77,7 +87,12 @@ UNITS = STEP_UNITS + DOCS
 DOC_ATTRIBUTE = {"part_a": "summary", "part_b": "gp_letter", "part_c": "patient"}
 
 VALUE_FIELDS = ("drug", "tag", "dose", "route", "frequency", "previous_dose", "previous_frequency")
+TEXT_FIELDS = tuple(f for f in VALUE_FIELDS if f != "tag")
 MARK_CONFLICT, MARK_INFERRED, MARK_UNVERIFIED = "notes_disagree", "inferred", "unverified"
+# The review's own mark (W10 PR B, R2): an entry the draft wrote with something no clinician
+# could have typed into the same box. Not one 8a / 8b print, so `entry_marks` does not give it:
+# `generated_5a` adds it. It is never confirmed: the entry is changed or removed.
+MARK_NOT_TYPABLE = "not_typable"
 CLINICIAN_STATES = ("confirmed", "edited", "added")
 
 MAX_ENTRIES = 60
@@ -237,8 +252,48 @@ def sha256_json(obj) -> str:
     return sha256_text(json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
 
 
-def _has_control(text: str, allow_newline: bool) -> bool:
-    return any((ord(c) < 32 and not (allow_newline and c == "\n")) or ord(c) == 127 for c in text)
+def other_controls(text: str) -> frozenset[str]:
+    """The control characters of `text` other than the tab and the line break: code points
+    below 32, and 127. (U+0085, U+2028 and U+2029 are not control characters here.)"""
+    return frozenset(c for c in text if (ord(c) < 32 or ord(c) == 127) and c not in "\t\n")
+
+
+# WHAT CAN BE TYPED (W10 PR B, R1). The fixed words `typed_faults` answers with.
+FAULTS = ("not_text", "too_long", "tab", "line_break", "other_control", "bracket_or_brace", "flag_wording",
+          "not_encodable")
+
+
+def typed_faults(raw, *, max_chars: int, newline: bool) -> list[str]:
+    """Why `raw` could not have been typed into a box of the review screen: fixed words, in
+    FAULTS' order; an empty list when it could. ONE function (R1): a typed 5a field
+    (`_text_field`), typed advice (`clean_advice`), a field of an entry the draft wrote
+    (`not_typable_fields`) and the draft's advice (`advice_faults`) are all this call, so what
+    may be typed and what may be confirmed as written cannot drift apart.
+
+    `max_chars`: the box's limit. `newline`: may it hold a line break (the advice box)."""
+    if not isinstance(raw, str):
+        return ["not_text"]
+    found = set()
+    if len(raw) > max_chars:
+        found.add("too_long")
+    if "\t" in raw:
+        found.add("tab")
+    if "\n" in raw and not newline:
+        found.add("line_break")
+    if other_controls(raw):
+        found.add("other_control")
+    if _FORBIDDEN.search(raw):
+        found.add("bracket_or_brace")
+    if flag_wording_in(raw):
+        found.add("flag_wording")
+    if not encodable(raw):
+        found.add("not_encodable")
+    return [f for f in FAULTS if f in found]
+
+
+def advice_faults(raw) -> list[str]:
+    """`typed_faults` with the advice box's limits: line breaks allowed, MAX_ADVICE_CHARS."""
+    return typed_faults(raw, max_chars=MAX_ADVICE_CHARS, newline=True)
 
 
 def encodable(text: str) -> bool:
@@ -283,15 +338,58 @@ def entry_values(e: dict) -> dict:
             "previous_dose": _clean(prev.get("dose")), "previous_frequency": _clean(prev.get("frequency"))}
 
 
+def as_written(e: dict) -> dict:
+    """The six text fields of a stored 5a entry exactly as the draft wrote them: not stripped."""
+    prev = e.get("previous") or {}
+    return {"drug": e.get("drug"), "dose": e.get("dose"), "route": e.get("route"), "frequency": e.get("frequency"),
+            "previous_dose": prev.get("dose"), "previous_frequency": prev.get("frequency")}
+
+
+def not_typable_fields(e: dict) -> list[str]:
+    """The text fields of a stored 5a entry whose value, AS THE DRAFT WROTE IT, the typed check
+    refuses (R1, R2): field names only, in TEXT_FIELDS' order. The check is the typed check
+    itself (`_text_field`), on the value before anything is stripped: PART C prints a dose
+    as written, so a tab or a line break at its end is in the document."""
+    raw, held = as_written(e), []
+    for f in TEXT_FIELDS:
+        try:
+            _text_field(raw[f], 0, f, required=(f == "drug"))
+        except ReviewError:
+            held.append(f)
+    return held
+
+
 def generated_5a(recon: dict) -> dict:
-    """5a's stored output -> review content: one row per entry, in order."""
-    return {"discharge_status": recon["discharge_status"],
-            "entries": [dict(entry_values(e), entry_id=e["entry_id"], marks=entry_marks(e), clinician=None)
-                        for e in recon["reconciliation"]]}
+    """5a's stored output -> review content: one row per entry, in order.
+
+    An entry with a field that could not have been typed carries MARK_NOT_TYPABLE, and that
+    field's value is given AS THE DRAFT WROTE IT, not stripped (the author's ruling 9 of 13 Dec
+    2026): a hidden character at the end of a value is then shown, and the same text typed
+    again is a change of it. Every other value is stripped, as before."""
+    entries = []
+    for e in recon["reconciliation"]:
+        values, marks = entry_values(e), entry_marks(e)
+        held = not_typable_fields(e)
+        if held:
+            raw = as_written(e)
+            values.update({f: raw[f] for f in held})
+            marks.append(MARK_NOT_TYPABLE)
+        entries.append(dict(values, entry_id=e["entry_id"], marks=marks, clinician=None))
+    return {"discharge_status": recon["discharge_status"], "entries": entries}
 
 
 def unresolved(content: dict) -> list[int]:
     return [i for i, e in enumerate(content["entries"]) if e["marks"]]
+
+
+def _still_marked(indices: list[int], not_typable: list[int]) -> ReviewError:
+    """marks_unresolved. `entries`: every entry still marked. `not_typable`: those of them that
+    can never be confirmed, only changed or removed; the key is there only when one is (so the
+    refusal is as it was where none is). Indices only."""
+    detail = {"entries": indices}
+    if not_typable:
+        detail[MARK_NOT_TYPABLE] = not_typable
+    return ReviewError("marks_unresolved", detail)
 
 
 def status_conflict(content: dict) -> dict | None:
@@ -321,7 +419,8 @@ def check_5a(content: dict) -> None:
     """The two things 5a's final content may never hold, however it was reached (accept or
     edit): an entry still marked, and a status that contradicts its list."""
     if unresolved(content):
-        raise ReviewError("marks_unresolved", {"entries": unresolved(content)})
+        raise _still_marked(unresolved(content), [i for i, e in enumerate(content["entries"])
+                                                  if MARK_NOT_TYPABLE in e["marks"]])
     conflict = status_conflict(content)
     if conflict:
         raise ReviewError("status_contradicts_entries", conflict)
@@ -336,8 +435,7 @@ def _text_field(raw, index: int, field: str, required: bool):
         if required:
             raise _field_error(index, field)
         return None
-    if not isinstance(raw, str) or len(raw) > MAX_FIELD_CHARS or _has_control(raw, False) \
-            or _FORBIDDEN.search(raw) or not encodable(raw):
+    if typed_faults(raw, max_chars=MAX_FIELD_CHARS, newline=False):
         raise _field_error(index, field)
     value = _clean(raw)
     if required and value is None:
@@ -353,7 +451,13 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     "confirmed"}]} — the FINAL list, in order. A generated entry that is left out is
     removed. A generated entry sent back with its values unchanged stays as generated; if
     it carries a mark it must come with "confirmed": true, or the edit is refused
-    (marks_unresolved): every marked entry is confirmed, changed or removed."""
+    (marks_unresolved): every marked entry is confirmed, changed or removed.
+
+    An entry with MARK_NOT_TYPABLE is never confirmed (W10 PR B, R2). Sent back as the view
+    gives it, it is refused by the typed check on its held field (edit_invalid). Sent with
+    values that pass the typed check it is recorded as edited, even where they are the held
+    value with its ends stripped: the value as written fails the check, so one that passes is
+    a change (ruling 9)."""
     if not isinstance(payload, dict) or set(payload) != {"discharge_status", "entries"}:
         raise ReviewError("edit_invalid", {"field": "edit"})
     status, rows = payload["discharge_status"], payload["entries"]
@@ -363,7 +467,7 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     if not isinstance(rows, list) or len(rows) > MAX_ENTRIES:
         raise ReviewError("edit_invalid", {"field": "entries"})
     by_id = {e["entry_id"]: e for e in generated["entries"]}
-    seen, out, unconfirmed = set(), [], []
+    seen, out, unconfirmed, never = set(), [], [], []
     for i, row in enumerate(rows):
         if not isinstance(row, dict) or not set(row) <= set(VALUE_FIELDS) | {"entry_id", "confirmed"}:
             raise _field_error(i, "entry")
@@ -387,12 +491,17 @@ def apply_5a_edit(generated: dict, payload) -> dict:
             out.append(dict(values, entry_id=entry_id, marks=[], clinician="edited"))
         elif not g["marks"]:
             out.append(dict(g))
+        elif MARK_NOT_TYPABLE in g["marks"]:
+            # The guard behind the construction above: whatever its values and its tick, an
+            # entry that carries this mark and reaches here unchanged is not confirmed.
+            unconfirmed.append(i)
+            never.append(i)
         elif row.get("confirmed") is True:
             out.append(dict(g, marks=[], clinician="confirmed"))
         else:
             unconfirmed.append(i)
     if unconfirmed:
-        raise ReviewError("marks_unresolved", {"entries": unconfirmed})
+        raise _still_marked(unconfirmed, never)
     content = {"discharge_status": status, "entries": out}
     check_5a(content)
     return content
@@ -479,8 +588,7 @@ def generated_advice(sn: dict) -> str:
 
 
 def clean_advice(raw) -> str:
-    if not isinstance(raw, str) or len(raw) > MAX_ADVICE_CHARS or _has_control(raw, True) \
-            or _FORBIDDEN.search(raw) or not encodable(raw):
+    if advice_faults(raw):
         raise ReviewError("edit_invalid", {"field": "advice"})
     return "\n".join(line.rstrip() for line in raw.strip().split("\n"))
 
@@ -909,7 +1017,7 @@ def final_document(doc: str, rendered: dict, text) -> str:
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
-        if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS or _has_control(text, True) \
+        if not isinstance(text, str) or len(text) > MAX_DOCUMENT_CHARS or other_controls(text) or "\t" in text \
                 or _PLACEHOLDER.search(text) or not encodable(text):
             raise ReviewError("edit_invalid", {"field": "text"})
         final = text

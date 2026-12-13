@@ -78,7 +78,8 @@ describe('messages built from the refusal\'s detail', () => {
 
   it('edit_invalid quotes the server\'s limits for the field that was refused', () => {
     const field = reviewMessage(422, 'edit_invalid', fixtures.refusals.edit_invalid_field.detail);
-    expect(field.text).toBe('Dose in entry 3 cannot be saved. It must be 120 characters or fewer, with no square brackets or braces. The drug name cannot be empty.');
+    // W10 PR B (S4, 13 Dec 2026).
+    expect(field.text).toBe('Dose in entry 3 cannot be saved. It must be 120 characters or fewer, on one line, with no tabs, square brackets or braces, none of the wording this system adds to flag something for you, and no character that cannot be sent (usually from copying and pasting). The drug name cannot be empty.');
     expect(reviewMessage(422, 'edit_invalid', fixtures.refusals.edit_invalid_advice.detail).text).toContain('4,000 characters');
     expect(reviewMessage(422, 'edit_invalid', fixtures.refusals.edit_invalid_text.detail).text).toContain('60,000 characters');
     for (const detail of [{ field: 'edit' }, { entry: 0, field: 'tag' }, { entry: 0, field: 'entry_id' }, {}]) {

@@ -117,7 +117,9 @@ def test_the_flag_wording_list_is_the_ruled_constants_each_without_its_outer_bra
     assert dict(RR.FLAG_WORDING) == {name: bare(text) for name, text in WORDING.items()}
     assert len(RR.FLAG_WORDING) == 21 and len({text for _name, text in RR.FLAG_WORDING}) == 21
     for _name, text in RR.FLAG_WORDING:
-        assert text == text.strip() and text[0] not in "[(" and text[-1] not in "])" and len(text) >= 25
+        assert text == text.strip() and text[0] not in "[(" and text[-1] not in "])"
+    # none is short enough to be met in ordinary words: the shortest is "notes disagree — confirm"
+    assert min(len(text) for _name, text in RR.FLAG_WORDING) == 24
 
 
 def _forms(note: str) -> dict:

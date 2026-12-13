@@ -90,6 +90,104 @@ _FORBIDDEN = re.compile(r"[\[\]{}]")
 _PLACEHOLDER = re.compile(r"\{\{[^{}]*\}\}")
 _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLINICIAN REVIEW"
 
+# --- the flag wording (W10 PR B, R3; the author's rulings of 13 Dec 2026) ----------------------
+# ONE list of the wording the pipeline adds to flag something for the reviewing clinician, built
+# from the pipeline's own constants (imported, never edited: nothing here moves pipeline_version).
+# It is held against two things only: a value (a typed 5a field or advice, and a value the draft
+# wrote: `typed_faults`) and PART C's final text (`final_document`). Never against PART A or
+# PART B, whose marks the review exists to resolve. So the list holds no text that a released
+# PART C must keep.
+#
+# Each entry is (where the constant lives, the note with its outer bracket or parenthesis
+# removed). MATCHING (`flag_wording_in`): the value and the note are both casefolded, every run
+# of white space made one space and every dash made one; the value holds the note anywhere.
+def _bare(note: str) -> str:
+    note = note.strip()
+    if note[:1] in "[(":
+        note = note[1:]
+    if note[-1:] in "])":
+        note = note[:-1]
+    return note
+
+
+FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
+    # PART C's notes (render.py): each names a gap to close before the leaflet is handed over
+    ("render.NOTE_CONFLICT", RN.NOTE_CONFLICT),
+    ("render.NOTE_INFERRED", RN.NOTE_INFERRED),
+    ("render.NOTE_UNVERIFIED", RN.NOTE_UNVERIFIED),
+    ("render.NOTE_FAILSAFE", RN.NOTE_FAILSAFE),
+    ("render.NOTE_STATUS_DISAGREES", RN.NOTE_STATUS_DISAGREES),
+    ("render.STATUS_LINES.not_documented", RN.STATUS_LINES["not_documented"]),
+    ("render.STATUS_LINES.referenced_not_listed", RN.STATUS_LINES["referenced_not_listed"]),
+    # PART A's and PART B's marks and notes (assemble.py)
+    ("assemble.INFERRED_MARK", AS.INFERRED_MARK),
+    ("assemble.STATUS_INCONSISTENT", AS.STATUS_INCONSISTENT),
+    ("assemble.UNVERIFIED_MARK", AS.UNVERIFIED_MARK),
+    ("assemble.FAILSAFE_MARK", AS.FAILSAFE_MARK),
+    ("assemble.NOT_EXTRACTED", AS.NOT_EXTRACTED),
+    ("assemble.NOTE_CONFLICT", AS.NOTE_CONFLICT),
+    ("assemble.NOTE_INFERRED", AS.NOTE_INFERRED),
+    ("assemble.NOTE_STATUS_DISAGREES", AS.NOTE_STATUS_DISAGREES),
+    ("assemble.C_UNVERIFIED_NOTE", AS.C_UNVERIFIED_NOTE),
+    ("assemble.C_BANNER", AS.C_BANNER.split("{", 1)[0]),      # the banner's opening: before its first placeholder
+    # Taken in on the plan (ruling 4): the two status lines of the A / B medicines box that are
+    # the twins of PART C's two above, and two notes assemble.py prints from another module.
+    ("assemble.MED_STATUS.not_documented", AS.MED_STATUS["not_documented"]),
+    ("assemble.MED_STATUS.referenced_not_listed", AS.MED_STATUS["referenced_not_listed"]),
+    ("route.FLAGGED_NOT_QUOTED", AS.FLAGGED_NOT_QUOTED),
+    ("compose.HELD_MARK", AS.HELD_MARK),
+))
+
+# Wording of render.py and assemble.py that is NOT on the list, each with its reason, keyed by
+# its place ("<file>.<NAME>", or "<file>.<NAME>.<key>" for one value of a table).
+# tests/test_review_values.py fails when either file gains a module-level string that holds a
+# space (by itself, in a tuple or a dict, or imported by name) and is in neither. Outside that
+# test: a note written inline in a function body.
+_REQUIRED = "required block of PART A or PART B: it must stay in the document, and the list is never held against A or B"
+_PATIENT = "wording for the patient, not a flag for the clinician; a released PART C keeps it"
+_LABEL = "a title, heading or label, not a note"
+FLAG_WORDING_EXCLUDED = {
+    "assemble.IDENTIFIERS_LINE": _REQUIRED,
+    "assemble.B_RE": _REQUIRED,
+    "assemble.B_SIGN_OFF": _REQUIRED,
+    "assemble.LANGUAGE_LINE": _REQUIRED,
+    "assemble.CONFLICT_HEAD": _REQUIRED,
+    "assemble.HELD_BACK_LINE": _REQUIRED,
+    "assemble.RESUS_CONFLICT_TEXT": _REQUIRED + " (a line of the contradictions block; step 6 is told to write it too)",
+    "render.TRANSLATION_HEADER": "required block of PART C: a released PART C must keep it",
+    "assemble.TITLE_A": _LABEL,
+    "assemble.TITLE_B": _LABEL,
+    "assemble.B_DEAR": _LABEL,
+    "assemble.HEADER_LABELS": _LABEL,
+    "render.TITLES": _LABEL,
+    "render.HEADINGS": _LABEL,
+    "assemble.NOT_DOCUMENTED": "ordinary words a clinician may type in a field (a dose that is not documented)",
+    "assemble.MED_STATUS.none_required": "a statement for the GP, not a flag; its PART C twin is a statement for the patient",
+    "assemble.B_NO_CHANGES": "a statement for the GP in PART B's medicines box, not a flag",
+    "assemble.B_CONTINUED": "a statement for the GP in PART B's medicines box, not a flag",
+    "render.STATUS_LINES.none_required": _PATIENT,
+    "render.TAG_TEXT": _PATIENT,
+    "render.FREQUENCY": _PATIENT,
+    "render.ROUTE": _PATIENT,
+    "render.ROUTE_OMIT": "shorthand the renderer reads in a route, never printed",
+}
+
+_DASHES = re.compile("[—–‒―−‐-]")     # em, en, figure, horizontal bar, minus, hyphen, hyphen-minus
+
+
+def _flat(text: str) -> str:
+    return _DASHES.sub("-", " ".join(text.casefold().split()))
+
+
+_FLAG_FLAT = tuple((name, _flat(note)) for name, note in FLAG_WORDING)
+
+
+def flag_wording_in(text: str) -> list[str]:
+    """The entries of FLAG_WORDING that `text` holds, by name, in the list's order."""
+    flat = _flat(text)
+    return [name for name, note in _FLAG_FLAT if note in flat]
+
+
 # A discharge status that says there are no discharge medicines to list cannot stand
 # beside an active entry: 5a's own rule, reconcile.active_where_none_documented.
 # ... and the one status that says there IS a list cannot stand over no entry at all.

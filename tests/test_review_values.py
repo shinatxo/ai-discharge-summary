@@ -264,22 +264,61 @@ def test_the_leak_at_1f2c043_a_control_character_inside_a_word_of_a_note_in_part
     assert code(RR.final_document, "part_c", out, None) == "clinician_note_in_part_c"
 
 
-RESIDUALS = {      # recorded in ADR-013 and the pull request, and not fixed
-    "a_cyrillic_letter_that_looks_latin": "s\u043eurce not verified \u2014 check the notes",
-    "a_greek_letter_that_looks_latin": "source not verified \u2014 check the n\u03bftes",
-    "a_digit_standing_for_a_letter": "s0urce not verified \u2014 check the notes",
-    "the_digit_one_standing_for_a_letter": "source not ver1f1ed \u2014 check the notes",
-    # Found while building, and said in the pull request: these are LETTERS to Unicode, so the
-    # ruled rule keeps them. The first is in the ruling's own list of dash look-alikes.
-    "a_letter_that_looks_like_a_dash_the_katakana_long_mark": "source not verified \u30fc check the notes",
-    "a_letter_that_looks_like_a_dash_the_cjk_one": "source not verified \u4e00 check the notes",
-    "a_latin_letter_with_an_accent": "s\u00f3urce not verified \u2014 check the notes",
+# THE RESIDUAL, as one class (the author's ruling 4 on Codex re-check 1 on PR #25, 13 Dec 2026, about
+# 18:50; recorded in ADR-013 and the pull request, and not fixed). The match ignores every character
+# that is neither a letter nor a digit AFTER NFKC. So it does not see through a character that IS a
+# letter or a digit to Unicode, or that NFKC turns into letters or digits, inserted into a note's
+# wording or put in place of its letters. Closing it needs Unicode's confusable-skeleton data
+# (UTS #39), for later.
+RESIDUALS = {
+    # in place of a note's letters
+    "a_cyrillic_letter_that_looks_latin": "sоurce not verified — check the notes",
+    "a_greek_letter_that_looks_latin": "source not verified — check the nοtes",
+    "a_digit_standing_for_a_letter": "s0urce not verified — check the notes",
+    "the_digit_one_standing_for_a_letter": "source not ver1f1ed — check the notes",
+    "a_latin_letter_with_an_accent": "sóurce not verified — check the notes",
+    # inserted into a note's wording: letters that look like a dash
+    "a_letter_that_looks_like_a_dash_the_katakana_long_mark": "source not verified ー check the notes",
+    "a_letter_that_looks_like_a_dash_the_cjk_one": "source not verified 一 check the notes",
+    # inserted: a symbol NFKC expands into letters or digits (Codex's first example)
+    "codex_a_trade_mark_sign_which_nfkc_makes_tm": "source not verified ™ check the notes",
+    "a_circled_digit_which_nfkc_makes_a_digit": "source not verified ① check the notes",
+    "a_unit_sign_which_nfkc_makes_letters": "source not verified ㎎ check the notes",
+    # inserted: blank letters, the Hangul fillers (Codex's second example is U+1160)
+    "codex_a_hangul_filler_inside_a_word": "source not veriᅠfied — check the notes",
+    "a_hangul_filler_between_two_words": "source notᅠ verified — check the notes",
+    "the_hangul_choseong_filler": "source not veriᅟfied — check the notes",
+    "the_hangul_filler_of_the_compatibility_block": "source not veriㅤfied — check the notes",
+    "the_half_width_hangul_filler": "source not veriﾠfied — check the notes",
 }
 
 
 @pytest.mark.parametrize("name", sorted(RESIDUALS))
 def test_recorded_and_not_fixed_what_the_match_does_not_see(name):
-    assert RR.flag_wording_in(RESIDUALS[name]) == []
+    value = RESIDUALS[name]
+    assert RR.flag_wording_in(value) == []
+    # each is of the one class: the form the match reads holds something the note's form does not
+    assert RR.match_form(value) != RR.match_form("source not verified — check the notes")
+    assert all(c.isalnum() for c in RR.match_form(value))
+
+
+def test_the_match_ignores_exactly_the_characters_that_are_neither_letters_nor_digits_after_nfkc():
+    """What the docstring, ADR-013 and the README claim, to the letter. NOT "every symbol": a
+    symbol that NFKC turns into letters or digits is kept as those letters or digits."""
+    kept, ignored, expanded = 0, 0, 0
+    for cp in range(0x110000):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        c = chr(cp)
+        want = "".join(x for x in unicodedata.normalize("NFKC", c).casefold() if x.isalnum())
+        assert RR.match_form(c) == want, hex(cp)
+        kept, ignored = kept + bool(want), ignored + (not want)
+        expanded += bool(want) and not c.isalnum()
+    assert kept > 130_000 and ignored > 900_000
+    assert expanded > 100                                         # symbols and marks that NFKC makes letters or digits of
+    assert RR.match_form("™") == "tm" and not "™".isalnum()
+    for filler in "ᅟᅠㅤﾠ":
+        assert RR.match_form(filler) != "" and filler.isalnum()
 
 
 NOT_A_NOTE = [     # ordinary clinical text that shares some of a note's words, but not the whole sequence
@@ -377,16 +416,18 @@ def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
 
 
 # --- the drift test ---------------------------------------------------------------------------------
-# CRITERION (the author's ruling on the plan, as tightened by his ruling 4 on Codex round 1, P2):
-# EVERY module-level string of render.py and assemble.py - by itself, or as a key or a value inside
-# a tuple, a list, a set or a dict at any depth, or one the file imports by name - is on the list,
-# or in a written exclusion with its reason (review_render.FLAG_WORDING_EXCLUDED, keyed by its
-# place: "assemble.B_SIGN_OFF", or "render.STATUS_LINES.none_required" for one value of a table),
-# or is excluded BY RULE: a rule that cannot hold wording, each with its reason
-# (review_render.NOT_WORDING_RULES). There is no filter on spaces or on length: until Codex round 1
-# a string without a space was not looked at, so "[confirm]" was never classified. A new constant
-# fails here until someone classifies it. Outside the test, and recorded: a note written inline in
-# a function body; a compiled pattern; a docstring.
+# CRITERION (the author's ruling on the plan; tightened by his ruling 4 on Codex round 1; and by his
+# ruling 2 on Codex re-check 1, 13 Dec 2026, about 18:50). EVERY module-level string of render.py
+# and assemble.py - by itself, or as a key or a value inside a tuple, a list, a set or a dict at any
+# depth, or one the file imports by name - is either
+#   on the list:    a constant FLAG_WORDING was built from, to the letter; or
+#   excluded:       written down in review_render.FLAG_WORDING_EXCLUDED BY ITS PLACE AND ITS EXACT
+#                   VALUE, a table's members one by one, under its constant's reason.
+# There is no filter on spaces or length, and NO EXCLUSION BY RULE: a lower-case word may be an
+# identifier or an instruction ("confirm"), and no rule tells them apart. So a new string, a new
+# member of an excluded table, or a changed value fails here until someone classifies it.
+# Outside the test, and recorded: a note written inline in a function body; a compiled pattern; a
+# docstring.
 
 MODULES = {"render": (RN, PIPELINE / "render.py"), "assemble": (AS, PIPELINE / "assemble.py")}
 
@@ -404,56 +445,72 @@ def module_level_names(path: Path) -> list[str]:
 
 
 def strings_in(value, place: str):
-    """(place, string) for every string: the value itself, or a key or a value at any depth."""
+    """(place, string) for every string, each at a place of its own: the value itself; a value of
+    a dict at "<place>.<key>" and its key at "<place>.<key>:key"; a member of a tuple or a list at
+    "<place>.<index>"; a member of a set at "<place>.<member>"."""
     if isinstance(value, str):
         yield place, value
     elif isinstance(value, dict):
         for key, inner in value.items():
             if isinstance(key, str):
-                yield f"{place}.{key}", key                    # the key, at the place of its value
+                yield f"{place}.{key}:key", key
             yield from strings_in(inner, f"{place}.{key}")
     elif isinstance(value, (tuple, list)):
         for n, inner in enumerate(value):
             yield from strings_in(inner, f"{place}.{n}")
     elif isinstance(value, (set, frozenset)):
-        for n, inner in enumerate(sorted(value, key=repr)):
-            yield from strings_in(inner, f"{place}.{n}")
+        for inner in sorted(value, key=repr):
+            yield from strings_in(inner, f"{place}.{inner}")
 
 
-def excluded(place: str) -> bool:
-    parts = place.split(".")
-    return any(".".join(parts[:n]) in RR.FLAG_WORDING_EXCLUDED for n in range(2, len(parts) + 1))
+def strings_of(label: str, names, namespace: dict) -> dict:
+    found = {}
+    for name in names:
+        for place, text in strings_in(namespace.get(name), f"{label}.{name}"):
+            assert place not in found, place                   # each string has a place of its own
+            found[place] = text
+    return found
+
+
+def on_the_list(text: str) -> bool:
+    """Is this string a constant the list was built from, to the letter? (The banner is on the list
+    by its opening: the text before its first placeholder.)"""
+    listed = {note for _name, note in RR.FLAG_WORDING}
+    return bare(text) in listed or bare(text.split("{", 1)[0]) in listed
 
 
 def unclassified(label: str, names, namespace: dict) -> list[str]:
-    out = []
-    for name in names:
-        for place, text in strings_in(namespace.get(name), f"{label}.{name}"):
-            if not RR.flag_wording_in(text) and not excluded(place) and RR.not_wording(text) is None \
-                    and place not in out:
-                out.append(place)
-    return out
+    excluded = RR.excluded_strings()
+    return [place for place, text in strings_of(label, names, namespace).items()
+            if not on_the_list(text) and excluded.get(place, (None, ""))[0] != text]
 
 
 @pytest.mark.parametrize("label", sorted(MODULES))
-def test_every_string_constant_of_the_two_files_is_on_the_list_or_excluded_in_writing_or_by_rule(label):
+def test_every_string_constant_of_the_two_files_is_on_the_list_or_excluded_by_its_place_and_its_value(label):
     module, path = MODULES[label]
     names = module_level_names(path)
     assert len(names) > 20
     assert unclassified(label, names, vars(module)) == []
 
 
-PROBES = {     # Codex's three, each a new constant that escaped the test at 9abdca6; and others of the kind
+PROBES = {     # each a new constant that escaped the test at one head or another, and others of the kind
+    # Codex re-check 1 on PR #25 (f0501a8): a lower-case word passed the identifier rule
+    "NOTE_ONE_LOWER_CASE_WORD": "unverified",
+    "NOTE_ONE_LOWER_CASE_INSTRUCTION": "confirm",
+    "NOTE_AN_IDENTIFIER_BY_ITS_LOOKS": "check_notes",
+    # Codex round 1 (9abdca6): a string without a space was not looked at
     "NOTE_ONE_WORD_IN_BRACKETS": "[confirm]",
     "NOTE_ONE_WORD_IN_PARENTHESES": "(unverified)",
     "NOTE_TWO_WORDS_AND_A_LINE_BREAK": "source\nunverified",
-    "NOTE_WITH_A_SPACE": "[dose not checked \u2014 ask the pharmacist]",
+    "NOTE_WITH_A_SPACE": "[dose not checked — ask the pharmacist]",
     "NOTE_ONE_WORD_IN_CAPITALS": "UNVERIFIED",
     "NOTE_ONE_WORD_WITH_A_CAPITAL": "Unverified",
     "NOTE_ONE_WORD_AND_A_FULL_STOP": "unverified.",
     "NOTE_TWO_WORDS_AND_A_HYPHEN": "not-verified",
     "NOTE_TWO_WORDS_AND_A_TAB": "check\tnotes",
     "NOTE_EMPTY": "",
+    # a string that HOLDS a note's wording, with more round it, is not the note: it is classified too
+    "NOTE_THAT_HOLDS_ONE_ON_THE_LIST": "(source not verified — check the notes, then sign)",
 }
 
 
@@ -465,48 +522,71 @@ def test_the_drift_test_fires_on_each_new_constant_until_it_is_classified(label,
     assert unclassified(label, names, dict(vars(module), **{probe: PROBES[probe]})) == [f"{label}.{probe}"]
 
 
-@pytest.mark.parametrize("label", sorted(MODULES))
-def test_the_drift_test_fires_inside_a_table_and_on_a_key_and_passes_what_a_rule_excludes(label):
+def _with(module, name, change):
+    """The module's namespace with one of its tables changed (a deep copy of it)."""
+    table = copy.deepcopy(getattr(module, name))
+    return dict(vars(module), **{name: change(table)})
+
+
+TABLE_CHANGES = {     # name: (the file, the table, the change, the places that must then fail)
+    # Codex re-check 1: a new "[confirm]" inside render.TAG_TEXT passed under the table's exclusion
+    "codex_a_new_member_of_an_excluded_table": (
+        "render", "TAG_TEXT", lambda t: dict(t, checked="[confirm]"), ["render.TAG_TEXT.checked:key", "render.TAG_TEXT.checked"]),
+    "a_new_member_whose_value_is_one_lower_case_word": (
+        "render", "TAG_TEXT", lambda t: dict(t, checked="confirm"), ["render.TAG_TEXT.checked:key", "render.TAG_TEXT.checked"]),
+    "a_changed_value_of_an_excluded_member": (
+        "render", "TAG_TEXT", lambda t: dict(t, new="new medicine [confirm]"), ["render.TAG_TEXT.new"]),
+    "a_changed_value_that_is_still_one_word": (
+        "assemble", "TAG_WORD", lambda t: dict(t, new="UNVERIFIED"), ["assemble.TAG_WORD.new"]),
+    "a_new_member_of_a_tuple": (
+        "render", "ROUTE_OMIT", lambda t: t + ("confirm",), ["render.ROUTE_OMIT.3"]),
+    "a_changed_member_of_a_tuple": (
+        "assemble", "B_SIGN_OFF", lambda t: (t[0], "[check the notes before signing]"), ["assemble.B_SIGN_OFF.1"]),
+    "a_new_member_of_a_set": (
+        "assemble", "INPUT_KEYS_8A", lambda t: t | {"confirm"}, ["assemble.INPUT_KEYS_8A.confirm"]),
+    "a_new_key_of_a_nested_table": (
+        "render", "HEADINGS", lambda t: dict(t, adult=dict(t["adult"], notes="Check the notes")),
+        ["render.HEADINGS.adult.notes:key", "render.HEADINGS.adult.notes"]),
+    "a_changed_status_line_that_was_excluded": (
+        "assemble", "MED_STATUS", lambda t: dict(t, none_required="No medicines required — confirm"),
+        ["assemble.MED_STATUS.none_required"]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(TABLE_CHANGES))
+def test_the_drift_test_fires_on_a_new_member_or_a_changed_value_of_an_excluded_table(name):
+    label, table, change, places = TABLE_CHANGES[name]
     module, path = MODULES[label]
-    names = module_level_names(path) + ["NEW_TABLE", "A_KEY", "A_SET", "KEYED"]
-    namespace = dict(vars(module), NEW_TABLE={"x": ("[confirm]", "token_1")}, A_KEY="no_space_here",
-                     A_SET=frozenset({"(unverified)", "a_word"}), KEYED={"[check]": "value_2"})
-    assert unclassified(label, names, namespace) == [f"{label}.NEW_TABLE.x.0", f"{label}.A_SET.0", f"{label}.KEYED.[check]"]
+    assert unclassified(label, module_level_names(path), _with(module, table, change)) == places
 
 
-def test_a_rule_excludes_only_what_cannot_hold_wording_and_each_has_its_reason():
-    assert RR.NOT_WORDING_RULES and all(len(reason) >= 40 for _name, reason in RR.NOT_WORDING_RULES.items())
-    for text in ("part_a", "why_in_hospital", "od", "x", "a1", "not_documented", "translation_header"):
-        assert RR.not_wording(text) == "identifier", text
-    for text in list(PROBES.values()) + ["two words", "Part_a", "a-b", "a.b", "1a", "_a", "a b", "a\u00a0b", "caf\u00e9",
-                                         "a\n", " a", "{{MEDICATIONS}}", "NEW"]:
-        assert RR.not_wording(text) is None, repr(text)
-
-
-def test_every_exclusion_names_a_string_that_exists_has_a_reason_and_none_is_spare():
-    places = {}
+def test_every_exclusion_names_a_string_that_exists_to_the_letter_has_a_reason_and_none_is_spare():
+    found = {}
     for label, (module, path) in MODULES.items():
-        for name in module_level_names(path):
-            for place, text in strings_in(vars(module).get(name), f"{label}.{name}"):
-                places.setdefault(place, []).append(text)
-    assert len(places) > 150
-    for key, reason in RR.FLAG_WORDING_EXCLUDED.items():
-        assert isinstance(reason, str) and len(reason) >= 20, key
-        covered = [p for p in places if p == key or p.startswith(key + ".")]
-        assert covered, f"an exclusion for no string: {key}"
-        # an exclusion never hides a string that is on the list
-        assert all(not RR.flag_wording_in(text) for p in covered for text in places[p]), key
-        # ... and it is needed: something under it is excluded by nothing else
-        assert any(RR.not_wording(text) is None for p in covered for text in places[p]), f"a spare exclusion: {key}"
+        found.update(strings_of(label, module_level_names(path), vars(module)))
+    excluded = RR.excluded_strings()
+    assert len(found) == 252 and sum(on_the_list(text) for text in found.values()) == 21
+    assert len(excluded) == 252 - 21
+    for place, (value, reason) in excluded.items():
+        assert isinstance(reason, str) and len(reason) >= 20, place
+        assert found.get(place) == value, f"an exclusion for no string, or not to the letter: {place}"
+        assert not on_the_list(value), f"an exclusion that hides a string on the list: {place}"
+    # every constant the list was built from is found in the two files, at a place of its own
+    assert sorted(bare(text.split("{", 1)[0]) for text in found.values() if on_the_list(text)) == sorted(
+        note for _name, note in RR.FLAG_WORDING)
+    # and there is no rule left that excludes a string by its shape
+    assert not hasattr(RR, "NOT_WORDING_RULES") and not hasattr(RR, "not_wording")
 
 
 def test_the_required_block_texts_of_part_a_and_part_b_are_exclusions_each_with_its_reason():
     """Ruling 4 on the plan, the second half. These must stay in the documents; none is checked for
     anywhere (the list is never held against PART A or PART B), and each is written down as excluded."""
-    for key in ("assemble.IDENTIFIERS_LINE", "assemble.B_RE", "assemble.B_SIGN_OFF", "assemble.LANGUAGE_LINE",
-                "assemble.CONFLICT_HEAD", "assemble.HELD_BACK_LINE", "assemble.RESUS_CONFLICT_TEXT",
-                "render.TRANSLATION_HEADER"):
-        assert "required block" in RR.FLAG_WORDING_EXCLUDED[key], key
+    excluded = RR.excluded_strings()
+    for place in ("assemble.IDENTIFIERS_LINE", "assemble.B_RE", "assemble.B_SIGN_OFF.0", "assemble.B_SIGN_OFF.1",
+                  "assemble.LANGUAGE_LINE", "assemble.CONFLICT_HEAD", "assemble.HELD_BACK_LINE",
+                  "assemble.RESUS_CONFLICT_TEXT", "render.TRANSLATION_HEADER.adult",
+                  "render.TRANSLATION_HEADER.parent_or_carer"):
+        assert "required block" in excluded[place][1], place
 
 
 # =================================================================================================

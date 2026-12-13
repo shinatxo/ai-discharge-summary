@@ -66,6 +66,18 @@ def same_names_recon() -> dict:
     return dict(F.reconciliation(), reconciliation=entries)
 
 
+def two_alike_recon() -> dict:
+    """Codex re-check 1 on PR #25, P1: amoxicillin, then two entries both named ramipril. The first
+    ramipril holds a tab in its dose (it cannot be confirmed as written); the second is marked by
+    8a and can be confirmed."""
+    base = F.reconciliation()["reconciliation"][0]
+    entries = [dict(copy.deepcopy(base), entry_id=f"reconciliation.{i}", drug=drug)
+               for i, drug in enumerate(("amoxicillin", "ramipril", "ramipril"))]
+    entries[1]["dose"] = "2.5mg\tstat"
+    entries[2].update(dose="5mg", citation_status="citation_unverified")
+    return dict(F.reconciliation(), reconciliation=entries)
+
+
 def clean_recon(*held: int) -> dict:
     """Three medicines with no mark of 8a's; those named hold a tab in the dose."""
     base = F.reconciliation()["reconciliation"][0]
@@ -389,6 +401,16 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         "discharge_status": "listed", "entries": rows(v, confirmed=False)[1:]})
     refusals["status_active_first_removed"] = post(job, v, U5A, "edit", expect=409, edit={
         "discharge_status": "none_required", "entries": rows(v)[1:]})
+
+    # --- Codex re-check 1 on PR #25 ---------------------------------------------------------------
+    # P1: a refusal describes the list as it was sent. Codex's list, the refusal of its accept,
+    # and the refusal of the same list sent again with its first entry removed: the held ramipril
+    # is entry 2 in the first and entry 1 in the second.
+    job = seed("two_alike", recon=two_alike_recon())
+    views["two_alike"] = v = get(job)
+    refusals["marks_unresolved_two_alike"] = post(job, v, U5A, "accept", expect=409)
+    refusals["edit_invalid_two_alike_first_removed"] = post(job, v, U5A, "edit", expect=422, edit={
+        "discharge_status": "listed", "entries": rows(v, confirmed=False)[1:]})
 
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "

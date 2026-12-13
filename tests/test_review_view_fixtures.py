@@ -90,6 +90,12 @@ def test_the_fixtures_hold_what_the_spa_tests_rest_on():
     assert refusals["marks_unresolved_same_names"]["detail"] == {"entries": [0, 1], "not_typable": [1]}
     assert refusals["marks_unresolved_first_removed"]["detail"] == {"entries": [0, 1, 2]}
     assert refusals["status_active_first_removed"]["detail"] == {"reason": "active_entry_under_no_list", "entries": [0, 1, 2]}
+    # Codex re-check 1 on PR #25, P1: the same entry is one place earlier once the first is removed.
+    alike = views["two_alike"]["units"][RR.UNIT_5A]["entries"]
+    assert [(e["drug"], e["marks"]) for e in alike] == [
+        ("amoxicillin", []), ("ramipril", ["not_typable"]), ("ramipril", ["unverified"])]
+    assert refusals["marks_unresolved_two_alike"]["detail"] == {"entries": [1, 2], "not_typable": [1]}
+    assert refusals["edit_invalid_two_alike_first_removed"]["detail"] == {"entry": 0, "field": "dose"}
     # No fixture carries the invented user's sub, and the notes are the invented ones.
     assert F.USER not in B.OUT.read_text(encoding="utf-8")
     assert all("zyxoprine" in i["notes"] for i in data["inputs"].values() if "DH:" in i["notes"])

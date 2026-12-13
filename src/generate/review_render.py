@@ -162,11 +162,14 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     ("compose.HELD_MARK", AS.HELD_MARK),
 ))
 
-# Wording of render.py and assemble.py that is NOT on the list, each with its reason, keyed by
+# Strings of render.py and assemble.py that are NOT on the list, each with its reason, keyed by
 # its place ("<file>.<NAME>", or "<file>.<NAME>.<key>" for one value of a table).
-# tests/test_review_values.py fails when either file gains a module-level string that holds a
-# space (by itself, in a tuple or a dict, or imported by name) and is in neither. Outside that
-# test: a note written inline in a function body.
+# tests/test_review_values.py fails when either file gains a module-level string (by itself, or
+# as a key or a value in a tuple, a list, a set or a dict, or imported by name) that is neither
+# on the list, nor here, nor excluded by a rule that cannot hold wording (NOT_WORDING_RULES).
+# There is no filter on spaces or length (Codex round 1 on PR #25, P2: "[confirm]" used to
+# pass unseen). Outside that test: a note written inline in a function body; a compiled
+# pattern; a docstring.
 _REQUIRED = "required block of PART A or PART B: it must stay in the document, and the list is never held against A or B"
 _PATIENT = "wording for the patient, not a flag for the clinician; a released PART C keeps it"
 _LABEL = "a title, heading or label, not a note"
@@ -194,7 +197,27 @@ FLAG_WORDING_EXCLUDED = {
     "render.FREQUENCY": _PATIENT,
     "render.ROUTE": _PATIENT,
     "render.ROUTE_OMIT": "shorthand the renderer reads in a route, never printed",
+    # Strings with no space in them: looked at since Codex round 1 on PR #25 (P2).
+    "assemble.TAG_WORD": "the word PART A and PART B print for a medicine's tag (NEW, STOPPED): a label, not a note",
+    "render.BOX_TOKENS": "a placeholder that code fills, never printed; its braces are refused in a value anyway",
+    "assemble.BOXES_6": "a placeholder that code fills, never printed; its braces are refused in a value anyway",
+    "assemble.BOXES_7": "a placeholder that code fills, never printed; its braces are refused in a value anyway",
 }
+
+# EXCLUDED BY RULE (the author's ruling 4 on Codex round 1, P2). The drift test looks at EVERY
+# module-level string of the two files, with no filter on spaces or length. A string is passed
+# without a written exclusion only by a rule that cannot hold wording, each with its reason.
+_IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
+NOT_WORDING_RULES = {
+    "identifier": ("a single lower-case identifier of ASCII letters, digits and underscores (a key, an enum word, a "
+                   "block's name): it holds no space, no bracket, no capital and no punctuation, so it is no note"),
+}
+
+
+def not_wording(text: str) -> str | None:
+    """The name of the rule that excludes `text` from the drift test, or None."""
+    return "identifier" if _IDENTIFIER.fullmatch(text) else None
+
 
 _MINUS_SIGN = "\u2212"
 

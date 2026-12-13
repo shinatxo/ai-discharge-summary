@@ -123,8 +123,9 @@ _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLI
 # PART C must keep.
 #
 # Each entry is (where the constant lives, the note with its outer bracket or parenthesis
-# removed). MATCHING (`flag_wording_in`): the value and the note are both put in ONE NORMAL
-# FORM (`normal_form`); the value holds the note anywhere.
+# removed). MATCHING (`flag_wording_in`): LETTERS AND DIGITS ONLY. The value and the note are
+# both put in one form (`match_form`), and the value holds the note when the note's form is a
+# substring of the value's form.
 def _bare(note: str) -> str:
     note = note.strip()
     if note[:1] in "[(":
@@ -219,9 +220,6 @@ def not_wording(text: str) -> str | None:
     return "identifier" if _IDENTIFIER.fullmatch(text) else None
 
 
-_MINUS_SIGN = "\u2212"
-
-
 def nfkc(text: str) -> str:
     """Unicode's compatibility form: a full-width or small or vertical form of a character is
     the character. The bracket and brace check of the typed check, and the bracket check of
@@ -229,42 +227,41 @@ def nfkc(text: str) -> str:
     return unicodedata.normalize("NFKC", text)
 
 
-def normal_form(text: str) -> str:
-    """THE one form for every check that matches the flag wording (the author's ruling 2 of
-    13 Dec 2026, after Codex round 1 on PR #25, P1 2: a list of seven dashes had missed
-    U+2011, the non-breaking hyphen, and a note reached a released PART C through it):
+def match_form(text: str) -> str:
+    """THE form the flag-wording match reads: LETTERS AND DIGITS ONLY (the author's ruling 2 on
+    Codex round 1 on PR #25, as revised on 13 Dec 2026 at about 18:00). Unicode NFKC, then
+    casefold, then only the characters for which `str.isalnum()` is true, in order.
 
-      1. Unicode NFKC (`nfkc`);
-      2. every format character removed (Unicode category Cf: the zero-width space, the soft
-         hyphen, the word joiner and the rest), and with them every control character that
-         is not white space. The second half is the build's addition, not in the ruling: a
-         typed document may keep a control character its draft holds (R5), most are drawn as
-         nothing, and one inside a word would hide a note in PART C just as a format
-         character would;
-      3. every Unicode dash (category Pd) and the minus sign made one hyphen-minus;
-      4. every run of white space made one space;
-      5. casefolded.
+    So every space, punctuation mark, dash, symbol, control character and format character is
+    ignored, inside a word or between words: "source not veri<U+001F>fied – check the notes"
+    and "SOURCE-NOT-VERIFIED/CHECK THE NOTES" both read "sourcenotverifiedcheckthenotes".
 
-    NOT folded, and recorded (ADR-013): letters of another script that look like Latin ones
-    (Cyrillic, Greek); a character that looks like a dash and is neither category Pd nor
-    the minus sign; a format character standing in place of a space, which reads as two
-    words run together."""
-    out = []
-    for c in nfkc(text):
-        category = unicodedata.category(c)
-        if category == "Cf" or (category == "Cc" and not c.isspace()):
-            continue
-        out.append("-" if category == "Pd" or c == _MINUS_SIGN else c)
-    return " ".join("".join(out).split()).casefold()
+    Why the design and not a third patch. The first rule listed seven dashes and missed
+    U+2011. The second removed format characters and folded Unicode's dashes and white space,
+    and still let a note through with U+001F inside a word, because Python counts U+001C to
+    U+001F, U+0085, the vertical tab and the form feed as white space. A list of what to
+    ignore is never complete; what is KEPT is one closed rule.
+
+    THE COST, recorded (ADR-013): a text that repeats a note's words in order, with only
+    characters that are not letters or digits between them, is the note, and so is one in
+    which that sequence starts or ends inside a longer word. It is refused in a value and in
+    PART C's final text; S4, S5 and S7 stay true of that refusal.
+
+    NOT SEEN, recorded: a letter of another script that looks like a Latin one (Cyrillic,
+    Greek); a digit standing for a letter. And two more the build met, which are letters to
+    Unicode and so are kept by this rule: a letter that looks like a dash (U+30FC, the
+    katakana long mark; U+4E00), and a Latin letter with an accent."""
+    return "".join(c for c in nfkc(text).casefold() if c.isalnum())
 
 
-_FLAG_NORMAL = tuple((name, normal_form(note)) for name, note in FLAG_WORDING)
+_FLAG_FORMS = tuple((name, match_form(note)) for name, note in FLAG_WORDING)
 
 
 def flag_wording_in(text: str) -> list[str]:
-    """The entries of FLAG_WORDING that `text` holds, by name, in the list's order."""
-    normal = normal_form(text)
-    return [name for name, note in _FLAG_NORMAL if note in normal]
+    """The entries of FLAG_WORDING that `text` holds, by name, in the list's order: those whose
+    form is a substring of the text's form (`match_form`)."""
+    form = match_form(text)
+    return [name for name, note in _FLAG_FORMS if note in form]
 
 
 # A discharge status that says there are no discharge medicines to list cannot stand
@@ -1118,9 +1115,9 @@ def final_document(doc: str, rendered: dict, text) -> str:
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
     lines and notes are addressed to the reviewing clinician, not the patient), and so is
     any of the flag wording, with or without its brackets (W10 PR B, R4: FLAG_WORDING). Both
-    on the text that would be released, accepted or typed, and both whatever the width of a
-    character, its case, its dashes or the format characters put inside it (`nfkc`,
-    `normal_form`). Neither is asked of PART A or B.
+    on the text that would be released, accepted or typed. The bracket is one in any width
+    (`nfkc`); a single brace stays allowed in a document, as before. The wording is matched on
+    letters and digits only (`match_form`). Neither is asked of PART A or B.
 
     THE CONTROL CHARACTERS OF A TYPED TEXT (R5, as amended by the author on 13 Dec 2026). A
     line break, always. A tab, anywhere. Any other control character only if the draft of

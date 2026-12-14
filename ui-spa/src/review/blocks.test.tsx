@@ -10,7 +10,9 @@ import { readView } from './validate';
 
 /**
  * W10 PR B2: the blocks a document must keep (ADR-013, "PR B2: the view's sentences and line ranges").
- * S9 and S10 are Shina's (author/CSO), 13 Dec 2026; the names are ruling 1 of 14 Dec.
+ * S9 and S10 are Shina's (author/CSO), 13 Dec 2026; the names are ruling 1 of 14 Dec. The review function
+ * gives S9 and S10 only in a review where neither step unit was ever changed (ruling D of 14 Dec): the view
+ * `steps_accepted`. In `steps_decided` the marks were confirmed, which is a change.
  *
  *  - The view gives each block with the lines it stands on in `text`. The screen names a block from the
  *    first of them, and searches for nothing.
@@ -92,21 +94,24 @@ const POINTER = '"FOLLOW UP:" heading with the "Held back" line under it';
 
 /** [the refusal (the review function's own), the view it answers, the document, the whole sentence]. */
 const SAID: [keyof typeof fixtures.refusals, ViewName, DocKey, string][] = [
-  ['block_moved_first_a', 'steps_decided', 'part_a',
+  ['block_moved_first_a', 'steps_accepted', 'part_a',
     `The "PATIENT IDENTIFIERS:" line is not where it was in the draft, before the "LANGUAGE:" line. ${AGAIN}`],
-  ['block_moved_between_a', 'steps_decided', 'part_a',
+  ['block_moved_between_a', 'steps_accepted', 'part_a',
     `The "MEDICATIONS:" box is not where it was in the draft, between the "RESUSCITATION STATUS" box and the "SAFETY NET:" block. ${AGAIN}`],
-  ['block_moved_last_b', 'steps_decided', 'part_b',
+  ['block_moved_last_b', 'steps_accepted', 'part_b',
     `The sign-off ("Yours sincerely," and the line below it) is not where it was in the draft, after the "SAFETY NET:" block. ${AGAIN}`],
-  ['block_moved_between_c', 'steps_decided', 'part_c',
+  ['block_moved_between_c', 'steps_accepted', 'part_c',
     `The "Your medicines" box is not where it was in the draft, between the "FOR TRANSLATION" header and the "Advice and getting help" section. ${AGAIN}`],
   ['pointer_moved', 'two_pointers', 'part_a',
     `The ${POINTER} is not where it was in the draft, between the "MEDICATIONS:" box and the "SAFETY NET:" block. ${AGAIN}`],
-  ['block_not_ended_c', 'steps_decided', 'part_c', S10('"Your medicines" box')],
-  ['block_not_ended_a', 'steps_decided', 'part_a', S10('"SAFETY NET:" block')],
-  // Ruling 2: a medicine typed straight under the box keeps the sentence that points to the medicines list.
-  ['block_medicine_typed_under_a', 'steps_decided', 'part_a', `${FRAME('"MEDICATIONS:" box')} To change a medicine, use the medicines list.`],
+  ['block_not_ended_c', 'steps_accepted', 'part_c', S10('"Your medicines" box')],
+  ['block_not_ended_a', 'steps_accepted', 'part_a', S10('"SAFETY NET:" block')],
+  // Ruling E: a medicine typed straight under the box keeps the sentence that points to the medicines list.
+  ['block_medicine_typed_under_a', 'steps_accepted', 'part_a', `${FRAME('"MEDICATIONS:" box')} To change a medicine, use the medicines list.`],
   ['required_block_missing', 'steps_decided', 'part_a', `${FRAME('"MEDICATIONS:" box')} To change a medicine, use the medicines list.`],
+  // Two of the same edits in a review that was changed (ruling D): today's sentence, of the block 8730776 named.
+  ['block_moved_between_a_changed_review', 'steps_decided', 'part_a', `${FRAME('"MEDICATIONS:" box')} To change a medicine, use the medicines list.`],
+  ['block_not_ended_c_changed_review', 'steps_decided', 'part_c', `${FRAME('"Your medicines" box')} To change a medicine, use the medicines list.`],
   // The second pointer of two is named for itself.
   ['pointer_changed', 'two_pointers', 'part_a', `${FRAME(POINTER)} ${FROM_NOTES}`],
 ];
@@ -136,7 +141,7 @@ describe('a refused document is told which block, and why', () => {
 });
 
 describe('the screen holds each block a refusal names to its own list (correction C2)', () => {
-  const unit = viewOf('steps_decided').units.part_a;
+  const unit = viewOf('steps_accepted').units.part_a;
   const ctx = { doc: 'part_a' as const, docText: unit.text, blocks: unit.required_blocks };
   const at = (block: string) => ({ block, at: unit.required_blocks.findIndex((b) => b.block === block) });
   const FALLBACK = { text: M.review.fallback.text, after: 'refresh' };

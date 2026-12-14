@@ -840,6 +840,71 @@ def test_ruling_2_holds_in_the_crossing_case_too():
         assert refused(paste(lines, required[i], len(lines)), required) == {"block": MEDS, "at": i}
 
 
+# THE DRAFT'S OWN BOX. A value the model wrote can hold a line break (W10 PR B: that entry is never confirmed
+# as written, only changed or removed). Its line in the box is then two lines, and the second is of no fixed
+# kind. Where the first of them ends as a medicine's line ends, the box of a list the clinician shortened is the
+# first lines of the draft's. No typed value holds a line break, so no box but the draft's can be like that, and
+# the review function holds the draft's box: it is compared, not guessed at.
+
+def _ending(doc, tag="new"):
+    """How a medicine's line ends in this document: the dash and the change word."""
+    return f" — {RN.TAG_TEXT[tag] if doc == 'part_c' else AS.TAG_WORD[tag]}"
+
+
+@pytest.mark.parametrize("field,first", [("drug", "zyxoprine"), ("frequency", "once daily")])
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_ruling_2_the_drafts_own_box_where_a_value_held_a_line_break(gate, fake_ddb, doc, field, first):  # noqa: F811
+    """Through the handler. The model wrote two medicines into one value, the code's own line ending between
+    them. The clinician keeps the first, then sends the draft's text: the second stands straight under the box."""
+    written = {"drug": "zyxoprine", "dose": None, "route": None, "frequency": None, field: f"{first}{_ending(doc)}\nquvalimab 10 mg"}
+    app, _ = gate(recon=dict(F.reconciliation(), reconciliation=[dict(_entry("zyxoprine", "new"), **written)]))
+    v = view(app)
+    e, unit = v["units"][U5A]["entries"][0], v["units"][doc]
+    assert e["not_typable_fields"] == [field]
+    drafted = unit["text"].split("\n")[unit["text"].count("\n") - (unit["text"][len(unit.get("banner") or ""):].lstrip("\n")).count("\n"):]
+    row = dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"], **{field: first})
+    for u, action, edit in ((U5A, "edit", {"discharge_status": "listed", "entries": [row]}), (U5B, "accept", None)):
+        status, v = post(app, v, u, action, edit)
+        assert status == 201, v
+    required = draft_blocks = v["units"][doc]["required_blocks"]
+    i = [b["block"] for b in required].index(MEDS)
+    box = v["units"][doc]["text"].split("\n")[draft_blocks[i]["start_line"]:draft_blocks[i]["end_line"]]
+    end = frozen_occurrences(drafted, box)[0] + len(box)
+    assert drafted[end] == f"quvalimab 10 mg{_ending(doc)}" and not any("uvalimab" in line for line in box)
+    status, out = post(app, v, doc, "edit", {"text": "\n".join(drafted)})
+    assert (status, out["error"], out["detail"]) == (422, "required_block_missing", {"block": MEDS, "at": i})
+    # any other line there is not the draft's: what is missing is the blank line (S10)
+    typed = drafted[:end] + ["Quvalimab was stopped on the ward."] + drafted[end + 1:]
+    status, out = post(app, v, doc, "edit", {"text": "\n".join(typed)})
+    assert (status, out["detail"]) == (422, {"block": MEDS, "at": i, "reason": NOT_ENDED})
+    # what S10 would have led to: taken, with the second medicine in it (text below the blank line is free text)
+    status, out = post(app, v, doc, "edit", {"text": "\n".join(drafted[:end] + [""] + drafted[end:])})
+    assert status == 201 and "quvalimab 10 mg" in out["units"][doc]["final_text"]
+
+
+def test_c4_every_box_of_a_typed_list_that_is_the_first_lines_of_a_drafts_box_keeps_todays_sentence():
+    """Correction C4 again, for a draft's box in which one value holds the line ending and a line break: for
+    every change word, in A, B and C, wherever in the list that entry stands."""
+    met = 0
+    for doc, box_of, heading in (("part_a", AS.meds_box_a, AS.label("medications")), ("part_b", AS.meds_box_b, AS.label("medications")),
+                                 *(("part_c", RN.medicines_box, RN.HEADINGS[a]["medicines"]) for a in RN.AUDIENCES)):
+        def box(entries):
+            return [heading, *box_of(dict(F.reconciliation(), reconciliation=entries)).split("\n")]
+        plain = [_entry(drug, tag, dose=None, route=None, frequency=None, previous=None) for drug in ("zyxoprine", "quvalimab") for tag in AS.TAG_WORD]
+        typed = {tuple(box(list(some))) for n in range(1, 4) for some in itertools.product(plain[:3] + plain[7:9], repeat=n)} | {tuple(box([e])) for e in plain}
+        for tag in AS.TAG_WORD:
+            broken = _entry(f"zyxoprine{_ending(doc, tag)}\nstop after 5 days", tag, dose=None, route=None, frequency=None, previous=None)
+            for before, after in itertools.product(([], plain[:1], plain[7:9]), ([], plain[:1])):
+                longer = box([*before, broken, *after])
+                drafted = [{"block": MEDS, "lines": longer, "ends": True, "start": 0}]
+                for n in range(2, len(longer)):
+                    if tuple(longer[:n]) in typed:
+                        required = [{"block": MEDS, "lines": longer[:n], "ends": True, "start": 0}]
+                        assert RR.missing_block([*longer, ""], required, drafted) == {"block": MEDS, "at": 0}, (doc, longer, n)
+                        met += longer[n].startswith("stop after 5 days")
+    assert met >= 4 * len(AS.TAG_WORD), met
+
+
 def _second_medicine_removed():
     """(the render before, the render after) a 5a edit that takes the second of two medicines out."""
     recon = dict(F.reconciliation(), reconciliation=[_entry("amoxicillin", "new"), _entry("zyxoprine", "new")])

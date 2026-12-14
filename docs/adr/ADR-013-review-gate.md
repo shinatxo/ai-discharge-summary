@@ -2286,9 +2286,10 @@ table under "After Codex re-check 4 on PR #24", each derived from the write that
 
 ### The cost
 
-The naming runs only on a text that is already refused. At the 60,000-character limit it takes about
-1.5 ms on real blocks (the decision alone took 0.2 ms at `8730776`), and about 0.15 s on the densest text
-made for it: eighteen blocks of one character, 31,100 lines. A test holds it at the limit.
+The naming runs only on a text that is already refused. At the 60,000-character limit the two worst
+texts made of a document's own blocks took 1.4 ms and 2.4 ms (0.2 ms and 1.2 ms at `8730776`). The densest
+text made for it, eighteen blocks of one character on 31,100 lines, took about 0.15 s. A test holds it at
+the limit.
 
 ### Change control
 

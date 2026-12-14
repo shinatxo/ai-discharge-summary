@@ -990,7 +990,7 @@ def _longest_runs(places: list[list[int]], size: list[int]):
             continue
         for j in range(k + 1, n):
             start = _first_at(places[j], ends[k])
-            if start is None or 1 + more(j + 1, start + size[j]) < left:
+            if start is None:
                 continue
             if left == 1:
                 yield k, [j]

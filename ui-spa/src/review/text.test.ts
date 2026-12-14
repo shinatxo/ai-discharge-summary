@@ -2,9 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { fixtures, viewOf } from '../test/harness';
-import type { ViewName } from '../test/harness';
-import { M, ageText, blockName, checkSentences, confirmedReasonSentences, dispatchMessage, markSentences, reviewMessage, warningHeading } from './text';
-import { DOCS } from './types';
+import { M, ageText, checkSentences, confirmedReasonSentences, dispatchMessage, markSentences, reviewMessage, warningHeading } from './text';
 import type { Entry } from './types';
 
 /**
@@ -16,13 +14,16 @@ import type { Entry } from './types';
 const CLOSED = M.review.by_status['409'].rerender_mismatch.text;
 const table = M.review.by_status as Record<string, Record<string, { text: string; after: string }>>;
 const pairs = Object.entries(table).flatMap(([status, codes]) => Object.keys(codes).map((code) => [Number(status), code] as const));
+/** A document of one block, as the screen gives it to `reviewMessage` (W10 PR B2: a block is named by its place). */
+const ONE_BLOCK = { doc: 'part_a' as const, docText: 'MEDICATIONS:\n- x', blocks: [{ block: 'medications', start_line: 0, end_line: 2 }] };
 
 describe('a refusal is read by HTTP status and code together (ruling a4)', () => {
   it.each(pairs)('%i %s has a sentence', (status, code) => {
     const detail = {
-      reason: 'listed_without_entries', entries: [0], field: 'text', block: 'medications',
+      ...(code === 'status_contradicts_entries' ? { reason: 'listed_without_entries' } : {}),
+      entries: [0], field: 'text', block: 'medications', at: 0,
     };
-    const message = reviewMessage(status, code, detail, { doc: 'part_a', docText: 'MEDICATIONS:\n- x', drugNames: ['Aspirin'] });
+    const message = reviewMessage(status, code, detail, { ...ONE_BLOCK, drugNames: ['Aspirin'] });
     expect(message.text.length).toBeGreaterThan(20);
     expect(message.text).not.toMatch(/\{\w+\}/);
     expect(['closed', 'refresh', 'stay']).toContain(message.after);
@@ -31,8 +32,8 @@ describe('a refusal is read by HTTP status and code together (ruling a4)', () =>
   it.each(['render_failed', 'placeholder_unfilled', 'pinned_line_missing', 'block_not_found', 'advice_not_readable',
     'edit_invalid', 'clinician_note_in_part_c', 'required_block_missing'])(
     '%s at 409 is "cannot be reviewed"; at 422 it is about the one change', (code) => {
-      const at409 = reviewMessage(409, code, { field: 'text', block: 'medications' }, { doc: 'part_a', docText: '' });
-      const at422 = reviewMessage(422, code, { field: 'text', block: 'medications' }, { doc: 'part_a', docText: '' });
+      const at409 = reviewMessage(409, code, { field: 'text', block: 'medications', at: 0 }, ONE_BLOCK);
+      const at422 = reviewMessage(422, code, { field: 'text', block: 'medications', at: 0 }, ONE_BLOCK);
       expect(at409).toEqual({ text: CLOSED, after: 'closed' });
       expect(at422.after).toBe('stay');
       expect(at422.text).not.toBe(CLOSED);
@@ -53,7 +54,7 @@ describe('a refusal is read by HTTP status and code together (ruling a4)', () =>
     expect(reviewMessage(422, 'stale')).toEqual(fallback);          // the right code at the wrong status
     expect(reviewMessage(409, 'toString')).toEqual(fallback);       // never an inherited property
     expect(reviewMessage(409, 'status_contradicts_entries', { reason: 'made_up' })).toEqual(fallback);
-    expect(reviewMessage(422, 'required_block_missing', { block: 'made_up' }, { doc: 'part_a' })).toEqual(fallback);
+    expect(reviewMessage(422, 'required_block_missing', { block: 'made_up', at: 0 }, ONE_BLOCK)).toEqual(fallback);
   });
 });
 
@@ -89,9 +90,9 @@ describe('messages built from the refusal\'s detail', () => {
   });
 
   it('required_block_missing names the block as the document prints it and gives the way through', () => {
-    const docText = viewOf('steps_decided').units.part_a.text;
+    const { text: docText, required_blocks: blocks } = viewOf('steps_decided').units.part_a;
     const message = reviewMessage(422, 'required_block_missing', fixtures.refusals.required_block_missing.detail,
-      { doc: 'part_a', docText });
+      { doc: 'part_a', docText, blocks });
     expect(message.text).toBe('The "MEDICATIONS:" box is missing or changed. Put it back exactly as it was, or press '
       + '"Start this edit again". To change a medicine, use the medicines list.');
   });
@@ -107,26 +108,8 @@ describe('messages built from the refusal\'s detail', () => {
   });
 });
 
-describe('a block\'s label is what its document prints (T11)', () => {
-  const names = Object.keys(fixtures.views) as ViewName[];
-  const cases = names.flatMap((name) => DOCS.flatMap((doc) =>
-    viewOf(name).units[doc].required_blocks.map((block) => [name, doc, block] as const)));
-
-  it('the fixtures require every block in every document that can have it', () => {
-    const table = M.blocks.names as Record<string, Record<string, unknown>>;
-    const every = Object.entries(table).flatMap(([block, docs]) => Object.keys(docs).map((doc) => `${doc}/${block}`));
-    expect(new Set(cases.map(([, doc, block]) => `${doc}/${block}`))).toEqual(new Set(every));
-  });
-
-  it.each(cases)('%s, %s, %s', (name, doc, block) => {
-    const text = viewOf(name).units[doc].text;
-    const label = blockName(block, doc, text);
-    const quoted = /"([^"]+?)…?"/.exec(label);
-    expect(quoted).not.toBeNull();
-    const printed = (quoted as RegExpExecArray)[1];
-    expect(text.split('\n').some((line) => line.startsWith(printed))).toBe(true);
-  });
-});
+// (T11, a block's label is what its document prints: since W10 PR B2 a block is named from the line its range
+// starts on, and the names are held to the letter in blocks.test.tsx.)
 
 describe('why an entry is marked (T2)', () => {
   const entry = (over: Partial<Entry>): Entry => ({

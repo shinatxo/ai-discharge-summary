@@ -59,6 +59,7 @@ describe('a block is named by the opening words of its own first line', () => {
     ['a comma that ends the line is not a cut', 'Yours sincerely,', 'Yours sincerely,'],
     ['a colon that ends the line is not a cut', 'MEDICATIONS:', 'MEDICATIONS:'],
     ['a mark that ends the line does not hide an earlier one', 'One, two:', 'One'],
+    ['only the line\'s last character is the last: a mark before any other character is a cut', 'One,\u2028', 'One'],
     ['no other dash counts: a hyphen, an en dash, a minus sign', 'Follow-up 1–2 weeks − as planned', 'Follow-up 1–2 weeks − as planned'],
     ['every space before the dash goes', 'FOR TRANSLATION   — do not hand over', 'FOR TRANSLATION'],
     ['no mark: the whole line', 'Advice and getting help', 'Advice and getting help'],

@@ -485,6 +485,7 @@ def test_s9_is_the_ruling_the_longest_run_its_tie_rule_and_ruling_3_by_trying_ev
     for _ in range(6000):
         required, text = _small_case(rng)
         said = RR.missing_block(text, required)
+        assert (said is None) is (frozen_missing_block(text, required) is None), (required, text, said)      # refused as at 8730776
         read = Read(text, required)
         if said is None or not all(read.own):
             continue

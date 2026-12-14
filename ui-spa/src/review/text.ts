@@ -109,7 +109,7 @@ function namesAnEntryField(detail: Record<string, unknown>): boolean {
  *   none               the whole line: "Advice and getting help", "Yours sincerely,"
  */
 export function openingOf(line: string): string {
-  const at = line.search(/[:,\u2014](?=.)/);
+  const at = line.search(/[:,\u2014](?!$)/);
   if (at < 0) return line;
   return line[at] === ':' ? line.slice(0, at + 1) : line.slice(0, at).replace(/ +$/, '');
 }

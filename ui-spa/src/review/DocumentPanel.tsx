@@ -161,7 +161,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
   };
 
   const confirm = () => {
-    const ctx = { doc, docText: d.text };
+    const ctx = { doc, docText: d.text, blocks: d.required_blocks };
     const sendEdit = (sentText: string, opened: string) => onDecide({
       unit: doc, action: 'edit', edit: { text: sentText }, ctx, typed: { text: sentText, opened },
     });
@@ -189,8 +189,9 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
           <div className="editor">
             <p>{M.screen.editor_note}</p>
             <ul className="required-blocks">
+              {/* Keyed by place: two "Held back" pointers of one document share the block's word. */}
               {d.required_blocks.map((b) => (
-                <li key={b}>{fmt(M.blocks.list_item, { block: blockName(b, doc, d.text) })}</li>
+                <li key={`${b.start_line}-${b.end_line}`}>{fmt(M.blocks.list_item, { block: blockName(b, doc, d.text) })}</li>
               ))}
             </ul>
             <textarea className="notes doc-editor" rows={24} aria-label={title} value={text as string} disabled={busy}

@@ -59,7 +59,12 @@ export interface AdviceUnit {
   can_confirm: boolean;
 }
 
+/** Lines of a document's `text` exactly as the view sends it: 0-based, the end exclusive. */
 export interface BlockRange { start_line: number; end_line: number }
+
+/** A block a document's final text must keep, by the server's fixed word for it, and the lines it
+ *  stands on in the draft (W10 PR B2). PART C's are counted with its banner, which is in `text`. */
+export interface RequiredBlock extends BlockRange { block: string }
 
 export interface DocumentUnit {
   sha256: string;
@@ -67,7 +72,7 @@ export interface DocumentUnit {
   /** The generated draft. Never the reviewed text. */
   text: string;
   text_label: string;
-  required_blocks: string[];
+  required_blocks: RequiredBlock[];
   /** The clinician's final text, once this document is decided and not rejected. It is
    *  NOT a licence to release: only `can_release` is (ADR-013 decisions 5 and 14). */
   final_text: string | null;

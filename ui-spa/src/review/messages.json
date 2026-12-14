@@ -1,5 +1,5 @@
 {
-  "_about": "Every clinician-facing sentence of the review gate (W10, ADR-013). The SPA imports this file; tests/test_review_messages.py reads it and holds it to the codes, blocks, reasons, warning kinds and limits in the server's own code. Wording: Shina (author/CSO), 4 and 5 Dec and 13 Dec 2026.",
+  "_about": "Every clinician-facing sentence of the review gate (W10, ADR-013). The SPA imports this file; tests/test_review_messages.py reads it and holds it to the codes, blocks, reasons, warning kinds and limits in the server's own code. Wording: Shina (author/CSO), 4 and 5 Dec and 13 Dec 2026 (S9 and S10, under blocks, are of 13 Dec: out_of_order and no_blank_line_after) and 14 Dec 2026 (the name of a \"Held back\" pointer).",
   "limits": {
     "field_chars": 120,
     "advice_chars": 4000,
@@ -233,47 +233,53 @@
   },
   "blocks": {
     "frame": "The {block} is missing or changed. Put it back exactly as it was, or press \"Start this edit again\".",
+    "out_of_order": {
+      "between": "The {block} is not where it was in the draft, between the {before} and the {after}. Put it back there, or press \"Start this edit again\".",
+      "first": "The {block} is not where it was in the draft, before the {after}. Put it back there, or press \"Start this edit again\".",
+      "last": "The {block} is not where it was in the draft, after the {before}. Put it back there, or press \"Start this edit again\"."
+    },
+    "no_blank_line_after": "The {block} must be followed by a blank line. Leave one straight after it, before any other text.",
     "list_item": "the {block}",
     "names": {
       "medications": {
-        "part_a": { "find": ["MEDICATIONS:"], "name": "\"{found}\" box" },
-        "part_b": { "find": ["MEDICATIONS:"], "name": "\"{found}\" box" },
-        "part_c": { "find": ["Your medicines", "Your child's medicines"], "name": "\"{found}\" box" }
+        "part_a": "\"{found}\" box",
+        "part_b": "\"{found}\" box",
+        "part_c": "\"{found}\" box"
       },
       "safety_net": {
-        "part_a": { "find": ["SAFETY NET:"], "name": "\"{found}\" block" },
-        "part_b": { "find": ["SAFETY NET:"], "name": "\"{found}\" block" },
-        "part_c": { "find": ["Advice and getting help"], "name": "\"{found}\" section" }
+        "part_a": "\"{found}\" block",
+        "part_b": "\"{found}\" block",
+        "part_c": "\"{found}\" section"
       },
       "pinned_line": {
-        "part_c": { "find": ["If you have been given a number to call"], "name": "standard seek-help line (\"{found}…\")" }
+        "part_c": "standard seek-help line (\"{found}…\")"
       },
       "contradictions": {
-        "part_a": { "find": ["NOTES CONFLICT"], "name": "\"{found}\" block" },
-        "part_b": { "find": ["NOTES CONFLICT"], "name": "\"{found}\" block" }
+        "part_a": "\"{found}\" block",
+        "part_b": "\"{found}\" block"
       },
       "resuscitation_status": {
-        "part_a": { "find": ["RESUSCITATION STATUS"], "name": "\"{found}\" box" },
-        "part_b": { "find": ["RESUSCITATION STATUS"], "name": "\"{found}\" box" }
+        "part_a": "\"{found}\" box",
+        "part_b": "\"{found}\" box"
       },
       "held_back": {
-        "part_a": { "find": ["Held back —"], "name": "\"{found}\" line and the heading above it" },
-        "part_b": { "find": ["Held back —"], "name": "\"{found}\" line and the heading above it" }
+        "part_a": "\"{found}\" heading with the \"Held back\" line under it",
+        "part_b": "\"{found}\" heading with the \"Held back\" line under it"
       },
       "language_line": {
-        "part_a": { "find": ["LANGUAGE:"], "name": "\"{found}\" line" }
+        "part_a": "\"{found}\" line"
       },
       "translation_header": {
-        "part_c": { "find": ["FOR TRANSLATION"], "name": "\"{found}\" header" }
+        "part_c": "\"{found}\" header"
       },
       "identifiers_line": {
-        "part_a": { "find": ["PATIENT IDENTIFIERS:"], "name": "\"{found}\" line" }
+        "part_a": "\"{found}\" line"
       },
       "re_line": {
-        "part_b": { "find": ["Re:"], "name": "\"{found}\" line" }
+        "part_b": "\"{found}\" line"
       },
       "sign_off": {
-        "part_b": { "find": ["Yours sincerely,"], "name": "sign-off (\"{found}\" and the line below it)" }
+        "part_b": "sign-off (\"{found}\" and the line below it)"
       }
     },
     "ways": {

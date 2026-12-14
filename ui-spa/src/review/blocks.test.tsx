@@ -128,7 +128,7 @@ describe('a refused document is told which block, and why', () => {
   it('S9 and S10 carry no "ways" sentence after them', () => {
     const ways = Object.values(M.blocks.ways);
     for (const [refusal, , , sentence] of SAID) {
-      const told = 'reason' in (fixtures.refusals[refusal].detail as object);
+      const told = 'reason' in ((fixtures.refusals[refusal] as { detail?: object }).detail ?? {});
       expect([refusal, ways.some((way) => sentence.endsWith(way))]).toEqual([refusal, !told]);
     }
   });

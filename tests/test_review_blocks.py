@@ -994,9 +994,10 @@ def test_the_one_safety_net_block_that_is_the_first_lines_of_a_longer_one_keeps_
 
 
 def test_ruling_2_s10_is_never_said_of_an_earlier_text_sent_back_unchanged():
-    """The property ruling 2 is for. Every text the screen has shown has a blank line under both boxes. So
-    where a box stands in an earlier one with a line straight under it, the box is the first lines of a longer
-    one, and that line is what the clinician has taken out since: "leave a blank line there" would keep it.
+    """The property ruling 2 is for. In every text the screen has shown both boxes end (a blank line, or the
+    end of the text). So where a box stands in an earlier one with a line straight under it, it is the first
+    lines of a longer one, and that line is what the clinician has taken out since: "leave a blank line there"
+    would keep it.
 
     Drafts with values a model could write (the code's own line ending, a line break, a heading); lists cut
     down, some to the first line of such a value; advice cut down to its first lines. The text of each state

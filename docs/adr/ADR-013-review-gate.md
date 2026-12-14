@@ -2220,8 +2220,9 @@ leave a blank line there, and the document would then be accepted with the remov
   holds a line break, so no later box has such a line. The review function holds the draft's blocks and
   compares the two (`drafted`). They have no part in what is refused.
 - The property behind the three, held on random drafts, lists and advice: **S10 is never said of an
-  earlier text of the document sent back unchanged.** Every text the screen has shown has a blank line
-  under both boxes, so a box with a line straight under it there is the first lines of a longer one.
+  earlier text of the document sent back unchanged.** In every text the screen has shown both boxes end
+  (a blank line, or the end of the text), so a box with a line straight under it there is the first
+  lines of a longer one.
 - A text with the blank line already there is accepted, as before: what stands below it is free text.
   The change is that no sentence leads there.
 

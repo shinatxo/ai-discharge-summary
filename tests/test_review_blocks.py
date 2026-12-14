@@ -569,6 +569,24 @@ def test_ruling_3_one_block_moved_and_one_pasted_a_second_time_s9_is_always_ther
     assert refusals >= (10 if doc == "part_c" else 1000), refusals
 
 
+def test_ruling_3_one_pasted_copy_in_every_order_of_up_to_six_blocks_s9_is_always_there():
+    """And not for one move only: blocks of one line in EVERY order, with every one of them pasted a second
+    time in every place. Whatever is refused is told S9, and it is literally true of it."""
+    refusals = 0
+    for n in range(2, 7):
+        required = small(n)
+        for order in itertools.permutations(range(n)):
+            for c, h in itertools.product(range(n), range(n + 1)):
+                text = ["ABCDEF"[k] for k in (*order[:h], c, *order[h:])]
+                said = RR.missing_block(text, required)
+                if said is not None:
+                    assert said.get("reason") == MOVED, (text, said)
+                    if n < 6:                                  # (the slow half: the same check the edited drafts get)
+                        assert _literally_true(text, required, said), (text, said)
+                    refusals += 1
+    assert refusals > 30_000, refusals
+
+
 def _do_what_it_says(lines, required, said):
     """Follow the sentence to the letter, for a text with no second copy."""
     block = required[said["at"]]

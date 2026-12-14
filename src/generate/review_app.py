@@ -596,7 +596,8 @@ class State:
             documents[d] = {
                 "sha256": self.hash[d], "state": state(d), "text": self.render[d],
                 "text_label": DRAFT_LABEL,
-                "required_blocks": [b["block"] for b in self.render["required"][d]],
+                # Each with its line range in `text`, as this view sends it (review_render.block_ranges).
+                "required_blocks": RR.block_ranges(d, self.render),
                 "final_text": self.review["finals"].get(d),
                 # The gate's answer for this document: only after the flip, never if rejected.
                 "can_release": bool(released and dec and dec["action"] != REC.REJECTED),

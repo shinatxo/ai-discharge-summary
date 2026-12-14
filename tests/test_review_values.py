@@ -450,8 +450,11 @@ def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
 # identifier or an instruction ("confirm"), and no rule tells them apart. So a new string, a new
 # member of an excluded table, or a changed value fails here until someone classifies it.
 # "Module-level" is every name the file binds in the module: at the top, or in an `if`, a `for`, a
-# `while`, a `try`, a `with` or a `match`, at any depth; never in a function, a class or a lambda
-# (Codex re-check 2 on PR #25). A name bound only in a branch that did not run has no value to read:
+# `while`, a `try`, a `with` or a `match`, at any depth (Codex re-check 2 on PR #25); and in whatever
+# Python evaluates when the module RUNS A DEFINITION: a default, a decorator, a class's bases and
+# keywords, an annotation unless the file postpones them (Codex round 1 on PR #26, finding 8). Never in
+# the body of a function, a class or a lambda. In a definition a string is read where it is written, too,
+# whether or not a name holds it. A name bound only in a branch that did not run has no value to read:
 # the name itself fails the test.
 # Outside the test, and recorded: a note written inline in a function body; a compiled pattern; a
 # docstring.
@@ -459,17 +462,46 @@ def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
 MODULES = {"render": (RN, PIPELINE / "render.py"), "assemble": (AS, PIPELINE / "assemble.py")}
 
 
-_OWN_NAMES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)          # what they bind is not the module's
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)          # what their bodies bind is not the module's
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)          # nor is a comprehension's loop name
+
+
+def _run_with_the_definition(node, postponed: bool) -> list[ast.AST]:
+    """The expressions Python evaluates when the module runs a definition: never its body. `postponed`: the
+    file has `from __future__ import annotations`, and evaluates no annotation."""
+    if isinstance(node, ast.ClassDef):
+        return [*node.decorator_list, *node.bases, *(k.value for k in node.keywords)]
+    a = node.args
+    run = [d for d in (*a.defaults, *a.kw_defaults) if d is not None]
+    if isinstance(node, ast.Lambda):
+        return run
+    given = [x.annotation for x in (*a.posonlyargs, *a.args, a.vararg, *a.kwonlyargs, a.kwarg) if x is not None]
+    return [*node.decorator_list, *run, *(() if postponed else (x for x in (*given, node.returns) if x is not None))]
+
+
+def run_by_the_module(path: Path):
+    """(a node, is it inside a comprehension, the name of the definition it is run with, or None) for every
+    node Python runs when it imports the file."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    postponed = any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and any(a.name == "annotations" for a in n.names)
+                    for n in tree.body)
+
+    def walk(node, comprehension, definition):
+        if isinstance(node, _DEFINITIONS):
+            for expression in _run_with_the_definition(node, postponed):
+                yield from walk(expression, comprehension, definition or getattr(node, "name", "lambda"))
+            return
+        yield node, comprehension, definition
+        for child in ast.iter_child_nodes(node):
+            if not (postponed and isinstance(node, ast.AnnAssign) and child is node.annotation):
+                yield from walk(child, comprehension or isinstance(node, _COMPREHENSIONS), definition)
+    yield from walk(tree, False, None)
 
 
 def module_level_names(path: Path) -> list[str]:
     """Every name the file binds in the module (not the modules it imports whole), once each."""
     names = []
-
-    def walk(node, comprehension=False):
-        if isinstance(node, _OWN_NAMES):
-            return
+    for node, comprehension, _definition in run_by_the_module(path):
         if isinstance(node, ast.ImportFrom):
             names.extend(a.asname or a.name for a in node.names)
         elif isinstance(node, ast.NamedExpr):                  # `:=` binds in the module even inside a comprehension
@@ -480,10 +512,18 @@ def module_level_names(path: Path) -> list[str]:
             names.append(node.name)
         elif isinstance(node, ast.MatchMapping) and node.rest:
             names.append(node.rest)
-        for child in ast.iter_child_nodes(node):
-            walk(child, comprehension or isinstance(node, _COMPREHENSIONS))
-    walk(ast.parse(path.read_text(encoding="utf-8")))
     return list(dict.fromkeys(names))
+
+
+def written_in_definitions(label: str, path: Path) -> dict:
+    """{"<file>.<<definition>>.<n>": text} for every string written in what a definition is run with. No name
+    need hold it: a default is kept by the function, and a decorator's argument by whoever took it."""
+    found: dict = {}
+    for node, _comprehension, definition in run_by_the_module(path):
+        if definition and isinstance(node, ast.Constant) and isinstance(node.value, str):
+            n = sum(place.startswith(f"{label}.<{definition}>.") for place in found)
+            found[f"{label}.<{definition}>.{n}"] = node.value
+    return found
 
 
 def strings_in(value, place: str):
@@ -520,10 +560,11 @@ def on_the_list(text: str) -> bool:
     return bare(text) in listed or bare(text.split("{", 1)[0]) in listed
 
 
-def unclassified(label: str, names, namespace: dict) -> list[str]:
+def unclassified(label: str, names, namespace: dict, written: dict | None = None) -> list[str]:
+    """The places of the strings nobody has classified. `written`: the strings of `written_in_definitions`."""
     excluded = RR.excluded_strings()
     unread = [f"{label}.{name}" for name in names if name not in namespace]        # bound in a branch that did not run
-    return unread + [place for place, text in strings_of(label, names, namespace).items()
+    return unread + [place for place, text in {**strings_of(label, names, namespace), **(written or {})}.items()
                      if not on_the_list(text) and excluded.get(place, (None, ""))[0] != text]
 
 
@@ -532,7 +573,7 @@ def test_every_string_constant_of_the_two_files_is_on_the_list_or_excluded_by_it
     module, path = MODULES[label]
     names = module_level_names(path)
     assert len(names) > 20
-    assert unclassified(label, names, vars(module)) == []
+    assert unclassified(label, names, vars(module), written_in_definitions(label, path)) == []
 
 
 PROBES = {     # each a new constant that escaped the test at one head or another, and others of the kind
@@ -662,12 +703,12 @@ NOT_THE_MODULES = {     # outside the test, and recorded: the body of a function
     "inside_a_lambda_that_is_a_default": 'def f(a=lambda: (NEW := "[confirm]")):\n    pass',
     "a_comprehensions_own_name": '_ = [NEW for NEW in (1, 2)]',
 }
-ANNOTATIONS = {
-    "of_a_parameter": 'def f(a: (NEW := "[confirm]")):\n    pass',
-    "of_a_keyword_parameter": 'def f(*, a: (NEW := "[confirm]")):\n    pass',
-    "of_the_rest_of_the_parameters": 'def f(*a: (NEW := "[confirm]")):\n    pass',
-    "of_what_is_returned": 'def f() -> (NEW := "[confirm]"):\n    pass',
-    "of_a_name": 'x: (NEW := "[confirm]") = 1',
+ANNOTATIONS = {     # {}: what is written in the annotation
+    "of_a_parameter": "def f(a: {}):\n    pass",
+    "of_a_keyword_parameter": "def f(*, a: {}):\n    pass",
+    "of_the_rest_of_the_parameters": "def f(*a: {}):\n    pass",
+    "of_what_is_returned": "def f() -> {}:\n    pass",
+    "of_a_name": "x: {} = 1",
 }
 
 
@@ -678,7 +719,7 @@ def _probed(label, probe, tmp_path):
     changed.write_text(path.read_text(encoding="utf-8") + "\n\n" + probe + "\n", encoding="utf-8")
     namespace = dict(vars(module))
     exec(compile(probe, str(changed), "exec"), namespace)                        # noqa: S102 (this file's own probes)
-    return unclassified(label, module_level_names(changed), namespace)
+    return unclassified(label, module_level_names(changed), namespace, written_in_definitions(label, changed))
 
 
 @pytest.mark.parametrize("label", sorted(MODULES))
@@ -698,16 +739,21 @@ def test_the_drift_test_sees_a_string_no_name_holds_where_a_definition_is_run(na
 
 @pytest.mark.parametrize("name", sorted(ANNOTATIONS))
 def test_the_drift_test_reads_an_annotation_where_the_file_evaluates_it(name, tmp_path):
-    """A file with `from __future__ import annotations` (both pipeline files) never evaluates one: it binds
-    nothing there, and no name is asked for."""
-    for postponed in (False, True):
-        path = tmp_path / f"postponed_{postponed}.py"
-        path.write_text(("from __future__ import annotations\n" if postponed else "") + ANNOTATIONS[name] + "\n", encoding="utf-8")
+    """Unless the file postpones its annotations, as both pipeline files do. Python then lets no name be bound in
+    one, and evaluates no string in one: there is nothing to read."""
+    path, postponed = tmp_path / "file.py", "from __future__ import annotations\n"
+
+    def places(source):
+        path.write_text(source, encoding="utf-8")
         namespace: dict = {}
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec", dont_inherit=True), namespace)      # noqa: S102
-        assert ("NEW" in namespace) is not postponed
-        assert ("file.NEW" in unclassified("file", module_level_names(path), namespace)) is not postponed
-    assert all("from __future__ import annotations" in path.read_text(encoding="utf-8") for _module, path in MODULES.values())
+        exec(compile(source, str(path), "exec", dont_inherit=True), namespace)                                  # noqa: S102
+        return unclassified("file", module_level_names(path), namespace, written_in_definitions("file", path))
+    assert "file.NEW" in places(ANNOTATIONS[name].format('(NEW := "[confirm]")'))
+    assert places(ANNOTATIONS[name].format('"[confirm]"')) == ([] if name == "of_a_name" else ["file.<f>.0"])     # (a name's own annotation is run with no definition)
+    with pytest.raises(SyntaxError):
+        compile(postponed + ANNOTATIONS[name].format('(NEW := "[confirm]")'), str(path), "exec", dont_inherit=True)
+    assert places(postponed + ANNOTATIONS[name].format('"[confirm]"')) == []
+    assert all(postponed in file.read_text(encoding="utf-8") for _module, file in MODULES.values())
 
 
 @pytest.mark.parametrize("label", sorted(MODULES))
@@ -720,6 +766,7 @@ def test_every_exclusion_names_a_string_that_exists_to_the_letter_has_a_reason_a
     found = {}
     for label, (module, path) in MODULES.items():
         found.update(strings_of(label, module_level_names(path), vars(module)))
+        assert written_in_definitions(label, path) == {}       # (the two files' definitions are run with no string)
     excluded = RR.excluded_strings()
     assert len(found) == 252 and sum(on_the_list(text) for text in found.values()) == 21
     assert len(excluded) == 252 - 21

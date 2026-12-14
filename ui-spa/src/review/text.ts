@@ -95,6 +95,30 @@ export function describesTheList(status: number, code: string | null, detail: Re
   return status === 422 && code === 'edit_invalid' && namesAnEntryField(detail);
 }
 
+/**
+ * Does this refusal's sentence describe a DOCUMENT'S TEXT as it was sent (Codex round 1 on PR #26,
+ * finding 4; the author's rulings of 14 Dec 2026, about 15:12 and 15:30)? A block that is missing, moved or
+ * without its blank line; a note left in the patient version; a text that cannot be saved, or is too long.
+ * The other half of `describesTheList`, by the same reasoning: the sentence is true of the text the server
+ * was asked about, and the screen clears it as soon as that document's text changes, on "Start this edit
+ * again" and when its editor closes. (Asked of a document's refusals only: the same 413 for the advice stays.)
+ */
+export function describesTheText(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
+  if (status === 413) return code === 'payload_too_large';
+  if (status !== 422) return false;
+  return code === 'required_block_missing' || code === 'clinician_note_in_part_c' || (code === 'edit_invalid' && detail.field === 'text');
+}
+
+/**
+ * Did the server REFUSE, so that it is known that nothing was written? Read from the answer: a status below
+ * 500 and a code this app knows for it. A server failure leaves it open, and so does a code nobody here knows.
+ * It is not read from the sentence (Codex round 1 on PR #26, finding 7): a refusal can be known and still get
+ * the fallback sentence, where its detail does not fit what this screen holds (`blockSentence`).
+ */
+export function isRefusal(status: number, code: string | null): boolean {
+  return status < 500 && lookup(M.review.by_status as Record<string, Record<string, unknown>>, status, code) !== undefined;
+}
+
 function namesAnEntryField(detail: Record<string, unknown>): boolean {
   const field = typeof detail.field === 'string' ? detail.field : '';
   return typeof detail.entry === 'number' && has(M.medicines.fields, field);

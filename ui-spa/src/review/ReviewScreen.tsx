@@ -6,7 +6,9 @@ import { DocumentPanel } from './DocumentPanel';
 import { answersNotHeard, clearUnit, lostEdits, reconcile, setAside, setAsideAll } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
-import { M, ageText, describesTheList, docTitle, fmt, listOfDocs, localDateTime, localTime, reviewMessage } from './text';
+import {
+  M, ageText, describesTheList, describesTheText, docTitle, fmt, isRefusal, listOfDocs, localDateTime, localTime, reviewMessage,
+} from './text';
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, JobDrafts, Recovery, ReviewView, StepKey, UnitKey } from './types';
 import { UnsentText } from './UnsentText';
@@ -22,8 +24,10 @@ interface Props {
 }
 
 /** A refusal that stays on its unit. `ofList`: its sentence describes the medicines list as it
- *  was sent (text.ts, `describesTheList`), and is cleared when that list changes on the screen. */
-interface Notice { unit: UnitKey; text: string; ofList: boolean }
+ *  was sent (text.ts, `describesTheList`), and is cleared when that list changes on the screen.
+ *  `ofText`: it describes a document's text as it was sent (`describesTheText`), and is cleared when that
+ *  document's text changes, is started again, or its editor closes. */
+interface Notice { unit: UnitKey; text: string; ofList: boolean; ofText: boolean }
 // "Removed: " and "Added: ", said in words as well as shown by the strike-through and the
 // underline (CSO ruling 4 of 5 Dec 2026). The line itself goes in the <del> or <ins>.
 const [REMOVED] = M.screen.lost_removed.split('{line}');
@@ -227,18 +231,20 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     const lost = answer.kind === 'network';
     const message = lost ? null : reviewMessage(answer.status, answer.code, answer.detail, out.ctx);
     const ofList = !lost && describesTheList(answer.status, answer.code, answer.detail);
+    const ofText = !lost && describesTheText(answer.status, answer.code, answer.detail);
     if (message && message.after === 'closed') {
       close(message.text);
     } else if (message && message.after === 'stay') {
-      setNotice({ unit: out.unit, text: message.text, ofList });
+      setNotice({ unit: out.unit, text: message.text, ofList, ofText });
     } else {
-      // Never sent again. A refusal this app has its own sentence for (`stale`, `finalised`,
-      // a record that exists) wrote nothing: that is known. No answer, a server failure and
+      // Never sent again. A refusal this app knows (`stale`, `finalised`, a record that exists,
+      // a block this view does not have at that place) wrote nothing: that is known, and its
+      // own sentence stays through the read below. No answer, a server failure and
       // an answer nobody can read all leave it open, because the server can fail after the
       // write and a read can be answered before the write has committed. So nothing here
       // says "not recorded" unless the server said so, and the set-aside text's caption
       // makes no claim either way (decision C).
-      const refused = message !== null && message.text !== M.review.fallback.text;
+      const refused = !lost && isRefusal(answer.status, answer.code);
       const typed = out.typed;
       // Kept WITH THE GENERATION before the view is read, so that leaving now cannot lose it.
       // It stays until this unit is decided again from this screen. No later view is compared
@@ -277,6 +283,14 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
    *  Confirm again gives a fresh one. Nothing else is cleared: not a message that describes
    *  no list, and not another unit's. */
   const listChanged = () => setNotice((n) => (n && n.unit === UNIT_5A && n.ofList ? null : n));
+
+  /** THE SAME FOR A DOCUMENT'S TEXT (Codex round 1 on PR #26, finding 4; the author's rulings of 14 Dec
+   *  2026). "The "MEDICATIONS:" box is not where it was" is true of the text the server was asked about. Type
+   *  in that document, start the edit again or close its editor, and the sentence goes; saving again gives a
+   *  fresh one. It stays through anything done in another unit, until another decision is sent: that clears
+   *  every message (`send`), and must clear this one, because a step decision changes what may be said of the
+   *  same text (ruling D: S9 and S10 are for a review in which neither step unit was ever changed). */
+  const textChanged = (doc: DocKey) => setNotice((n) => (n && n.unit === doc && n.ofText ? null : n));
 
   /** Something on screen changed while a decision was waiting: it is no longer what the
    *  clinician is looking at, so it is cancelled. */
@@ -401,6 +415,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
         wasReset={wasReset[tab] ?? null}
         renderUnit={tab === 'part_a' ? renderUnit : undefined}
         onTouch={touch}
+        onTextChanged={() => textChanged(tab)}
         onDecide={decide}
       />
     </div>

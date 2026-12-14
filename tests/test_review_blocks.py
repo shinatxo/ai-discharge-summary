@@ -468,6 +468,18 @@ def test_the_residual_two_pasted_copies_can_leave_todays_sentence():
     assert SMALL[3] == frozen_missing_block(list("BCADBC"), small(4))
 
 
+@pytest.mark.parametrize("text,named,would_be_true", [
+    ("BCDACB", "C", ("A", None, "D")),                        # after A: the step goes from B to C, and no further
+    ("CBDABC", "D", ("D", "A", None)),                        # before D: from C to B, and no further
+], ids=["on_the_side_after", "on_the_side_before"])
+def test_c5_at_most_one_step_on_each_side(text, named, would_be_true):
+    """Two pasted copies again. A second step on one side would reach a neighbour of which S9 is true; ruling 3
+    allows one, so today's sentence stays, of the block 8730776 named."""
+    assert said_of(text, 4) == (named, None, None, None)
+    block, before, after = would_be_true
+    assert not any((before is None or before in text[:q]) and (after is None or after in text[q + 1:]) for q, c in enumerate(text) if c == block)
+
+
 class Read:
     """A small text read BY TRYING EVERYTHING (correction C3). Nothing here calls the code under test.
 

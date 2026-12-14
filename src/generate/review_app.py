@@ -743,7 +743,7 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
         text = edit["text"]
         if not isinstance(text, str):       # None would read as "accepted as rendered" below
             raise RR.ReviewError("edit_invalid", {"field": "text"})
-    final = RR.final_document(doc, st.render, text)
+    final = RR.final_document(doc, st.render, text, drafted=st.gen_render)
     body = RR.generated_body(doc, st.render)
     st.review["finals"][doc] = final
     return {"action": REC.ACCEPTED if final == body else REC.EDITED,

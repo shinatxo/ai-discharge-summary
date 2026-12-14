@@ -2213,6 +2213,15 @@ leave a blank line there, and the document would then be accepted with the remov
   of the longer one, and doing what S10 says was accepted in PART A, B and C with the removed advice
   still in the text. So where the pinned line stands again below the block, and not as the end of
   another whole copy, the earlier sentence is kept.
+- *Either block, where the line under it is the one the draft's own block goes on with.* A value the model
+  wrote can hold a line break (PR B: such an entry is changed or removed, never confirmed as written), so a
+  line of the draft's box can be of no fixed kind. Where the first part of that value ends as a
+  medicine's line ends, the box of the shortened list is the first lines of the draft's. No typed value
+  holds a line break, so no later box has such a line. The review function holds the draft's blocks and
+  compares the two (`drafted`). They have no part in what is refused.
+- The property behind the three, held on random drafts, lists and advice: **S10 is never said of an
+  earlier text of the document sent back unchanged.** Every text the screen has shown has a blank line
+  under both boxes, so a box with a line straight under it there is the first lines of a longer one.
 - A text with the blank line already there is accepted, as before: what stands below it is free text.
   The change is that no sentence leads there.
 

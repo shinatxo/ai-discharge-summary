@@ -256,7 +256,7 @@ def test_final_document_gives_the_same_text_or_the_same_code_as_at_8730776(monke
         if rng.random() < 0.1:
             lines.insert(rng.randrange(len(lines)), rng.choice(("A note [for you].", "Take {{MEDICATIONS}}", "\x07")))
         text = "\n".join(lines)
-        was = outcome(lambda found, required: frozen_missing_block(found, required) and {}, doc, name, text)
+        was = outcome(lambda found, required, *_: frozen_missing_block(found, required) and {}, doc, name, text)
         now = outcome(now_fn, doc, name, text)
         assert now == was, (name, doc, text)
         codes[now[0]] = codes.get(now[0], 0) + 1
@@ -991,6 +991,63 @@ def test_the_one_safety_net_block_that_is_the_first_lines_of_a_longer_one_keeps_
     # ... and a line typed under the block, in a text that holds the pinned line nowhere else, is S10's
     typed = _under(RR.generated_body(doc, after).split("\n"), required[i], "Take double the dose if it hurts.")
     assert refused(typed, required) == {"block": ADVICE, "at": i, "reason": NOT_ENDED}
+
+
+def test_ruling_2_s10_is_never_said_of_an_earlier_text_sent_back_unchanged():
+    """The property ruling 2 is for. Every text the screen has shown has a blank line under both boxes. So
+    where a box stands in an earlier one with a line straight under it, the box is the first lines of a longer
+    one, and that line is what the clinician has taken out since: "leave a blank line there" would keep it.
+
+    Drafts with values a model could write (the code's own line ending, a line break, a heading); lists cut
+    down, some to the first line of such a value; advice cut down to its first lines. The text of each state
+    against the blocks of every later one, in A, B and C."""
+    rng = random.Random(20261214)
+    stored = F.released()[0].stored
+    inputs, step7 = RR.inputs_from(stored["units"], stored["templates"], stored["generated_on"])
+    advices = [a + more for a in ("Rest at home.", "Rest at home.\nDrink water.", "")
+               for more in ("", f"\n\n{SN.AB_PINNED_LABEL}\n{SN.ADULT_LINE}\nSleep.", f"\n\n{SN.ADULT_LINE}\nSleep.", f"\n{SN.ADULT_LINE}")]
+
+    def written(tag):
+        return "\n".join(rng.choice(("zyxoprine", "once daily", "- tanzorid", "SAFETY NET:")) + rng.choice(("", _ending("part_a", tag), _ending("part_c", tag)))
+                         for _ in range(rng.choice((1, 2, 2))))
+
+    def cut_down(value, tag):
+        first = value.split("\n")[0]
+        ending = next((e for e in (_ending("part_a", tag), _ending("part_c", tag)) if first.endswith(e)), "")
+        return first[:len(first) - len(ending)] if rng.random() < 0.8 else "zyxoprine"
+
+    met = {"the draft's own line": 0, "a line the box prints": 0, "advice that holds the pinned line": 0, "taken": 0, "refused": 0}
+    for _ in range(1200):
+        tags = [rng.choice(list(AS.TAG_WORD)) for _ in range(rng.choice((1, 2, 3)))]
+        recon = dict(F.reconciliation(), reconciliation=[
+            dict(_entry(written(tag), tag, dose=None, route=None, frequency=rng.choice((None, None, written(tag))), previous=None),
+                 entry_id=f"reconciliation.{k}") for k, tag in enumerate(tags)])
+        generated = content = RR.generated_5a(recon)
+        advice, states = None, []
+        for _edit in range(4):
+            sn = inputs["safety_net"] if advice is None else RR.safety_net_for_render(inputs["safety_net"], advice)
+            try:
+                states.append(RR.render(dict(inputs, reconciliation=RR.recon_for_render(recon, content), safety_net=sn), step7))
+            except RR.ReviewError:
+                break                                      # (the draft, or the typed advice, reads as two blocks: no such state)
+            if rng.random() < 0.6:
+                rows = [dict({f: cut_down(e[f], e["tag"]) if f in ("drug", "frequency") and e[f] else e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"])
+                        for n, e in enumerate(content["entries"]) if n == 0 or rng.random() < 0.7]
+                content = RR.apply_5a_edit(generated, {"discharge_status": "listed", "entries": rows})
+            else:
+                advice = RR.clean_advice(rng.choice(advices))
+        for (earlier, now), doc in itertools.product(itertools.combinations(states, 2), RR.DOCS):
+            lines, required, drafted = RR.generated_body(doc, earlier).split("\n"), now["required"][doc], states[0]["required"][doc]
+            said = RR.missing_block(lines, required, drafted)
+            assert said is None or said.get("reason") != NOT_ENDED, (doc, lines, said, required[said["at"]])
+            met["taken" if said is None else "refused"] += 1
+            for b in required:
+                if b["ends"] and frozen_occurrences(lines, b["lines"]) and not frozen_occurrences(lines, b["lines"], ends=True):
+                    under = lines[place(lines, b) + len(b["lines"])]
+                    of_a_kind = under.startswith(("- ", "Continued unchanged: ")) or under in (AS.NOTE_STATUS_DISAGREES, RN.NOTE_STATUS_DISAGREES)
+                    met["advice that holds the pinned line" if b["block"] == ADVICE else
+                        "a line the box prints" if of_a_kind else "the draft's own line"] += 1
+    assert min(met.values()) >= 10, met
 
 
 # =================================================================================================

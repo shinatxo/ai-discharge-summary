@@ -1009,7 +1009,7 @@ def _out_of_order(places: list[list[int]], seen: list[list[int]], size: list[int
     return None
 
 
-def _begins_a_longer_one(doc_lines: list[str], block: dict, start: int, letters: list[int]) -> bool:
+def _begins_a_longer_one(doc_lines: list[str], block: dict, start: int, letters: list[int], drafted) -> bool:
     """May the box that stands at `start`, with a line straight under it, be the first lines of a longer,
     EARLIER one? Then S10 is not said: "leave a blank line straight after it" would lead to a document
     that is taken with what the clinician removed still in it, below the blank line. The refusal says
@@ -1019,18 +1019,26 @@ def _begins_a_longer_one(doc_lines: list[str], block: dict, start: int, letters:
       the safety-net block    its last line, the pinned line, stands again below it, and not as the end
                               of another whole copy (`letters`: where the block's lines stand). A
                               safety-net block always ends with the pinned line, so a longer one can have
-                              it as its first lines only where the advice itself holds that line."""
-    end = start + len(block["lines"])
+                              it as its first lines only where the advice itself holds that line;
+      either                  the line under it is the one the DRAFT's own block goes on with (`drafted`).
+                              A value the model wrote can hold a line break, so a line of the draft's
+                              box can be of no fixed kind. No typed value can, so no later box has one."""
+    size = len(block["lines"])
+    end = start + size
+    if any(b["block"] == block["block"] and b["lines"][:size + 1] == [*block["lines"], doc_lines[end]] for b in drafted):
+        return True
     if block["block"] == BLOCK_MEDS:
         return doc_lines[end] in _BOX_LINES or doc_lines[end].startswith(_BOX_LINE_OPENINGS)
     closing = {s + len(block["lines"]) - 1 for s in letters}
     return any(doc_lines[i] == block["lines"][-1] and i not in closing for i in range(end, len(doc_lines)))
 
 
-def missing_block(doc_lines: list[str], required: list[dict]) -> dict | None:
+def missing_block(doc_lines: list[str], required: list[dict], drafted=()) -> dict | None:
     """None when a final text holds every required block; otherwise what the refusal says: the ONE block
     it names and, where more is known than that it is missing or changed, why (`_named`). (The author's
     rulings of 12 Dec 2026, after Codex re-check 2 on PR #24; the naming, of 13 and 14 Dec 2026.)
+    `drafted`: the blocks of the draft as generated. They have a part in what a refusal says of a box
+    (`_begins_a_longer_one`) and none in whether the text is refused.
 
     THE RULE. The blocks are taken in the order code rendered them (`start`). Each must
     stand in the text to the letter, ending as it must (`occurrences`), and start at or
@@ -1063,10 +1071,10 @@ def missing_block(doc_lines: list[str], required: list[dict]) -> dict | None:
         after = where[i] + size[k]
     if unplaced is None:
         return None
-    return _named(doc_lines, required, order, size, places, unplaced)
+    return _named(doc_lines, required, drafted, order, size, places, unplaced)
 
 
-def _named(doc_lines: list[str], required: list[dict], order: list[dict], size: list[int],
+def _named(doc_lines: list[str], required: list[dict], drafted, order: list[dict], size: list[int],
            places: list[list[int]], unplaced: int) -> dict:
     """What a refused text is told: {"block", "at"} and, for S9 and S10, "reason"; for S9 also "before"
     and "after", each {"block", "at"}, one of them left out where there is no such neighbour. `at` is the
@@ -1123,7 +1131,7 @@ def _named(doc_lines: list[str], required: list[dict], order: list[dict], size: 
         return [s for s in letters[k] if s not in ended and outside(k, s, letters)]
 
     def no_blank_line(k: int, starts: list[int]) -> dict:
-        if any(_begins_a_longer_one(doc_lines, order[k], s, letters[k]) for s in starts):
+        if any(_begins_a_longer_one(doc_lines, order[k], s, letters[k], drafted) for s in starts):
             return entry(k)
         return dict(entry(k), reason=REASON_NO_BLANK_LINE)
 
@@ -1426,7 +1434,7 @@ def generated(item_docs: dict, item_hashes: dict, units: dict, templates: dict, 
 
 # --- documents -------------------------------------------------------------------------------
 
-def final_document(doc: str, rendered: dict, text) -> str:
+def final_document(doc: str, rendered: dict, text, drafted: dict | None = None) -> str:
     """The text a document review releases. `text` None = accepted as rendered. PART C is
     released WITHOUT its draft banner, and never with a note to the clinician in it: a
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
@@ -1461,7 +1469,8 @@ def final_document(doc: str, rendered: dict, text) -> str:
     ends (missing_block): lines that read as a block and stand inside the medicines box or
     the safety-net block are that block's text, and a block moved above one it was rendered
     below is refused (the author's ruling of 12 Dec 2026). The refusal's detail says which block and,
-    for a block out of the order or without its blank line, why (`_named`; W10 PR B2)."""
+    for a block out of the order or without its blank line, why (`_named`; W10 PR B2). `drafted` is the
+    render of the unedited units: it has a part in what is said, never in what is refused."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
@@ -1481,7 +1490,7 @@ def final_document(doc: str, rendered: dict, text) -> str:
         if _BANNER_OPENING in final or "[" in compatible or "]" in compatible or flag_wording_in(final):
             raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
-    missing = missing_block(final_lines, rendered["required"][doc])
+    missing = missing_block(final_lines, rendered["required"][doc], drafted["required"][doc] if drafted else ())
     if missing is not None:
         raise ReviewError("required_block_missing", missing)
     return final

@@ -1110,8 +1110,9 @@ def test_ruling_d_the_condition_is_never_true_once_a_document_was_rendered_diffe
 
 # THE CLASS ruling D closes: what was taken out through 5a or 5b may still stand in an earlier text, with the
 # box of now as its first lines, inside a value the model wrote, or quoted in advice that was typed and then
-# replaced. The review cannot see every earlier version, so no test of the text can find every case: each of
-# these was found after a rule had been written for the ones before it.
+# replaced. The review cannot see every earlier version, so no test of the text can find every case. These are
+# the eight that were found, one after another: three kinds of line that the box prints (ruling 2), the pinned
+# line in the advice, a value with a line break, and Codex's three (the second one both ways).
 
 def _the_class(doc):
     """{name: (what the generation is, the decisions before the text was shown, the decisions after it, words of
@@ -1132,6 +1133,14 @@ def _the_class(doc):
             dict(recon=listed("zyxoprine", frequency=f"once\n{meds}\n- Zyxoprine{end}\nquvalimab 10 mg")), (),
             (first_kept(frequency=None), accept_5b), ("quvalimab",)),
     }
+    if doc != "part_c":                                        # (PART C's note is in square brackets: that text is refused before its blocks are read)
+        out["ruling_2_the_note_that_the_status_and_the_list_disagree"] = (
+            dict(recon=dict(listed("zyxoprine"), discharge_status="none_required")), (),
+            ((U5A, "edit", lambda v: list_edit(v, lambda rows: [])), accept_5b), ("Zyxoprine",))
+    if doc == "part_b":
+        two = listed("amoxicillin", "zyxoprine")
+        two["reconciliation"][1]["tag"] = "continued"
+        out["ruling_2_the_count_of_medicines_continued"] = (dict(recon=two), ACCEPT_BOTH, (first_kept(),), ("Continued unchanged",))
     if doc == "part_c":
         advice = RN.HEADINGS["adult"]["safety_net"]
         padded = F.patient_version()
@@ -1184,8 +1193,8 @@ def test_ruling_d_nothing_a_changed_review_says_leads_back_to_what_was_taken_out
     # Were the condition not asked, S9 or S10 would be said here (but where ruling E keeps today's sentence),
     # and doing what they say would end in a text that is taken with it.
     text, said = earlier.split("\n"), told(earlier.split("\n"), required)
-    if name == "ruling_2_a_medicine_taken_out":
-        assert "reason" not in said
+    if name.startswith("ruling_2"):
+        assert said == {"block": MEDS, "at": at_of(required, MEDS)}
     else:
         while said is not None:
             text = _do_what_it_says(text, required, said)

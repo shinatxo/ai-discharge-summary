@@ -103,7 +103,10 @@ the invariants the write paths keep: the version is the whole number 1; the stat
 revision are stored together; the counters add up to the revision; a document's counter
 means both step units' counters; a stored edit means its unit's counter; `finalised_at` is
 not null exactly when all five units hold a decision as stored and the flip's conditions
-hold of them; a final text stands only under a decision that is not a rejection. Not
+hold of them; a final text stands only under a decision that is not a rejection. After
+re-check 5 (W10 PR B2): a step unit whose stored decision is a rejection has a counter of at least 2
+where its edit is stored or a document has been decided; and a document's decision that is not a
+rejection has its final text, even where it is out of date. Not
 checked, because it needs another row: anything against the audit table (the `draft` flag,
 `reviewed_at`, the REV# items a counter stands for).
 
@@ -416,7 +419,13 @@ class State:
           the order      a counter for a document means a counter for both step units: a
                          document is decided only when both are decided (`unit_order`);
           an edit        a stored 5a edit means a 5a counter, stored advice a 5b counter:
-                         the write that stores an edit is a decision on that unit."""
+                         the write that stores an edit is a decision on that unit;
+          a rejection    a step unit whose stored decision is a rejection has a counter of at least 2
+                         where its edit is stored, and where any document has a counter (Codex re-check
+                         5 on PR #24; W10 PR B2). The edit was a decision of its own, and a document is
+                         decided only while neither step unit is rejected: either way a decision that is
+                         not a rejection came before this one. Held before anything is dropped, because
+                         a counter never is: whether the rejection is out of date makes no difference."""
         seqs = self.review["seqs"]
         if any(unit not in RR.UNITS or not _is_seq(n) for unit, n in seqs.items()):
             raise RR.ReviewError("edit_invalid", {"field": "seq"})
@@ -427,6 +436,12 @@ class State:
         if (self.review["recon"] is not None and RR.UNIT_5A not in seqs) \
                 or (self.review["advice"] is not None and RR.UNIT_5B not in seqs):
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
+        documents = any(doc in seqs for doc in RR.DOCS)
+        for unit, edit in ((RR.UNIT_5A, self.review["recon"]), (RR.UNIT_5B, self.review["advice"])):
+            decision = self.review["units"].get(unit)
+            rejected = isinstance(decision, dict) and decision.get("action") == REC.REJECTED
+            if rejected and (edit is not None or documents) and seqs[unit] < 2:
+                raise RR.ReviewError("edit_invalid", {"field": "seq"})
 
     def hold_finalised(self) -> None:
         """`finalised_at` is null, or exactly what the flip writes (the author's ruling of 12
@@ -478,11 +493,19 @@ class State:
         And the decision is not a rejection, current or stale (re-check 4; the ruling of
         about 17:15): a rejection takes the document's text away in the same write.
 
+        AND THE CONVERSE, current or stale (re-check 5; the author's ruling 4 of 14 Dec 2026, in a
+        review in progress and a finalised one alike): a document's decision that is not a rejection
+        has its final text. `_decide_document` stores the two in one write, and `drop_stale` takes
+        the two away together, so no history of writes leaves the one without the other.
+
         (A WELL-FORMED decision that is not a rejection and whose hashes are behind is not
-        refused here: it is dropped next, with its text.)"""
+        refused here if it has its text: the two are dropped next, and the text is not judged.)"""
         decisions, finals = self.review["units"], self.review["finals"]
         if any(key not in RR.DOCS or not self.as_stored(key, decisions.get(key))
                or decisions[key]["action"] == REC.REJECTED for key in finals):
+            raise RR.ReviewError("edit_invalid", {"field": "text"})
+        if any(isinstance(d, dict) and d.get("action") in (REC.ACCEPTED, REC.EDITED)
+               and not isinstance(finals.get(doc), str) for doc, d in decisions.items() if doc in RR.DOCS):
             raise RR.ReviewError("edit_invalid", {"field": "text"})
 
     def hold_retained(self) -> None:

@@ -74,6 +74,16 @@ In short:
 - **A step control shows its own step.** A view is read only if each of PART A's two block
   ranges holds the block the server renders for that unit: its heading, and for the advice the
   pinned line under its label. A view that repeats a medicine's id is not read either.
+- **What cannot be edited is named from the draft itself.** The view gives each block a document must
+  keep with the lines it stands on, and the screen names it by the opening words of the first of them.
+  It searches for nothing. A view is read only if those ranges can be right: inside the text, no two
+  blocks sharing a line (PART C's pinned line is the last line of its section), and PART A's two step
+  units at the same lines in both lists.
+- **A refused document edit says which block and why.** The refusal gives a block by its place in the
+  view's list, and the screen checks that the block at that place is the one it says. If it is not,
+  the screen shows the general sentence and reads the view again.
+- **The SPA and the review function are deployed together** (W11). Each refuses the other's earlier
+  shape of the view: no review opens, and no wrong one is shown.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
   changes: it was given against the values on screen. A tick the view itself records comes back
   whenever the entry has the view's values again, unless the clinician took it off.
@@ -103,7 +113,7 @@ In short:
 | File | What |
 |---|---|
 | `src/review/messages.json` | Every sentence the gate shows, worded by the CSO. The SPA imports it and `tests/test_review_messages.py` holds it to the server's codes, blocks, warning kinds and limits. Change a sentence only on the CSO's ruling. |
-| `src/review/text.ts` | Picks a message by HTTP status **and** code, and fills it in. |
+| `src/review/text.ts` | Picks a message by HTTP status **and** code, and fills it in. Names a block from its own first line. |
 | `src/review/notesHash.ts` | Python's `str.strip()` and the SHA-256 the dispatcher records. |
 | `src/review/ReviewScreen.tsx` | One generation's review: the view, one request per decision, the refresh after a refusal. |
 | `src/review/validate.ts` | Reads an answer strictly: the job id asked for, known values, expected types. |

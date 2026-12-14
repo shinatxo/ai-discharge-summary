@@ -25,6 +25,9 @@ Built in three pull requests into `feat/agentic-pipeline`:
 5. `task/w10-review-notes` — a value the draft wrote, at the review boundary: the review
    function and the SPA. **Built** (13 Dec 2026): see "PR B: a value the draft wrote". What it
    leaves goes in PR B2, built from its merge.
+6. `task/w10-review-view` — the sentences a refused document is told, and the lines each required
+   block stands on: the review function and the SPA. **Built** (14 Dec 2026): see "PR B2: the
+   view's sentences and line ranges".
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
 behaviour (CLAUDE.md (h2)): it needs a hazard-log re-assessment entry, and a safety case addendum
@@ -404,6 +407,10 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
   A, B and C. In a final text the line after such a block is blank (empty, or spaces only), or
   the text ends there. A line typed directly under one, or the blank line under it deleted, is
   `required_block_missing`: the block's end is part of the block.
+- **What the refusal says** (14 Dec 2026; "PR B2: the view's sentences and line ranges"). It names
+  one block, by its place in the view's list, and says why where it knows more than that the block
+  is missing or changed: it is out of the order it was rendered in (S9), or only its blank line is
+  missing (S10). What is refused did not change.
 - **A required block is never found inside another one** (11 Dec 2026; "After Codex round 1 on
   PR #24"). The medicines box and the safety-net block carry free text, which can read as
   another block. Each block is located, and counted in a final text, outside the others. Since
@@ -477,7 +484,8 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   protected block where it sits (today it can only name it); the dispatcher's failure on notes
   that hold a lone surrogate (`_sha256(notes)` raises; the SPA refuses to send such notes).
   **The lone surrogate is closed** in "The review follow-ups, PR A" (11 Dec 2026). **The line
-  range is carried** to the pull request after it, which changes the view and the SPA.
+  range is closed** in "PR B2: the view's sentences and line ranges" (14 Dec 2026): the view gives
+  it, and the screen names a block from it. No line is shaded.
 - **Not built:** a run-time check of a released text against the audit record. The view does
   not carry `rev_final_sha256`; a test pins the downloaded bytes to it through the fixtures.
 - **To check on a deployed stack at W11, added by PR 2:** a print preview of a released and of
@@ -503,7 +511,7 @@ rulings on the sixteen choices made while it was built are the author's, 5 Dec 2
 `tests/test_review_messages.py` reads it. That test walks the AST of `review_app.py` and
 `review_render.py` for every literal code in `Refuse(...)`, `ReviewError(...)` and every error
 body, and requires a sentence for each status and code, and no spare one. It does the same for
-the required blocks, both `REASON_` values, the eight warning kinds (the `_warn` calls and
+the required blocks, the status's two reasons, the eight warning kinds (the `_warn` calls and
 `MN.CHECK_OF`), the marks, the fail-safe reasons, the checks, the statuses and the tags, and it
 holds the limits a sentence quotes (120, 4,000, 60,000, 50,000) to the server's constants.
 
@@ -539,7 +547,8 @@ what is confirmed, and a rejection releases nothing.
 **What cannot be edited** (ruling a2). The view gives the names of a document's required
 blocks, not their lines, so the editor lists them, each by the label or heading the document
 prints ("the "NOTES CONFLICT" block"), and the server refuses a text without them. "Start this
-edit again" resets the editor to the generated text.
+edit again" resets the editor to the generated text. (Since PR B2 the view gives each block's lines
+too, and the list names a block from the first of them.)
 
 **PART C under two statuses** (decision 15). While 5a says `not_documented` or
 `referenced_not_listed`, PART C cannot be confirmed or edited on the screen (it can still be
@@ -1500,7 +1509,9 @@ changes).
      cannot be placed after the ones before it. The block is there, but not where it was: it
      was moved above a block it was rendered below, or it shares lines with the block before
      it. Putting it back as it was is what the text needs. The CSO accepts today's sentence for
-     a moved block for now; the word "moved" is carried to PR B's wording review.
+     a moved block for now; the word "moved" is carried to PR B's wording review. (**Replaced in
+     PR B2**, 14 Dec 2026, by S9, which says that the block is not where it was, and names another
+     block. Step 1 is kept, and tells a missing blank line apart, S10.)
   - `pinned_line` is named in place of the advice section when the section stands nowhere whole
     and its other lines do: only its last line differs. (Corrected after re-check 3, below: the
     other lines must stand at a place of their own. As first written, a copy of them inside the
@@ -1516,7 +1527,8 @@ changes).
   names the LANGUAGE line. A block moved up names itself. Nothing is saved either way. PR B
   adds "moved" and fixes the named block in the same change, because the sentence would be
   wrong otherwise. Candidate rule: name the blocks outside the longest run that is still in the
-  rendered order.
+  rendered order. (**Closed in PR B2**: that rule, with one block named and its two neighbours. The
+  identifiers line moved to the end of PART A now names itself.)
 - **Named differently from `cfb55a0`**, besides a moved block: PART C's pinned line alone moved
   out of its section names `pinned_line` (it named the section); PART C's whole advice section
   deleted names the section (it named `pinned_line`); and of two missing blocks the first in
@@ -1704,9 +1716,12 @@ every route.
 | The counters add up to the revision (finding 3) | Every write raises one counter and the revision; a reset keeps the counters | `hold_counters` |
 | A counter for a document means a counter for both step units | A document is decided only when both step units are (`unit_order`); a counter is never removed | `hold_counters` |
 | A stored 5a edit means a 5a counter; stored advice means a 5b counter (finding 4) | The write that stores an edit is a decision on that unit | `hold_counters` |
+| *(PR B2; re-check 5)* A stored 5a edit or stored advice whose unit's stored decision is a rejection means that unit's counter is at least 2 | `_decide_step`: an edit is a decision of its own, so the rejection came after it | `hold_counters`, before the drop, for a current and a stale rejection |
+| *(PR B2; re-check 5)* A counter for a document means the same of each step unit whose stored decision is a rejection | `_decide_document` refuses while either step unit is undecided or rejected (`unit_order`), so that unit had a decision that was not a rejection before this one | `hold_counters`, the same |
 | A decision's number is its unit's counter, and it has exactly its unit's fields | One write sets the decision and the counter | `as_stored`: under a final text, before the drop; every decision kept; all five when the review says it is finalised |
 | `finalised_at` is not null exactly when all five units hold a decision as stored and the flip's conditions hold of them (findings 1 and 2) | The flip sets it in the write that makes them true; nothing is written after | `hold_finalised`, both directions, on the decisions as stored. Their hashes may have gone stale |
 | A final text stands only under a document's decision that is not a rejection | A rejection takes the text away in the same write | `hold_final_keys`, before the drop, for a current and a stale rejection |
+| *(PR B2; re-check 5; the author's ruling 4 of 14 Dec 2026)* A document's decision that is not a rejection has its final text, current or stale | `_decide_document` stores the two in one write; `drop_stale` takes both away together | `hold_final_keys`, before the drop |
 | A decision that is kept and is not a rejection has its final text, and the text is what its action stores | `_decide_document` | `hold_retained`, `stored_final` |
 | A kept step decision's action is the one its content would be given; a stored edit is not the draft | `_decide_step` | `hold_retained`; `is_draft_5a`, `is_draft_advice` |
 
@@ -1718,7 +1733,11 @@ every route.
   document's decision are the step hashes when it was made; a later step change that leaves
   the document's text alone is allowed, so they cannot be compared with anything now.
 - **Unchanged, by ruling:** a stale decision with no final text is dropped and not judged,
-  unless the review says it is finalised.
+  unless the review says it is finalised. **Narrowed in PR B2** (the author's ruling 4 of 14 Dec
+  2026): that now holds of a step unit's decision and of a rejected document's. A document's stale
+  decision that is *not* a rejection and has no final text closes the review, in progress or
+  finalised. It refuses nothing the writer stores: the decision and its text are stored in one write
+  and dropped together.
 - **Finding 1** was a placeholder: with PART A and PART B accepted, a stored time and
   `units.part_c = true` read as a finalised review with A and B releasable. A placeholder is
   no decision as stored, so it never satisfies the flip now. The case that must keep working
@@ -1740,7 +1759,8 @@ sentence stays true, because the advice section has changed. It follows decision
 
 **The class is closed with Codex** (the author, about 17:15). From re-check 5 on, a finding that
 needs stored state no request can produce, and that falls outside merge rules (a) to (g), is
-recorded and not fixed, unless the code does not do what was decided.
+recorded and not fixed, unless the code does not do what was decided. (Re-check 5 raised three.
+The author put exactly those three in PR B2: the rows marked above. The rule stands.)
 
 **No pipeline change.** `pipeline_version` stays
 `a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
@@ -2084,7 +2104,9 @@ No pipeline change: `pipeline_version` is unchanged.
 ### What moved to PR B2
 
 The "moved" and blank-line sentences of `required_block_missing`; the required blocks' line
-ranges in the view (PR #22, ruling a2); and the three P3s of Codex re-check 5 on PR #24.
+ranges in the view (PR #22, ruling a2); and the three P3s of Codex re-check 5 on PR #24. After Codex
+re-check 2 on this pull request, its three findings too. All built: "PR B2: the view's sentences and
+line ranges", below.
 
 ### Change control
 
@@ -2101,6 +2123,186 @@ No pipeline change. `pipeline_version` stays
 
 Nothing new is stored beyond the review view's fixed words and field names; nothing new reaches
 the audit table, the trace or a log.
+
+## PR B2: the view's sentences and line ranges (14 Dec 2026)
+
+`task/w10-review-view`, from `feat/agentic-pipeline` at `8730776` (the merge of PR #25). The review
+function and the SPA. No file under `src/generate/pipeline/` changes.
+
+It builds what PR #22, #24 and #25 left for it, all of it ruled before any code. Shina (author/CSO)
+ruled on 4 Dec 2026 that the view gives line ranges (ruling a2), on 13 Dec the two sentences S9 and
+S10, and on 14 Dec, about 13:00, four rulings on the plan: 1, the blocks' names; 2, S10 and a removed
+medicine; 3, S9 and a pasted copy; 4, a document's decision without its final text. Codex found the
+stored-state rows (re-check 5 on PR #24) and the three items of its re-check 2 on PR #25, below.
+Claude Code found the cases behind rulings 2 and 3, and that ruling 4's state opened in a review in
+progress too. Cowork drafted S9, S10 and the corrections C1 to C8 on the plan.
+
+**What is refused does not change.** For every final text, whether a document edit is refused, and
+with which code, is what it was at `8730776`. What changes is the block a `required_block_missing`
+refusal names, what its detail carries, and the sentence on the screen.
+`tests/test_review_blocks.py` keeps a copy of `8730776`'s `missing_block`, with every function it
+calls, and holds the two to one answer on generated edits of real drafts and on small texts.
+
+### What a refusal says
+
+| The text | `reason` | The sentence, by key (`ui-spa/src/review/messages.json`) |
+|---|---|---|
+| Every block stands somewhere as a block of its own, and they are not in the order they were rendered in | `out_of_order` | S9: `blocks.out_of_order` (`between`, `first`, `last`) |
+| The medicines box or the safety-net block stands to the letter, and no blank line follows it | `no_blank_line_after` | S10: `blocks.no_blank_line_after` |
+| Anything else | none | as before: `blocks.frame`, then the block's `blocks.ways` |
+
+- **The detail** is `{"block", "at"}`; `reason` for S9 and S10; and for S9 `before` and `after`, each
+  `{"block", "at"}`, one of them left out where there is no such neighbour. `at` is the block's place in
+  the view's `required_blocks`. Two "Held back" pointers of one document share the word `held_back`,
+  and their places tell them apart. Fixed words and indices only (C2).
+- **The screen holds each block a refusal names to its own view** (C2). If the block at that place is
+  not the one the refusal says, or the reason is one the app does not know, it guesses nothing: the
+  fallback sentence, and the view is read again.
+
+**Which block S9 names** (`_longest_runs`, `_out_of_order`). Take the longest run of blocks still in the
+rendered order: each at one of its places, each starting at or after the line where the one before it
+ends. {block} is the first block outside the run. {before} and {after} are its nearest neighbours in
+it. The sentence is true: had a place of {block} fitted between the two, the run would be longer.
+Every block before {block} is in the run, so only the document's first block has no {before}.
+
+- *A place* is where the block's lines stand to the letter, ending as they must, outside every place
+  of another block. (The decision to refuse does not use this narrower list. It is as it was.)
+- *Ties.* Runs can be equally long: two neighbours changed places, and either may be called the one
+  that moved. The run that keeps the draft's earlier blocks wins, so the lower of the two is named.
+- *A pasted copy (ruling 3).* A second copy of a block is free text (the residual of 4 Dec 2026), and
+  nothing tells which of two copies "is" the block. So S9 is said only where it is true whichever is
+  meant: no copy of {block} starts between any copy of {before} and any copy of {after}. Where the
+  nearest neighbour on a side fails that, the next block of the run on that side is named instead,
+  once on each side.
+- *Then the next equally long run, and only then the sentence as it was before.* **This step is the
+  build's, and the pull request asks the author to confirm it.** Ruling 3 goes from its one step
+  straight to the earlier sentence. The plan had said that this closes every case with one pasted
+  copy. It does not. With one block moved and one pasted a second time, in every place, two invented
+  drafts give 8,342 refused texts. The nearest neighbours leave 379 of them with the earlier
+  sentence, which is untrue there. Ruling 3's step leaves 67. The next equally long run leaves none,
+  and S9's words do not change.
+- *Recorded.* With two or more pasted copies the earlier sentence can still appear: 20 of about 16,400
+  small texts in which every block stands. A test pins one. It goes with the residual of 4 Dec 2026.
+- *Not reachable.* Blocks in order that share lines (the last lines of the box read as the first lines of
+  the section) keep the earlier sentence. It takes a medicine with a line break, which no decided
+  document has held since PR B.
+
+On small texts the rule is held to an oracle that tries every run, every copy and every step (C3).
+On edited drafts each S9 is held to be true of every copy.
+
+**When S10 is said** (`_named`). The box stands to the letter outside every other block's lines, and
+either it has no place that ends as it must, so that only its blank line is missing; or every block
+has a place, and counting the box where it stands would put more blocks in order. In the second case
+the blank line under the box was deleted and a whole copy stands somewhere else. "Is not where it was"
+is untrue there of a box the clinician can see where it was.
+
+**When S10 is not said** (`_begins_a_longer_one`; ruling 2). A clinician takes a medicine out in the
+medicines list, then pastes an earlier text of the document back. The new, shorter box stands in it
+as the first lines of the old one, with the removed medicine straight under it. S10 would say to
+leave a blank line there, and the document would then be accepted with the removed medicine in it.
+
+- *The medicines box* keeps the earlier sentence, which points to the medicines list, where the line
+  under it is one the box itself prints: a line that starts "- ", the note that the status and the list
+  disagree (`assemble`'s and `render`'s `NOTE_STATUS_DISAGREES`), or PART B's count of the medicines
+  continued (`assemble.B_CONTINUED`). A property test on the real renderer holds that set to every pair
+  of boxes in which one is the first lines of the other (C4).
+- *The safety-net block keeps it too, in one case.* **This is the build's, and the pull request asks the
+  author to confirm it.** Ruling 2 gives the block no exception: it always ends with the pinned line, so
+  it could never be the first lines of a longer one. That is true of every advice except advice that
+  holds the pinned line itself, which a clinician can type. There the shorter block *is* the first lines
+  of the longer one, and doing what S10 says was accepted in PART A, B and C with the removed advice
+  still in the text. So where the pinned line stands again below the block, and not as the end of
+  another whole copy, the earlier sentence is kept.
+- A text with the blank line already there is accepted, as before: what stands below it is free text.
+  The change is that no sentence leads there.
+
+### The ranges and the names
+
+- **The view** gives `required_blocks` as `{"block", "start_line", "end_line"}`: 0-based, the end
+  exclusive, in the review's own order (`review_render.block_ranges`). The lines are those of the
+  document's `text` exactly as the view sends it, as PART A's `blocks` are. PART C is sent with its
+  banner, so its ranges count the banner.
+- **A block's name** is the opening words of its own first line in the draft (ruling 1), in the template
+  for that block and document. The screen searches for nothing. The rule (C1): of the colons, the
+  commas and the dashes (U+2014, no other) in the line, the one that stands first decides, and one
+  that is the line's last character is not looked at. A colon: the line up to and including it. A
+  comma or a dash: what stands before it, less the spaces at its end. None: the whole line.
+- **Every name is what it was, letter for letter, except one.** A "Held back" pointer was named by its
+  second line, which every pointer shares, so two pointers of one document had one name. It is now
+  named by its heading: `"TREATMENT:" heading with the "Held back" line under it`. The tests hold the
+  names to every first line the renderer can print, taken from its own constants and functions.
+- **The list beside the editor** is keyed by place, so two pointers are two rows. Nothing is shaded.
+- **A view is read only if its ranges can be right** (`validate.ts`). Each entry is exactly a block this
+  app has a name for in that document and two whole numbers inside the text. No two blocks share a
+  line, except PART C's pinned line, which is the last line of its section. PART A's two step units
+  stand at the lines `blocks` gives them.
+- **The SPA and the review function deploy together at W11.** Each refuses the other's earlier shape:
+  the review does not open, and no wrong view is shown.
+
+### The stored state (Codex re-check 5 on PR #24)
+
+Three stored states that no history of writes can produce were read back. Three rows close them, in the
+table under "After Codex re-check 4 on PR #24", each derived from the write that keeps it.
+
+- Ruling 4 narrows a rule of 12 Dec 2026, as that section now says. A decision out of date *with* its
+  text is dropped as before, and the text is not judged.
+- No state the writer produces is refused. The neighbours of each row that the writer does produce
+  open, and every state that thirty random reviews go through is read back.
+
+### Codex re-check 2 on PR #25
+
+- **The drift test's collector** read a module's top-level statements and no further, and passed over a
+  dictionary key that was not a string. It now goes into every block a module runs (`if`, `for`,
+  `while`, `try`, `with`, `match`), stops at a function, a class, a lambda and a comprehension's own
+  names, and reads a key at any depth. A name bound only in a branch that did not run fails the test
+  until it is looked at. The two files still hold 252 strings: 21 on the list, 231 excluded.
+- **Three retry tests** answered the second request with a refusal the review function does not give
+  there. Each now has the function's own answer to the list the screen sends, and that list is
+  asserted.
+- **What the match keeps** is said one way, here, in the README and in `match_form`: the characters for
+  which `str.isalnum()` is true after NFKC *and casefold*.
+
+### Recorded, not fixed
+
+- Two or more pasted copies, above.
+- A block pasted between PART C's advice heading and its pinned line still names the pinned line, as
+  "After Codex re-check 3 on PR #24" records.
+- A line under a box that holds only a tab or a no-break space is not a blank line to the rule, so S10 is
+  said, although the editor shows the line as empty. Doing what S10 says is accepted. To the SPA
+  follow-ups.
+- A stored medicines edit beside an out-of-date decision that says `accepted_unchanged` still opens (the
+  closing rule of 12 Dec 2026).
+
+### The cost
+
+The naming runs only on a text that is already refused. At the 60,000-character limit it takes about
+1.5 ms on real blocks (the decision alone took 0.2 ms at `8730776`), and about 0.15 s on the densest text
+made for it: eighteen blocks of one character, 31,100 lines. A test holds it at the limit.
+
+### Change control
+
+Clinical behaviour (CLAUDE.md (h2): the review gate). It needs a hazard-log re-assessment entry before
+it goes live at W11. Nothing on this branch is live before W11. It bears on, by the short titles of
+`docs/WS4-HAZARD-LOG.md` §4.2:
+
+- HAZ-01 (Invented safety-netting advice) and HAZ-03 (Paediatric fall-back improvised): the safety-net
+  block, and PART C's advice section with its fixed seek-help line;
+- HAZ-02 (Resus carve-out inference): the RESUSCITATION STATUS box and the "Held back" pointers to it;
+- HAZ-04 (Automation bias — no review gate): what the gate tells the clinician who is reviewing;
+- HAZ-06 (Fabrication of a safety-critical field): the medicines box, and ruling 2;
+- HAZ-09 (Silent contradiction resolution): the NOTES CONFLICT block;
+- HAZ-12 (Untranslated patient version): the LANGUAGE line and PART C's translation header;
+- HAZ-14 (Service unavailable at discharge): three more stored states close a review, and an SPA and a
+  review function of different shapes open none;
+- HAZ-15 (Wrong-patient association): the identifiers line and the "Re:" line;
+- HAZ-24 (Partial generation shown as complete): a document's decision without its text closes the
+  review, where it opened with that document missing.
+
+No pipeline change. `pipeline_version` stays
+`a1355c09e7a57a01095e818f715d9802b3ac7852172f9c7fbbf18eef0733fb5f`.
+
+Nothing new is stored. The refusal's detail gains fixed words and indices, and the view gains line
+numbers. Nothing new reaches the audit table, the trace or a log.
 
 ## Considered and rejected
 

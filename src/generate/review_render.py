@@ -63,12 +63,14 @@ For the counts-only measurement, pure functions that take step outputs only: `ge
 `draft_controls`.
 
 W10 PR B2 — THE VIEW'S SENTENCES AND LINE RANGES (ADR-013, "PR B2: the view's sentences and line
-ranges"; S9 and S10 are the author's, 13 Dec 2026, and the rulings on the plan of 14 Dec). What a
-final text must hold does not change. What a refusal says of it does (`_named`): which block, by its
-place in the view's list; and, where it is known, that the block is out of the order it was rendered
-in and between which two it stood (S9), or that only its blank line is missing (S10). And the view
-gives each required block with its line range (`block_ranges`), so the screen names a block from its
-own first line and searches for nothing.
+ranges"; S9 and S10 are the author's, 13 Dec 2026; the rulings on the plan and D, E and F on Codex
+round 1 are of 14 Dec). What a final text must hold does not change. What a refusal says of it does
+(`_named`): which block, by its place in the view's list; and, in a review where NEITHER STEP UNIT WAS
+EVER CHANGED (ruling D), that the block is out of the order it was rendered in and between which two it
+stood (S9), or that only its blank line is missing (S10). In any other review a refusal says exactly
+what it said before: an earlier text may still hold what the clinician took out, and no sentence may
+lead back to it. And the view gives each required block with its line range (`block_ranges`), so the
+screen names a block from its own first line and searches for nothing.
 
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,
@@ -442,9 +444,10 @@ ENDING_BLOCKS = (BLOCK_MEDS, BLOCK_SAFETY_NET)
 # said until then. The sentences, S9 and S10, are Shina's (author/CSO), 13 Dec 2026.
 REASON_OUT_OF_ORDER = "out_of_order"              # S9: it stands, and not where it was rendered
 REASON_NO_BLANK_LINE = "no_blank_line_after"      # S10: it stands to the letter, and no blank line follows it
-# The lines the medicines box can print after its first lines, in A, B and C: a medicine; the note that
-# the status and the list disagree; PART B's count of the medicines continued. Under one of these the
-# box may be the first lines of an EARLIER, longer one (ruling 2 of 14 Dec 2026; `_begins_a_longer_one`).
+# The kinds of line the medicines box prints after its first lines, in A, B and C: a medicine; the note
+# that the status and the list disagree; PART B's count of the medicines continued. With one of these
+# straight under the box S10 is not said (ruling E of 14 Dec 2026, what stays of ruling 2): the sentence
+# that points to the medicines list is the one a medicine needs.
 _BOX_LINES = (AS.NOTE_STATUS_DISAGREES, RN.NOTE_STATUS_DISAGREES)
 _BOX_LINE_OPENINGS = ("- ", AS.B_CONTINUED.split("{", 1)[0])
 
@@ -952,30 +955,50 @@ def _longest_run(places: list[list[int]], size: list[int], first: int = 0, line:
 
 def _longest_runs(places: list[list[int]], size: list[int]):
     """The longest runs of blocks still in the rendered order, each as (the first block outside it, the
-    blocks of the run after that one). The blocks before the first one outside are all in the run: that
-    is what "the first" means. So for each block that could be the first, the blocks before it stand at
-    their earliest places, and as many of the blocks after it as possible stand after them.
+    first two blocks of the run after that one): all that S9 can say of a run. The blocks before the first
+    one outside are all in the run: that is what "the first" means. So for each block that could be the
+    first, the blocks before it stand at their earliest places, and every choice of the next two that
+    leaves room for as many more as the longest run needs is given.
 
     THE TIE RULE. Runs can be equally long: two neighbours changed places, and either may be called the
-    one that moved. The run that keeps the draft's earlier blocks comes first. One run is given for each
-    block it could name, so there are never more than there are blocks."""
+    one that moved. The run that keeps the draft's earlier blocks comes first, and so on down. EVERY
+    distinct one is given, also where two leave the same block out: what is untrue of one can be true of
+    the other (Codex round 1 on PR #26, finding 9). There are never more than the ways to choose three of
+    the blocks."""
+    n = len(size)
     ends = [0]                                     # ends[k]: the earliest line at which the first k blocks, in order, can end
-    for k in range(len(size)):
+    for k in range(n):
         start = _first_at(places[k], ends[k])
         if start is None:
             break
         ends.append(start + size[k])
-    longest = {k: k + _longest_run(places, size, k + 1, line) for k, line in enumerate(ends[:len(size)])}
+    counted: dict[tuple[int, int], int] = {}
+
+    def more(first: int, line: int) -> int:
+        """The longest run of the blocks from `first` on, from `line` on; each asked once."""
+        if (first, line) not in counted:
+            counted[first, line] = _longest_run(places, size, first, line)
+        return counted[first, line]
+    longest = {k: k + more(k + 1, line) for k, line in enumerate(ends[:n])}
+    most = max(longest.values())
     for k in sorted(longest, reverse=True):
-        if longest[k] < max(longest.values()):
+        if longest[k] < most:
             continue
-        run, line = [], ends[k]
-        for j in range(k + 1, len(size)):
-            start = _first_at(places[j], line)
-            if start is not None and k + len(run) + 1 + _longest_run(places, size, j + 1, start + size[j]) == longest[k]:
-                run.append(j)
-                line = start + size[j]
-        yield k, run
+        left = most - k                            # how many blocks of the run stand after k
+        if left == 0:
+            yield k, []
+            continue
+        for j in range(k + 1, n):
+            start = _first_at(places[j], ends[k])
+            if start is None or 1 + more(j + 1, start + size[j]) < left:
+                continue
+            if left == 1:
+                yield k, [j]
+                continue
+            for i in range(j + 1, n):
+                second = _first_at(places[i], start + size[j])
+                if second is not None and 2 + more(i + 1, second + size[i]) == left:
+                    yield k, [j, i]
 
 
 def _out_of_order(places: list[list[int]], seen: list[list[int]], size: list[int]) -> tuple | None:
@@ -994,9 +1017,10 @@ def _out_of_order(places: list[list[int]], seen: list[list[int]], size: list[int
     and a place of {after} (which also leaves out a block that shares lines with a neighbour: that one
     is in order, and is told it has changed). Where the nearest neighbour fails, the next one in the run
     on that side is named instead, once on each side (ruling 3 of 14 Dec 2026). Where that run's
-    sentence is untrue even so, the next equally long run is taken. With ONE pasted copy one of these is
-    always true (tests/test_review_blocks.py tries every order of up to six blocks); with two there may
-    be none, and the refusal then says what it said before (recorded, with the residual of 4 Dec 2026)."""
+    sentence is untrue even so, the next equally long run is taken (confirmed the same day). With ONE
+    pasted copy one of these is always true (tests/test_review_blocks.py tries every order of up to six
+    blocks); with two there may be none, and the refusal then says what it said before (recorded, with
+    the residual of 4 Dec 2026)."""
     for k, after in _longest_runs(places, size):
         before = list(range(k - 1, -1, -1))
         for back, on in ((0, 0), (1, 0), (0, 1), (1, 1)):
@@ -1009,36 +1033,13 @@ def _out_of_order(places: list[list[int]], seen: list[list[int]], size: list[int
     return None
 
 
-def _begins_a_longer_one(doc_lines: list[str], block: dict, start: int, letters: list[int], drafted) -> bool:
-    """May the box that stands at `start`, with a line straight under it, be the first lines of a longer,
-    EARLIER one? Then S10 is not said: "leave a blank line straight after it" would lead to a document
-    that is taken with what the clinician removed still in it, below the blank line. The refusal says
-    what it said before, which points to the medicines list or the advice.
-
-      the medicines box       the line under it is one the box itself prints (ruling 2 of 14 Dec 2026);
-      the safety-net block    its last line, the pinned line, stands again below it, and not as the end
-                              of another whole copy (`letters`: where the block's lines stand). A
-                              safety-net block always ends with the pinned line, so a longer one can have
-                              it as its first lines only where the advice itself holds that line;
-      either                  the line under it is the one the DRAFT's own block goes on with (`drafted`).
-                              A value the model wrote can hold a line break, so a line of the draft's
-                              box can be of no fixed kind. No typed value can, so no later box has one."""
-    size = len(block["lines"])
-    end = start + size
-    if any(b["block"] == block["block"] and b["lines"][:size + 1] == [*block["lines"], doc_lines[end]] for b in drafted):
-        return True
-    if block["block"] == BLOCK_MEDS:
-        return doc_lines[end] in _BOX_LINES or doc_lines[end].startswith(_BOX_LINE_OPENINGS)
-    closing = {s + len(block["lines"]) - 1 for s in letters}
-    return any(doc_lines[i] == block["lines"][-1] and i not in closing for i in range(end, len(doc_lines)))
-
-
-def missing_block(doc_lines: list[str], required: list[dict], drafted=()) -> dict | None:
+def missing_block(doc_lines: list[str], required: list[dict], *, unchanged: bool = False) -> dict | None:
     """None when a final text holds every required block; otherwise what the refusal says: the ONE block
-    it names and, where more is known than that it is missing or changed, why (`_named`). (The author's
+    it names and, where more may be said than that it is missing or changed, why (`_named`). (The author's
     rulings of 12 Dec 2026, after Codex re-check 2 on PR #24; the naming, of 13 and 14 Dec 2026.)
-    `drafted`: the blocks of the draft as generated. They have a part in what a refusal says of a box
-    (`_begins_a_longer_one`) and none in whether the text is refused.
+    `unchanged`: neither step unit was ever changed in this review (ruling D; `State.steps_unchanged`). It
+    has a part in what a refusal says, and none in whether the text is refused. A caller that does not
+    pass it gets what a changed review is told.
 
     THE RULE. The blocks are taken in the order code rendered them (`start`). Each must
     stand in the text to the letter, ending as it must (`occurrences`), and start at or
@@ -1071,37 +1072,25 @@ def missing_block(doc_lines: list[str], required: list[dict], drafted=()) -> dic
         after = where[i] + size[k]
     if unplaced is None:
         return None
-    return _named(doc_lines, required, drafted, order, size, places, unplaced)
+    return _named(doc_lines, required, order, size, places, unplaced, unchanged)
 
 
-def _named(doc_lines: list[str], required: list[dict], drafted, order: list[dict], size: list[int],
-           places: list[list[int]], unplaced: int) -> dict:
+def _named(doc_lines: list[str], required: list[dict], order: list[dict], size: list[int],
+           places: list[list[int]], unplaced: int, unchanged: bool) -> dict:
     """What a refused text is told: {"block", "at"} and, for S9 and S10, "reason"; for S9 also "before"
     and "after", each {"block", "at"}, one of them left out where there is no such neighbour. `at` is the
     block's place in `required`, which is the view's `required_blocks`: two "Held back" pointers of one
     document share their fixed word, and their place tells them apart. Fixed words and indices only.
 
-    WHICH BLOCK IS NAMED, in order, and why what is said of it is true:
+    IN A CHANGED REVIEW (ruling D of 14 Dec 2026, after Codex round 1 on PR #26) it is what was said before
+    S9 and S10: the block these two steps name, as missing or changed.
       1. the first block, in the rendered order, that has NO PLACE OF ITS OWN — no place
          where it stands that is not inside a place where another required block stands.
          Nowhere in the text does it stand as a block. Its lines are not there, or do
          not end as they must, or stand only inside another block, where they are that
          block's text (the copy of a line inside the medicines box; the quotation of the
-         box inside typed advice). If it is one of the two boxes that must end and it stands to
-         the letter outside every other block, only its blank line is missing: S10. Otherwise it is
-         missing or changed, and putting it back gives it a place.
-      2. every block has a place of its own, and a box that stands to the letter with no blank
-         line after it would put more blocks in order if it had one: that box, with S10. (It
-         stands where it was, less its blank line, and a copy WITH one stands elsewhere. "Is not
-         where it was" is what the clinician can see is untrue.)
-      3. every block has a place of its own, and they are not in the rendered order: S9
-         (`_out_of_order`).
-      4. none of these can be said truly: the first block that cannot be placed after the ones before
-         it, as missing or changed, as it was before S9. It takes two pasted copies, or a block whose
-         first lines are the last lines of the one before it, which no decided document has (a
-         medicine would have to hold a line break).
-    S10 is not said of a box that may be the first lines of a longer, earlier one
-    (`_begins_a_longer_one`): that box is named as missing or changed.
+         box inside typed advice). Putting it back gives it a place.
+      2. only if every block has one: the first that cannot be placed after the ones before it.
     `pinned_line` is named instead of the advice section only when the section is the block
     to name, stands nowhere whole, and its other lines stand at a place that SHARES NO LINE
     with any place where another required block stands (the author's rulings of 12 Dec
@@ -1110,7 +1099,16 @@ def _named(doc_lines: list[str], required: list[dict], drafted, order: list[dict
     box's text; so are the box's last lines where they read as the section's first lines.
     With only the real heading deleted, the pinned sentence is unchanged and the section is
     what is named. This test is stricter than step 1's "not inside", and may be: naming
-    the whole section is never untrue, so it can only fall back to the true name."""
+    the whole section is never untrue, so it can only fall back to the true name.
+
+    WHY NO MORE IS SAID THERE. A text the clinician saw before a change still holds what the change took
+    out. S9 and S10 tell them how to make a text pass, and such a text would pass with that in it. Eight
+    ways were found, one after another, each by a text that the rules written for the ones before it did
+    not recognise; and the review cannot recognise every one, because it does not keep every version it
+    has shown (advice that was typed and then replaced is stored nowhere). So what is asked is not what
+    the text is, but whether anything was ever changed.
+
+    IN AN UNCHANGED REVIEW every text shown carries the draft's own boxes, and more can be said (`_more`)."""
     ranks = range(len(order))
     at = {id(b): i for i, b in enumerate(required)}
 
@@ -1123,6 +1121,41 @@ def _named(doc_lines: list[str], required: list[dict], drafted, order: list[dict
 
     letters = [occurrences(doc_lines, b["lines"]) if b["ends"] else places[k] for k, b in enumerate(order)]
     own = [[s for s in places[k] if outside(k, s, places)] for k in ranks]
+    if unchanged:
+        said = _more(doc_lines, order, size, places, letters, own, outside, entry)
+        if said is not None:
+            return said
+
+    k = next((k for k in ranks if not own[k]), unplaced)
+    block = order[k]
+
+    def apart(start: int, n: int) -> bool:
+        """Does the place (start, n) share no line with a place where another required block stands?"""
+        return not any(j != k and _shares_a_line(start, n, places[j], size[j]) for j in ranks)
+
+    pinned = next((i for i, b in enumerate(required) if b["block"] == BLOCK_PINNED), None)
+    if (block["block"] == BLOCK_SAFETY_NET and pinned is not None and not letters[k]
+            and any(apart(s, size[k] - 1) for s in occurrences(doc_lines, block["lines"][:-1]))):
+        return {"block": BLOCK_PINNED, "at": pinned}
+    return entry(k)
+
+
+def _more(doc_lines: list[str], order: list[dict], size: list[int], places: list[list[int]],
+          letters: list[list[int]], own: list[list[int]], outside, entry) -> dict | None:
+    """What is said of a refused text in a review where neither step unit was ever changed, if more can be
+    said truly than that a block is missing or changed; else None. (`letters`: where each block stands to
+    the letter, with or without its blank line. `own`: where it stands as a block of its own.) In order:
+      1. the first block with no place of its own. If it is one of the two boxes that must end and it stands
+         to the letter outside every other block, only its blank line is missing: S10. Otherwise nothing more.
+      2. every block has a place of its own, and a box that stands to the letter with no blank
+         line after it would put more blocks in order if it had one: that box, with S10. (It
+         stands where it was, less its blank line, and a copy WITH one stands elsewhere. "Is not
+         where it was" is what the clinician can see is untrue.)
+      3. every block has a place of its own, and they are not in the rendered order: S9
+         (`_out_of_order`), if it is true of some block and its neighbours. With two or more pasted
+         copies it may be true of none. Nor is it where a block's first lines are the last lines of the
+         one before it; no decided document has two such blocks (a medicine would hold a line break)."""
+    ranks = range(len(order))
 
     def unended(k: int) -> list[int]:
         """Where a box stands to the letter with no blank line after it. Not inside another block's lines,
@@ -1131,37 +1164,24 @@ def _named(doc_lines: list[str], required: list[dict], drafted, order: list[dict
         return [s for s in letters[k] if s not in ended and outside(k, s, letters)]
 
     def no_blank_line(k: int, starts: list[int]) -> dict:
-        if any(_begins_a_longer_one(doc_lines, order[k], s, letters[k], drafted) for s in starts):
-            return entry(k)
+        under = [doc_lines[s + size[k]] for s in starts]
+        if order[k]["block"] == BLOCK_MEDS and any(line in _BOX_LINES or line.startswith(_BOX_LINE_OPENINGS) for line in under):
+            return entry(k)                        # ruling E: "To change a medicine, use the medicines list."
         return dict(entry(k), reason=REASON_NO_BLANK_LINE)
 
-    # 1. a block with no place of its own
-    k = next((k for k in ranks if not own[k]), None)
-    if k is not None:
-        block, starts = order[k], unended(k)
-        if starts:
-            return no_blank_line(k, starts)
+    missing = next((k for k in ranks if not own[k]), None)
+    if missing is not None:
+        starts = unended(missing)
+        return no_blank_line(missing, starts) if starts else None
 
-        def apart(start: int, n: int) -> bool:
-            """Does the place (start, n) share no line with a place where another required block stands?"""
-            return not any(j != k and _shares_a_line(start, n, places[j], size[j]) for j in ranks)
-
-        pinned = next((i for i, b in enumerate(required) if b["block"] == BLOCK_PINNED), None)
-        if (block["block"] == BLOCK_SAFETY_NET and pinned is not None and not letters[k]
-                and any(apart(s, size[k] - 1) for s in occurrences(doc_lines, block["lines"][:-1]))):
-            return {"block": BLOCK_PINNED, "at": pinned}
-        return entry(k)
-
-    # 2. a box that only its missing blank line keeps out of the order
     loose = {k: starts for k in ranks if (starts := unended(k))}
     for use in [[k] for k in loose] + ([list(loose)] if len(loose) > 1 else []):
         if _longest_run([sorted(own[k] + loose[k]) if k in use else own[k] for k in ranks], size) > _longest_run(own, size):
             return no_blank_line(use[0], loose[use[0]])
 
-    # 3. a block out of the order
     found = _out_of_order(own, [[s for s in letters[k] if outside(k, s, places)] for k in ranks], size)
-    if found is None:                              # 4. nothing more can be said truly
-        return entry(unplaced)
+    if found is None:
+        return None
     k, before, after = found
     said = dict(entry(k), reason=REASON_OUT_OF_ORDER)
     if before is not None:
@@ -1434,7 +1454,7 @@ def generated(item_docs: dict, item_hashes: dict, units: dict, templates: dict, 
 
 # --- documents -------------------------------------------------------------------------------
 
-def final_document(doc: str, rendered: dict, text, drafted: dict | None = None) -> str:
+def final_document(doc: str, rendered: dict, text, *, unchanged: bool = False) -> str:
     """The text a document review releases. `text` None = accepted as rendered. PART C is
     released WITHOUT its draft banner, and never with a note to the clinician in it: a
     square bracket anywhere in PART C's final text is refused (render.py: square-bracketed
@@ -1469,8 +1489,8 @@ def final_document(doc: str, rendered: dict, text, drafted: dict | None = None) 
     ends (missing_block): lines that read as a block and stand inside the medicines box or
     the safety-net block are that block's text, and a block moved above one it was rendered
     below is refused (the author's ruling of 12 Dec 2026). The refusal's detail says which block and,
-    for a block out of the order or without its blank line, why (`_named`; W10 PR B2). `drafted` is the
-    render of the unedited units: it has a part in what is said, never in what is refused."""
+    where `unchanged` (neither step unit was ever changed: ruling D of 14 Dec 2026), for a block out of
+    the order or without its blank line, why (`_named`; W10 PR B2). It has no part in what is refused."""
     if text is None:
         final = rendered["c_body"] if doc == "part_c" else rendered[doc]
     else:
@@ -1490,7 +1510,7 @@ def final_document(doc: str, rendered: dict, text, drafted: dict | None = None) 
         if _BANNER_OPENING in final or "[" in compatible or "]" in compatible or flag_wording_in(final):
             raise ReviewError("clinician_note_in_part_c")
     final_lines = final.split("\n")
-    missing = missing_block(final_lines, rendered["required"][doc], drafted["required"][doc] if drafted else ())
+    missing = missing_block(final_lines, rendered["required"][doc], unchanged=unchanged)
     if missing is not None:
         raise ReviewError("required_block_missing", missing)
     return final

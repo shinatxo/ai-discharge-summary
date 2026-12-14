@@ -589,6 +589,22 @@ class State:
     def steps_decided(self) -> bool:
         return _steps_decided(self.review["units"])
 
+    def steps_unchanged(self) -> bool:
+        """Was neither step unit EVER changed in this review (ruling D of 14 Dec 2026, after Codex round 1 on
+        PR #26)? Read from the review as it is stored before the request: each of 5a and 5b has a counter of
+        exactly 1 and no edit is stored. Asked where both are decided, so each was then decided once, by
+        accepting the draft (an edit equal to the draft is stored as null and recorded as that). Every text
+        the screen has shown then carries the draft's own boxes, and nothing was taken out through 5a or 5b
+        that an earlier text could still hold.
+
+        It is stricter than "never changed" in one way, which is safe: a unit decided twice counts as
+        changed, whatever the two decisions were (a change that was taken back leaves no edit stored, and
+        its counter at 2). Confirming a marked medicine is stored as an edit, and is one: it takes the
+        pipeline's mark off the medicine's line."""
+        seqs = self.review["seqs"]
+        return (self.review["recon"] is None and self.review["advice"] is None
+                and all(seqs.get(unit) == 1 for unit in RR.STEP_UNITS))
+
     def view(self) -> dict:
         decisions = self.review["units"]
 
@@ -743,7 +759,7 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
         text = edit["text"]
         if not isinstance(text, str):       # None would read as "accepted as rendered" below
             raise RR.ReviewError("edit_invalid", {"field": "text"})
-    final = RR.final_document(doc, st.render, text, drafted=st.gen_render)
+    final = RR.final_document(doc, st.render, text, unchanged=st.steps_unchanged())
     body = RR.generated_body(doc, st.render)
     st.review["finals"][doc] = final
     return {"action": REC.ACCEPTED if final == body else REC.EDITED,

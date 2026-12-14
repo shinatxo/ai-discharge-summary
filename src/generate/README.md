@@ -150,19 +150,22 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   line of its advice section. A final text must hold the blocks to the letter **in the order
   they were rendered**, each after the one before it ends; a block moved out of that order is
   refused. The "Held back" pointers must stand in the order they were derived in.
-- **A refusal says which block, and why where it is known** (ADR-013, "PR B2: the view's sentences and
-  line ranges"). The detail of `required_block_missing` gives a block by its fixed word and its place in
-  the view's `required_blocks`: never text.
+- **A refusal says which block** (ADR-013, "PR B2: the view's sentences and line ranges"). The detail of
+  `required_block_missing` gives a block by its fixed word and its place in the view's
+  `required_blocks`: never text. Named, as missing or changed: the first block with no place of its
+  own, or, where each has one, the first that cannot follow the blocks before it. PART C's pinned line
+  is named in place of the advice section only when the section's other lines stand at a place that
+  shares no line with another protected block.
+- **It says why only in a review where neither step unit was ever changed** (ruling D;
+  `State.steps_unchanged`: 5a and 5b each with a counter of exactly 1 and no stored edit). There every text
+  the screen has shown carries the draft's own boxes. In any other review an earlier text may hold what
+  the clinician has since taken out, and telling them how to make it pass would lead back to it. The
+  condition has no part in what is refused, and is off unless it is passed.
   - `reason: "out_of_order"`: every block stands, and not in the rendered order. Named: the first block
     outside the longest run still in that order, with its neighbours in the run (`before`, `after`).
   - `reason: "no_blank_line_after"`: the medicines box or the safety-net block stands to the letter and no
-    blank line follows it. Not said where the box may be the first lines of an earlier, longer one: a
-    blank line there would leave what the clinician removed in the document.
-  - no `reason`: the block is missing or changed. Named: the first block with no place of its own; or,
-    where each has one and neither sentence above would be true (two or more pasted copies), the first
-    that cannot follow the blocks before it. PART C's pinned line is named in place of the advice
-    section only when the section's other lines stand at a place that shares no line with another
-    protected block.
+    blank line follows it. Not where the line straight under the medicines box is of a kind the box itself
+    prints (ruling E): there the sentence that points to the medicines list is kept.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
   (`edit_invalid` with the field), never by an exception. A stored value that holds one
   closes the review (`not_reviewable`): every hash of stored content on the load is taken

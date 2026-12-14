@@ -79,9 +79,15 @@ In short:
   It searches for nothing. A view is read only if those ranges can be right: inside the text, no two
   blocks sharing a line (PART C's pinned line is the last line of its section), and PART A's two step
   units at the same lines in both lists.
-- **A refused document edit says which block and why.** The refusal gives a block by its place in the
-  view's list, and the screen checks that the block at that place is the one it says. If it is not,
-  the screen shows the general sentence and reads the view again.
+- **A refused document edit says which block, and why where the server does.** The refusal gives a block
+  by its place in the view's list, and the screen checks that the block at that place is the one it says.
+  If it is not, the screen shows the general sentence and reads the view again; the sentence stays
+  through that read.
+- **A refusal goes with what it was about.** One that describes the medicines list is cleared when the
+  list on the screen changes. One that describes a document's text is cleared when that text changes, on
+  "Start this edit again" and when its editor closes. Both stay through anything else done in another
+  unit; any decision that is sent clears the message on the screen. `text.ts` says which refusals those
+  are (`describesTheList`, `describesTheText`).
 - **The SPA and the review function are deployed together** (W11). Each refuses the other's earlier
   shape of the view: no review opens, and no wrong one is shown.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry

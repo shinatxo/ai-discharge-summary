@@ -629,12 +629,45 @@ BINDINGS = {
     "added_to_a_name_in_a_block": 'NEW = ""\nif True:\n    NEW += "[confirm]"',
     # A branch that does not run binds nothing to read. The name alone fails the test, until somebody looks.
     "a_branch_that_is_not_taken": 'if False:\n    NEW = "[confirm]"',
+    # Codex round 1 on PR #26, finding 8. What Python evaluates when the module RUNS A DEFINITION binds in the
+    # module: a default, a decorator, a class's bases and keywords. (Annotations: the test after these.)
+    "codex_a_default_of_a_function": 'def f(a=(NEW := "[check]")): pass',
+    "a_keyword_default_of_a_function": 'def f(*, a=(NEW := "[confirm]")):\n    pass',
+    "a_default_of_an_async_function": 'async def f(a=(NEW := "[confirm]")):\n    pass',
+    "a_default_of_a_lambda": '_ = lambda a=(NEW := "[confirm]"): a',
+    "a_keyword_default_of_a_lambda": '_ = lambda *, a=(NEW := "[confirm]"): a',
+    "a_decorator_of_a_function": 'def keep(note):\n    return lambda thing: thing\n@keep(NEW := "[confirm]")\ndef f():\n    pass',
+    "a_decorator_of_a_class": 'def keep(note):\n    return lambda thing: thing\n@keep(NEW := "[confirm]")\nclass C:\n    pass',
+    "a_base_of_a_class": 'class C((NEW := "[confirm]") and object):\n    pass',
+    "a_keyword_of_a_class": 'class C(metaclass=(NEW := "[confirm]") and type):\n    pass',
+    "a_comprehension_in_a_default": 'def f(a=[NEW := "[confirm]" for _ in (1,)]):\n    pass',
+    "a_default_of_a_lambda_that_is_itself_a_default": 'def f(a=lambda b=(NEW := "[confirm]"): b):\n    pass',
+    "a_default_of_a_function_in_an_if": 'if True:\n    def f(a=(NEW := "[confirm]")):\n        pass',
 }
-NOT_THE_MODULES = {     # outside the test, and recorded: a function's, a class's and a comprehension's own names
+WRITTEN_IN_A_DEFINITION = {     # the same expressions, with a string that no name holds: it is read where it is written
+    "a_default": 'def f(mark="[confirm]"):\n    pass',
+    "a_keyword_default": 'def f(*, mark="[confirm]"):\n    pass',
+    "a_default_of_a_lambda": '_ = lambda mark="[confirm]": mark',
+    "a_decorators_argument": 'def keep(note):\n    return lambda thing: thing\n@keep("[confirm]")\ndef f():\n    pass',
+    "a_keyword_of_a_class": 'class B:\n    def __init_subclass__(cls, mark=None):\n        pass\nclass C(B, mark="[confirm]"):\n    pass',
+    "one_lower_case_word": 'def f(mark="confirm"):\n    pass',
+}
+NOT_THE_MODULES = {     # outside the test, and recorded: the body of a function, a class or a lambda, and a comprehension's own names
     "inside_a_function": 'def f():\n    NEW = "[confirm]"',
     "inside_a_class": 'class C:\n    NEW = "[confirm]"',
     "inside_a_function_in_an_if": 'if True:\n    def f():\n        NEW = "[confirm]"',
+    "inside_a_lambda": '_ = lambda: (NEW := "[confirm]")',
+    "a_default_inside_a_class": 'class C:\n    def f(self, a=(NEW := "[confirm]")):\n        pass',
+    "a_default_inside_a_function": 'def g():\n    def f(a=(NEW := "[confirm]")):\n        pass',
+    "inside_a_lambda_that_is_a_default": 'def f(a=lambda: (NEW := "[confirm]")):\n    pass',
     "a_comprehensions_own_name": '_ = [NEW for NEW in (1, 2)]',
+}
+ANNOTATIONS = {
+    "of_a_parameter": 'def f(a: (NEW := "[confirm]")):\n    pass',
+    "of_a_keyword_parameter": 'def f(*, a: (NEW := "[confirm]")):\n    pass',
+    "of_the_rest_of_the_parameters": 'def f(*a: (NEW := "[confirm]")):\n    pass',
+    "of_what_is_returned": 'def f() -> (NEW := "[confirm]"):\n    pass',
+    "of_a_name": 'x: (NEW := "[confirm]") = 1',
 }
 
 
@@ -652,7 +685,29 @@ def _probed(label, probe, tmp_path):
 @pytest.mark.parametrize("name", sorted(BINDINGS))
 def test_the_drift_test_sees_a_string_wherever_the_module_binds_it(name, label, tmp_path):
     places = _probed(label, BINDINGS[name], tmp_path)
-    assert places and all(place.startswith(f"{label}.NEW") for place in places), places
+    assert any(place.startswith(f"{label}.NEW") for place in places), places
+    assert all(place.startswith((f"{label}.NEW", f"{label}.<")) for place in places), places
+
+
+@pytest.mark.parametrize("label", sorted(MODULES))
+@pytest.mark.parametrize("name", sorted(WRITTEN_IN_A_DEFINITION))
+def test_the_drift_test_sees_a_string_no_name_holds_where_a_definition_is_run(name, label, tmp_path):
+    [place] = _probed(label, WRITTEN_IN_A_DEFINITION[name], tmp_path)
+    assert place.startswith(f"{label}.<")
+
+
+@pytest.mark.parametrize("name", sorted(ANNOTATIONS))
+def test_the_drift_test_reads_an_annotation_where_the_file_evaluates_it(name, tmp_path):
+    """A file with `from __future__ import annotations` (both pipeline files) never evaluates one: it binds
+    nothing there, and no name is asked for."""
+    for postponed in (False, True):
+        path = tmp_path / f"postponed_{postponed}.py"
+        path.write_text(("from __future__ import annotations\n" if postponed else "") + ANNOTATIONS[name] + "\n", encoding="utf-8")
+        namespace: dict = {}
+        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec", dont_inherit=True), namespace)      # noqa: S102
+        assert ("NEW" in namespace) is not postponed
+        assert ("file.NEW" in unclassified("file", module_level_names(path), namespace)) is not postponed
+    assert all("from __future__ import annotations" in path.read_text(encoding="utf-8") for _module, path in MODULES.values())
 
 
 @pytest.mark.parametrize("label", sorted(MODULES))

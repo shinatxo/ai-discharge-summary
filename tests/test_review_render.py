@@ -896,10 +896,12 @@ def test_part_cs_spaces_only_line_under_a_box_is_an_end_at_render_and_in_the_fin
     assert typed_under != out["c_body"] and box + "\nAnd double it." in typed_under
     with pytest.raises(RR.ReviewError) as refused:
         RR.final_document("part_c", out, typed_under)
-    # S10 (W10 PR B2): it stands to the letter, and a line is typed straight under it
-    at = out["required"]["part_c"].index(block)
-    assert (refused.value.code, refused.value.detail) == (
-        "required_block_missing", {"block": block["block"], "at": at, "reason": "no_blank_line_after"})
+    said = {"block": block["block"], "at": out["required"]["part_c"].index(block)}
+    assert (refused.value.code, refused.value.detail) == ("required_block_missing", said)
+    # ... and, where neither step unit was ever changed, why: S10 (W10 PR B2, ruling D)
+    with pytest.raises(RR.ReviewError) as refused:
+        RR.final_document("part_c", out, typed_under, unchanged=True)
+    assert (refused.value.code, refused.value.detail) == ("required_block_missing", dict(said, reason="no_blank_line_after"))
 
 
 @pytest.mark.parametrize("heading,token", [("medicines", "{{MEDICATIONS}}"), ("safety_net", "{{SAFETY_NET}}")])
@@ -1042,10 +1044,11 @@ MISSING = {   # name: (the required blocks in the view's order, the final text's
 }
 
 
-def _named(lines, required):
+def _named(lines, required, unchanged=False):
     """(The block a refusal names, the reason it gives), or (None, None). Since W10 PR B2 `missing_block`
-    gives the refusal's whole detail; its places and its neighbours are in tests/test_review_blocks.py."""
-    said = RR.missing_block(lines, required)
+    gives the refusal's whole detail; its places and its neighbours are in tests/test_review_blocks.py. A
+    reason is given only in a review where neither step unit was ever changed (`unchanged`; ruling D)."""
+    said = RR.missing_block(lines, required, unchanged=unchanged)
     if said is None:
         return None, None
     assert required[said["at"]]["block"] == said["block"]
@@ -1055,7 +1058,7 @@ def _named(lines, required):
 @pytest.mark.parametrize("name", sorted(MISSING))
 def test_a_required_block_counts_in_a_final_text_only_outside_the_other_required_blocks_and_in_order(name):
     required, lines, missing = MISSING[name]
-    assert _named(lines, required) == (missing, None)          # every row keeps the sentence of 8730776 (W10 PR B2)
+    assert _named(lines, required) == _named(lines, required, unchanged=True) == (missing, None)
 
 
 def test_in_every_real_render_the_blocks_are_located_apart_except_part_cs_pinned_line():
@@ -1219,7 +1222,7 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
     "one_line_of_a_block_changed": (XYZ, X + Y + ["Z1", "Z2", "Z3 "], "sign_off"),
     "a_block_moved_above_the_one_rendered_before_it": (XYZ, Y + X + Z, "re_line"),
     "the_last_block_moved_to_the_top": (XYZ, Z + X + Y, "sign_off"),
-    "the_first_block_moved_to_the_end": (XYZ, Y + Z + X, "identifiers_line"),      # S9: the block moved, not the one it passed (`re_line`)
+    "the_first_block_moved_to_the_end": (XYZ, Y + Z + X, "re_line"),
     "a_second_copy_pasted_later_is_free_text": (XYZ, X + Y + Z + ["", "pasted:"] + X, None),
     "a_second_copy_pasted_earlier_is_free_text": (XYZ, Y + ["", "pasted above"] + X + Y + Z, None),
     "the_two_sections_a_review_can_change_in_order": (C3, MB + [""] + SB + [""], None),
@@ -1332,17 +1335,18 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
 }
 
 
-# What a row is told besides "missing or changed" (W10 PR B2; S9 and S10, the author, 13 Dec 2026). The
-# block named is the one in the row; every row that is not here keeps the sentence of 8730776.
+# What a row is told in a review where NEITHER STEP UNIT WAS EVER CHANGED (W10 PR B2; S9 and S10, the
+# author, 13 Dec 2026; ruling D, 14 Dec): the block, and why. Every row that is not here is told there what
+# it is told in a changed review, which is the sentence of 8730776, of the block in the row.
 TOLD = {
-    "a_block_moved_above_the_one_rendered_before_it": "out_of_order",
-    "the_last_block_moved_to_the_top": "out_of_order",
-    "the_first_block_moved_to_the_end": "out_of_order",
-    "the_two_sections_moved": "out_of_order",
-    "the_box_quoted_in_the_advice_and_the_two_sections_moved": "out_of_order",
-    "the_same_two_with_the_section_above_the_box": "out_of_order",
-    "and_with_only_one_such_line_there_is_no_arrangement": "out_of_order",
-    "text_directly_under_the_pinned_line": "no_blank_line_after",
+    "a_block_moved_above_the_one_rendered_before_it": ("re_line", "out_of_order"),
+    "the_last_block_moved_to_the_top": ("sign_off", "out_of_order"),
+    "the_first_block_moved_to_the_end": ("identifiers_line", "out_of_order"),      # the block that moved, not the one it passed
+    "the_two_sections_moved": ("safety_net", "out_of_order"),
+    "the_box_quoted_in_the_advice_and_the_two_sections_moved": ("safety_net", "out_of_order"),
+    "the_same_two_with_the_section_above_the_box": ("safety_net", "out_of_order"),
+    "and_with_only_one_such_line_there_is_no_arrangement": ("sign_off", "out_of_order"),
+    "text_directly_under_the_pinned_line": ("safety_net", "no_blank_line_after"),
 }
 
 
@@ -1392,19 +1396,8 @@ def _held_by_the_rule_written_out(text, required):
     return False
 
 
-def _a_place_of_its_own(text, required):
-    """Does every required block stand somewhere outside every place where another one stands? Where each
-    does, a refusal is about their order or a box's blank line (S9 and S10, W10 PR B2), and
-    tests/test_review_blocks.py holds it to the ruling by trying everything."""
-    order = [b for b in required if b["block"] != "pinned_line"]
-    places = [[(s, s + len(b["lines"])) for s in range(len(text)) if _stands(text, b, s)] for b in order]
-    return all(any(not any(j != k and t <= s and e <= u for j in range(len(order)) for t, u in places[j]) for s, e in places[k])
-               for k in range(len(order)))
-
-
 def _named_by_the_rule_written_out(text, required):
-    """The block a refusal names, said again without the code under test (as at 8730776: since W10 PR B2 a
-    text in which every block has a place of its own is named by S9 or S10)."""
+    """The block a refusal names, said again without the code under test."""
     order = sorted((b for b in required if b["block"] != "pinned_line"), key=lambda b: b["start"])
     places = [[(s, s + len(b["lines"])) for s in range(len(text)) if _stands(text, b, s)] for b in order]
 
@@ -1451,12 +1444,14 @@ def _others_stand_only_on_another_blocks_lines(text, required):
 def test_a_final_text_holds_its_blocks_to_the_letter_in_the_rendered_order_or_names_one(name):
     named, text, missing = ORDERED[name]
     required = _ordered(named)
-    assert _named(text, required) == (missing, TOLD.get(name))
+    assert _named(text, required) == (missing, None)
     assert _held_by_the_rule_written_out(text, required) is (missing is None)
-    if missing is not None and TOLD.get(name) != "out_of_order":
+    if missing is not None:
         assert _named_by_the_rule_written_out(text, required) == missing
     # the answer does not depend on the order the view lists the blocks in
-    assert _named(text, required[::-1]) == (missing, TOLD.get(name))
+    assert _named(text, required[::-1]) == (missing, None)
+    for listed in (required, required[::-1]):
+        assert _named(text, listed, unchanged=True) == TOLD.get(name, (missing, None))
 
 
 LETTERS = ["a", "b", "c"]
@@ -1508,18 +1503,17 @@ def test_the_ordered_rule_agrees_with_the_rule_written_out_on_four_thousand_smal
     told = {}
     for _ in range(4000):
         required, text = _random_ordered_case(rng)
+        more, reason = _named(text, required, unchanged=True)
+        told[reason] = told.get(reason, 0) + (more is not None)
         want = _held_by_the_rule_written_out(text, required)
         got, why = _named(text, required)
-        assert (got is None) is want, (required, text, got)
+        assert (got is None) is (more is None) is want and why is None, (required, text, got, why)
         with_pin += any(b["block"] == "pinned_line" for b in required)
         if want:
             held += 1
         else:
             refused += 1
-            if not _a_place_of_its_own(text, required):
-                assert why in (None, "no_blank_line_after"), (required, text, got, why)
-                assert got == _named_by_the_rule_written_out(text, required), (required, text, got)
-            told[why] = told.get(why, 0) + 1
+            assert got == _named_by_the_rule_written_out(text, required), (required, text, got)
             pinned_named += got == "pinned_line"
             how = _others_stand_only_on_another_blocks_lines(text, required)   # Codex re-check 3, P1
             if how:

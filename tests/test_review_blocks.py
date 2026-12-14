@@ -1,17 +1,25 @@
 """Which block a refused document names, and where each required block stands in the view (W10 PR B2;
 ADR-013, "PR B2: the view's sentences and line ranges"). S9 and S10 are Shina's (author/CSO), 13 Dec
-2026; ruling a2 is of 4 Dec; rulings 1 to 4 on the plan are of 14 Dec 2026.
+2026; ruling a2 is of 4 Dec; rulings 1 to 4 on the plan, and D, E and F on Codex round 1, are of 14 Dec.
 
 WHAT IS REFUSED DOES NOT CHANGE. `missing_block` refuses exactly the final texts it refused at
 8730776; what changes is the block a refusal names, the detail it carries and the sentence the screen
-shows. THE CLASSES:
+shows.
+
+TWO KINDS OF REVIEW (ruling D). UNCHANGED: 5a and 5b were each decided once, by accepting the draft.
+There, and only there, a refusal can say more than that a block is missing or changed:
 
   S9      every required block stands somewhere in the text as a block of its own, and they are not
           all in the order they were rendered in. Named: the first block outside the longest run
           still in that order, with its nearest neighbours in the run. Detail `out_of_order`.
   S10     the medicines box or the safety-net block stands to the letter and no blank line follows
-          it. Detail `no_blank_line_after`.
+          it. Detail `no_blank_line_after`. Not where the line straight under the medicines box is of
+          a kind the box itself prints (ruling E): that sentence points to the medicines list.
   today's every other refusal: the block is missing or changed. No `reason` in the detail.
+
+CHANGED: either step unit was ever changed, or decided twice. Every refusal is the one 8730776 gave:
+the block its two steps named, with its place in the view's list, and nothing more. What a clinician
+took out through 5a or 5b may still stand in an earlier text, and no sentence leads back to it.
 
 A COPY OF A BLOCK IS FREE TEXT (the residual of 4 Dec 2026), and no rule can tell which of two copies
 "is" the block. So S9 is said only where it is true whichever copy is meant.
@@ -171,10 +179,28 @@ def paste(lines, block, at):
     return lines[:at] + block["lines"] + [""] + lines[at:]
 
 
+def as_at_8730776(lines, required):
+    """What 8730776 said of a text: the block its two steps named, with the block's place in the list (`at`,
+    correction C2); or None. The frozen function returns a name, and two "Held back" pointers share theirs,
+    so each pointer is given a name of its own for the asking: the function compares no pointer's name."""
+    tagged = [dict(b, block=f"{HELD} {i}") if b["block"] == HELD else b for i, b in enumerate(required)]
+    said = frozen_missing_block(lines, tagged)
+    if said is None:
+        return None
+    return entry(required, int(said.split(" ")[1]) if said.startswith(HELD) else at_of(required, said))
+
+
+def told(lines, required):
+    """What is said of a text in a review where neither step unit was ever changed (ruling D), or None."""
+    return RR.missing_block(lines, required, unchanged=True)
+
+
 def refused(lines, required):
-    """What a refusal says of a text, asserted to be one the frozen function refuses."""
-    said = RR.missing_block(lines, required)
-    assert frozen_missing_block(lines, required) is not None and said is not None
+    """The same, of a text that is refused. And every text that comes here is refused in a CHANGED review too,
+    in 8730776's words: the block it named, with its place, and no more."""
+    said = told(lines, required)
+    assert said is not None and as_at_8730776(lines, required) is not None
+    assert RR.missing_block(lines, required, unchanged=False) == as_at_8730776(lines, required)
     return said
 
 
@@ -226,19 +252,24 @@ def _edited(rng, name, doc):
     return required, lines
 
 
-def test_the_same_final_texts_are_refused_as_at_8730776():
-    """Items 1 to 3 change which block is named and what is said of it; never whether a text is refused."""
+REVIEWS = pytest.mark.parametrize("unchanged", [False, True], ids=["in_a_changed_review", "in_an_unchanged_one"])
+
+
+@REVIEWS
+def test_the_same_final_texts_are_refused_as_at_8730776(unchanged):
+    """What is said of a text changes; never whether it is refused, in either kind of review (K6)."""
     rng, refusals, taken = random.Random(14122026), 0, 0
     for _ in range(6000):
         name, doc = rng.choice(DRAFTS), rng.choice(RR.DOCS)
         required, lines = _edited(rng, name, doc)
-        was, now = frozen_missing_block(lines, required), RR.missing_block(lines, required)
+        was, now = frozen_missing_block(lines, required), RR.missing_block(lines, required, unchanged=unchanged)
         assert (now is None) is (was is None), (name, doc, lines, was, now)
         refusals, taken = refusals + (was is not None), taken + (was is None)
     assert refusals > 1500 and taken > 1500, (refusals, taken)
 
 
-def test_final_document_gives_the_same_text_or_the_same_code_as_at_8730776(monkeypatch):
+@REVIEWS
+def test_final_document_gives_the_same_text_or_the_same_code_as_at_8730776(monkeypatch, unchanged):
     """The same at the function the handler calls, for every rule of a final text: the text that would be
     released, or the code of the refusal, with 8730776's decision in its place and with today's."""
     rng, codes = random.Random(20261214), {}
@@ -247,7 +278,7 @@ def test_final_document_gives_the_same_text_or_the_same_code_as_at_8730776(monke
     def outcome(decide, doc, name, text):
         monkeypatch.setattr(RR, "missing_block", decide)
         try:
-            return "taken", RR.final_document(doc, draft(name), text)
+            return "taken", RR.final_document(doc, draft(name), text, unchanged=unchanged)
         except RR.ReviewError as exc:
             return exc.code, None
     for _ in range(4000):
@@ -256,12 +287,63 @@ def test_final_document_gives_the_same_text_or_the_same_code_as_at_8730776(monke
         if rng.random() < 0.1:
             lines.insert(rng.randrange(len(lines)), rng.choice(("A note [for you].", "Take {{MEDICATIONS}}", "\x07")))
         text = "\n".join(lines)
-        was = outcome(lambda found, required, *_: frozen_missing_block(found, required) and {}, doc, name, text)
+        was = outcome(lambda found, required, **_: frozen_missing_block(found, required) and {}, doc, name, text)
         now = outcome(now_fn, doc, name, text)
         assert now == was, (name, doc, text)
         codes[now[0]] = codes.get(now[0], 0) + 1
     assert set(codes) == {"taken", "required_block_missing", "clinician_note_in_part_c", "edit_invalid"}, codes
     assert min(codes.values()) >= 20 and codes["taken"] > 800 and codes["required_block_missing"] > 800, codes
+
+
+# =================================================================================================
+# Ruling D, at the function: a changed review is told what 8730776 told it
+# =================================================================================================
+
+def test_ruling_d_in_a_changed_review_every_refusal_is_8730776s_block_with_its_place_and_no_more():
+    """The same block by the same two steps, its place in the view's list, no reason and no neighbour: over
+    generated edits of whole drafts, two pointers in one document among them, and over small texts whose
+    blocks hold each other."""
+    rng, named, more = random.Random(1512), {}, 0
+    for n in range(12000):
+        required, lines = _edited(rng, rng.choice(DRAFTS), rng.choice(RR.DOCS)) if n % 2 else _small_case(rng)
+        was, now = as_at_8730776(lines, required), RR.missing_block(lines, required, unchanged=False)
+        assert now == was, (required, lines, was, now)
+        if was is not None:
+            assert set(was) == {"block", "at"}
+            named[was["block"]] = named.get(was["block"], 0) + 1
+            more += "reason" in told(lines, required)
+    assert set(named) == set(RR.BLOCK_NAMES) and min(named.values()) >= 5, named
+    assert more > 2000, more                                   # (as many would have been told S9 or S10)
+
+
+def _moved_and_unended(name, doc):
+    """Two texts of a draft: one told S9 in an unchanged review, and one told S10."""
+    required, lines = draft(name)["required"][doc], lines_of(name, doc)
+    last = required[rendered_order(required)[-1]]
+    texts = (paste(cut(lines, last), last, 0), _under(lines, required[at_of(required, MEDS)], UNDER["a_line_typed_under_it"]))
+    assert [told(text, required)["reason"] for text in texts] == [MOVED, NOT_ENDED]
+    return required, texts
+
+
+@pytest.mark.parametrize("caller", ["missing_block", "final_document", "the_stored_final_load"])
+def test_k3_a_caller_that_does_not_say_which_kind_of_review_gets_todays_sentence(caller):
+    """The condition is off unless it is passed. A direct call and the check of a stored final text pass
+    nothing. (The load closes the review and gives no detail: the sentence there is the review's.)"""
+    for name, doc in IN_EACH_DOCUMENT:
+        required, texts = _moved_and_unended(name, doc)
+        for lines in texts:
+            if caller == "missing_block":
+                said = RR.missing_block(lines, required)
+            else:
+                text = "\n".join(lines).rstrip() + "\n"
+                with pytest.raises(RR.ReviewError) as refusal:
+                    if caller == "final_document":
+                        RR.final_document(doc, draft(name), text)
+                    else:
+                        RR.stored_final(doc, draft(name), "edited", text)
+                assert refusal.value.code == "required_block_missing"
+                said = refusal.value.detail
+            assert said == as_at_8730776(lines, required), (name, doc)
 
 
 # =================================================================================================
@@ -361,6 +443,9 @@ S9_SMALL = {     # name: (the final text, how many blocks, the block named, the 
     "one_step_on_both_sides": ("BCABDECD", 5, "C", "A", "E"),
     # ... and where that run's sentence is untrue even so, the next equally long run is taken.
     "another_run_as_long": ("BACB", 3, "B", "A", "C"),
+    # Codex round 1 on PR #26, finding 9: another run as long that leaves the SAME block out. Of B, C, E nothing
+    # true can be said of A; of B, D, E it can: no A stands above a D.
+    "codex_another_run_as_long_that_leaves_the_same_block_out": ("BDCEACB", 5, "A", None, "D"),
 }
 
 
@@ -433,14 +518,11 @@ class Read:
     def s9(self):
         """S9 AS RULED: the first block outside the longest run, with its nearest neighbours in it. Where a
         copy of the block stands between (or shares a line with) copies of them, ruling 3's one step on each
-        side; where that run's sentence is untrue even so, the next longest run that names another block.
-        None: S9 is true of none, and today's sentence stays."""
-        tried = set()
+        side; where that run's sentence is untrue even so, the next run as long. EVERY one, whether or not
+        it leaves the same block out (Codex round 1 on PR #26, finding 9). None: S9 is true of none, and
+        today's sentence stays."""
         for run in self.longest(self.own):
             k = next(k for k in range(len(self.own)) if k not in run)
-            if k in tried:
-                continue
-            tried.add(k)
             befores, afters = [j for j in reversed(run) if j < k], [j for j in run if j > k]
             for back, on in ((0, 0), (1, 0), (0, 1), (1, 1)):
                 if back >= max(1, len(befores)) or on >= max(1, len(afters)):
@@ -484,19 +566,19 @@ def test_s9_is_the_ruling_the_longest_run_its_tie_rule_and_ruling_3_by_trying_ev
     rng, met = random.Random(90), {"S9": 0, "S9 after a step or on another run": 0, "today's": 0, "a box": 0}
     for _ in range(6000):
         required, text = _small_case(rng)
-        said = RR.missing_block(text, required)
+        said = told(text, required)
         assert (said is None) is (frozen_missing_block(text, required) is None), (required, text, said)      # refused as at 8730776
         read = Read(text, required)
         if said is None or not all(read.own):
             continue
         box = read.box_to_name()
         if box is not None:                                   # S10's crossing case
-            assert said["at"] == read.order[box] and said.get("reason", NOT_ENDED) == NOT_ENDED, (required, text, said)
+            assert said == dict(entry(required, read.order[box]), reason=NOT_ENDED), (required, text, said)
             met["a box"] += 1
             continue
         want = read.s9()
         if want is None:
-            assert said == {"block": frozen_missing_block(text, required), "at": said["at"]}, (required, text, said)
+            assert said == as_at_8730776(text, required), (required, text, said)
             met["today's"] += 1
             continue
         k, x, y = want
@@ -541,7 +623,7 @@ def test_s9_is_literally_true_of_every_edited_draft_whichever_copy_is_meant():
     for _ in range(12000):
         name, doc = rng.choice(("rich", "pointers")), rng.choice(RR.DOCS)
         required, lines = _edited(rng, name, doc)
-        said = RR.missing_block(lines, required)
+        said = told(lines, required)
         if said and said.get("reason") == MOVED:
             assert _literally_true(lines, required, said), (name, doc, lines, said)
             forms["between" if "before" in said and "after" in said else "last" if "before" in said else "first"] += 1
@@ -563,7 +645,7 @@ def test_ruling_3_one_block_moved_and_one_pasted_a_second_time_s9_is_always_ther
     refusals = 0
     for arrangement in sorted(arrangements):
         lines = [line for j in arrangement for line in (*required[j]["lines"], "")]
-        said = RR.missing_block(lines, required)
+        said = told(lines, required)
         if said is not None:
             assert said.get("reason") == MOVED and _literally_true(lines, required, said), (arrangement, said)
             refusals += 1
@@ -579,7 +661,7 @@ def test_ruling_3_one_pasted_copy_in_every_order_of_up_to_six_blocks_s9_is_alway
         for order in itertools.permutations(range(n)):
             for c, h in itertools.product(range(n), range(n + 1)):
                 text = ["ABCDEF"[k] for k in (*order[:h], c, *order[h:])]
-                said = RR.missing_block(text, required)
+                said = told(text, required)
                 if said is not None:
                     assert said.get("reason") == MOVED, (text, said)
                     if n < 6:                                  # (the slow half: the same check the edited drafts get)
@@ -621,7 +703,7 @@ def test_doing_what_s9_and_s10_say_ends_in_a_text_that_is_taken():
                 if end < len(lines) - 1 and frozen_blank(lines[end]):
                     del lines[end]
         asked = 0
-        while (said := RR.missing_block(lines, required)) is not None:
+        while (said := told(lines, required)) is not None:
             lines, asked = _do_what_it_says(lines, required, said), asked + 1
             assert asked <= len(blocks) + 2, (name, doc, lines, said)
         most = max(most, asked)
@@ -693,7 +775,7 @@ def test_s10_a_line_straight_under_the_box(name, doc, box, under):
     assert refused(lines, required) == {"block": box, "at": i, "reason": NOT_ENDED}
     # "Leave one straight after it, before any other text." Done, the text is taken.
     end = place(lines, required[i]) + len(required[i]["lines"])
-    assert RR.missing_block(lines[:end] + [""] + lines[end:], required) is None
+    assert told(lines[:end] + [""] + lines[end:], required) is None
 
 
 @pytest.mark.parametrize("name,doc,box", BOXES_IN)
@@ -725,16 +807,17 @@ def test_s10_the_crossing_case_the_box_without_its_blank_line_and_a_copy_with_on
     last, first = order[-1] == i, order[0] == i
     if (where == "at_the_end" and last) or (where == "at_the_top" and first):
         # the copy is then in order itself: it completes the order, and the text is taken (the 4 Dec residual)
-        assert RR.missing_block(paste(lines, required[i], len(lines) if where == "at_the_end" else 0), required) is None
+        assert told(paste(lines, required[i], len(lines) if where == "at_the_end" else 0), required) is None
         return
     crossed = paste(lines, required[i], len(lines) if where == "at_the_end" else 0)
     assert refused(crossed, required) == {"block": box, "at": i, "reason": NOT_ENDED}
     end = place(crossed, required[i], 0 if where == "at_the_end" else 1) + len(required[i]["lines"])
-    assert RR.missing_block(crossed[:end] + [""] + crossed[end:], required) is None
+    assert told(crossed[:end] + [""] + crossed[end:], required) is None
 
 
 def test_s10_a_quotation_of_the_box_inside_the_advice_is_never_taken_for_the_box():
-    """Typed advice quotes PART C's medicines box; the real box is deleted; and a line is typed straight
+    """(The function's own rule. Typed advice is a change, so since ruling D the handler never asks it this.)
+    Typed advice quotes PART C's medicines box; the real box is deleted; and a line is typed straight
     under the advice section, so that the section itself does not stand as a block. The quotation is the
     section's text all the same: the box is missing, and a blank line under the quotation would not help."""
     outcome = F.released(**V.RICH)[0]
@@ -767,11 +850,12 @@ def test_s10_both_boxes_parted_from_their_blank_lines_are_named_one_after_the_ot
     assert refused(crossed, required) == {"block": MEDS, "at": meds, "reason": NOT_ENDED}
 
 
-# --- ruling 2 (14 Dec 2026): the box may be the first lines of a longer, earlier one ----------------
-# The clinician takes a medicine out in the medicines list, and sends the document's earlier text. The
-# new box is the first lines of the old one, with the removed medicine straight under it. S10 would tell
-# them to leave a blank line there, and the document would be taken with the removed medicine in it. So
-# there the refusal keeps today's sentence, which points to the medicines list.
+# --- ruling E (14 Dec 2026, about 15:30): a line of a kind the medicines box itself prints ----------
+# What stays of ruling 2. In an unchanged review, where the line straight under the medicines box is of a
+# kind the box prints (a medicine, either note that the status and the list disagree, PART B's count of the
+# medicines continued), the refusal keeps today's sentence, which points to the medicines list. S10 would
+# leave a medicine in one document and in no list: one typed there, or one in the text of an EARLIER
+# GENERATION, whose notes named a medicine more.
 
 def _entry(drug, tag, **more):
     base = F.reconciliation()["reconciliation"][0]
@@ -822,127 +906,26 @@ def test_c4_the_line_after_a_box_inside_a_longer_one_is_always_a_line_the_box_pr
     (AS.B_CONTINUED.format(n=1, s=""), True), (AS.B_CONTINUED.format(n=12, s="s"), True),
     ("Zyxoprine was stopped on the ward.", False), ("ALLERGIES:", False), ("-", False), ("[checked on the ward]", False),
     ("Continued as before.", False)])
-def test_ruling_2_only_a_line_the_box_itself_prints_keeps_todays_sentence(line, kept):
+def test_ruling_e_only_a_line_of_a_kind_the_box_prints_keeps_todays_sentence(line, kept):
     for doc in RR.DOCS:
         required = draft("rich")["required"][doc]
         i = at_of(required, MEDS)
         said = refused(_under(lines_of("rich", doc), required[i], line), required)
         assert said == ({"block": MEDS, "at": i} if kept else {"block": MEDS, "at": i, "reason": NOT_ENDED}), (doc, line)
+        # ... and for the medicines box only: under the safety-net block every line is S10's
+        j = at_of(required, ADVICE)
+        assert refused(_under(lines_of("rich", doc), required[j], line), required) == {"block": ADVICE, "at": j, "reason": NOT_ENDED}
 
 
-def test_ruling_2_holds_in_the_crossing_case_too():
+def test_ruling_e_holds_in_the_crossing_case_too():
     """The box where it was with a medicine typed straight under it, and a copy with a blank line out of
-    order. 8730776 named a block that had not moved; now it is the box, with the sentence that points to the list."""
+    order. 8730776 named a block that had not moved; here it is the box, with the sentence that points to the list."""
     for doc in RR.DOCS:
         required = draft("rich")["required"][doc]
         i = at_of(required, MEDS)
         lines = _under(lines_of("rich", doc), required[i], "- Ibuprofen 400mg PRN — NEW")
         assert refused(paste(lines, required[i], len(lines)), required) == {"block": MEDS, "at": i}
 
-
-# THE DRAFT'S OWN BOX. A value the model wrote can hold a line break (W10 PR B: that entry is never confirmed
-# as written, only changed or removed). Its line in the box is then two lines, and the second is of no fixed
-# kind. Where the first of them ends as a medicine's line ends, the box of a list the clinician shortened is the
-# first lines of the draft's. No typed value holds a line break, so no box but the draft's can be like that, and
-# the review function holds the draft's box: it is compared, not guessed at.
-
-def _ending(doc, tag="new"):
-    """How a medicine's line ends in this document: the dash and the change word."""
-    return f" — {RN.TAG_TEXT[tag] if doc == 'part_c' else AS.TAG_WORD[tag]}"
-
-
-@pytest.mark.parametrize("field,first", [("drug", "zyxoprine"), ("frequency", "once daily")])
-@pytest.mark.parametrize("doc", RR.DOCS)
-def test_ruling_2_the_drafts_own_box_where_a_value_held_a_line_break(gate, fake_ddb, doc, field, first):  # noqa: F811
-    """Through the handler. The model wrote two medicines into one value, the code's own line ending between
-    them. The clinician keeps the first, then sends the draft's text: the second stands straight under the box."""
-    written = {"drug": "zyxoprine", "dose": None, "route": None, "frequency": None, field: f"{first}{_ending(doc)}\nquvalimab 10 mg"}
-    app, _ = gate(recon=dict(F.reconciliation(), reconciliation=[dict(_entry("zyxoprine", "new"), **written)]))
-    v = view(app)
-    e, unit = v["units"][U5A]["entries"][0], v["units"][doc]
-    assert e["not_typable_fields"] == [field]
-    drafted = unit["text"].split("\n")[unit["text"].count("\n") - (unit["text"][len(unit.get("banner") or ""):].lstrip("\n")).count("\n"):]
-    row = dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"], **{field: first})
-    for u, action, edit in ((U5A, "edit", {"discharge_status": "listed", "entries": [row]}), (U5B, "accept", None)):
-        status, v = post(app, v, u, action, edit)
-        assert status == 201, v
-    required = draft_blocks = v["units"][doc]["required_blocks"]
-    i = [b["block"] for b in required].index(MEDS)
-    box = v["units"][doc]["text"].split("\n")[draft_blocks[i]["start_line"]:draft_blocks[i]["end_line"]]
-    end = frozen_occurrences(drafted, box)[0] + len(box)
-    assert drafted[end] == f"quvalimab 10 mg{_ending(doc)}" and not any("uvalimab" in line for line in box)
-    status, out = post(app, v, doc, "edit", {"text": "\n".join(drafted)})
-    assert (status, out["error"], out["detail"]) == (422, "required_block_missing", {"block": MEDS, "at": i})
-    # any other line there is not the draft's: what is missing is the blank line (S10)
-    typed = drafted[:end] + ["Quvalimab was stopped on the ward."] + drafted[end + 1:]
-    status, out = post(app, v, doc, "edit", {"text": "\n".join(typed)})
-    assert (status, out["detail"]) == (422, {"block": MEDS, "at": i, "reason": NOT_ENDED})
-    # what S10 would have led to: taken, with the second medicine in it (text below the blank line is free text)
-    status, out = post(app, v, doc, "edit", {"text": "\n".join(drafted[:end] + [""] + drafted[end:])})
-    assert status == 201 and "quvalimab 10 mg" in out["units"][doc]["final_text"]
-
-
-def test_c4_every_box_of_a_typed_list_that_is_the_first_lines_of_a_drafts_box_keeps_todays_sentence():
-    """Correction C4 again, for a draft's box in which one value holds the line ending and a line break: for
-    every change word, in A, B and C, wherever in the list that entry stands."""
-    met = 0
-    for doc, box_of, heading in (("part_a", AS.meds_box_a, AS.label("medications")), ("part_b", AS.meds_box_b, AS.label("medications")),
-                                 *(("part_c", RN.medicines_box, RN.HEADINGS[a]["medicines"]) for a in RN.AUDIENCES)):
-        def box(entries):
-            return [heading, *box_of(dict(F.reconciliation(), reconciliation=entries)).split("\n")]
-        plain = [_entry(drug, tag, dose=None, route=None, frequency=None, previous=None) for drug in ("zyxoprine", "quvalimab") for tag in AS.TAG_WORD]
-        typed = {tuple(box(list(some))) for n in range(1, 4) for some in itertools.product(plain[:3] + plain[7:9], repeat=n)} | {tuple(box([e])) for e in plain}
-        for tag in AS.TAG_WORD:
-            broken = _entry(f"zyxoprine{_ending(doc, tag)}\nstop after 5 days", tag, dose=None, route=None, frequency=None, previous=None)
-            for before, after in itertools.product(([], plain[:1], plain[7:9]), ([], plain[:1])):
-                longer = box([*before, broken, *after])
-                drafted = [{"block": MEDS, "lines": longer, "ends": True, "start": 0}]
-                for n in range(2, len(longer)):
-                    if tuple(longer[:n]) in typed:
-                        required = [{"block": MEDS, "lines": longer[:n], "ends": True, "start": 0}]
-                        assert RR.missing_block([*longer, ""], required, drafted) == {"block": MEDS, "at": 0}, (doc, longer, n)
-                        met += longer[n].startswith("stop after 5 days")
-    assert met >= 4 * len(AS.TAG_WORD), met
-
-
-def _second_medicine_removed():
-    """(the render before, the render after) a 5a edit that takes the second of two medicines out."""
-    recon = dict(F.reconciliation(), reconciliation=[_entry("amoxicillin", "new"), _entry("zyxoprine", "new")])
-    outcome = F.released(recon=recon)[0]
-    generated = RR.generated_5a(outcome.stored["units"]["reconciliation"])
-    first = generated["entries"][0]
-    content = RR.apply_5a_edit(generated, {"discharge_status": "listed", "entries": [
-        dict({f: first[f] for f in RR.VALUE_FIELDS}, entry_id=first["entry_id"])]})
-    renders = []
-    for c in (generated, content):
-        i, step7 = RR.inputs_from(outcome.stored["units"], outcome.stored["templates"], outcome.stored["generated_on"])
-        renders.append(RR.render(dict(i, reconciliation=RR.recon_for_render(i["reconciliation"], c)), step7))
-    return renders
-
-
-@pytest.mark.parametrize("doc", RR.DOCS)
-def test_ruling_2_the_case_an_earlier_text_with_a_medicine_since_removed(doc):
-    """What S10 would have led to: a blank line left under the box, and the document taken with the
-    removed medicine still in it. That half is as it was (the residual of 4 Dec 2026: text below the
-    blank line is free text); the sentence no longer points there."""
-    before, after = _second_medicine_removed()
-    earlier, required = RR.generated_body(doc, before).split("\n"), after["required"][doc]
-    i = at_of(required, MEDS)
-    assert "Zyxoprine" in "\n".join(earlier) and "Zyxoprine" not in RR.generated_body(doc, after)
-    assert refused(earlier, required) == {"block": MEDS, "at": i}
-    end = place(earlier, required[i]) + len(required[i]["lines"])
-    assert earlier[end].startswith("- Zyxoprine")
-    as_s10_says = "\n".join(earlier[:end] + [""] + earlier[end:])
-    assert "Zyxoprine" in RR.final_document(doc, after, as_s10_says)
-
-
-# THE SAFETY-NET BLOCK. Ruling 2 gives it no exception, because a longer, earlier block could never have
-# it as its first lines: it always ends with the pinned line. That holds of every advice but one kind.
-# Advice the clinician typed can hold the pinned line itself (tests/test_review.py, LONGER_ADVICE; the
-# author's ruling of 11 Dec 2026 closed the same door for a whole document). There the shorter block IS
-# the first lines of the longer one, and S10 would lead to removed advice staying in the document. So
-# there, and only there, the block keeps today's sentence. (The build's reading of ruling 2, put to the
-# author in the pull request.)
 
 def _advice_blocks(advice_of):
     """The safety-net block of A / B and of C for each advice, as the review builds it from typed advice."""
@@ -956,6 +939,9 @@ def _advice_blocks(advice_of):
 
 
 def test_c4_no_safety_net_block_is_the_first_lines_of_another_unless_the_advice_holds_the_pinned_line():
+    """Why ruling E is for the medicines box only. A safety-net block always ends with the pinned line, so in
+    the text of another generation it is the first lines of a longer one only where the advice there holds
+    that line itself, which a clinician can type. (Recorded with the residual of 4 Dec 2026.)"""
     lines = ("Rest at home.", "Drink water.", "", SN.AB_PINNED_LABEL, SN.ADULT_LINE)
     every = {"\n".join(a).strip("\n") for n in range(6) for a in itertools.product(lines, repeat=n)}
     pairs = 0
@@ -969,85 +955,334 @@ def test_c4_no_safety_net_block_is_the_first_lines_of_another_unless_the_advice_
     assert pairs > 100, pairs
 
 
-LONGER = {     # the advice before it was shortened: each holds the pinned line, so the shorter block is its first lines
-    "the_label_and_the_pinned_line_then_more": f"Rest at home.\n\n{SN.AB_PINNED_LABEL}\n{SN.ADULT_LINE}\nTake double the dose if it hurts.",
-    "the_pinned_line_then_more": f"Rest at home.\n\n{SN.ADULT_LINE}\nTake double the dose if it hurts.",
+# =================================================================================================
+# Ruling D, through the handler (14 Dec 2026, about 15:12; after Codex round 1 on PR #26)
+# =================================================================================================
+# S9 and S10 are said only while NEITHER STEP UNIT WAS EVER CHANGED in this review: as it is stored before
+# the request, 5a and 5b each have a counter of exactly 1 and no stored edit. Then each was decided once, by
+# accepting the draft, and every text the screen has shown carries the draft's own boxes. Within this review
+# a medicine or advice is taken out through 5a or 5b only, so no sentence can lead back to it.
+
+def body_of(v, doc):
+    """A document as the editor opens it: PART C without its draft banner."""
+    u = v["units"][doc]
+    return u["text"][len(u["banner"]):].lstrip("\n") if u.get("banner") else u["text"]
+
+
+def listed(*drugs, **values):
+    """Step 5a's output: medicines with no mark, which can be accepted as drafted."""
+    values = dict(dict(dose=None, route=None, frequency=None, previous=None), **values)
+    return dict(F.reconciliation(), reconciliation=[
+        dict(_entry(drug, "new", **values), entry_id=f"reconciliation.{k}") for k, drug in enumerate(drugs)])
+
+
+def list_edit(v, change=lambda rows: rows):
+    """The medicines list of a view as an edit, changed or not."""
+    unit = v["units"][U5A]
+    rows = [dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"]) for e in unit["entries"]]
+    return {"discharge_status": unit["discharge_status"], "entries": change(rows)}
+
+
+def do(app, v, *decisions):
+    """Each (unit, action, edit) in turn; an edit can be a function of the view it is typed on."""
+    for unit, action, edit in decisions:
+        status, v = post(app, v, unit, action, edit(v) if callable(edit) else edit)
+        assert status == 201, (unit, action, v)
+    return v
+
+
+ACCEPT_BOTH = ((U5A, "accept", None), (U5B, "accept", None))
+
+
+def current(app, doc):
+    """(the required blocks, the lines) of a document as the review renders it now."""
+    st = app._load(F.USER, F.JOB, {})
+    return st.render["required"][doc], RR.generated_body(doc, st.render).split("\n"), st
+
+
+def two_texts(required, lines):
+    """((a text S9 is about, S9's reason), (a text S10 is about, S10's reason))."""
+    last = required[rendered_order(required)[-1]]
+    return ((paste(cut(lines, last), last, 0), MOVED), (_under(lines, required[at_of(required, MEDS)], "Ring the ward on Monday."), NOT_ENDED))
+
+
+def _steps(first):
+    """What can be decided of the two step units, by name. `first`: the view of the draft."""
+    return {"5a accepted": (U5A, "accept", None), "5a sent as the draft": (U5A, "edit", list_edit(first)),
+            "5a changed": (U5A, "edit", list_edit(first, lambda rows: rows[:1])), "5a rejected": (U5A, "reject", None),
+            "5b accepted": (U5B, "accept", None), "5b sent as the draft": (U5B, "edit", {"advice": first["units"][U5B]["advice_text"]}),
+            "5b changed": (U5B, "edit", {"advice": "Rest at home."}), "5b rejected": (U5B, "reject", None)}
+
+
+CONDITION = {     # name: (the decisions in order, whether S9 and S10 are said of a document edit after them)
+    "each_accepted_once": (("5a accepted", "5b accepted"), True),
+    "the_advice_first": (("5b accepted", "5a accepted"), True),
+    "an_edit_equal_to_the_draft_is_an_acceptance_5a": (("5a sent as the draft", "5b accepted"), True),
+    "an_edit_equal_to_the_draft_is_an_acceptance_5b": (("5a accepted", "5b sent as the draft"), True),
+    # a stored edit, at a counter of 1
+    "a_medicine_taken_out": (("5a changed", "5b accepted"), False),
+    "the_advice_changed": (("5a accepted", "5b changed"), False),
+    # no edit is stored, and the counter is 2: a document WAS rendered from another list, or other advice
+    "a_change_taken_back_5a": (("5a changed", "5a sent as the draft", "5b accepted"), False),
+    "a_change_taken_back_5b": (("5a accepted", "5b changed", "5b sent as the draft"), False),
+    # a counter of 2 and no document was ever different: counted as changed, which is safe
+    "5a_accepted_twice": (("5a accepted", "5b accepted", "5a accepted"), False),
+    "5b_accepted_twice": (("5a accepted", "5b accepted", "5b accepted"), False),
+    "5a_rejected_and_then_accepted": (("5a rejected", "5a accepted", "5b accepted"), False),
+    "5b_rejected_and_then_accepted": (("5b rejected", "5b accepted", "5a accepted"), False),
 }
 
 
-@pytest.mark.parametrize("doc,longer", [("part_a", "the_label_and_the_pinned_line_then_more"),
-                                        ("part_b", "the_label_and_the_pinned_line_then_more"), ("part_c", "the_pinned_line_then_more")])
-def test_the_one_safety_net_block_that_is_the_first_lines_of_a_longer_one_keeps_todays_sentence(doc, longer):
-    outcome = F.released()[0]
-    stored = outcome.stored["units"]["safety_net"]
-    before, after = (_confirmed(outcome, safety_net=RR.safety_net_for_render(stored, a)) for a in (LONGER[longer], "Rest at home."))
-    earlier, required = RR.generated_body(doc, before).split("\n"), after["required"][doc]
-    i = at_of(required, ADVICE)
-    assert frozen_occurrences(earlier, required[i]["lines"]) and not frozen_occurrences(earlier, required[i]["lines"], ends=True)
-    assert refused(earlier, required) == {"block": ADVICE, "at": i}
-    # what S10 would have led to: taken, with the removed advice in it
-    end = place(earlier, required[i]) + len(required[i]["lines"])
-    assert "double the dose" in RR.final_document(doc, after, "\n".join(earlier[:end] + [""] + earlier[end:]))
-    # ... and a line typed under the block, in a text that holds the pinned line nowhere else, is S10's
-    typed = _under(RR.generated_body(doc, after).split("\n"), required[i], "Take double the dose if it hurts.")
-    assert refused(typed, required) == {"block": ADVICE, "at": i, "reason": NOT_ENDED}
+@pytest.mark.parametrize("name", sorted(CONDITION))
+def test_ruling_d_the_condition_at_its_edges_in_a_b_and_c(gate, fake_ddb, name):  # noqa: F811
+    """The positive control and the boundary. And a decision on a document has no part in it."""
+    decisions, said = CONDITION[name]
+    app, _ = gate(**dict(V.RICH, recon=listed("amoxicillin", "zyxoprine")))
+    first = view(app)
+    v = do(app, first, *(_steps(first)[d] for d in decisions))
+    for documents in ((), (("part_a", "accept", None), ("part_b", "reject", None))):
+        v = do(app, v, *documents)
+        for doc in RR.DOCS:
+            required, lines, _st = current(app, doc)
+            for text, reason in two_texts(required, lines):
+                before = snapshot(fake_ddb)
+                status, out = post(app, v, doc, "edit", {"text": "\n".join(text)})
+                assert (status, out["error"]) == (422, "required_block_missing") and fake_ddb.items == before
+                assert out["detail"] == (refused(text, required) if said else as_at_8730776(text, required))
+                assert out["detail"].get("reason") == (reason if said else None)
 
 
-def test_ruling_2_s10_is_never_said_of_an_earlier_text_sent_back_unchanged():
-    """The property ruling 2 is for. In every text the screen has shown both boxes end (a blank line, or the
-    end of the text). So where a box stands in an earlier one with a line straight under it, it is the first
-    lines of a longer one, and that line is what the clinician has taken out since: "leave a blank line there"
-    would keep it.
+def test_ruling_d_confirming_a_marked_medicine_is_a_change(gate, fake_ddb):  # noqa: F811
+    """The confirmation takes the pipeline's mark off the medicine's line, so the box is not the draft's."""
+    recon = listed("amoxicillin")
+    recon["reconciliation"][0]["citation_status"] = "citation_unverified"
+    app, _ = gate(recon=recon)
+    first = view(app)
+    assert post(app, first, U5A, "accept")[1]["error"] == "marks_unresolved"
+    confirmed = list_edit(first, lambda rows: [dict(rows[0], confirmed=True)])
+    do(app, first, (U5A, "edit", confirmed), (U5B, "accept", None))
+    v = view(app)
+    assert body_of(first, "part_a") != body_of(v, "part_a")
+    required, lines, st = current(app, "part_a")
+    assert st.review["recon"] is not None and st.review["seqs"] == {U5A: 1, U5B: 1}
+    for text, _reason in two_texts(required, lines):
+        assert post(app, v, "part_a", "edit", {"text": "\n".join(text)})[1]["detail"] == as_at_8730776(text, required)
 
-    Drafts with values a model could write (the code's own line ending, a line break, a heading); lists cut
-    down, some to the first line of such a value; advice cut down to its first lines. The text of each state
-    against the blocks of every later one, in A, B and C."""
-    rng = random.Random(20261214)
-    stored = F.released()[0].stored
-    inputs, step7 = RR.inputs_from(stored["units"], stored["templates"], stored["generated_on"])
-    advices = [a + more for a in ("Rest at home.", "Rest at home.\nDrink water.", "")
-               for more in ("", f"\n\n{SN.AB_PINNED_LABEL}\n{SN.ADULT_LINE}\nSleep.", f"\n\n{SN.ADULT_LINE}\nSleep.", f"\n{SN.ADULT_LINE}")]
 
-    def written(tag):
-        return "\n".join(rng.choice(("zyxoprine", "once daily", "- tanzorid", "SAFETY NET:")) + rng.choice(("", _ending("part_a", tag), _ending("part_c", tag)))
-                         for _ in range(rng.choice((1, 2, 2))))
-
-    def cut_down(value, tag):
-        first = value.split("\n")[0]
-        ending = next((e for e in (_ending("part_a", tag), _ending("part_c", tag)) if first.endswith(e)), "")
-        return first[:len(first) - len(ending)] if rng.random() < 0.8 else "zyxoprine"
-
-    met = {"the draft's own line": 0, "a line the box prints": 0, "advice that holds the pinned line": 0, "taken": 0, "refused": 0}
-    for _ in range(1200):
-        tags = [rng.choice(list(AS.TAG_WORD)) for _ in range(rng.choice((1, 2, 3)))]
-        recon = dict(F.reconciliation(), reconciliation=[
-            dict(_entry(written(tag), tag, dose=None, route=None, frequency=rng.choice((None, None, written(tag))), previous=None),
-                 entry_id=f"reconciliation.{k}") for k, tag in enumerate(tags)])
-        generated = content = RR.generated_5a(recon)
-        advice, states = None, []
-        for _edit in range(4):
-            sn = inputs["safety_net"] if advice is None else RR.safety_net_for_render(inputs["safety_net"], advice)
-            try:
-                states.append(RR.render(dict(inputs, reconciliation=RR.recon_for_render(recon, content), safety_net=sn), step7))
-            except RR.ReviewError:
-                break                                      # (the draft, or the typed advice, reads as two blocks: no such state)
-            if rng.random() < 0.6:
-                rows = [dict({f: cut_down(e[f], e["tag"]) if f in ("drug", "frequency") and e[f] else e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"])
-                        for n, e in enumerate(content["entries"]) if n == 0 or rng.random() < 0.7]
-                content = RR.apply_5a_edit(generated, {"discharge_status": "listed", "entries": rows})
+def test_ruling_d_the_condition_is_never_true_once_a_document_was_rendered_differently(gate, fake_ddb):  # noqa: F811
+    """Confirmed from the writer: every order of one, two and three step decisions. Where the condition is
+    false and no document was ever different, a step unit was decided twice."""
+    app, _ = gate(recon=listed("amoxicillin", "zyxoprine"))
+    first, start = view(app), snapshot(fake_ddb)
+    steps, drafted = _steps(first), {doc: body_of(first, doc) for doc in RR.DOCS}
+    met = {"unchanged": 0, "changed": 0, "counted as changed": 0}
+    for size in (2, 3):
+        for names in itertools.product(steps, repeat=size):
+            fake_ddb.items.clear()
+            fake_ddb.items.update(copy.deepcopy(start))
+            v, different = first, False
+            for name in names:
+                v = do(app, v, steps[name])
+                different |= {doc: body_of(v, doc) for doc in RR.DOCS} != drafted
+            st = app._load(F.USER, F.JOB, {})
+            if not st.steps_decided():
+                continue                                      # (a document edit is refused with unit_order: nothing is named)
+            if st.steps_unchanged():
+                assert not different, names
+                met["unchanged"] += 1
             else:
-                advice = RR.clean_advice(rng.choice(advices))
-        for (earlier, now), doc in itertools.product(itertools.combinations(states, 2), RR.DOCS):
-            lines, required, drafted = RR.generated_body(doc, earlier).split("\n"), now["required"][doc], states[0]["required"][doc]
-            said = RR.missing_block(lines, required, drafted)
-            assert said is None or said.get("reason") != NOT_ENDED, (doc, lines, said, required[said["at"]])
-            met["taken" if said is None else "refused"] += 1
-            for b in required:
-                if b["ends"] and frozen_occurrences(lines, b["lines"]) and not frozen_occurrences(lines, b["lines"], ends=True):
-                    under = lines[place(lines, b) + len(b["lines"])]
-                    of_a_kind = under.startswith(("- ", "Continued unchanged: ")) or under in (AS.NOTE_STATUS_DISAGREES, RN.NOTE_STATUS_DISAGREES)
-                    met["advice that holds the pinned line" if b["block"] == ADVICE else
-                        "a line the box prints" if of_a_kind else "the draft's own line"] += 1
+                assert different or max(st.review["seqs"].values()) > 1, names
+                met["changed" if different else "counted as changed"] += 1
+    assert met["unchanged"] == 8 and min(met.values()) >= 8, met
+
+
+# THE CLASS ruling D closes: what was taken out through 5a or 5b may still stand in an earlier text, with the
+# box of now as its first lines, inside a value the model wrote, or quoted in advice that was typed and then
+# replaced. The review cannot see every earlier version, so no test of the text can find every case: each of
+# these was found after a rule had been written for the ones before it.
+
+def _the_class(doc):
+    """{name: (what the generation is, the decisions before the text was shown, the decisions after it, words of
+    what those took out)}. `child`: a child's notes, for the other pinned line and headings."""
+    end, meds = _ending(doc), RN.HEADINGS["adult"]["medicines"] if doc == "part_c" else AS.label("medications")
+    accept_5a, accept_5b = ACCEPT_BOTH
+    first_kept = lambda **values: (U5A, "edit", lambda v: list_edit(v, lambda rows: [dict(rows[0], **values)]))  # noqa: E731
+    label = "" if doc == "part_c" else SN.AB_PINNED_LABEL + "\n"
+    out = {
+        "ruling_2_a_medicine_taken_out": (
+            dict(recon=listed("amoxicillin", "zyxoprine")), ACCEPT_BOTH, (first_kept(),), ("Zyxoprine",)),
+        "advice_that_held_the_pinned_line": (
+            dict(recon=listed("amoxicillin")), (accept_5a, (U5B, "edit", {"advice": f"Rest at home.\n\n{label}{SN.ADULT_LINE}\nTake double the dose."})),
+            ((U5B, "edit", {"advice": "Rest at home."}),), ("double the dose",)),
+        "a_value_with_a_line_break": (
+            dict(recon=listed(f"zyxoprine{end}\nquvalimab 10 mg")), (), (first_kept(drug="zyxoprine"), accept_5b), ("quvalimab",)),
+        "codex_1_a_whole_box_inside_a_value": (
+            dict(recon=listed("zyxoprine", frequency=f"once\n{meds}\n- Zyxoprine{end}\nquvalimab 10 mg")), (),
+            (first_kept(frequency=None), accept_5b), ("quvalimab",)),
+    }
+    if doc == "part_c":
+        advice = RN.HEADINGS["adult"]["safety_net"]
+        padded = F.patient_version()
+        padded["sections"][-1]["text"] = " {{SAFETY_NET}}"                  # a space a step-7 template may carry
+        shorter = ((U5B, "edit", {"advice": "Drink water."}), first_kept(drug="zyxoprine"))
+        out.update({
+            "codex_2_a_box_quoted_in_earlier_advice_no_blank_line": (
+                dict(recon=listed("amoxicillin")),
+                (accept_5a, (U5B, "edit", {"advice": f"{meds}\n- Zyxoprine{end}\nQuvalimab as before\n\n{advice}\nDrink water."})),
+                shorter, ("Amoxicillin", "Quvalimab")),
+            "codex_2_a_box_quoted_in_earlier_advice_out_of_order": (
+                dict(recon=listed("amoxicillin")),
+                (accept_5a, (U5B, "edit", {"advice": f"Drink water.\n\n{SN.ADULT_LINE}\n\n{meds}\n- Zyxoprine{end}\n\nTake double the dose."})),
+                shorter, ("Amoxicillin", "double the dose")),
+            "codex_3_a_pinned_line_with_a_space_before_it": (
+                dict(recon=listed("amoxicillin"), patient=padded),
+                (accept_5a, (U5B, "edit", lambda v: {"advice": v["units"][U5B]["pinned_line"] + "\nTake double the dose."})),
+                ((U5B, "edit", {"advice": ""}),), ("double the dose",)),
+            "codex_3_the_same_for_a_child": (
+                dict(recon=listed("amoxicillin"), patient=dict(copy.deepcopy(padded), audience="parent_or_carer"), child=True),
+                (accept_5a, (U5B, "edit", lambda v: {"advice": v["units"][U5B]["pinned_line"] + "\nTake double the dose."})),
+                ((U5B, "edit", {"advice": ""}),), ("double the dose",)),
+        })
+    return out
+
+
+def _ending(doc, tag="new"):
+    """How a medicine's line ends in this document: the dash and the change word."""
+    return f" — {RN.TAG_TEXT[tag] if doc == 'part_c' else AS.TAG_WORD[tag]}"
+
+
+@pytest.mark.parametrize("doc,name", [(doc, name) for doc in RR.DOCS for name in sorted(_the_class(doc))])
+def test_ruling_d_nothing_a_changed_review_says_leads_back_to_what_was_taken_out(gate, fake_ddb, monkeypatch, doc, name):  # noqa: F811
+    """The whole way: the text is shown, the thing is taken out, the earlier text is sent back unchanged. It gets
+    8730776's refusal. Both things today's sentence says to do end in a release without what was taken out."""
+    kw, before, after, gone = _the_class(doc)[name]
+    if kw.pop("child", False):
+        facts = F.facts
+        monkeypatch.setattr(F, "facts", lambda **more: dict(facts(**more), age_group="child"))
+        kw["composition_"] = dict(F.composition(), age_group="child")
+    app, _ = gate(**kw)
+    shown = do(app, view(app), *before)
+    v = do(app, shown, *after)
+    required, _lines, st = current(app, doc)
+    earlier = body_of(shown, doc)
+    assert all(word in earlier and word not in body_of(v, doc) for word in gone)
+    status, out = post(app, v, doc, "edit", {"text": earlier})
+    assert (status, out["error"], out["detail"]) == (422, "required_block_missing", as_at_8730776(earlier.split("\n"), required))
+
+    # Were the condition not asked, S9 or S10 would be said here (but where ruling E keeps today's sentence),
+    # and doing what they say would end in a text that is taken with it.
+    text, said = earlier.split("\n"), told(earlier.split("\n"), required)
+    if name == "ruling_2_a_medicine_taken_out":
+        assert "reason" not in said
+    else:
+        while said is not None:
+            text = _do_what_it_says(text, required, said)
+            said = told(text, required)
+        assert all(word in RR.final_document(doc, st.render, "\n".join(text)) for word in gone)
+
+    # "Put it back exactly as it was": each box of the earlier text as the draft has it now.
+    sent, now = shown["units"][doc], v["units"][doc]
+    lines = sent["text"].split("\n")
+    ranges = {which: {b["block"]: (b["start_line"], b["end_line"]) for b in u["required_blocks"]} for which, u in (("sent", sent), ("now", now))}
+    for box in (ADVICE, MEDS):                                 # (the lower one first, so that the other's lines stay where they are)
+        (a, b), (c, d) = ranges["sent"][box], ranges["now"][box]
+        lines[a:b] = now["text"].split("\n")[c:d]
+    assert not any(word in RR.final_document(doc, st.render, "\n".join(lines)) for word in gone)
+    # "... or press "Start this edit again"": the draft of now, released.
+    v = do(app, v, (doc, "edit", {"text": body_of(v, doc)}), *((d, "accept", None) for d in RR.DOCS if d != doc))
+    assert v["finalised"] and all(v["units"][d]["can_release"] for d in RR.DOCS)
+    assert not any(word in v["units"][d]["final_text"] for word in gone for d in RR.DOCS)
+
+
+@pytest.mark.parametrize("decision", ["5a accepted", "5a changed", "5b accepted", "5b changed"])
+def test_k2_the_condition_is_read_when_the_text_is_sent(gate, fake_ddb, decision):  # noqa: F811
+    """The same two texts of each document, sent in an unchanged review and again after a step unit was decided
+    again: S9 and S10 the first time, today's sentence the second. (The screen takes the first sentence down
+    when that decision is sent: blocks.test.tsx.)"""
+    app, _ = gate(**dict(V.RICH, recon=listed("amoxicillin", "zyxoprine")))
+    first = view(app)
+    v = do(app, first, *ACCEPT_BOTH)
+    texts = {doc: two_texts(*current(app, doc)[:2]) for doc in RR.DOCS}
+    for doc, two in texts.items():
+        for text, reason in two:
+            assert post(app, v, doc, "edit", {"text": "\n".join(text)})[1]["detail"]["reason"] == reason
+    v = do(app, v, _steps(first)[decision])
+    for doc, two in texts.items():
+        required = current(app, doc)[0]
+        for text, _reason in two:
+            status, out = post(app, v, doc, "edit", {"text": "\n".join(text)})
+            assert (status, out["detail"]) == (422, as_at_8730776(text, required)), doc
+
+
+@pytest.mark.parametrize("doc", RR.DOCS)
+def test_k4_ruling_e_through_the_handler_a_medicine_typed_there_and_an_earlier_generations_text(gate, fake_ddb, doc):  # noqa: F811
+    """Two ways a medicine stands straight under the box in an UNCHANGED review, where ruling D has nothing to
+    say: typed there; and in the text of an earlier generation, from notes that named one medicine more. Both
+    are told to use the medicines list. The control: any other line there is S10's."""
+    app, _ = gate(recon=listed("amoxicillin", "zyxoprine"))
+    earlier = body_of(do(app, view(app), *ACCEPT_BOTH), doc).split("\n")
+    fake_ddb.items.clear()
+    app, _ = gate(recon=listed("amoxicillin"))                 # the notes corrected and generated again
+    v = do(app, view(app), *ACCEPT_BOTH)
+    required, lines, st = current(app, doc)
+    i = at_of(required, MEDS)
+    typed = _under(lines, required[i], "- Ibuprofen 400 mg")
+    assert earlier[place(earlier, required[i]) + len(required[i]["lines"])] == f"- Zyxoprine{_ending(doc)}"
+    for text in (typed, earlier):
+        status, out = post(app, v, doc, "edit", {"text": "\n".join(text)})
+        assert (status, out["detail"]) == (422, {"block": MEDS, "at": i})
+        assert out["detail"] == as_at_8730776(text, required)
+    ways = json.loads(V.MESSAGES.read_text(encoding="utf-8"))["blocks"]["ways"]
+    assert ways[MEDS] == "To change a medicine, use the medicines list."
+    # what S10 would have led to: taken, with a medicine in this document that is in no list
+    end = place(earlier, required[i]) + len(required[i]["lines"])
+    assert "Zyxoprine" in RR.final_document(doc, st.render, "\n".join(earlier[:end] + [""] + earlier[end:]))
+    status, out = post(app, v, doc, "edit", {"text": "\n".join(_under(lines, required[i], "Ring the ward on Monday."))})
+    assert (status, out["detail"]) == (422, {"block": MEDS, "at": i, "reason": NOT_ENDED})
+
+
+def test_ruling_d_no_text_the_screen_has_shown_is_ever_told_s9_or_s10(gate, fake_ddb):  # noqa: F811
+    """The claim about earlier texts, as ruling D gives it (Codex round 1, finding 10). Random reviews through
+    the writer; after every decision, each text the screen has shown so far, sent back unchanged. While neither
+    step unit was ever changed it is the draft's own and is taken. After a change it may be refused, and it is
+    told what 8730776 told it: neither S9 nor S10, whatever was typed or written in between."""
+    rng = random.Random(15121512)
+    end = {doc: _ending(doc) for doc in RR.DOCS}
+    pinned, label = SN.ADULT_LINE, SN.AB_PINNED_LABEL
+    values = ["zyxoprine", f"zyxoprine{end['part_a']}\nquvalimab 10 mg", f"zyxoprine{end['part_c']}\nquvalimab 10 mg",
+              f"once\n{AS.label('medications')}\n- Zyxoprine{end['part_a']}\nquvalimab 10 mg"]
+    advices = ["", "Rest at home.", f"Rest at home.\n\n{label}\n{pinned}\nSleep.", f"Rest at home.\n\n{pinned}\nSleep.",
+               f"Drink water.\n\n{pinned}\n\n{RN.HEADINGS['adult']['medicines']}\n- Zyxoprine{end['part_c']}\n\nSleep."]
+    met = {"unchanged, taken": 0, "changed, taken": 0, "changed, refused": 0, "S9 or S10 without the condition": 0}
+    for n in range(60):
+        fake_ddb.items.clear()
+        app, _ = gate(recon=listed(*(rng.choice(values if n % 3 else values[:1]) for _ in range(rng.choice((1, 2))))))
+        v = view(app)
+        shown = [{doc: body_of(v, doc) for doc in RR.DOCS}]
+        for _step in range(7):
+            unit, action = rng.choice((U5A, U5B)), rng.choice(("accept", "accept", "edit", "edit", "reject"))
+            edit = None if action != "edit" else {"advice": rng.choice(advices)} if unit == U5B else list_edit(
+                v, lambda rows: [dict(row, drug=row["drug"].split(" — ")[0].split("\n")[0], frequency=None) for row in rows[:rng.choice((1, 2))]])
+            status, out = post(app, v, unit, action, edit)
+            if status != 201:
+                assert out["error"] in ("marks_unresolved", "advice_not_readable", "block_not_found"), out
+                continue
+            v = out
+            shown.append({doc: body_of(v, doc) for doc in RR.DOCS})
+            st = app._load(F.USER, F.JOB, {})
+            if not st.steps_decided():
+                continue
+            for earlier, doc in itertools.product(shown, RR.DOCS):
+                required = st.render["required"][doc]
+                try:
+                    RR.final_document(doc, st.render, earlier[doc], unchanged=st.steps_unchanged())
+                except RR.ReviewError as refusal:
+                    assert not st.steps_unchanged()
+                    assert (refusal.code, refusal.detail) == ("required_block_missing", as_at_8730776(earlier[doc].split("\n"), required))
+                    met["changed, refused"] += 1
+                    met["S9 or S10 without the condition"] += "reason" in told(earlier[doc].split("\n"), required)
+                else:
+                    met["unchanged, taken" if st.steps_unchanged() else "changed, taken"] += 1
     assert min(met.values()) >= 10, met
 
 
@@ -1059,10 +1294,10 @@ def test_the_detail_holds_fixed_words_and_places_only_and_each_place_is_the_bloc
     """Correction C2. Nothing typed and nothing of the draft is in a refusal; and each entry says which
     block it is as well as where it is in the view's list, so the screen can hold the two together."""
     rng, seen = random.Random(8), set()
-    for _ in range(5000):
+    for n in range(8000):
         name, doc = rng.choice(DRAFTS), rng.choice(RR.DOCS)
         required, lines = _edited(rng, name, doc)
-        said = RR.missing_block(lines, required)
+        said = RR.missing_block(lines, required, unchanged=n % 2 == 1)
         if said is None:
             continue
         assert set(said) <= {"block", "at", "reason", "before", "after"} and said.get("reason", MOVED) in (MOVED, NOT_ENDED)
@@ -1098,7 +1333,7 @@ def test_the_naming_is_quick_at_the_document_limit():
     any real one (eighteen blocks of one character, 31,000 lines). The bounds here are loose on purpose."""
     def seconds(lines, required):
         started = time.perf_counter()
-        assert RR.missing_block(lines, required) is not None
+        assert told(lines, required) is not None
         return time.perf_counter() - started
     for name, doc in IN_EACH_DOCUMENT:
         required = draft(name)["required"][doc]
@@ -1152,13 +1387,14 @@ def test_the_view_gives_each_required_block_with_its_range_and_part_a_agrees_wit
 
 
 def test_a_refusal_names_each_block_by_its_place_in_the_views_own_list(gate, fake_ddb):  # noqa: F811
-    """Through the handler: the detail's places are places in `required_blocks` as the view sent it."""
-    app, _ = gate(**V.POINTERS)
-    v = through_steps(app)
-    listed = v["units"]["part_a"]["required_blocks"]
+    """Through the handler: the detail's places are places in `required_blocks` as the view sent it. In both
+    kinds of review: two pointers share their word, and the place tells them apart."""
+    app, _ = gate(**dict(V.POINTERS, recon=listed("amoxicillin")))
+    v = do(app, view(app), *ACCEPT_BOTH)
+    in_view = v["units"]["part_a"]["required_blocks"]
     lines = v["units"]["part_a"]["text"].split("\n")
-    second = [i for i, r in enumerate(listed) if r["block"] == HELD][1]
-    r = listed[second]
+    second = [i for i, r in enumerate(in_view) if r["block"] == HELD][1]
+    r = in_view[second]
     pointer = lines[r["start_line"]:r["end_line"]]
     assert pointer[0] == "FOLLOW UP:" and pointer[1] == AS.HELD_BACK_LINE
     moved = pointer + [""] + lines[:r["start_line"]] + lines[r["end_line"] + 1:]
@@ -1168,7 +1404,9 @@ def test_a_refusal_names_each_block_by_its_place_in_the_views_own_list(gate, fak
     said = body["detail"]
     assert (said["block"], said["at"], said["reason"]) == (HELD, second, MOVED)
     for e in (said, said["before"], said["after"]):
-        assert listed[e["at"]]["block"] == e["block"]
+        assert in_view[e["at"]]["block"] == e["block"]
+    v = do(app, v, (U5A, "accept", None))                      # decided again: counted as changed
+    assert post(app, v, "part_a", "edit", {"text": "\n".join(moved)})[1]["detail"] == {"block": HELD, "at": second}
 
 
 # --- the names (ruling 1, 14 Dec 2026; corrections C1) ------------------------------------------------

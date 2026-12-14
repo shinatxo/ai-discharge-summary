@@ -1440,12 +1440,11 @@ def _names_of(v, doc):
     return [b["block"] for b in v["units"][doc]["required_blocks"]]
 
 
-def _told(v, doc, block, reason=None, **neighbours):
+def _told(v, doc, block):
     """The detail of a refusal that names one block (W10 PR B2): its fixed word and its place in the view's
-    list; for S9 and S10 the reason; for S9 its neighbours, each by its fixed word and its place."""
-    def entry(name):
-        return {"block": name, "at": _names_of(v, doc).index(name)}
-    return {**entry(block), **({"reason": reason} if reason else {}), **{side: entry(name) for side, name in neighbours.items()}}
+    list. Every review here was changed (a marked medicine confirmed, at the least), so that is all a refusal
+    says (ruling D; S9 and S10 are in tests/test_review_blocks.py)."""
+    return {"block": block, "at": _names_of(v, doc).index(block)}
 
 
 def test_the_view_names_the_blocks_each_document_must_keep(gate):
@@ -2473,8 +2472,7 @@ def test_text_cannot_be_typed_directly_under_a_block_a_review_can_change(gate, f
     app, v = _all_blocks(gate)
     text, lines = v["units"][doc]["text"], _block_lines(app, doc, block)
     box = "\n".join(lines)
-    # S10 (the author, 13 Dec 2026): the block stands to the letter; what is missing is its blank line.
-    refused = {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, block, "no_blank_line_after")}
+    refused = {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, block)}
     before = snapshot(fake_ddb)
     if (doc, block) == ("part_c", "safety_net"):
         # PART C ends with its advice section: what follows the block is the end of the text.
@@ -3334,12 +3332,11 @@ def test_codex_typed_advice_that_quotes_the_box_is_accepted_with_the_two_section
 def test_with_the_advice_section_moved_above_the_box_the_text_is_refused(gate, fake_ddb):
     """The other half, INVERTED by the ruling of 12 Dec 2026: cfb55a0 accepted this text (201).
     A protected block moved out of its rendered order is refused. The block named is the one
-    that no longer follows the block rendered before it: the advice section. Since W10 PR B2 it is
-    told that it is not where it was (S9), not that it is missing or changed."""
+    that no longer follows the block rendered before it: the advice section."""
     app, v, c, moved, _box, _section = _advice_that_quotes_the_box(gate)
     before = snapshot(fake_ddb)
     assert post(app, v, "part_c", "edit", {"text": moved}) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", "safety_net", "out_of_order", before="medications")})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", "safety_net")})
     assert fake_ddb.items == before
     status, v = post(app, v, "part_c", "accept")                       # as rendered, it is accepted
     assert status == 201, v

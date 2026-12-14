@@ -2141,7 +2141,8 @@ progress too. Cowork drafted S9, S10 and the corrections C1 to C8 on the plan.
 with which code, is what it was at `8730776`. What changes is the block a `required_block_missing`
 refusal names, what its detail carries, and the sentence on the screen.
 `tests/test_review_blocks.py` keeps a copy of `8730776`'s `missing_block`, with every function it
-calls, and holds the two to one answer on generated edits of real drafts and on small texts.
+calls, and holds the two to one answer on generated edits of whole drafts and on small texts. (Every
+draft in the tests is invented.)
 
 ### What a refusal says
 

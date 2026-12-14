@@ -131,9 +131,9 @@ _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLI
 # PART C must keep.
 #
 # Each entry is (where the constant lives, the note with its outer bracket or parenthesis
-# removed). MATCHING (`flag_wording_in`): LETTERS AND DIGITS ONLY. The value and the note are
-# both put in one form (`match_form`), and the value holds the note when the note's form is a
-# substring of the value's form.
+# removed). MATCHING (`flag_wording_in`): LETTERS AND DIGITS ONLY, as `match_form` keeps them. The
+# value and the note are both put in that one form, and the value holds the note when the note's
+# form is a substring of the value's form.
 def _bare(note: str) -> str:
     note = note.strip()
     if note[:1] in "[(":
@@ -370,15 +370,16 @@ def nfkc(text: str) -> str:
 
 def match_form(text: str) -> str:
     """THE form the flag-wording match reads: LETTERS AND DIGITS ONLY (the author's ruling 2 on
-    Codex round 1 on PR #25, as revised on 13 Dec 2026 at about 18:00). Unicode NFKC, then
-    casefold, then only the characters for which `str.isalnum()` is true, in order.
+    Codex round 1 on PR #25, as revised on 13 Dec 2026 at about 18:00). It keeps the characters
+    for which `str.isalnum()` is true after NFKC and casefold, in order, and nothing else.
 
-    So the match ignores every character that is NEITHER A LETTER NOR A DIGIT AFTER NFKC,
-    inside a word or between words: a space, a punctuation mark, a dash, a control character,
-    a format character. "source not veri<U+001F>fied – check the notes" and
-    "SOURCE-NOT-VERIFIED/CHECK THE NOTES" both read "sourcenotverifiedcheckthenotes". It does
-    NOT ignore every symbol: one that NFKC turns into letters or digits is kept as those
-    ("™" is read "tm").
+    So the match ignores every other character, inside a word or between words: a space, a
+    punctuation mark, a dash, a control character, a format character. "source not
+    veri<U+001F>fied – check the notes" and "SOURCE-NOT-VERIFIED/CHECK THE NOTES" both read
+    "sourcenotverifiedcheckthenotes". What is kept is judged AFTER the two steps, not before
+    (Codex re-check 2 on PR #25): "™" is kept, as "tm", which NFKC makes of it; and U+0345, a
+    combining mark, is kept as the Greek iota that casefold makes of it. (Only it and U+037A,
+    which NFKC turns into a space and U+0345, are kept because of casefold alone.)
 
     Why the design and not a third patch. The first rule listed seven dashes and missed
     U+2011. The second removed format characters and folded Unicode's dashes and white space,
@@ -387,17 +388,17 @@ def match_form(text: str) -> str:
     ignore is never complete; what is KEPT is one closed rule.
 
     THE COST, recorded (ADR-013): a text that repeats a note's words in order, with only
-    characters that are not letters or digits between them, is the note, and so is one in
+    characters the match does not keep between them, is the note, and so is one in
     which that sequence starts or ends inside a longer word. It is refused in a value and in
     PART C's final text; S4, S5 and S7 stay true of that refusal.
 
     NOT SEEN, recorded as one class (the author's ruling 4 on Codex re-check 1, 13 Dec 2026):
-    a character that is a letter or a digit to Unicode, or that NFKC turns into letters or
-    digits, inserted into a note's wording or put in place of its letters. Look-alike letters
-    of other scripts (Cyrillic, Greek); a digit for a letter; letters that look like a dash
-    (U+30FC, U+4E00); a Latin letter with an accent; blank letters (the Hangul fillers
-    U+115F, U+1160, U+3164, U+FFA0); symbols NFKC expands into letters ("™"). Closing it needs
-    Unicode's confusable-skeleton data (UTS #39), for later."""
+    a character the match keeps, inserted into a note's wording or put in place of its letters.
+    Look-alike letters of other scripts (Cyrillic, Greek); a digit for a letter; letters that
+    look like a dash (U+30FC, U+4E00); a Latin letter with an accent; blank letters (the Hangul
+    fillers U+115F, U+1160, U+3164, U+FFA0); symbols NFKC expands into letters ("™"); the two
+    marks casefold makes letters of (U+0345, U+037A). Closing it needs Unicode's
+    confusable-skeleton data (UTS #39), for later."""
     return "".join(c for c in nfkc(text).casefold() if c.isalnum())
 
 
@@ -1433,7 +1434,7 @@ def final_document(doc: str, rendered: dict, text) -> str:
     any of the flag wording, with or without its brackets (W10 PR B, R4: FLAG_WORDING). Both
     on the text that would be released, accepted or typed. The bracket is one in any width
     (`nfkc`); a single brace stays allowed in a document, as before. The wording is matched on
-    letters and digits only (`match_form`). Neither is asked of PART A or B.
+    the characters `match_form` keeps. Neither is asked of PART A or B.
 
     THE CONTROL CHARACTERS OF A TYPED TEXT (R5, as amended by the author on 13 Dec 2026). A
     line break, always. A tab, anywhere. Any other control character only if the draft of

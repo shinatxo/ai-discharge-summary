@@ -449,34 +449,52 @@ def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
 # There is no filter on spaces or length, and NO EXCLUSION BY RULE: a lower-case word may be an
 # identifier or an instruction ("confirm"), and no rule tells them apart. So a new string, a new
 # member of an excluded table, or a changed value fails here until someone classifies it.
+# "Module-level" is every name the file binds in the module: at the top, or in an `if`, a `for`, a
+# `while`, a `try`, a `with` or a `match`, at any depth; never in a function, a class or a lambda
+# (Codex re-check 2 on PR #25). A name bound only in a branch that did not run has no value to read:
+# the name itself fails the test.
 # Outside the test, and recorded: a note written inline in a function body; a compiled pattern; a
 # docstring.
 
 MODULES = {"render": (RN, PIPELINE / "render.py"), "assemble": (AS, PIPELINE / "assemble.py")}
 
 
+_OWN_NAMES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)          # what they bind is not the module's
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)          # nor is a comprehension's loop name
+
+
 def module_level_names(path: Path) -> list[str]:
+    """Every name the file binds in the module (not the modules it imports whole), once each."""
     names = []
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign):
-            names += [n.id for t in node.targets for n in ast.walk(t) if isinstance(n, ast.Name)]
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+
+    def walk(node, comprehension=False):
+        if isinstance(node, _OWN_NAMES):
+            return
+        if isinstance(node, ast.ImportFrom):
+            names.extend(a.asname or a.name for a in node.names)
+        elif isinstance(node, ast.NamedExpr):                  # `:=` binds in the module even inside a comprehension
             names.append(node.target.id)
-        elif isinstance(node, ast.ImportFrom):
-            names += [a.asname or a.name for a in node.names]
-    return names
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and not comprehension:
+            names.append(node.id)                              # an assignment of any kind, a `for` or a `with` target
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            names.append(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            names.append(node.rest)
+        for child in ast.iter_child_nodes(node):
+            walk(child, comprehension or isinstance(node, _COMPREHENSIONS))
+    walk(ast.parse(path.read_text(encoding="utf-8")))
+    return list(dict.fromkeys(names))
 
 
 def strings_in(value, place: str):
     """(place, string) for every string, each at a place of its own: the value itself; a value of
-    a dict at "<place>.<key>" and its key at "<place>.<key>:key"; a member of a tuple or a list at
-    "<place>.<index>"; a member of a set at "<place>.<member>"."""
+    a dict at "<place>.<key>" and its key at "<place>.<key>:key", a string inside a key below that; a
+    member of a tuple or a list at "<place>.<index>"; a member of a set at "<place>.<member>"."""
     if isinstance(value, str):
         yield place, value
     elif isinstance(value, dict):
         for key, inner in value.items():
-            if isinstance(key, str):
-                yield f"{place}.{key}:key", key
+            yield from strings_in(key, f"{place}.{key}:key")
             yield from strings_in(inner, f"{place}.{key}")
     elif isinstance(value, (tuple, list)):
         for n, inner in enumerate(value):
@@ -504,8 +522,9 @@ def on_the_list(text: str) -> bool:
 
 def unclassified(label: str, names, namespace: dict) -> list[str]:
     excluded = RR.excluded_strings()
-    return [place for place, text in strings_of(label, names, namespace).items()
-            if not on_the_list(text) and excluded.get(place, (None, ""))[0] != text]
+    unread = [f"{label}.{name}" for name in names if name not in namespace]        # bound in a branch that did not run
+    return unread + [place for place, text in strings_of(label, names, namespace).items()
+                     if not on_the_list(text) and excluded.get(place, (None, ""))[0] != text]
 
 
 @pytest.mark.parametrize("label", sorted(MODULES))

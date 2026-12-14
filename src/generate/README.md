@@ -97,12 +97,11 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   field (4,000 in the advice), no control character (the advice may hold line breaks), no
   square bracket or brace, none of the flag wording, and a string UTF-8 can encode. The flag
   wording is one list, `FLAG_WORDING`, built from the pipeline's own constants, and matched on
-  letters and digits only (`match_form`: NFKC, then casefold, then only the characters for
-  which `str.isalnum()` is true; a text holds a note when the note's form is a substring of
-  the text's). The match ignores every character that is neither a letter nor a digit after
-  NFKC (a space, a punctuation mark, a dash, a control or format character); a symbol that
-  NFKC turns into letters or digits is kept as those. What it does not see is recorded in
-  ADR-013. Brackets and braces count in any width (the NFKC form). A test fails when
+  letters and digits only (`match_form`): it keeps the characters for which `str.isalnum()` is
+  true after NFKC and casefold, in order, and ignores every other (a space, a punctuation mark,
+  a dash, a control or format character); a text holds a note when the note's form is a
+  substring of the text's. A symbol that the two steps turn into letters or digits is kept as
+  those. What it does not see is recorded in ADR-013. Brackets and braces count in any width (the NFKC form). A test fails when
   `render.py` or `assemble.py` gains a module-level string, a new member of a table or a
   changed value that is neither a constant the list was built from nor written down in
   `FLAG_WORDING_EXCLUDED` by its place and its exact value. A 5a entry that fails carries the review's mark `not_typable`: it is

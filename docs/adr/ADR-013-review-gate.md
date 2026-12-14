@@ -1813,13 +1813,13 @@ and the wording.
     `referenced_not_listed` lines, `route.FLAGGED_NOT_QUOTED` and `compose.HELD_MARK`.
 
   Matching: **letters and digits only.** Each note has its outer bracket or parenthesis
-  removed; the value and the note are both put in one form (`match_form`: Unicode NFKC, then
-  casefold, then only the characters for which `str.isalnum()` is true, in order); the value
+  removed; the value and the note are both put in one form (`match_form`), which keeps the
+  characters for which `str.isalnum()` is true after NFKC and casefold, in order; the value
   holds the note when the note's form is a substring of the value's form. The match ignores
-  every character that is neither a letter nor a digit after NFKC, inside a word or between
-  words: a space, a punctuation mark, a dash, a control character, a format character. Not
-  every symbol: one that NFKC turns into letters or digits is kept as those ("After Codex
-  round 1 on PR #25", its follow-on rulings and "After Codex re-check 1", below).
+  every other character, inside a word or between words: a space, a punctuation mark, a dash,
+  a control character, a format character. Not every symbol: one that the two steps turn into
+  letters or digits is kept as those ("After Codex round 1 on PR #25", its follow-on rulings
+  and "After Codex re-check 1", below; corrected in PR B2, where casefold was left out).
   **The list holds no text that a released
   PART C must keep.** It is held against values and against PART C's final text only, never
   against PART A or PART B. Every other wording constant of the two files is a written
@@ -1923,22 +1923,24 @@ fixed words of `typed_faults`.
   clinician cannot see it in the document editor: the medicines and advice boxes draw a
   control character as its picture, and the document editor does not.
 - **What the flag-wording match does not see, as one class** (the author's ruling 4 on Codex
-  re-check 1, widening the residual of 18:15). The match ignores every character that is
-  neither a letter nor a digit after NFKC. So a character that *is* a letter or a digit to
-  Unicode, or that NFKC turns into letters or digits, inserted into a note's wording or put
-  in place of its letters, hides the note:
+  re-check 1, widening the residual of 18:15). The match keeps the characters for which
+  `str.isalnum()` is true after NFKC and casefold. So a character that it keeps, inserted
+  into a note's wording or put in place of its letters, hides the note:
   - look-alike letters of other scripts (Cyrillic, Greek);
   - a digit for a letter;
   - letters that look like a dash (U+30FC, U+4E00);
   - a Latin letter with an accent;
   - blank letters: the Hangul fillers U+115F, U+1160, U+3164, U+FFA0;
-  - symbols NFKC expands into letters ("™" becomes "TM").
+  - symbols NFKC expands into letters ("™" becomes "TM");
+  - the two marks that only casefold makes letters of: U+0345, a combining mark that becomes a
+    Greek iota, and U+037A, which NFKC turns into a space and U+0345 (PR B2; Codex re-check 2
+    on PR #25).
 
   Codex showed two of them recorded, finalised and reopened with PART C releasable ("source
   not verified ™ check the notes"; U+1160 inserted). Closing the class needs Unicode's
   confusable-skeleton data (UTS #39), for later. Tests pin each kind as it stands.
 - The cost of that match: a text that repeats a note's words in order, with only characters
-  that are not letters or digits between them, is the note, and so is one in which that
+  the match does not keep between them, is the note, and so is one in which that
   sequence starts or ends inside a longer word ("footnotes disagree: confirm"). It is refused
   in a value and in PART C's final text. S4, S5 and S7 stay true of the refusal.
 
@@ -2073,8 +2075,9 @@ finding 1: the screen compares values, not keystrokes.
 
 **P3. The docs overstated what the match ignores.** *Ruled:* record it, and correct the docs.
 The residual is one class, under "Recorded, not fixed", above. Every claim that every symbol
-is ignored is corrected, here, in the README and in `match_form`'s docstring: the match
-ignores every character that is neither a letter nor a digit after NFKC.
+is ignored is corrected, here, in the README and in `match_form`'s docstring. (The corrected
+sentence said what the match keeps "after NFKC" and left casefold out; PR B2 corrects that in
+the same three places.)
 
 No pipeline change: `pipeline_version` is unchanged.
 

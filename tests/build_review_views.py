@@ -283,6 +283,11 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
                                         "entries": rows(v)})
         return post(job, v, U5B, "accept")
 
+    def accepted(job):
+        """Both step units accepted as drafted: a review in which neither was ever changed, the only kind that
+        hears S9 and S10 (ruling D on Codex round 1 on PR #26). (`steps` confirms the marks, which is a change.)"""
+        return post(job, post(job, get(job), U5A, "accept"), U5B, "accept")
+
     def edit_b(job, v):
         text = v["units"]["part_b"]["text"]
         assert text.count(B_BEFORE) == 1
@@ -505,8 +510,11 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         "discharge_status": "listed", "entries": rows(v, confirmed=False)[1:]})
 
     # --- W10 PR B2 ----------------------------------------------------------------------------------
-    # S9 and S10 as the review function answers them, for PART A, B and C; and two "Held back" pointers in
-    # one document, each named for itself.
+    # What the review function says of a block that is missing, moved or without its blank line, in PART A, B
+    # and C; and two "Held back" pointers in one document, each named for itself. `sent`: the exact edit a
+    # refusal answers, where a screen test sends that edit itself.
+    sent = {}
+
     def with_block_put(v, doc, i, above):
         """A document's text with its i-th required block put above another, or (None) at the end."""
         lines, blocks = v["units"][doc]["text"].split("\n"), v["units"][doc]["required_blocks"]
@@ -530,32 +538,61 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         refusals[name] = post(job, v, doc, "edit", expect=422, edit={"text": text})
         assert refusals[name]["error"] == "required_block_missing", refusals[name]
 
-    job, v = jobs["steps_decided"], views["steps_decided"]
+    job = seed("two_pointers", **dict(POINTERS, recon=clean_recon()))
+    views["two_pointers"] = v = accepted(job)
+    [identifiers], [first, second] = blocks_of(v, "part_a", RR.BLOCK_IDENTIFIERS), blocks_of(v, "part_a", RR.BLOCK_HELD)
+    refuse("pointer_moved", job, v, "part_a", with_block_put(v, "part_a", second, identifiers))
+    changed = v["units"]["part_a"]["text"].split("\n")
+    assert changed[v["units"]["part_a"]["required_blocks"][second]["start_line"] + 1] == AS.HELD_BACK_LINE
+    changed[v["units"]["part_a"]["required_blocks"][second]["start_line"] + 1] = "See the notes."
+    refuse("pointer_changed", job, v, "part_a", "\n".join(changed))
+
+    # S9 and S10, in a review where neither step unit was ever changed, with every block there is. And a
+    # medicine typed straight under the box, which keeps the sentence that points to the medicines list (E).
+    unchanged = dict(RICH, recon=clean_recon())
+    job = seed("steps_accepted", **unchanged)
+    views["steps_accepted"] = v = accepted(job)
     [identifiers], [meds] = blocks_of(v, "part_a", RR.BLOCK_IDENTIFIERS), blocks_of(v, "part_a", RR.BLOCK_MEDS)
     [re_line], [sign_off] = blocks_of(v, "part_b", RR.BLOCK_RE), blocks_of(v, "part_b", RR.BLOCK_SIGN_OFF)
     [header], [meds_c] = blocks_of(v, "part_c", RR.BLOCK_TRANSLATION), blocks_of(v, "part_c", RR.BLOCK_MEDS)
     [advice_a] = blocks_of(v, "part_a", RR.BLOCK_SAFETY_NET)
-    refuse("block_moved_first_a", job, v, "part_a", with_block_put(v, "part_a", identifiers, None))
+    sent["block_moved_first_a"] = {"text": with_block_put(v, "part_a", identifiers, None)}
+    sent["block_not_ended_a"] = {"text": with_line_under(v, "part_a", advice_a, "Ring the ward on Monday.")}
+    refuse("block_moved_first_a", job, v, "part_a", sent["block_moved_first_a"]["text"])
     refuse("block_moved_between_a", job, v, "part_a", with_block_put(v, "part_a", meds, identifiers))
     refuse("block_moved_last_b", job, v, "part_b", with_block_put(v, "part_b", sign_off, re_line))
     refuse("block_moved_between_c", job, v, "part_c", with_block_put(v, "part_c", meds_c, header))
     refuse("block_not_ended_c", job, v, "part_c", with_line_under(v, "part_c", meds_c, None))
-    refuse("block_not_ended_a", job, v, "part_a", with_line_under(v, "part_a", advice_a, "Ring the ward on Monday."))
+    refuse("block_not_ended_a", job, v, "part_a", sent["block_not_ended_a"]["text"])
     refuse("block_medicine_typed_under_a", job, v, "part_a", with_line_under(v, "part_a", meds, "- Ibuprofen 400mg PRN \u2014 NEW"))
-    job = seed("two_pointers", **POINTERS)
-    views["two_pointers"] = v = steps(job)
-    [first, second] = blocks_of(v, "part_a", RR.BLOCK_HELD)
-    refuse("pointer_moved", job, v, "part_a", with_block_put(v, "part_a", second, identifiers))
-    text, held_line = v["units"]["part_a"]["text"], AS.HELD_BACK_LINE
-    changed = text.split("\n")
-    assert changed[v["units"]["part_a"]["required_blocks"][second]["start_line"] + 1] == held_line
-    changed[v["units"]["part_a"]["required_blocks"][second]["start_line"] + 1] = "See the notes."
-    refuse("pointer_changed", job, v, "part_a", "\n".join(changed))
+
+    # Two of the same edits in a review that WAS changed (the marks were confirmed): today's sentence (D).
+    job, v = jobs["steps_decided"], views["steps_decided"]
+    [identifiers], [meds] = blocks_of(v, "part_a", RR.BLOCK_IDENTIFIERS), blocks_of(v, "part_a", RR.BLOCK_MEDS)
+    [meds_c] = blocks_of(v, "part_c", RR.BLOCK_MEDS)
+    refuse("block_moved_between_a_changed_review", job, v, "part_a", with_block_put(v, "part_a", meds, identifiers))
+    refuse("block_not_ended_c_changed_review", job, v, "part_c", with_line_under(v, "part_c", meds_c, None))
+
+    # K2: a step unit is decided again after a refusal, and the very same text of PART A is sent again.
+    # The same generation twice more, so that each review is the one the screen would then be in.
+    for name, unit, action, edit, after in (
+            ("medicines_accepted_again", U5A, "accept", None, "after_the_medicines"),
+            ("advice_changed_later", U5B, "edit", {"advice": "Come back if you feel worse."}, "after_the_advice")):
+        job = seed(name, **unchanged)
+        before = accepted(job)
+        assert before["units"]["part_a"]["text"] == views["steps_accepted"]["units"]["part_a"]["text"]
+        views[name] = v = post(job, before, unit, action, edit)
+        for text in ("block_moved_first_a", "block_not_ended_a"):
+            refuse(f"{text}_{after}", job, v, "part_a", sent[text]["text"])
+
+    # Codex round 1 on PR #26, finding 4: every refusal of a document edit whose sentence is about the text.
+    # (The others are above: a block, a note in PART C, a text that cannot be saved.) This one is longer than a
+    # request may be.
+    refusals["payload_too_large"] = post(jobs["steps_accepted"], views["steps_accepted"], "part_a", "edit", expect=413,
+                                         edit={"text": "x" * 200_001})
 
     # Codex re-check 2 on PR #25, P2: the retry after an entry was put back, with the list the medicines
     # editor then holds (drafts.ts, `payloadOf`), and the review function's answer to that very list.
-    sent = {}
-
     def retry(name, status, ticked, expect, change=lambda rows: None):
         rows_ = [dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"], confirmed=i in ticked)
                  for i, e in enumerate(views["fresh"]["units"][U5A]["entries"])]

@@ -114,24 +114,37 @@ def test_the_fixtures_hold_what_the_spa_tests_rest_on():
         return detail
     moved, not_ended = "out_of_order", "no_blank_line_after"
     expected = {
-        "required_block_missing": told("steps_decided", "part_a", "medications"),
-        "block_moved_first_a": told("steps_decided", "part_a", "identifiers_line", moved, after="language_line"),
-        "block_moved_between_a": told("steps_decided", "part_a", "medications", moved, before="resuscitation_status", after="safety_net"),
-        "block_moved_last_b": told("steps_decided", "part_b", "sign_off", moved, before="safety_net"),
-        "block_moved_between_c": told("steps_decided", "part_c", "medications", moved, before="translation_header", after="safety_net"),
-        "block_not_ended_c": told("steps_decided", "part_c", "medications", not_ended),
-        "block_not_ended_a": told("steps_decided", "part_a", "safety_net", not_ended),
-        "block_medicine_typed_under_a": told("steps_decided", "part_a", "medications"),
+        # neither step unit was ever changed: S9 and S10; and a medicine typed under the box (ruling E)
+        "block_moved_first_a": told("steps_accepted", "part_a", "identifiers_line", moved, after="language_line"),
+        "block_moved_between_a": told("steps_accepted", "part_a", "medications", moved, before="resuscitation_status", after="safety_net"),
+        "block_moved_last_b": told("steps_accepted", "part_b", "sign_off", moved, before="safety_net"),
+        "block_moved_between_c": told("steps_accepted", "part_c", "medications", moved, before="translation_header", after="safety_net"),
+        "block_not_ended_c": told("steps_accepted", "part_c", "medications", not_ended),
+        "block_not_ended_a": told("steps_accepted", "part_a", "safety_net", not_ended),
+        "block_medicine_typed_under_a": told("steps_accepted", "part_a", "medications"),
         "pointer_changed": told("two_pointers", "part_a", "held_back", nth=1),
         "pointer_moved": told("two_pointers", "part_a", "held_back", moved, nth=1, before="medications", after="safety_net"),
+        # one was: what 8730776 said, of the block it named, with its place (ruling D)
+        "required_block_missing": told("steps_decided", "part_a", "medications"),
+        "block_moved_between_a_changed_review": told("steps_decided", "part_a", "medications"),
+        "block_not_ended_c_changed_review": told("steps_decided", "part_c", "medications"),
+        # ... and the same two texts of PART A, sent again after a step unit was decided again (K2)
+        "block_moved_first_a_after_the_medicines": told("medicines_accepted_again", "part_a", "language_line"),
+        "block_not_ended_a_after_the_medicines": told("medicines_accepted_again", "part_a", "safety_net"),
+        "block_moved_first_a_after_the_advice": told("advice_changed_later", "part_a", "safety_net"),
+        "block_not_ended_a_after_the_advice": told("advice_changed_later", "part_a", "safety_net"),
     }
     assert {name: refusals[name]["detail"] for name in expected} == expected
+    for name, rev, edited in (("steps_accepted", 2, False), ("two_pointers", 2, False), ("medicines_accepted_again", 3, False), ("advice_changed_later", 3, True)):
+        units = views[name]["units"]
+        assert (views[name]["review_rev"], units[RR.UNIT_5A]["edited"], units[RR.UNIT_5B]["edited"]) == (rev, False, edited), name
+    assert refusals["payload_too_large"] == {"ok": False, "error": "payload_too_large"}
     assert [r["block"] for r in views["two_pointers"]["units"]["part_a"]["required_blocks"]].count("held_back") == 2
     # Codex re-check 2 on PR #25, P2: the real answer to the retry, with the very list it answers.
     assert refusals["status_active_first_put_back"] == {
         "ok": False, "error": "status_contradicts_entries", "detail": {"reason": "active_entry_under_no_list", "entries": [0, 1, 2, 3]}}
     assert refusals["edit_invalid_first_put_back"] == {"ok": False, "error": "edit_invalid", "detail": {"entry": 3, "field": "dose"}}
-    assert set(data["sent"]) == {"status_active_first_put_back", "edit_invalid_first_put_back"}
+    assert set(data["sent"]) == {"status_active_first_put_back", "edit_invalid_first_put_back", "block_moved_first_a", "block_not_ended_a"}
     assert data["block_names"] == B.block_names()
     # No fixture carries the invented user's sub, and the notes are the invented ones.
     assert F.USER not in B.OUT.read_text(encoding="utf-8")

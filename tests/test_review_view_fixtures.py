@@ -96,6 +96,43 @@ def test_the_fixtures_hold_what_the_spa_tests_rest_on():
         ("amoxicillin", []), ("ramipril", ["not_typable"]), ("ramipril", ["unverified"])]
     assert refusals["marks_unresolved_two_alike"]["detail"] == {"entries": [1, 2], "not_typable": [1]}
     assert refusals["edit_invalid_two_alike_first_removed"]["detail"] == {"entry": 0, "field": "dose"}
+    # W10 PR B2: each required block with its lines; and the refusals the screen's sentences rest on. A
+    # detail names a block, and its neighbours, by the fixed word and the place in the view's list.
+    for name, view in views.items():
+        for doc in RR.DOCS:
+            ranges = view["units"][doc]["required_blocks"]
+            assert all(0 <= r["start_line"] < r["end_line"] <= view["units"][doc]["text"].count("\n") + 1 for r in ranges), (name, doc)
+        by_name = {r["block"]: r for r in view["units"]["part_a"]["required_blocks"]}
+        for block, unit in (("medications", RR.UNIT_5A), ("safety_net", RR.UNIT_5B)):
+            assert {k: by_name[block][k] for k in ("start_line", "end_line")} == view["units"]["part_a"]["blocks"][unit], name
+
+    def told(view, doc, block, reason=None, nth=0, **neighbours):
+        listed = [r["block"] for r in views[view]["units"][doc]["required_blocks"]]
+        detail = {"block": block, "at": [i for i, b in enumerate(listed) if b == block][nth]}
+        detail.update({"reason": reason} if reason else {})
+        detail.update({side: {"block": b, "at": listed.index(b)} for side, b in neighbours.items()})
+        return detail
+    moved, not_ended = "out_of_order", "no_blank_line_after"
+    expected = {
+        "required_block_missing": told("steps_decided", "part_a", "medications"),
+        "block_moved_first_a": told("steps_decided", "part_a", "identifiers_line", moved, after="language_line"),
+        "block_moved_between_a": told("steps_decided", "part_a", "medications", moved, before="resuscitation_status", after="safety_net"),
+        "block_moved_last_b": told("steps_decided", "part_b", "sign_off", moved, before="safety_net"),
+        "block_moved_between_c": told("steps_decided", "part_c", "medications", moved, before="translation_header", after="safety_net"),
+        "block_not_ended_c": told("steps_decided", "part_c", "medications", not_ended),
+        "block_not_ended_a": told("steps_decided", "part_a", "safety_net", not_ended),
+        "block_medicine_typed_under_a": told("steps_decided", "part_a", "medications"),
+        "pointer_changed": told("two_pointers", "part_a", "held_back", nth=1),
+        "pointer_moved": told("two_pointers", "part_a", "held_back", moved, nth=1, before="medications", after="safety_net"),
+    }
+    assert {name: refusals[name]["detail"] for name in expected} == expected
+    assert [r["block"] for r in views["two_pointers"]["units"]["part_a"]["required_blocks"]].count("held_back") == 2
+    # Codex re-check 2 on PR #25, P2: the real answer to the retry, with the very list it answers.
+    assert refusals["status_active_first_put_back"] == {
+        "ok": False, "error": "status_contradicts_entries", "detail": {"reason": "active_entry_under_no_list", "entries": [0, 1, 2, 3]}}
+    assert refusals["edit_invalid_first_put_back"] == {"ok": False, "error": "edit_invalid", "detail": {"entry": 3, "field": "dose"}}
+    assert set(data["sent"]) == {"status_active_first_put_back", "edit_invalid_first_put_back"}
+    assert data["block_names"] == B.block_names()
     # No fixture carries the invented user's sub, and the notes are the invented ones.
     assert F.USER not in B.OUT.read_text(encoding="utf-8")
     assert all("zyxoprine" in i["notes"] for i in data["inputs"].values() if "DH:" in i["notes"])

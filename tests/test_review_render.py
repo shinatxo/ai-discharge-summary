@@ -896,7 +896,10 @@ def test_part_cs_spaces_only_line_under_a_box_is_an_end_at_render_and_in_the_fin
     assert typed_under != out["c_body"] and box + "\nAnd double it." in typed_under
     with pytest.raises(RR.ReviewError) as refused:
         RR.final_document("part_c", out, typed_under)
-    assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": block["block"]})
+    # S10 (W10 PR B2): it stands to the letter, and a line is typed straight under it
+    at = out["required"]["part_c"].index(block)
+    assert (refused.value.code, refused.value.detail) == (
+        "required_block_missing", {"block": block["block"], "at": at, "reason": "no_blank_line_after"})
 
 
 @pytest.mark.parametrize("heading,token", [("medicines", "{{MEDICATIONS}}"), ("safety_net", "{{SAFETY_NET}}")])
@@ -1039,10 +1042,20 @@ MISSING = {   # name: (the required blocks in the view's order, the final text's
 }
 
 
+def _named(lines, required):
+    """(The block a refusal names, the reason it gives), or (None, None). Since W10 PR B2 `missing_block`
+    gives the refusal's whole detail; its places and its neighbours are in tests/test_review_blocks.py."""
+    said = RR.missing_block(lines, required)
+    if said is None:
+        return None, None
+    assert required[said["at"]]["block"] == said["block"]
+    return said["block"], said.get("reason")
+
+
 @pytest.mark.parametrize("name", sorted(MISSING))
 def test_a_required_block_counts_in_a_final_text_only_outside_the_other_required_blocks_and_in_order(name):
     required, lines, missing = MISSING[name]
-    assert RR.missing_block(lines, required) == missing
+    assert _named(lines, required) == (missing, None)          # every row keeps the sentence of 8730776 (W10 PR B2)
 
 
 def test_in_every_real_render_the_blocks_are_located_apart_except_part_cs_pinned_line():
@@ -1206,7 +1219,7 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
     "one_line_of_a_block_changed": (XYZ, X + Y + ["Z1", "Z2", "Z3 "], "sign_off"),
     "a_block_moved_above_the_one_rendered_before_it": (XYZ, Y + X + Z, "re_line"),
     "the_last_block_moved_to_the_top": (XYZ, Z + X + Y, "sign_off"),
-    "the_first_block_moved_to_the_end": (XYZ, Y + Z + X, "re_line"),
+    "the_first_block_moved_to_the_end": (XYZ, Y + Z + X, "identifiers_line"),      # S9: the block moved, not the one it passed (`re_line`)
     "a_second_copy_pasted_later_is_free_text": (XYZ, X + Y + Z + ["", "pasted:"] + X, None),
     "a_second_copy_pasted_earlier_is_free_text": (XYZ, Y + ["", "pasted above"] + X + Y + Z, None),
     "the_two_sections_a_review_can_change_in_order": (C3, MB + [""] + SB + [""], None),
@@ -1319,6 +1332,20 @@ ORDERED = {   # name: (the required blocks in the rendered order, the final text
 }
 
 
+# What a row is told besides "missing or changed" (W10 PR B2; S9 and S10, the author, 13 Dec 2026). The
+# block named is the one in the row; every row that is not here keeps the sentence of 8730776.
+TOLD = {
+    "a_block_moved_above_the_one_rendered_before_it": "out_of_order",
+    "the_last_block_moved_to_the_top": "out_of_order",
+    "the_first_block_moved_to_the_end": "out_of_order",
+    "the_two_sections_moved": "out_of_order",
+    "the_box_quoted_in_the_advice_and_the_two_sections_moved": "out_of_order",
+    "the_same_two_with_the_section_above_the_box": "out_of_order",
+    "and_with_only_one_such_line_there_is_no_arrangement": "out_of_order",
+    "text_directly_under_the_pinned_line": "no_blank_line_after",
+}
+
+
 def _ordered(named):
     """Required blocks as `render` gives them: `start` rises in the order listed, and PART C's
     pinned line stands on the last line of its advice section."""
@@ -1365,8 +1392,19 @@ def _held_by_the_rule_written_out(text, required):
     return False
 
 
+def _a_place_of_its_own(text, required):
+    """Does every required block stand somewhere outside every place where another one stands? Where each
+    does, a refusal is about their order or a box's blank line (S9 and S10, W10 PR B2), and
+    tests/test_review_blocks.py holds it to the ruling by trying everything."""
+    order = [b for b in required if b["block"] != "pinned_line"]
+    places = [[(s, s + len(b["lines"])) for s in range(len(text)) if _stands(text, b, s)] for b in order]
+    return all(any(not any(j != k and t <= s and e <= u for j in range(len(order)) for t, u in places[j]) for s, e in places[k])
+               for k in range(len(order)))
+
+
 def _named_by_the_rule_written_out(text, required):
-    """The block a refusal names, said again without the code under test."""
+    """The block a refusal names, said again without the code under test (as at 8730776: since W10 PR B2 a
+    text in which every block has a place of its own is named by S9 or S10)."""
     order = sorted((b for b in required if b["block"] != "pinned_line"), key=lambda b: b["start"])
     places = [[(s, s + len(b["lines"])) for s in range(len(text)) if _stands(text, b, s)] for b in order]
 
@@ -1413,12 +1451,12 @@ def _others_stand_only_on_another_blocks_lines(text, required):
 def test_a_final_text_holds_its_blocks_to_the_letter_in_the_rendered_order_or_names_one(name):
     named, text, missing = ORDERED[name]
     required = _ordered(named)
-    assert RR.missing_block(text, required) == missing
+    assert _named(text, required) == (missing, TOLD.get(name))
     assert _held_by_the_rule_written_out(text, required) is (missing is None)
-    if missing is not None:
+    if missing is not None and TOLD.get(name) != "out_of_order":
         assert _named_by_the_rule_written_out(text, required) == missing
     # the answer does not depend on the order the view lists the blocks in
-    assert RR.missing_block(text, required[::-1]) == missing
+    assert _named(text, required[::-1]) == (missing, TOLD.get(name))
 
 
 LETTERS = ["a", "b", "c"]
@@ -1467,17 +1505,21 @@ def _random_ordered_case(rng):
 def test_the_ordered_rule_agrees_with_the_rule_written_out_on_four_thousand_small_texts():
     rng = random.Random(20261212)
     held = refused = pinned_named = with_pin = inside_only = shares_only = 0
+    told = {}
     for _ in range(4000):
         required, text = _random_ordered_case(rng)
         want = _held_by_the_rule_written_out(text, required)
-        got = RR.missing_block(text, required)
+        got, why = _named(text, required)
         assert (got is None) is want, (required, text, got)
         with_pin += any(b["block"] == "pinned_line" for b in required)
         if want:
             held += 1
         else:
             refused += 1
-            assert got == _named_by_the_rule_written_out(text, required), (required, text, got)
+            if not _a_place_of_its_own(text, required):
+                assert why in (None, "no_blank_line_after"), (required, text, got, why)
+                assert got == _named_by_the_rule_written_out(text, required), (required, text, got)
+            told[why] = told.get(why, 0) + 1
             pinned_named += got == "pinned_line"
             how = _others_stand_only_on_another_blocks_lines(text, required)   # Codex re-check 3, P1
             if how:
@@ -1486,6 +1528,7 @@ def test_the_ordered_rule_agrees_with_the_rule_written_out_on_four_thousand_smal
                 shares_only += got == "safety_net" and how == "shares"        # the ruling of about 15:55
     assert held > 400 and refused > 400 and with_pin > 400 and pinned_named > 20
     assert inside_only > 25 and shares_only > 25, (inside_only, shares_only)      # 32 and 32, as generated
+    assert told[None] > 2000 and told["no_blank_line_after"] > 200 and told["out_of_order"] > 10, told
 
 
 def test_as_rendered_every_document_holds_its_blocks_and_with_two_of_them_swapped_it_does_not():
@@ -1516,7 +1559,7 @@ def test_a_line_dense_text_at_the_limit_is_checked_in_one_pass_per_block():
     assert RR.missing_block(text, required) is None                    # held: the earliest places
     gone = required + [{"block": "translation_header", "lines": ["zz"], "ends": False, "start": 99}]
     assert RR.missing_block(text, gone) is not None                    # refused: every place of every block weighed
-    assert RR.missing_block(["a"] * 30000, required) == "re_line"
+    assert _named(["a"] * 30000, required) == ("re_line", None)
     assert time.perf_counter() - started < 5
 
 
@@ -1538,7 +1581,8 @@ def test_the_render_keeps_the_documents_own_lines_where_step_7_put_space_around_
     assert RR.stored_final("part_c", out, "accepted_unchanged", out["c_body"]) == out["c_body"]
     with pytest.raises(RR.ReviewError) as refused:                           # the built lines are not the document's
         RR.final_document("part_c", out, out["c_body"].replace("\n".join(box["lines"]), "\n".join(built)).replace("1 week", "7 days"))
-    assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": "medications"})
+    assert (refused.value.code, refused.value.detail) == (
+        "required_block_missing", {"block": "medications", "at": out["required"]["part_c"].index(box)})
 
 
 def test_with_the_box_quoted_in_typed_advice_each_block_is_where_code_put_it():
@@ -1771,4 +1815,5 @@ def test_part_cs_pinned_line_is_the_last_line_of_the_advice_section_whatever_the
     typed_over = "\n".join(lines[:pinned["start"]] + ["Come back if you are worried."] + lines[pinned["start"] + 1:])
     with pytest.raises(RR.ReviewError) as refused:
         RR.final_document("part_c", out, typed_over)
-    assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": "pinned_line"})
+    assert (refused.value.code, refused.value.detail) == (
+        "required_block_missing", {"block": "pinned_line", "at": out["required"]["part_c"].index(pinned)})

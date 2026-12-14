@@ -113,9 +113,10 @@ WORDING = {
 # THE MATCH (the author's ruling 2 on Codex round 1, as revised on 13 Dec 2026 at about 18:00):
 # LETTERS AND DIGITS ONLY. A text and each entry of the list are put in one form - Unicode NFKC,
 # then casefold, then only the characters for which str.isalnum() is true, in order - and a text
-# holds a note when the note's form is a substring of the text's form. Every space, punctuation
-# mark, dash, symbol, control character and format character is ignored, inside a word or between
-# words. Why the design changed and not the patch: the first rule listed seven dashes and missed
+# holds a note when the note's form is a substring of the text's form. Every other character is
+# ignored, inside a word or between words: a space, a punctuation mark, a dash, a control character,
+# a format character. (What is kept is said of the characters AFTER NFKC and casefold: "™" is kept as
+# "tm", and U+0345, a combining mark, as the Greek iota casefold makes of it.) Why the design changed and not the patch: the first rule listed seven dashes and missed
 # U+2011; the second (1f2c043) removed format characters and folded Unicode's dashes and white
 # space, and still let "veri\x1ffied" through, because Python counts U+001F as white space.
 DASHES = [c for c in map(chr, range(0x110000)) if unicodedata.category(c) == "Pd"] + ["\u2212"]
@@ -265,11 +266,11 @@ def test_the_leak_at_1f2c043_a_control_character_inside_a_word_of_a_note_in_part
 
 
 # THE RESIDUAL, as one class (the author's ruling 4 on Codex re-check 1 on PR #25, 13 Dec 2026, about
-# 18:50; recorded in ADR-013 and the pull request, and not fixed). The match ignores every character
-# that is neither a letter nor a digit AFTER NFKC. So it does not see through a character that IS a
-# letter or a digit to Unicode, or that NFKC turns into letters or digits, inserted into a note's
-# wording or put in place of its letters. Closing it needs Unicode's confusable-skeleton data
-# (UTS #39), for later.
+# 18:50; recorded in ADR-013 and the pull request, and not fixed). The match keeps the characters for
+# which str.isalnum() is true after NFKC and casefold. So it does not see through a character that is
+# KEPT - a letter or a digit, or one that NFKC or casefold turns into letters or digits - inserted into
+# a note's wording or put in place of its letters. Closing it needs Unicode's confusable-skeleton data
+# (UTS #39), for later. (Worded again after Codex re-check 2 on PR #25, P3 3: casefold too.)
 RESIDUALS = {
     # in place of a note's letters
     "a_cyrillic_letter_that_looks_latin": "sоurce not verified — check the notes",
@@ -290,6 +291,10 @@ RESIDUALS = {
     "the_hangul_choseong_filler": "source not veriᅟfied — check the notes",
     "the_hangul_filler_of_the_compatibility_block": "source not veriㅤfied — check the notes",
     "the_half_width_hangul_filler": "source not veriﾠfied — check the notes",
+    # inserted: the two characters that only CASEFOLD makes letters (Codex re-check 2 on PR #25, P3 3). Neither
+    # is kept by NFKC alone: U+0345 is a combining mark, and NFKC takes U+037A apart into a space and U+0345.
+    "codex_a_combining_mark_that_casefold_makes_an_iota": "source not veri\u0345fied — check the notes",
+    "a_spacing_mark_that_nfkc_and_casefold_make_an_iota": "source not veri\u037afied — check the notes",
 }
 
 
@@ -302,9 +307,11 @@ def test_recorded_and_not_fixed_what_the_match_does_not_see(name):
     assert all(c.isalnum() for c in RR.match_form(value))
 
 
-def test_the_match_ignores_exactly_the_characters_that_are_neither_letters_nor_digits_after_nfkc():
-    """What the docstring, ADR-013 and the README claim, to the letter. NOT "every symbol": a
-    symbol that NFKC turns into letters or digits is kept as those letters or digits."""
+def test_the_match_keeps_exactly_the_characters_isalnum_is_true_of_after_nfkc_and_casefold():
+    """What the docstring, ADR-013 and the README claim, to the letter. NOT "ignores every symbol": a
+    symbol that NFKC turns into letters or digits is kept as those letters or digits. And not "after
+    NFKC" alone: casefold makes a letter of two characters NFKC does not."""
+    only_by_casefold = []
     kept, ignored, expanded = 0, 0, 0
     for cp in range(0x110000):
         if 0xD800 <= cp <= 0xDFFF:
@@ -312,13 +319,29 @@ def test_the_match_ignores_exactly_the_characters_that_are_neither_letters_nor_d
         c = chr(cp)
         want = "".join(x for x in unicodedata.normalize("NFKC", c).casefold() if x.isalnum())
         assert RR.match_form(c) == want, hex(cp)
+        after_nfkc = any(x.isalnum() for x in unicodedata.normalize("NFKC", c))
+        assert want or not after_nfkc, hex(cp)                     # casefold takes nothing away that NFKC leaves
+        only_by_casefold += [cp] if want and not after_nfkc else []
         kept, ignored = kept + bool(want), ignored + (not want)
         expanded += bool(want) and not c.isalnum()
     assert kept > 130_000 and ignored > 900_000
     assert expanded > 100                                         # symbols and marks that NFKC makes letters or digits of
+    assert only_by_casefold == [0x345, 0x37A] and RR.match_form("\u0345") == RR.match_form("\u037a") == "\u03b9"
     assert RR.match_form("™") == "tm" and not "™".isalnum()
     for filler in "ᅟᅠㅤﾠ":
         assert RR.match_form(filler) != "" and filler.isalnum()
+
+
+def test_every_place_that_says_what_the_match_keeps_says_it_of_nfkc_and_casefold():
+    """Codex re-check 2 on PR #25, P3 3: the docstring, the README and ADR-013 said "after NFKC", and of two
+    characters that was untrue. The three are held to one wording, and to none of the old ones."""
+    texts = {"match_form": RR.match_form.__doc__, "README": (PIPELINE.parent / "README.md").read_text(encoding="utf-8"),
+             "ADR-013": (ROOT / "docs" / "adr" / "ADR-013-review-gate.md").read_text(encoding="utf-8")}
+    for name, text in texts.items():
+        flat = " ".join(text.split())
+        assert "for which `str.isalnum()` is true after NFKC and casefold" in flat, name
+        for old in ("neither a letter nor a digit after NFKC", "NEITHER A LETTER NOR A DIGIT AFTER NFKC", "or that NFKC turns into letters or digits"):
+            assert old not in flat, (name, old)
 
 
 NOT_A_NOTE = [     # ordinary clinical text that shares some of a note's words, but not the whole sequence
@@ -357,7 +380,7 @@ def test_ordinary_clinical_text_that_shares_some_of_a_notes_words_is_not_matched
     ("notes disagree \u2014 confirmed", "assemble.NOTE_CONFLICT"),          # the note, and more letters after it
 ])
 def test_the_cost_a_text_that_repeats_a_notes_words_in_order_is_refused(value, name):
-    """Recorded in ADR-013 and the pull request. With only characters that are not letters or digits
+    """Recorded in ADR-013 and the pull request. With only characters that the match does not keep
     between them - and even where the sequence starts inside a longer word - a note's words in
     order are the note. S4, S5 and S7 stay true of the refusal: each says "wording this system adds
     to flag something for you"."""
@@ -558,6 +581,65 @@ def test_the_drift_test_fires_on_a_new_member_or_a_changed_value_of_an_excluded_
     label, table, change, places = TABLE_CHANGES[name]
     module, path = MODULES[label]
     assert unclassified(label, module_level_names(path), _with(module, table, change)) == places
+
+
+# Codex re-check 2 on PR #25, P2 1 (W10 PR B2). The collector read the module's top-level statements and
+# no further, and a dict's key only where the key was a string. A module binds a name in many more
+# places, and a key can hold strings at any depth. Each probe is written at the end of the real file,
+# and run in a copy of that module's own namespace: the drift test then reads the two as it reads the file.
+BINDINGS = {
+    "codex_a_string_in_a_tuple_used_as_a_key": 'NEW = {("adult", "[confirm]"): 1}',
+    "codex_an_assignment_in_a_module_level_if": 'if True:\n    NEW = "[confirm]"',
+    "codex_an_import_by_name_in_a_module_level_if": "if True:\n    from pipeline.safety_net import AB_PINNED_LABEL as NEW",
+    "a_string_two_deep_in_a_key": 'NEW = {("a", ("b", "[confirm]")): 1}',
+    "a_string_in_a_frozen_set_used_as_a_key": 'NEW = {frozenset({"[confirm]"}): 1}',
+    "else": 'if False:\n    pass\nelse:\n    NEW = "[confirm]"',
+    "elif": 'if False:\n    pass\nelif True:\n    NEW = "[confirm]"',
+    "try": 'try:\n    NEW = "[confirm]"\nexcept ValueError:\n    pass',
+    "except": 'try:\n    raise ValueError\nexcept ValueError:\n    NEW = "[confirm]"',
+    "finally": 'try:\n    pass\nfinally:\n    NEW = "[confirm]"',
+    "inside_a_for": 'for _ in (1,):\n    NEW = "[confirm]"',
+    "the_name_a_for_binds": 'for NEW in ("[confirm]",):\n    pass',
+    "inside_a_while": 'while True:\n    NEW = "[confirm]"\n    break',
+    "inside_a_with": 'import contextlib\nwith contextlib.nullcontext():\n    NEW = "[confirm]"',
+    "the_name_a_with_binds": 'import contextlib\nwith contextlib.nullcontext("[confirm]") as NEW:\n    pass',
+    "inside_a_match": 'match 1:\n    case 1:\n        NEW = "[confirm]"',
+    "the_name_a_match_binds": 'match "[confirm]":\n    case NEW:\n        pass',
+    "two_blocks_deep": 'if True:\n    for _ in (1,):\n        NEW = "[confirm]"',
+    "an_assignment_expression": 'if (NEW := "[confirm]"):\n    pass',
+    "added_to_a_name_in_a_block": 'NEW = ""\nif True:\n    NEW += "[confirm]"',
+    # A branch that does not run binds nothing to read. The name alone fails the test, until somebody looks.
+    "a_branch_that_is_not_taken": 'if False:\n    NEW = "[confirm]"',
+}
+NOT_THE_MODULES = {     # outside the test, and recorded: a function's, a class's and a comprehension's own names
+    "inside_a_function": 'def f():\n    NEW = "[confirm]"',
+    "inside_a_class": 'class C:\n    NEW = "[confirm]"',
+    "inside_a_function_in_an_if": 'if True:\n    def f():\n        NEW = "[confirm]"',
+    "a_comprehensions_own_name": '_ = [NEW for NEW in (1, 2)]',
+}
+
+
+def _probed(label, probe, tmp_path):
+    """What the drift test says of the real file with `probe` written at its end."""
+    module, path = MODULES[label]
+    changed = tmp_path / path.name
+    changed.write_text(path.read_text(encoding="utf-8") + "\n\n" + probe + "\n", encoding="utf-8")
+    namespace = dict(vars(module))
+    exec(compile(probe, str(changed), "exec"), namespace)                        # noqa: S102 (this file's own probes)
+    return unclassified(label, module_level_names(changed), namespace)
+
+
+@pytest.mark.parametrize("label", sorted(MODULES))
+@pytest.mark.parametrize("name", sorted(BINDINGS))
+def test_the_drift_test_sees_a_string_wherever_the_module_binds_it(name, label, tmp_path):
+    places = _probed(label, BINDINGS[name], tmp_path)
+    assert places and all(place.startswith(f"{label}.NEW") for place in places), places
+
+
+@pytest.mark.parametrize("label", sorted(MODULES))
+@pytest.mark.parametrize("name", sorted(NOT_THE_MODULES))
+def test_the_drift_test_stops_at_a_function_a_class_and_a_comprehension(name, label, tmp_path):
+    assert _probed(label, NOT_THE_MODULES[name], tmp_path) == []
 
 
 def test_every_exclusion_names_a_string_that_exists_to_the_letter_has_a_reason_and_none_is_spare():

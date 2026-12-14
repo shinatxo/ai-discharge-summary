@@ -1196,9 +1196,12 @@ def test_ruling_d_nothing_a_changed_review_says_leads_back_to_what_was_taken_out
     if name.startswith("ruling_2"):
         assert said == {"block": MEDS, "at": at_of(required, MEDS)}
     else:
-        while said is not None:
+        for _sentence in range(5):
+            if said is None:
+                break
             text = _do_what_it_says(text, required, said)
             said = told(text, required)
+        assert said is None, (text, said)                      # (a sentence or two is enough; what follows is the danger)
         assert all(word in RR.final_document(doc, st.render, "\n".join(text)) for word in gone)
 
     # "Put it back exactly as it was": each box of the earlier text as the draft has it now.

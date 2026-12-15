@@ -1,10 +1,10 @@
 # WS4 — Clinical Safety Case addendum for HAZ-06
 
-**AI Discharge Summary Assistant · 15 December 2026 · Draft for CSO review**
+**AI Discharge Summary Assistant · 15 December 2026 · Documentation approved for synthetic demonstrations only**
 
 **Clinical release remains withheld.** Both incidents remain open. The author, acting as
 Clinical Safety Officer (CSO), agreed the 20 decisions below during the review on 15 December.
-Formal sign-off on this addendum, the revised reference and the safety records is pending.
+The [CSO decision](WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations) covers the documentation at `90ec175`. Independent clinical validation of S19 remains outstanding.
 The [Safety Case](WS4-SAFETY-CASE.md) and [Hazard Log](WS4-HAZARD-LOG.md) v1.4 retain their
 27 September 2026 baseline. This addendum records the subsequent reassessment separately.
 
@@ -123,7 +123,14 @@ verify the deployed configuration. Record the permanent control and closure in t
 journal only when supported by evidence. Keep the joint warning current while either incident
 remains open. Once both close, publish the resolution, close the issue and remove the warning.
 
-The revised Hazard Log requires CSO review and reapproval under §8. Carry the reassessment
-into the next formal issue of the safety case and hazard log. Any modification that changes
+The [Hazard Log §8](WS4-HAZARD-LOG.md#8-change-control) records the decision on this dated
+reassessment. Carry it into the next formal issue of the Safety Case and Hazard Log for
+CSO review and reapproval. Any modification that changes
 clinical risk requires the corresponding safety-case reissue. Clinical release remains subject
 to the separate conditions in Safety Case §12.3.
+
+## Change control
+
+| Revision | Date | CSO decision | Scope |
+|---|---|---|---|
+| HAZ-06 addendum at `90ec175` | 15 Dec 2026 | [Shina Oguntoye, Safety Case §13.2](WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations) | Documentation approved for synthetic demonstrations only. Incident closure and release decisions remain separate. |

@@ -8,7 +8,7 @@ synthetic input. They do not estimate the frequency of the failure or establish 
 **Clinical review on 15 Dec 2026.** All three outputs failed D4 on re-examination.
 The [retrospective adjudication](#retrospective-adjudication) records the separate
 finding `INC-2026-002`. The original provisional results remain below for comparison.
-Formal approval is pending.
+[CSO sign-off on 15 Dec 2026](../../../docs/WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations) covers documentation for synthetic demonstrations only.
 
 ## Reproduction
 
@@ -110,7 +110,7 @@ versions (r1 244, r2 233, r3 241). This gate does not score D2.
 
 ## Retrospective adjudication
 
-**15 Dec 2026 · CSO review · formal approval pending.** The reviewer compared the
+**15 Dec 2026 · CSO review.** The reviewer compared the
 same three saved outputs with the source. No new generations were made. The
 [revised draft S19](../../scenarios/eval-scenarios-expansion.md#s19--community-acquired-pneumonia-with-aki-and-no-documented-history-of-ckd)
 records CV-01 to CV-04. Independent validation remains outstanding.
@@ -133,7 +133,7 @@ metformin at discharge. The additional D4 failure concerns the future instructio
 The same instruction appears in PART A (r1 116–117, r2 105–106, r3 105).
 Count it once per run. The independent D2 failure in r1 remains evidence for
 `INC-2026-001`. The unresolved D2 grades in r2 and r3 do not affect their overall
-results. See the [draft safety case addendum](../../../docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md)
+results. See the [safety case addendum](../../../docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md)
 for the risk assessment and verification plan.
 
 ## Coverage for the next regression

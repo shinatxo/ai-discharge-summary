@@ -1,7 +1,7 @@
 # WS4 — Safety Incident Management Log
 
 **AI Discharge Summary Assistant**
-Document version **1.1 · draft, 15 December 2026 · CSO approval pending** · Author: Shina Oguntoye
+Document version **1.1 · 15 December 2026 · [CSO approval for synthetic demonstration documentation only](WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations)** · Author: Shina Oguntoye
 
 Version 1.0 remains the historical issue of 27 September 2026 (see §6).
 
@@ -114,6 +114,9 @@ log and the hazard log cross-reference each other.
   Publication on the default branch and verification of the demonstration restrictions
   remain outstanding. Use only synthetic data and disclose both limitations before each
   demonstration. Clinical release remains withheld.
+- **15 Dec 2026** — Shina Oguntoye, CSO, [approved the revised documentation](WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations)
+  at `90ec175` for synthetic demonstrations only. Both incidents remain open and await
+  verified containment.
 - The manufacturer will record each made-safe date after verifying containment. The
   [corrective actions and closure tests](WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification)
   apply separately. Keep the shared warning in place while either incident remains open.
@@ -223,5 +226,5 @@ Reported in the *Journal* of each incident, and summarised here at each safety-c
 
 | Version | Date | CSO approval | Change |
 |---|---|---|---|
-| **1.1** | 15 Dec 2026 (drafted) | **Pending** | Record INC-2026-001 and INC-2026-002 under HAZ-06, the dated reassessment, public notice and outstanding actions. Require direct CloudWatch checks during a stop and after restoration. Document interim evidence handling, capture gaps and the distinction between original and replay evidence. Preserve the category E prohibition on content capture. |
+| **1.1** | 15 Dec 2026 | [Approved by Shina Oguntoye for synthetic demonstration documentation only](WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations) | Record INC-2026-001 and INC-2026-002 under HAZ-06, the dated reassessment, public notice and outstanding actions. Require direct CloudWatch checks during a stop and after restoration. Document interim evidence handling, capture gaps and the distinction between original and replay evidence. Preserve the category E prohibition on content capture. |
 | **1.0** | 24 Sep 2026 (drafted) · 27 Sep 2026 (approved) | **Approved 27 Sep 2026**, with `WS4-HAZARD-LOG.md` / `WS4-SAFETY-CASE.md` v1.4 (§13.1) | First issue. IG v3.2 §3.6's ten fields, plus a hazard link. Published contact: GitHub issue template + email. Process follows IG v3.2 §7.2. Evidence-capture table covers every store's expiry. ADR-009 trace-export procedure, de-identified on export by default. The private evidence store is declared as not yet existing. Checked by an independent verification pass the same day: made-safe steps now go through CI where CI pins the value; the trace export runs in CloudShell straight to the store; category E captures nothing |

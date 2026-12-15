@@ -5,7 +5,7 @@
 >
 > Evaluation of the released configuration identified two safety-critical generation failures, **INC-2026-001** and **INC-2026-002**, both linked to **HAZ-06**. Both remain open pending corrective action and verification. **Clinical use is withheld.**
 >
-> Disclose these limitations before each demonstration. Use synthetic data only. Never use drafts for clinical decisions or copy them into a patient record. See [pinned notice #28](https://github.com/shinatxo/ai-discharge-summary/issues/28), the [incident log](docs/WS4-SAFETY-INCIDENT-LOG.md) and the [draft safety-case addendum](docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md).
+> Disclose these limitations before each demonstration. Use synthetic data only. Never use drafts for clinical decisions or copy them into a patient record. See [pinned notice #28](https://github.com/shinatxo/ai-discharge-summary/issues/28), the [incident log](docs/WS4-SAFETY-INCIDENT-LOG.md) and the [safety-case addendum](docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md).
 
 [![CI/CD](https://github.com/shinatxo/ai-discharge-summary/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/shinatxo/ai-discharge-summary/actions/workflows/ci-cd.yml)
 

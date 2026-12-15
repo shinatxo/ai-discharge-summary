@@ -988,8 +988,9 @@ Author: [name, grade, date]
 ================================================================================
 # S19 — Community-acquired pneumonia with AKI and no documented history of CKD
 ================================================================================
-**Draft reference revised 15 Dec 2026.** Clinical review identified four changes.
-Independent validation and formal approval remain pending. The synthetic INPUT is
+**Provisional reference revised 15 Dec 2026.** Clinical review identified four changes.
+[CSO sign-off](../../docs/WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations) covers documentation for synthetic demonstrations only.
+Independent clinical validation remains outstanding under CAPA-07. The synthetic INPUT is
 unchanged from the 5 Dec demonstration (`INC-2026-001`). Review of the same three
 [cold replays](../runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#retrospective-adjudication)
 identified `INC-2026-002`. Both concern HAZ-06.

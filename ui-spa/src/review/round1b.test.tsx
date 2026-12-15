@@ -8,11 +8,11 @@ import type { DocKey, ReviewView } from './types';
 
 /**
  * Codex round 1 on PR #26, findings 4 and 7 (the author's rulings of 14 Dec 2026, about 15:12, and F, about
- * 15:30).
+ * 15:30); and re-check 1, findings 3 and 5 (ruling G, 15 Dec 2026).
  *
  * FINDING 4, AS ITS CLASS. A refusal of a document edit is true of THE TEXT THAT WAS SENT: a block that is
- * missing, moved or without its blank line, a note left in the patient version, a text that cannot be saved or
- * is too long. Both S9 and S10 stayed on the screen over a draft that had been put back as it was. Such a
+ * missing, moved or without its blank line, a note left in the patient version, a text that cannot be saved, is
+ * too long, or is too large to keep with the generation (every 413). Both S9 and S10 stayed on the screen over a draft that had been put back as it was. Such a
  * sentence goes as soon as that document's text changes, on "Start this edit again", and when the editor
  * closes. It stays through anything done in another unit, short of sending another decision: every decision
  * sent clears the one message on the screen, and it has to clear this one (K2, below).
@@ -77,6 +77,9 @@ const ABOUT_THE_TEXT: Record<string, { status: number; refusal: keyof typeof fix
   },
   'a text that is too long': {
     status: 413, refusal: 'payload_too_large', doc: 'part_b', says: M.review.by_status['413'].payload_too_large.text,
+  },
+  'an edit that is too large to keep': {
+    status: 413, refusal: 'review_state_too_large', doc: 'part_a', says: M.review.by_status['413'].review_state_too_large.text,
   },
 };
 
@@ -158,23 +161,22 @@ describe('finding 4: a refusal of a document edit does not outlive the text it w
     expect(said(doc)).toBeNull();
   });
 
-  it('which refusals those are: four, and for a text that cannot be saved only the document\'s', () => {
+  it('which refusals those are: five, and for a text that cannot be saved only the document\'s', () => {
     const table = M.review.by_status as Record<string, Record<string, unknown>>;
     const pairs = Object.entries(table).flatMap(([status, codes]) => Object.keys(codes).map((code) => [Number(status), code] as const));
     const about = (detail: Record<string, unknown>) =>
       pairs.filter(([status, code]) => describesTheText(status, code, detail)).map(([status, code]) => `${status} ${code}`);
     expect(about({ field: 'text' }).sort()).toEqual(
-      ['413 payload_too_large', '422 clinician_note_in_part_c', '422 edit_invalid', '422 required_block_missing']);
+      ['413 payload_too_large', '413 review_state_too_large', '422 clinician_note_in_part_c', '422 edit_invalid', '422 required_block_missing']);
     for (const field of ['advice', 'edit', 'dose', undefined]) expect(about({ field })).not.toContain('422 edit_invalid');
     expect(describesTheText(422, 'edit_invalid', { field: 'text', entry: 0 })).toBe(true);
     expect(describesTheText(409, 'required_block_missing')).toBe(false);          // a 409 closes the review
     expect(describesTheText(422, null)).toBe(false);
   });
 
-  it.each([
-    ['"your edits are too large to save"', { status: 413, body: { ok: false, error: 'review_state_too_large' } }, M.review.by_status['413'].review_state_too_large.text],
-    ['"decided 99 times"', { status: 409, body: { ok: false, error: 'review_limit' } }, M.review.by_status['409'].review_limit.text],
-  ])('a message that is not about the text stays when the text changes: %s', async (_name, reply: Reply, says) => {
+  it('a message that is not about the text stays when the text changes: "decided 99 times"', async () => {
+    const says = M.review.by_status['409'].review_limit.text;
+    const reply: Reply = { status: 409, body: { ok: false, error: 'review_limit' } };
     const api = await openReview(viewOf('steps_accepted'));
     api.onPostReview = () => reply;
     open('part_a', (base) => `${base}\nTyped.`);
@@ -295,6 +297,10 @@ describe('finding 7: the sentence for a refusal this screen cannot act on is sti
     for (const [status, code] of [[409, 'brand_new_code'], [422, 'stale'], [422, null], [502, null], [500, 'review_write_failed'], [409, 'toString']] as const) {
       expect([status, code, isRefusal(status, code)]).toEqual([status, code, false]);
     }
-    expect(isRefusal(410, null)).toBe(true);                      // a status with one meaning is read by itself
+    // A status with one meaning is read by itself where NO code came. A code that came and is not one this app
+    // knows is not that meaning (Codex re-check 1 on PR #26, finding 5).
+    for (const status of [400, 401, 404, 405, 410]) {
+      expect([status, isRefusal(status, null), isRefusal(status, 'brand_new_code'), isRefusal(status, 'toString')]).toEqual([status, true, false, false]);
+    }
   });
 });

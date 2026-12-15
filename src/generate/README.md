@@ -40,9 +40,8 @@
   `drugs_where_none_documented`. The generation is still released; the review gate holds it.
 - **PART C is a draft for clinician review** (banner + reviewer warnings); checklist
   item 3 is NOT MET, and pipeline PART C ships at W11 only if it is ticked.
-- **Traces:** the worker needs a trace writer (checklist item 6, TraceTable). Until then
-  `_make_trace_writer()` returns `None` and every job fails closed with `config_error` —
-  a generation without a trace is never released.
+- **Traces.** The worker creates its writer from `TRACE_TABLE_NAME`. Without that setting
+  it fails closed with `config_error`. A generation without a trace is never released.
 - **Bedrock clients:** one per read timeout (90 s for steps 2 and 6, 60 s for 5a and 7),
   `total_max_attempts=1` — retries are the step's, for throttling only. (Not
   `max_attempts=1`: botocore counts that as one *retry*.)
@@ -53,6 +52,13 @@
   the SPA (ADR-009 (b)).
 
 ## On this branch: the review function (W10, ADR-013)
+
+The 15 Dec fixes change `pipeline_version`. PART C expands each placeholder only in its
+own box, as the entire value. Extra tokens fail validation, including during review of an
+older draft. Review refuses Unicode direction controls in final text. A clinician can
+correct an affected editable value. A fixed block that cannot be corrected closes review.
+Saving different medicines resets GP approval and requires another check of any nonempty
+advice, even when the letter and advice read exactly as before (ADR-013 §6).
 
 A second Lambda is packaged from this folder: `review_app.lambda_handler`, behind
 `GET` and `POST /generations/{id}/review`. It has its own role: no Bedrock grant, no

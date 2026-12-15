@@ -163,8 +163,20 @@ therefore decided on the text below the banner (finding 5). `rev_changed` record
 
 A decision is bound to a hash. It is current only while that hash is still the hash of the
 content. An edit to 5a or 5b re-renders PART A, B and C by code. Every document whose text
-changed loses its decision and its final text, and must be decided again. A document whose text
-did not change keeps its decision, if it was accepted unchanged or rejected.
+changed loses its decision and its final text, and must be decided again. The rules below
+also cover changes that leave the rendered words identical.
+
+**Medicines and advice (Shina's decision, 15 Dec 2026).** A saved change to the content of
+5a resets approval of PART B even if only a count appears in the list. An instruction elsewhere
+in that letter can still mention the old dose. Compare the saved 5a hash in the document's
+`steps` with the current one. A rejection of an unchanged document still stands.
+
+Keep nonempty advice visible, but ask for a fresh 5b check. Its private approval binding is
+the SHA-256 of the canonical object with keys `advice` and `medicines` and the two content
+hashes as values. The public and audit content hashes are unchanged. Empty advice with just
+the fixed fallback needs no extra check. An old content-only approval of nonempty advice
+expires on read. If the review was already finalised, refuse access to it (409) since the
+fresh check cannot be proved and finalised reviews cannot be reopened.
 
 **A document the clinician edited is bound to more** (Codex round 1, finding 1). Its final text
 is not the rendered text, so the rendered text's hash cannot show that it went out of date. The
@@ -362,6 +374,14 @@ list).
   flag shows when a newer generation exists in the same browser.
 
 ### 14. Download gating
+
+**15 Dec 2026 implementation.** Keep each workspace under one Cognito subject. Check that
+subject on each request, response and release action, and recheck on return to the tab.
+Only the Print button temporarily marks a single approved document for printing. A refused
+clipboard write warns that the clipboard may contain earlier content. The SPA holds any
+decision that would finalise review while another unit has pending changes. That includes
+the last rejection when another document would be released. Editing a step clears the
+affected attestations even before the clinician sends the change.
 
 The gate closes the paths the app provides. PR 2 renders copy and download controls only where
 `can_release` is true. Selecting text is not blocked: HAZ-04 counts manual copy-across as
@@ -1731,9 +1751,8 @@ every route.
   draft flag): that the audit row says reviewed when the state says finalised, and that its
   `reviewed_at` is `finalised_at`; that the `REV#` items a counter stands for exist. The audit
   row is read separately from the results row.
-- **Not checked, because the history is not stored:** the `steps` of an accepted or rejected
-  document's decision are the step hashes when it was made; a later step change that leaves
-  the document's text alone is allowed, so they cannot be compared with anything now.
+- The historical `steps` of an unchanged acceptance or rejection may legitimately differ
+  after a step change. The 15 Dec amendment to §6 requires a current 5a hash for approval of B.
 - **Unchanged, by ruling:** a stale decision with no final text is dropped and not judged,
   unless the review says it is finalised. **Narrowed in PR B2** (the author's ruling 4 of 14 Dec
   2026): that now holds of a step unit's decision and of a rejected document's. A document's stale

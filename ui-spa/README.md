@@ -52,13 +52,21 @@ In short:
 - **Three documents, five decisions.** The medicines list (5a) and the safety-net advice (5b)
   are decided where they sit in the discharge summary; then the discharge summary, the GP
   letter and the patient version. Each decision is one request, with its own attestation.
-- **The gate.** Copy and Download exist only where the view says `can_release`. Before that
+- **The gate.** Copy, Download and Print exist only where the view says `can_release`. Before that
   there is no control, no link and no clipboard call, and print shows nothing. What is
   released is the clinician's final text, byte for byte, with no banner, label or review mark.
   **The gate covers the app's own controls:** text on the screen can still be selected and
   copied by hand, before review as after it (ADR-013 decision 14).
 - **Confirm needs an attestation tick; Reject does not.** The tick attests what is confirmed.
-  A rejection releases nothing.
+  A rejected document stays withheld. A last rejection can release other approved documents.
+  Resolve edits elsewhere before finishing, including any open medicines or advice change.
+- **Identity and display.** The workspace is keyed to the signed-in subject. Requests, replies
+  and release actions check the session. A change of account closes the old workspace.
+  Use the checked Print button. Native print is blank outside that action. Test a real
+  two-tab switch and a denied clipboard write at W11. A failed copy can leave older text
+  on the clipboard. Hidden direction controls appear as markers such as `⟦U+202E⟧` in review.
+  Check digits against the record before correcting a field. A saved change to medicines
+  requires GP approval again and a fresh check of nonempty advice.
 - **What is attested is what is sent.** A decision is built from what is on screen. Typed text
   lives in an open editor; closing the editor sets it aside, read-only (a medicines edit is
   discarded). A document that shows the clinician's edited text is confirmed again as that text.

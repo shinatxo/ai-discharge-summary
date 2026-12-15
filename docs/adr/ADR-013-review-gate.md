@@ -2231,11 +2231,11 @@ medicines box is a note to the clinician, and the unchanged draft gets `clinicia
   the text that was sent. So a block that is missing, moved or without its blank line, a note left in the
   patient version, a text that cannot be saved, and every 413 (a text too long to send, or too large to
   keep with the generation: re-check 1, finding 3) are cleared as soon as that document's text changes, on
-  "Start this edit again", and when its editor closes
-  (`describesTheText`; the other half of "After Codex re-check 1 on PR #25"). They stay through anything
-  else done in another unit. Any decision that is sent clears the one message on the screen, as before;
-  so an S9 or S10 is gone before a step decision could make it the wrong thing to follow. *The cost,
-  accepted:* S9's two names go at the first keystroke. Saving again gives a fresh sentence.
+  "Start this edit again", and when its editor closes (`describesTheText`; the other half of "After Codex
+  re-check 1 on PR #25"). They stay through anything else done in another unit. Any decision that is sent
+  clears the one message on the screen, as before; so an S9 or S10 is gone before a step decision could
+  make it the wrong thing to follow. *The cost, accepted:* S9's two names go at the first keystroke. Saving
+  again gives a fresh sentence.
 
 **Which block S9 names** (`_longest_runs`, `_out_of_order`). Take the longest run of blocks still in the
 rendered order: each at one of its places, each starting at or after the line where the one before it

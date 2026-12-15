@@ -12,13 +12,15 @@ import type { DocKey, ReviewView } from './types';
  *
  * FINDING 4, AS ITS CLASS. A refusal of a document edit is true of THE TEXT THAT WAS SENT: a block that is
  * missing, moved or without its blank line, a note left in the patient version, a text that cannot be saved, is
- * too long, or is too large to keep with the generation (every 413). Both S9 and S10 stayed on the screen over a draft that had been put back as it was. Such a
- * sentence goes as soon as that document's text changes, on "Start this edit again", and when the editor
- * closes. It stays through anything done in another unit, short of sending another decision: every decision
- * sent clears the one message on the screen, and it has to clear this one (K2, below).
+ * too long, or is too large to keep with the generation (every 413: re-check 1, finding 3). Both S9 and S10
+ * stayed on the screen over a draft that had been put back as it was. Such a sentence goes as soon as that
+ * document's text changes, on "Start this edit again", and when the editor closes. It stays through anything
+ * done in another unit, short of sending another decision: every decision sent clears the one message on the
+ * screen, and it has to clear this one (K2, below).
  *
  * FINDING 7. The sentence for a refusal this screen cannot act on stays through the read of the view that it asks
- * for. Whether the server refused is read from its answer, not from which sentence was chosen for it.
+ * for. Whether the server refused is read from its answer, not from which sentence was chosen for it: a status
+ * below 500 and a code this app knows for that status (re-check 1, finding 5).
  */
 
 const panel = (doc: DocKey) => screen.getByRole('region', { name: TITLES[doc] });

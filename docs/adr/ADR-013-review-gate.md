@@ -2386,7 +2386,7 @@ rule. It raised six findings that are not holds. Shina (author/CSO) ruled on the
 | 2 (P2): ruling E is asked only where S10 would be said, so an S9 can leave a typed medicine in one document | Recorded, below. Ruling E's reach is stated, above |
 | 3 (P2): "too large to save with this generation" outlived the text it was said of | Fixed as its class: every 413 for a document is about its text |
 | 4 (P2): the two-copy residual was given without its population or a test | Both given, above. The figures given before, which no committed test reproduced, are gone |
-| 5 (P3): a code the app does not know counted as a refusal where its status has one meaning | Fixed (`isRefusal`). Codex found no path on the screen that it changed |
+| 5 (P3): a code the app does not know counted as a refusal where its status has one meaning | Fixed (`isRefusal`). Nothing on the screen changes by it: such a status (400, 401, 404, 405, 410) closes the review or keeps its message before this is asked |
 | 6 (P3): this section said that an unchanged review's draft is taken, and a docstring gave a bound that does not hold | Corrected, both |
 
 ### Recorded, not fixed

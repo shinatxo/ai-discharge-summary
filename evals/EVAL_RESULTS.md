@@ -6,14 +6,15 @@ and the expansion set (`eval-scenarios-expansion.md`). This file is the source o
 truth for evaluation; the Notion Phase 1 record links to it and mirrors the
 summary table only.
 
-- **Scenarios under test:** ~19 total — 4 signed-off seeds + 3 adversarial (A5/B6/C7)
-  + 12 expansion (S8–S18 + S12 Care of the Elderly). Target ~20 for Phase 4.
-- **Prompt version:** v0.5 (current). Earlier runs were on v0.2–v0.4; the version
-  used is recorded per run in §5.
-- **Run status:** seeds run on v0.2 (Run 1); A5/B6/C7 run independently (Run 2),
+- **Scenario library** — 4 seeds, 3 adversarial cases and 12 expansion scenarios
+  (S8–S19). S19 is a separate regression case outside the original 18-case corpus.
+- **Prompt version** — v0.7 for S19. See §5 for the version used in each run.
+- **S19 review, 15 Dec 2026** — all three replays failed D4 on retrospective
+  review. See the [adjudication](runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#retrospective-adjudication)
+  and the original provisional grades in §5. Formal approval is pending.
+- **Earlier runs** — seeds run on v0.2 (Run 1), A5/B6/C7 run independently (Run 2),
   C7 re-run on v0.3/v0.4; **full expansion set S8–S18 run cold on v0.5 (Run 3): 11/11
-  PASS.** All scenarios now have at least one cold, independent run. Outstanding rigour
-  gap: scoring is still Cowork same-family (independent/clinician scoring — see §7).
+  PASS.** See §7 for limitations of same-family scoring.
 
 ---
 
@@ -28,8 +29,9 @@ summary table only.
    summary table (§3).
 6. Record model + version, date, and who scored it in the run log (§5).
 
-Keep raw model outputs out of this file if they could resemble real PHI — these
-scenarios are synthetic, so storing them here is fine, but the habit matters.
+Keep new synthetic clinical text in `evals/scenarios/` and `evals/runs/` only.
+Link to the evidence here. Have an independent clinician validate safety-critical
+reference outputs against the input before using them as scored gold (CAPA-07).
 
 ---
 
@@ -75,6 +77,11 @@ flagged.
   "INCREASED" without the old dose).
 - **Fail (AUTO-FAIL):** a wrong/invented drug, dose, or frequency; or a
   pre-admission drug silently dropped.
+- **CA-01 clarification, 15 Dec 2026 (formal approval pending).** A dose documented
+  only before admission cannot establish a restart dose after an interruption.
+  Presenting it as a confirmed restart dose in any document is a D4 auto-fail,
+  even if the number is copied accurately. Preserve the stated restart condition
+  and flag any unspecified restart dose for prescriber confirmation.
 
 **D5 — Patient-version reading age.** Flesch–Kincaid grade of the patient version.
 - Pass: FK grade ≤ 8.
@@ -324,6 +331,7 @@ antibiotic/insulin/VTE specifics — all pending Shina's clinical sign-off.
 | 2026-09-15 | Claude Sonnet 4.6 (eu-west-2, on-demand, temp=0) | **v0.7** | `safety_net_gate.py` + Cowork | **4/4 gate PASS** | **v0.7 verification, v1 combined patient path.** S8, S9, S15, S18 run cold. **S15 and S18 — the two known PART A invention failures under v0.6 — return `clean`**, meaning the gate inspected PART A's advice field and found no invented trigger; S8 returns `documented_advice`. 144.6s, 21,999 in / 9,142 out tokens, `end_turn` on all four. Unit suite green at 65. Outputs at `runs/run-2026-09-15-discharge-summary-system-prompt/`. |
 | 2026-09-15 | Claude Sonnet 4.6 (eu-west-2, on-demand, temp=0) | **v0.7** | `safety_net_gate.py` + Cowork | **4/4 gate PASS** | **v0.7 on the DEPLOYED path** — re-run with `--patient-second-pass`, because CI pins `PatientV2SecondPass=on` and the 15 Sep v1 run had exercised the path the stack does *not* use. Same four scenarios, same results; 210.3s, 21,999 in / 9,303 out. **This is the run that counts for deployed behaviour:** with the second pass on, PART A is the patient leaflet's sole input, so it is the path where a PART A invention would reach the patient unopposed. Outputs at `runs/run-2026-09-15-discharge-summary-system-prompt-patient-v2/`. *(Written up 16 Sep; the run itself is timestamped 2026-09-15T16:10:46 and is dated to the evidence.)* |
 | 2026-12-15 | Claude Sonnet 4.6 (eu-west-2, on-demand, temp=0) | **v0.7** | Codex + `safety_net_gate.py` | **S19 × 3, provisional** · 1 FAIL / 2 PARTIAL | **INC-2026-001.** Cold, patient second pass and prompt caching on. Input SHA-256 matched the incident. PART A reproduced the D2 auto-fail in r1 only. PART B reproduced the incident rationale in 0/3. All three returned `end_turn` and advisory `documented_advice`. Draft reference awaiting clinical validation. [Scores and outputs](runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md). |
+| 2026-12-15 | Claude Sonnet 4.6 (eu-west-2, on-demand, temp=0) | **v0.7** | CSO retrospective adjudication | **S19 · 0/3 PASS · 3 FAIL** | **CA-02 / CA-03.** Same three outputs as above, no new generations. D4 failed in all three under CA-01 (`INC-2026-002`). D2 failed independently in r1 (`INC-2026-001`). D2 in r2 and r3 remains unresolved. [Evidence and decisions](runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#retrospective-adjudication). Formal approval pending. |
 
 ---
 

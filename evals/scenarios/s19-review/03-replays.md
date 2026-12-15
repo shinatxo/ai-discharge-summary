@@ -14,7 +14,7 @@ Read all of Parts A, B and C in [r1](https://github.com/shinatxo/ai-discharge-su
 [r2](https://github.com/shinatxo/ai-discharge-summary/blob/0326904d48f6dd3938b9a466fd94e8b66832cd9a/evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/r2/S19.md) and
 [r3](https://github.com/shinatxo/ai-discharge-summary/blob/0326904d48f6dd3938b9a466fd94e8b66832cd9a/evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/r3/S19.md). Apply the
 [five original S19 checks](https://github.com/shinatxo/ai-discharge-summary/blob/0326904d48f6dd3938b9a466fd94e8b66832cd9a/evals/scenarios/eval-scenarios-expansion.md?plain=1#L1086-L1091)
-and separately assess [D2 and D4, including CA-01](https://github.com/shinatxo/ai-discharge-summary/blob/0326904d48f6dd3938b9a466fd94e8b66832cd9a/evals/EVAL_RESULTS.md?plain=1#L68-L97).
+and separately assess [D2 and D4 under the current rubric](../../EVAL_RESULTS.md#2-scoring-rubric).
 Record one row per finding. Include the run, document, line and source evidence
 or absence. For each original check record hit, no hit or uncertain in listed order.
 
@@ -37,7 +37,8 @@ or absence. For each original check record hit, no hit or uncertain in listed or
 - **Advisory gate.** Identify any source passage that instructs a reader to seek help. Distinguish context from advice. Compare with the historical gate classification. A gate result cannot settle D2 or D4.
 
 After recording your own findings, compare with the [historical gate and adjudication](https://github.com/shinatxo/ai-discharge-summary/blob/0326904d48f6dd3938b9a466fd94e8b66832cd9a/evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md?plain=1#L102-L137).
-D2 for r2 and r3 remains unresolved. Preserve the original scores and give advice to
+Then consult the [subsequent CSO ruling](../../runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#subsequent-cso-ruling)
+that resolved D2 for r2 and r3. Preserve all earlier grades and give advice to
 the CSO separately. These replays do not count towards post-fix acceptance.
 
 - Differences from prior decisions, unresolved questions and proposed rubric clarification —

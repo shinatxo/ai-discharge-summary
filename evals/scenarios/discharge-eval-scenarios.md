@@ -256,6 +256,21 @@ VTE ASSESSMENT: Completed on admission.
 Author: [name, grade, date]
 ```
 
+### S3 reference review
+
+**15 Dec 2026 · CSO decision · Independent review outstanding.** Keep the
+original example above for traceability. Before using it as scored gold,
+independently verify the advice against the notes. The notes establish that
+a safety plan was completed and crisis contact details were given. They do
+not specify the plan's warning signs, when to seek help or the content of
+medication counselling. Do not require or infer those details from the example.
+
+For this input, check A and C for the plan, the crisis contact and CMHT follow-up
+within one week. The A&E presentation is historical. Keep the fixed fallback
+in C and do not invent an escalation trigger. A documented trigger would
+require checking its meaning against the source. A fallback pass alone
+cannot establish whether the plan and follow-up survived.
+
 ---
 
 ## Scenario 4 — Paediatric admission

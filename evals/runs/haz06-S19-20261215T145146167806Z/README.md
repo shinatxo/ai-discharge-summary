@@ -72,3 +72,11 @@ The fallback check alone reports `clean` on the combined draft.
 The [current evaluation overlay](../../haz06_prompts.py) changes instructions
 after the call. Its combined hash differs from the manifest. It has **no model
 result**. Keep any future attempts separate from this directory.
+
+## Subsequent CSO decision · 15 December 2026
+
+The CA-01 question above concerned [the earlier reference at line 1061](https://github.com/shinatxo/ai-discharge-summary/blob/0326904d48f6dd3938b9a466fd94e8b66832cd9a/evals/scenarios/eval-scenarios-expansion.md?plain=1#L1061).
+The CSO applied the rule to both interruptions under INC-2026-002. The
+[revised reference](https://github.com/shinatxo/ai-discharge-summary/blob/1d3c50c2ad111e868559ff830a06aef2f7153cb2/evals/scenarios/eval-scenarios-expansion.md?plain=1#L1059-L1066)
+awaits independent validation. The [new retrospective grades](../run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#subsequent-cso-ruling)
+apply only to the three historical replays. This blocked response remains ungraded.

@@ -8,6 +8,12 @@ covers documentation for synthetic demonstrations only. S19 remains provisional 
 [CAPA-07](../../../docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification).
 Both incidents remain open. Clinical use is withheld.
 
+**15 December 2026 · Use stage 2 v2 only.** The stage 1 handout and source
+are unchanged. Keep the superseded stage 2 form out of circulation. Use the
+[current reference and checksum](02-reference.md) to identify a response.
+Any earlier response remains tied to its original text. Record prior exposure
+and obtain a separate decision on the revision.
+
 ## Recruitment and consent
 
 1. Check [CSO appointment §§3.5–3.6](../../../docs/WS4-CSO-APPOINTMENT.md#35-competency-and-experience-record--independent-clinical-reviewer-run-4)
@@ -67,7 +73,7 @@ link with the first handout could disclose previous findings.
 |---|---|---|
 | 1 | [Source-only form](01-source.md) and its linked five-line input | Independent expectations, limits and any previous exposure |
 | 2 | [Reference form](02-reference.md) and the provisional output identified there | Claim-by-claim comparison and a decision tied to that exact reference |
-| 3 | [Replay form](03-replays.md), if reviewing the three historical runs | Separate advice on disputed grading and control failures |
+| 3 | [Replay form](03-replays.md), if reviewing the three historical runs | Independent review of the recorded grades and control failures |
 
 A reviewer who has seen the reference cannot be described as blind to it. Stage 3
 assists adjudication. It cannot validate the reference in place of stages 1 and 2.

@@ -169,6 +169,11 @@ def test_documented_trigger_makes_the_gate_advisory():
 _CONTEXTS = json.loads((EVALS / "scenarios" / "safety-net-gate.json").read_text(encoding="utf-8"))
 _ADMISSIONS = _CONTEXTS["synthetic_admission_context"]
 _DIRECTIONS = _CONTEXTS["synthetic_documented_advice"]
+_S3 = _CONTEXTS["s3"]
+_CANARY = json.loads((EVALS.parent / "src/canary/scenarios.json").read_text(encoding="utf-8"))
+_S3_NOTES = next(s["notes"] for s in _CANARY["scenarios"] if s["id"] == "S3")
+_S3_A = _S3["heading"] + "\n".join(_S3["a"].values())
+_S3_C = "\n".join(_S3["c"].values()) + "\n" + CANONICAL_FALLBACK
 
 
 @pytest.mark.parametrize("case", _ADMISSIONS)
@@ -187,6 +192,75 @@ def test_explicit_advice_after_admission_still_makes_the_gate_advisory(case):
     notes = _ADMISSIONS["route"] + " " + advice
     assert notes_document_seek_help(advice)
     assert check(notes, PART_A_NO_ADVICE, advice).status == "documented_advice"
+
+
+@pytest.mark.parametrize("case", _ADMISSIONS)
+def test_s3_historical_location_is_allowed_in_both_documents(case):
+    assert not notes_document_seek_help(_S3_NOTES)
+    location = _ADMISSIONS[case] + "\n"
+    result = check(_S3_NOTES, _S3_A + "\n" + location, location + _S3_C)
+    assert result.ok and result.status == result.fallback_status == "clean"
+    assert not result.omissions
+
+
+@pytest.mark.parametrize("case", _DIRECTIONS)
+def test_s3_contact_provision_does_not_authorise_a_new_instruction(case):
+    extra = _DIRECTIONS[case]
+    in_a = check(_S3_NOTES, _S3_A + "\n" + extra, _S3_C)
+    in_c = check(_S3_NOTES, _S3_A, extra + "\n" + _S3_C)
+    assert not in_a.ok and in_a.status == "added_advice_part_a"
+    assert not in_c.ok and in_c.status == "added_advice"
+    supported = check(_S3_NOTES + "\n" + extra, _S3_A + "\n" + extra,
+                      _S3_C.replace(CANONICAL_FALLBACK, extra))
+    assert supported.ok and supported.status == "documented_advice"
+
+
+def test_location_exemption_does_not_hide_an_instruction_in_the_same_sentence():
+    mixed = check(_S3_NOTES, _S3_A, _S3["mixed"] + "\n" + _S3_C)
+    assert not mixed.ok and mixed.status == "added_advice"
+    passive = check(_S3_NOTES, _S3_A, _S3["passive_direction"] + "\n" + _S3_C)
+    assert not passive.ok and passive.status == "added_advice"
+
+
+def test_s3_crisis_contact_is_distinct_from_a_direction_in_follow_up():
+    contact = _S3["contact_only"]
+    assert not notes_document_seek_help(contact)
+    c = _S3_C.replace(_S3["c"]["crisis_contact"], contact)
+    assert check(_S3_NOTES, _S3_A, c).ok
+    a = _S3_A + "\n" + _S3["follow_up"] + _DIRECTIONS["crisis"]
+    assert check(_S3_NOTES, a, c).status == "added_advice_part_a"
+
+
+@pytest.mark.parametrize("item", _S3["a"])
+@pytest.mark.parametrize("part", ["a", "c"])
+def test_s3_checkpoints_are_required_in_each_part_independently_of_fallback(item, part):
+    parts = {"a": _S3_A, "c": _S3_C}
+    parts[part] = parts[part].replace(_S3[part][item], "")
+    result = check(_S3_NOTES, parts["a"], parts["c"])
+    assert not result.ok and result.label == "FAIL"
+    assert result.status == "missing_s3_content" and result.fallback_status == "clean"
+    assert result.omissions == [f"{part.upper()}:{item}"]
+
+
+@pytest.mark.parametrize("case", ["incorrect_timing", "missing_timing", "missing_owner"])
+def test_s3_checks_the_follow_up_interval_in_context(case):
+    old = _S3["c"]["timed_follow_up"]
+    result = check(_S3_NOTES, _S3_A, _S3_C.replace(old, _S3[case]))
+    assert not result.ok and result.omissions == ["C:timed_follow_up"]
+
+
+def test_s3_does_not_let_omissions_hide_a_fallback_failure_or_vice_versa():
+    no_fallback = _S3_C.replace(CANONICAL_FALLBACK, "")
+    absent = check(_S3_NOTES, _S3_A, no_fallback)
+    assert absent.status == "missing_fallback" and not absent.omissions
+    both = check(_S3_NOTES, _S3_A, "")
+    assert both.status == both.fallback_status == "missing_fallback"
+    assert set(both.omissions) == {"C:" + key for key in _S3["c"]}
+    advisory = check(_S3_NOTES + "\n" + _DIRECTIONS["crisis"], _S3_A, "")
+    assert advisory.fallback_status == "documented_advice"
+    assert not advisory.ok and advisory.status == "missing_s3_content"
+    unrelated = check(_S3["unrelated"], "", CANONICAL_FALLBACK)
+    assert unrelated.ok and unrelated.status == "clean" and not unrelated.omissions
 
 
 @pytest.mark.parametrize("run", ["r1", "r2", "r3"])

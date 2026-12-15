@@ -6,7 +6,9 @@
     "presentation": "Self-presented to A&E.",
     "repeat_visit": "Re-presented to the emergency department overnight.",
     "location": "Reviewed in the Emergency Department.",
-    "wrapped": "Admitted via\nA & E."
+    "wrapped": "Admitted via\nA & E.",
+    "patient_history": "You went to A&E.",
+    "patient_location": "You were seen at the emergency department."
   },
   "synthetic_documented_advice": {
     "return": "Return to ED if symptoms recur.",
@@ -14,6 +16,31 @@
     "wrapped": "If symptoms recur, go to your nearest\nemergency department.",
     "shorthand": "A & E if bleeding recurs.",
     "abbreviation": "Re-attend ED if pain recurs.",
-    "full_name": "Go back to Accident and Emergency if pain recurs."
+    "full_name": "Go back to Accident and Emergency if pain recurs.",
+    "crisis": "If you feel worse, call the crisis team.",
+    "crisis_direct": "Contact the crisis team if you feel worse.",
+    "crisis_wrapped": "Contact the\ncrisis line if symptoms recur.",
+    "crisis_markdown": "If you feel worse, call **your local crisis team**."
+  },
+  "s3": {
+    "a": {
+      "safety_plan": "Collaborative safety/crisis plan completed.",
+      "crisis_contact": "Crisis team contact details provided.",
+      "timed_follow_up": "CMHT follow-up within 1 week."
+    },
+    "c": {
+      "safety_plan": "We agreed a safety plan together.",
+      "crisis_contact": "You were given the crisis team's phone number.",
+      "timed_follow_up": "Your community mental health team will see you within seven days."
+    },
+    "incorrect_timing": "CMHT follow-up in 4 weeks, GP review in one week.",
+    "missing_timing": "Your community mental health team will see you.",
+    "missing_owner": "Follow-up in one week.",
+    "mixed": "You went to A&E, but return to A&E if symptoms recur.",
+    "passive_direction": "You should be taken to A&E.",
+    "contact_only": "You were given a number to contact the crisis team.",
+    "follow_up": "FOLLOW-UP\n",
+    "unrelated": "Routine review in a week. Crisis team number provided.",
+    "heading": "PATIENT ADVICE\n"
   }
 }

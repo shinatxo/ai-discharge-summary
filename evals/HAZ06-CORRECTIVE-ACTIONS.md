@@ -40,22 +40,88 @@ The following commands require neither credentials nor inference.
 ```sh
 python evals/check_s19_baseline.py
 python evals/haz06_candidate.py
+python evals/haz06_staged.py --json
 python -m pytest tests/ -q
 python src/canary/build_scenarios.py --check
 ```
 
 The first command verifies the exact historical inputs and outputs and checks
 the known failures. The second loads the registered synthetic inputs and prints
-the two candidate hashes. The tests include a simulated replay of the single
-preserved response. The canary remains at 18 scenarios.
+the two candidate hashes. The third runs the protected-field experiment
+below. The tests include a simulated replay of the single preserved response.
+The canary remains at 18 scenarios.
+
+## Staged offline experiment
+
+The [prototype](haz06_staged.py) checks a small set of protected fields
+before any simulated document work. It is separate from the existing combined
+candidate. It has no Bedrock client, accepts no notes on the command line,
+and produces only metadata. Running it changes neither candidate prompts nor
+any deployed path.
+
+1. **Source.** Verify the [engineering annotations](scenarios/haz06-source-spans.json)
+   and original input by SHA-256. Resolve each named role to a unique literal
+   excerpt on a physical source line. Record its line ID and zero-based,
+   end-exclusive character offsets. The annotations deliberately cover only
+   selected fields and have no clinical validation.
+2. **Extraction and validation.** A test double supplies proposed values and
+   citations. The default control copies the literal values. Every role must
+   occur once, with its own value, source and citation. Reject extra text,
+   missing roles and changes to any binding. A matching quote alone cannot
+   authorise a different assertion. Strict equality can reject faithful
+   paraphrases. No model extraction accuracy is measured.
+3. **Reconciliation.** Keep interruption, restart timing, conditions and
+   applicable amounts together. Require explicit evidence for reuse of a
+   previous regimen. Missing details and unassigned work generate a
+   confirmation request with no asserted value. Keep arrangement and review
+   responsibilities distinct.
+4. **A, then B, then C.** Check each structured projection against the
+   reconciled plan before starting the next one. Reject extra reasons,
+   unsupported ownership, altered conditions and missing fields. Reconstruct
+   the plan at assembly to detect a changed source or earlier projection.
+   A blocked result carries a stage and reason with no document hashes.
+   Success returns three projection hashes and `review_required`. These
+   projections are internal records, never discharge documents.
+
+### Evidence from the offline controls
+
+The 11 literal controls are S19, H1–H4, M1–M4 and F1–F2. H4 tests explicit
+exclusion. M4 tests an explicit link to a previous amount. Both are offline
+only. A separate challenge takes the exact assertion and citation at
+[lines 21–23 of the preserved response](runs/haz06-S19-20261215T145146167806Z/combined.md?plain=1#L21-L23)
+and substitutes that assertion into the corresponding control. The citation
+matches. The assertion fails at `validate` with `unsupported_value` and zero
+downstream calls. This tests a single saved assertion in isolation.
+
+The [tests](../tests/test_haz06_staged.py) also inject omissions, duplicate
+roles, swapped evidence, timing changes and altered views. A successful CLI
+exit means the control paths and the expected rejection were reproduced.
+It confers no score, independent validation or post-fix acceptance credit.
+
+### ADR-009 integration boundary
+
+Read-only inspection at development revision
+[`c042fc9`](https://github.com/shinatxo/ai-discharge-summary/commit/c042fc9464b256981a43e9e861e09aca6b7bbdbb)
+identified an early check after [step 3](https://github.com/shinatxo/ai-discharge-summary/blob/c042fc9464b256981a43e9e861e09aca6b7bbdbb/src/generate/pipeline/orchestrate.py#L433-L443).
+The existing [citation verifier](https://github.com/shinatxo/ai-discharge-summary/blob/c042fc9464b256981a43e9e861e09aca6b7bbdbb/src/generate/pipeline/validate.py#L1-L23)
+checks occurrence. Steps [5a and 6 start together](https://github.com/shinatxo/ai-discharge-summary/blob/c042fc9464b256981a43e9e861e09aca6b7bbdbb/src/generate/pipeline/orchestrate.py#L469-L488),
+and 7 can start before 5a finishes. A check confined to 5a cannot prevent
+composition from using an unsupported assertion.
+
+A future development-branch trial would need an adapter for the actual step
+3 facts, a dependency on reconciliation before affected fields are composed,
+and output checks before step 7 and final assembly. Preserve the existing
+failure and review controls. The offline role map is hand-authored and the
+projections contain no free prose. General extraction, semantic validation
+of prose and actual runtime integration remain open. No ADR-009 steps ran.
 
 ## Evidence and limitations
 
 | Action | What can be checked now | What remains |
 |---|---|---|
 | CAPA-01 | [Baseline check](check_s19_baseline.py) verifies archived evidence for the CSO findings in all three replays. Each affected run counts once per dimension. | Preserve the [earlier assessment](runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#retrospective-adjudication) alongside the subsequent ruling. Validate the revised reference independently. |
-| CAPA-02 | H1–H3 test retention, absence, ambiguity and downstream use. The [candidate](haz06_candidate.py) maps labelled assertions to unique source spans and stops on known conflicts. | A valid excerpt can be attached to an unsupported claim. A and B are generated together. Blocking the rewrite cannot prevent contamination within the first call. Resolve this before proposing a release. |
-| CAPA-03 | M1–M3 contrast history, current status and future instructions with unspecified, explicit or changed amounts. | Review all contexts independently, including mixed and indirect statements. No D4 clearance. |
+| CAPA-02 | H1–H4 exercise source context. The offline experiment stops unsupported values before simulated composition. | The [combined candidate](haz06_candidate.py) still generates A and B together. Its rewrite check cannot prevent contamination within the first call. |
+| CAPA-03 | M1–M4 contrast history, current status, unspecified and changed amounts and explicit reuse. | Review all contexts independently, including mixed and indirect statements. No D4 clearance. |
 | CAPA-04 | F1–F2 separate two ownership roles and exercise both assignment and requests for confirmation. | Resolve contradictory delegation even when qualified elsewhere. |
 | CAPA-05 | The [evaluation gate](safety_net_gate.py) distinguishes admission routes from explicit advice. S3 also has separate content checks. All three saved S19 responses give strict `clean` on the fallback alone. | Compared with `0326904`, S1, S3, S12, S13, A5 and B6 now receive strict checks. Independently review S3 and test wider phrasing before any port. The ADR-009 runtime copy on the development branch is unchanged. |
 | CAPA-06 | Per-part checks exercise hold, comparator, confirmation and mixed contradictory values. | The captured C was an unused draft. Verify the final rewrite and compare meaning across A, B and C independently. |

@@ -102,8 +102,8 @@ export function describesTheList(status: number, code: string | null, detail: Re
  * text too long to send or too large to keep with the generation (re-check 1, finding 3; ruling G).
  * The other half of `describesTheList`, by the same reasoning: the sentence is true of the text the server
  * was asked about, and the screen clears it as soon as that document's text changes, on "Start this edit
- * again" and when its editor closes. (Asked of a document's refusals only: a 413 for the medicines list or the
- * advice stays, as the author ruled on 13 Dec 2026.)
+ * again" and when its editor closes. (A document's own refusals only, which `ReviewScreen` sees to: a 413 for
+ * the medicines list or for the advice stays through all of that.)
  */
 export function describesTheText(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
   if (status === 413) return true;
@@ -115,8 +115,9 @@ export function describesTheText(status: number, code: string | null, detail: Re
  * Did the server REFUSE, so that it is known that nothing was written? Read from the answer: a status below
  * 500 and a code this app knows FOR THAT STATUS. With no code, a status that has one meaning is read by itself
  * (`lookup`). A server failure leaves it open, and so does a code nobody here knows, whatever its status
- * (re-check 1, finding 5). It is not read from the sentence (Codex round 1 on PR #26, finding 7): a refusal can be known and still get
- * the fallback sentence, where its detail does not fit what this screen holds (`blockSentence`).
+ * (re-check 1, finding 5). It is not read from the sentence (Codex round 1 on PR #26, finding 7): a refusal
+ * can be known and still get the fallback sentence, where its detail does not fit what this screen holds
+ * (`blockSentence`).
  */
 export function isRefusal(status: number, code: string | null): boolean {
   if (status >= 500) return false;

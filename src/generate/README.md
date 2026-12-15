@@ -159,13 +159,16 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
 - **It says why only in a review where neither step unit was ever changed** (ruling D;
   `State.steps_unchanged`: 5a and 5b each with a counter of exactly 1 and no stored edit). There every text
   the screen has shown carries the draft's own boxes. In any other review an earlier text may hold what
-  the clinician has since taken out, and telling them how to make it pass would lead back to it. The
-  condition has no part in what is refused, and is off unless it is passed.
+  the clinician has since taken out, and doing what these two sentences say (S9, S10) would end in a text
+  that is accepted with it. The condition has no part in what is refused, and is off unless it is passed.
+  What an earlier text holds outside its blocks is free text in every review, and putting back only the
+  block a refusal names can let it through: a known issue, recorded in the ADR beside ruling D's.
   - `reason: "out_of_order"`: every block stands, and not in the rendered order. Named: the first block
     outside the longest run still in that order, with its neighbours in the run (`before`, `after`).
   - `reason: "no_blank_line_after"`: the medicines box or the safety-net block stands to the letter and no
     blank line follows it. Not where the line straight under the medicines box is of a kind the box itself
-    prints (ruling E): there the sentence that points to the medicines list is kept.
+    prints (ruling E): there the sentence that points to the medicines list is kept. Ruling E has a part
+    only where this reason would be given, and none in `out_of_order`.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
   (`edit_invalid` with the field), never by an exception. A stored value that holds one
   closes the review (`not_reviewable`): every hash of stored content on the load is taken

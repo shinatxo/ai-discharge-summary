@@ -84,10 +84,10 @@ In short:
   If it is not, the screen shows the general sentence and reads the view again; the sentence stays
   through that read.
 - **A refusal goes with what it was about.** One that describes the medicines list is cleared when the
-  list on the screen changes. One that describes a document's text is cleared when that text changes, on
-  "Start this edit again" and when its editor closes. Both stay through anything else done in another
-  unit; any decision that is sent clears the message on the screen. `text.ts` says which refusals those
-  are (`describesTheList`, `describesTheText`).
+  list on the screen changes. One that describes a document's text (every 413 for a document does) is
+  cleared when that text changes, on "Start this edit again" and when its editor closes. Both stay through
+  anything else done in another unit; any decision that is sent clears the message on the screen. `text.ts`
+  says which refusals those are (`describesTheList`, `describesTheText`).
 - **The SPA and the review function are deployed together** (W11). Each refuses the other's earlier
   shape of the view: no review opens, and no wrong one is shown.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry

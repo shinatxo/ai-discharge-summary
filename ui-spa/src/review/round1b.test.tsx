@@ -186,14 +186,16 @@ describe('finding 4: a refusal of a document edit does not outlive the text it w
     expect(said('part_a')).toBe(says);
   });
 
-  it('another unit\'s message is not cleared by a document\'s text: the advice\'s stays', async () => {
+  it.each([
+    ['"the advice cannot be saved"', { status: 422, body: fixtures.refusals.edit_invalid_advice }, fmt(M.review.edit_invalid.advice, LIMIT_VARS)],
+    ['"your edits are too large to save"', { status: 413, body: fixtures.refusals.review_state_too_large }, M.review.by_status['413'].review_state_too_large.text],
+  ])('another unit\'s message is not cleared by a document\'s text: the advice\'s stays: %s', async (_name, reply: Reply, says) => {
     const api = await openReview(viewOf('steps_accepted'));
-    api.onPostReview = () => ({ status: 422, body: fixtures.refusals.edit_invalid_advice });
+    api.onPostReview = () => reply;
     fireEvent.click(button(advice(), M.buttons.edit_advice));
     fireEvent.change(within(advice()).getByLabelText(M.advice.box_label), { target: { value: 'See [the] leaflet' } });
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
-    const says = fmt(M.review.edit_invalid.advice, LIMIT_VARS);
     await waitFor(() => expect(within(advice()).getByRole('alert').textContent).toBe(says));
     open('part_a', (base) => `${base}\nTyped.`);
     for (const action of Object.values(CLEARS)) action('part_a');

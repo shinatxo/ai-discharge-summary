@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { getStatus } from '../api';
+import { useSession } from '../session';
 import type { JobState } from '../api';
 import { checkNotesHash } from '../review/notesHash';
 import { ReviewScreen } from '../review/ReviewScreen';
@@ -49,6 +50,7 @@ type Phase =
  * Polling ramps from 1s to 4s. A hard ceiling of 5 minutes is enforced.
  */
 export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Props) {
+  const session = useSession();
   const { jobId, notesSha } = generation;
   const [phase, setPhase] = useState<Phase>({ kind: 'pending' });
   const [retrying, setRetrying] = useState(false);
@@ -85,7 +87,7 @@ export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Pro
 
     const tick = async () => {
       if (cancelled) return;
-      const answer = await getStatus(jobId);
+      const answer = await getStatus(session, jobId);
       if (cancelled) return;
       setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
       if (answer.kind === 'ok') {
@@ -117,7 +119,7 @@ export function JobStatus({ generation, drafts, newerAt, onState, onReset }: Pro
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [jobId, notesSha]);
+  }, [jobId, notesSha, session]);
 
   return (
     <div className="card">

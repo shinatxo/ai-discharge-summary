@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { adviceChanged, setAside, unitBaseOf } from './drafts';
-import { shown, typed } from './hidden';
+import { shown, typed, visibleDirection } from './hidden';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
 import { UNIT_5B } from './types';
@@ -15,7 +15,7 @@ interface Props {
   locked: boolean;
   busy: boolean;
   notice: string | null;
-  onTouch: () => void;
+  onTouch: (changed: boolean) => void;
   onDecide: (out: Outgoing) => void;
 }
 
@@ -43,14 +43,14 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
   const [, redraw] = useState(0);
   const editing = text !== null;
 
-  const touched = () => {
+  const touched = (changed: boolean) => {
     setAttested(false);
-    onTouch();
+    onTouch(changed);
   };
   const setText = (next: string) => {
     drafts.advice = { text: next, opened: drafts.advice?.opened ?? next, base: unitBaseOf(view, UNIT_5B) };
     setTextState(next);
-    touched();
+    touched(next !== (text ?? unit.advice_text));
   };
   const toggleEditor = () => {
     if (text === null) {
@@ -62,7 +62,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
     delete drafts.advice;
     setTextState(null);
     redraw((n) => n + 1);
-    touched();
+    touched(text !== unit.advice_text);
   };
 
   const confirm = () => {
@@ -83,7 +83,8 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
   return (
     <section className="unit" aria-label={M.advice.heading} data-unit={UNIT_5B}>
       <h3>{M.advice.heading}{stateWord && <span className="unit-state"> — {stateWord}</span>}</h3>
-      <pre className="doc-text">{blockLines.join('\n')}</pre>
+      <pre className="doc-text">{visibleDirection(blockLines.join('\n'))}</pre>
+      {unit.advice_text && !unit.state && <p className="warn">{M.screen.advice_recheck}</p>}
 
       {unit.advice_text === '' && <p>{M.advice.empty}</p>}
 

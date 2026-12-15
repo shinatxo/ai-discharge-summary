@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getReview, postReview } from '../api';
+import { useSession } from '../session';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { answersNotHeard, clearUnit, lostEdits, reconcile, setAside, setAsideAll } from './drafts';
+import { answersNotHeard, clearUnit, documentDecision, lostEdits, reconcile, setAside, setAsideAll } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import {
@@ -12,6 +13,7 @@ import {
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, JobDrafts, Recovery, ReviewView, StepKey, UnitKey } from './types';
 import { UnsentText } from './UnsentText';
+import { visibleDirection } from './hidden';
 
 interface Props {
   jobId: string;
@@ -72,6 +74,7 @@ type ResetKind = 'confirmed' | 'rejected';
  *    the view is still the one it was built on.
  */
 export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Props) {
+  const session = useSession();
   const [view, setView] = useState<ReviewView | null>(null);
   const [closed, setClosed] = useState<Closed | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -142,7 +145,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     const mine = life.current;
     req.current += 1;
     const number = req.current;
-    const answer = await getReview(jobId);
+    const answer = await getReview(session, jobId);
     if (life.current !== mine || req.current !== number) return 'superseded';
     if (answer.kind === 'ok') {
       if (take(answer.body)) return 'ok';
@@ -163,7 +166,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       else close(message.text);
     }
     return 'failed';
-  }, [jobId, take, close]);
+  }, [jobId, take, close, session]);
 
   useEffect(() => {
     life.current += 1;
@@ -194,6 +197,11 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const send = async (out: Outgoing) => {
     const before = viewRef.current;
     if (!before || sending.current) return;
+    // Check the current drafts again at dispatch, even if the controls have not redrawn yet.
+    if (out.unit !== UNIT_5A && out.unit !== UNIT_5B) {
+      const decision = documentDecision(before, drafts, out.unit);
+      if (out.action === 'reject' ? decision.holdReject : decision.holdConfirm) return;
+    }
     const mine = life.current;
     req.current += 1;
     const number = req.current;
@@ -205,7 +213,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     // Kept WITH THE GENERATION before the POST is awaited, so that leaving now cannot lose
     // what was typed (re-check 2, finding 3).
     drafts.inFlight[out.unit] = { typed: out.typed };
-    const answer = await postReview(jobId, {
+    const answer = await postReview(session, jobId, {
       unit: out.unit,
       action: out.action,
       review_rev: before.review_rev,
@@ -345,13 +353,13 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const titleOf = (unit: UnitKey) =>
     (unit === UNIT_5A ? M.medicines.heading : unit === UNIT_5B ? M.advice.heading : docTitle(unit));
 
-  const renderUnit = (unit: StepKey, blockLines: string[]) => (unit === UNIT_5A ? (
+  const renderUnit = (unit: StepKey, blockLines: string[], onStepTouch: (changed: boolean) => void) => (unit === UNIT_5A ? (
     <MedicinesUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
-      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} onTouch={touch} onListChanged={listChanged}
+      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} onTouch={onStepTouch} onListChanged={listChanged}
       onDecide={decide} />
   ) : (
     <AdviceUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
-      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} onTouch={touch} onDecide={decide} />
+      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} onTouch={onStepTouch} onDecide={decide} />
   ));
 
   return (
@@ -388,8 +396,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
               <p><strong>{docTitle(d)}</strong></p>
               <ul className="lost-lines">
                 {lostEdits(view.units[d]).map((l, i) => (l.kind === 'removed'
-                  ? <li key={i}>{REMOVED}<del>{l.line}</del></li>
-                  : <li key={i}>{ADDED}<ins>{l.line}</ins></li>))}
+                  ? <li key={i}>{REMOVED}<del>{visibleDirection(l.line)}</del></li>
+                  : <li key={i}>{ADDED}<ins>{visibleDirection(l.line)}</ins></li>))}
               </ul>
             </div>
           ))}

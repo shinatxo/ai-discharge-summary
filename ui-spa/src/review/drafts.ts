@@ -2,7 +2,7 @@ import { holdsControl } from './hidden';
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitBase, UnitKey, UnitState } from './types';
+import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitBase, UnitKey, UnitState } from './types';
 
 /**
  * What the clinician has typed, and what happens to it (Codex round 1, class A; re-check 1).
@@ -42,7 +42,8 @@ export function baseOf(view: ReviewView, doc: DocKey) {
 }
 
 export function unitBaseOf(view: ReviewView, unit: typeof UNIT_5A | typeof UNIT_5B): UnitBase {
-  return { sha: view.units[unit].sha256, decision: decisionKey(view.units[unit].state) };
+  return { sha: view.units[unit].sha256, decision: decisionKey(view.units[unit].state),
+    ...(unit === UNIT_5B && { medicines: view.units[UNIT_5A].sha256 }) };
 }
 
 // --- as the server normalises, so that only a change the server would see is a change ------------
@@ -165,6 +166,36 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
+/** Use the same test for the step's own decision and a document that could release it.
+ *  Held fields are compared to the letter (ruling 9), other fields as the server cleans them. */
+export function medicinesChanged(view: ReviewView, draft: MedicinesDraft): boolean {
+  const unit = view.units[UNIT_5A];
+  const base = payloadOf({ status: unit.discharge_status, rows: rowsFromView(view) });
+  if (normalPayload(payloadOf(draft)) !== normalPayload(base)) return true;
+  return draft.rows.some((r) => {
+    const e = unit.entries.find((entry, i) => rowKey(entry.entry_id, i) === r.key);
+    return !!e && !r.removed && e.not_typable_fields.some((f) => r[f as TextField] !== (e[f as TextField] ?? ''));
+  });
+}
+
+/** ADR-013 decision 5. Once the other documents are decided, Confirm finishes review.
+ *  Reject does too if another document would be released. The current document's own
+ *  edit is either sent or explicitly rejected. A decision cannot settle another editor. */
+export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKey) {
+  const others = DOCS.filter((key) => key !== doc);
+  const last = others.every((key) => view.units[key].state !== null);
+  const finalOnReject = last && others.some((key) => view.units[key].state?.action !== 'rejected');
+  const medicines = last && !!drafts.medicines && medicinesChanged(view, drafts.medicines);
+  const advice = last && !!drafts.advice && drafts.advice.text !== drafts.advice.opened
+    && adviceChanged(drafts.advice.text, view.units[UNIT_5B].advice_text);
+  const documents = last ? others.filter((key) => {
+    const draft = drafts.documents[key];
+    return draft && draft.text !== draft.opened;
+  }) : [];
+  const holdConfirm = medicines || advice || documents.length > 0;
+  return { last, finalOnReject, medicines, advice, documents, holdConfirm, holdReject: finalOnReject && holdConfirm };
+}
+
 /**
  * EVERY ASIDE IS MADE HERE, AND ONE WAY (Codex re-check 3, findings 3 and 5; the CSO's
  * ruling 3 of 6 Dec 2026). The places that make one: closing an editor, a refusal, a lost
@@ -200,7 +231,8 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
       delete drafts.documents[doc];
     }
   }
-  const sameBase = (a: UnitBase, b: UnitBase) => a.sha === b.sha && a.decision === b.decision;
+  const sameBase = (a: UnitBase, b: UnitBase) =>
+    a.sha === b.sha && a.decision === b.decision && a.medicines === b.medicines;
   if (drafts.advice && (!sameBase(drafts.advice.base, unitBaseOf(view, UNIT_5B)) || view.finalised)) {
     setAside(drafts, UNIT_5B, drafts.advice);
     delete drafts.advice;

@@ -93,7 +93,7 @@ describe('a draft is held to every view (findings 12, 13)', () => {
   });
 
   it.each([
-    ['5a changed', (v: ReviewView) => { v.units[UNIT_5A].sha256 = 'a'.repeat(64); }, [], [...DOCS], true, false],
+    ['5a changed', (v: ReviewView) => { v.units[UNIT_5A].sha256 = 'a'.repeat(64); }, [], [...DOCS, UNIT_5B], false, false],
     ['5b changed', (v: ReviewView) => { v.units[UNIT_5B].sha256 = 'a'.repeat(64); }, [], [...DOCS, UNIT_5B], false, true],
     ['only the letter changed', (v: ReviewView) => { v.units.part_b.sha256 = 'a'.repeat(64); }, ['part_a', 'part_c'], ['part_b'], true, true],
     ['the documents closed', (v: ReviewView) => { v.documents_open = false; }, [], [...DOCS], true, true],

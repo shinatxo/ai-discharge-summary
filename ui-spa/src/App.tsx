@@ -9,10 +9,20 @@ import { announceStarted, listenForStarted } from './review/newer';
 import { M, fmt, localTime } from './review/text';
 import { emptyDrafts } from './review/types';
 import type { JobDrafts } from './review/types';
+import { SessionBoundary, useSession } from './session';
 
 interface AppProps {
   signOut?: () => void;
   user?: AuthUser;
+}
+
+export function App({ signOut, user }: AppProps) {
+  if (!user?.userId || /\s/.test(user.userId)) return <p className="error-box" role="alert">{M.screen.session_changed}</p>;
+  return (
+    <SessionBoundary key={user.userId} subject={user.userId}>
+      <Workspace user={user} signOut={signOut} />
+    </SessionBoundary>
+  );
 }
 
 const STATE_WORD: Record<ListState, string> = {
@@ -38,7 +48,8 @@ const STATE_WORD: Record<ListState, string> = {
  * sent is kept per generation, and the generation's panel is keyed by its job id, so one
  * generation's unsent text, edit or attestation tick is never shown or sent under another.
  */
-export function App({ signOut, user }: AppProps) {
+function Workspace({ signOut, user }: AppProps) {
+  const session = useSession();
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState<{ job_id: string; started_at: number }[]>([]);
@@ -91,7 +102,7 @@ export function App({ signOut, user }: AppProps) {
         <h1>AI Discharge Summary Assistant</h1>
         <div className="topbar-meta">
           <span className="who">{user?.signInDetails?.loginId ?? user?.username}</span>
-          <button className="signout" onClick={signOut}>Sign out</button>
+          <button className="signout" onClick={() => { session.signedOut(); signOut?.(); }}>Sign out</button>
         </div>
       </header>
 

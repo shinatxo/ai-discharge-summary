@@ -558,8 +558,8 @@ S6 = ("This advice cannot be confirmed as written. Something in it could not hav
 S7 = ("The patient version still has a note meant for you: square brackets, or wording this system adds to flag "
       "something for you. The patient version cannot contain either. Remove each one from the text. If one is in "
       "the medicines or the advice, change the medicines list or the safety-net advice instead.")
-S8 = ("The document cannot be saved. It cannot be empty, must be {document_chars} characters or fewer, and cannot "
-      "contain double braces or a character that cannot be sent (usually from copying and pasting; retype that part).")
+S8 = ("The document cannot be saved. Enter 1 to {document_chars} characters. Remove double braces and hidden "
+      "direction marks, including any from the draft. Retype any text that cannot be sent.")
 
 
 def test_the_sentences_ruled_on_13_dec_2026_are_in_the_file_word_for_word(messages):

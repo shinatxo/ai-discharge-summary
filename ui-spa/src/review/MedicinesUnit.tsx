@@ -1,11 +1,11 @@
 import { useState } from 'react';
 
-import { listOnScreen, newRowKey, normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
-import { shown, typed } from './hidden';
+import { listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
+import { shown, typed, visibleDirection } from './hidden';
 import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
-import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitKey } from './types';
+import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
 import { LINE_ID } from './validate';
 
 export interface Outgoing {
@@ -28,7 +28,7 @@ interface Props {
   busy: boolean;
   notice: string | null;
   /** Something on screen changed: a decision waiting to be sent is no longer what is shown. */
-  onTouch: () => void;
+  onTouch: (changed: boolean) => void;
   /** The medicines list on the screen changed: a field, a tick, an entry removed, added or put
    *  back, a change word, the discharge status. A refusal that named entries of the list as it
    *  was sent no longer describes what is shown (Codex re-check 1 on PR #25, P1). */
@@ -88,7 +88,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     drafts.medicines = next;           // kept for THIS generation only (ruling a5)
     setDraftState(next);
     setAttested(false);
-    onTouch();
+    onTouch(changed);
     if (changed) onListChanged();
   };
   /** Change one entry. Its tick survives only if the entry is still what was ticked; and
@@ -132,21 +132,12 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   const entryOf = (row: Row): Entry | undefined => unit.entries.find((e, i) => rowKey(e.entry_id, i) === row.key);
 
   const confirm = () => {
-    const payload = payloadOf(draft);
-    const base = payloadOf(pristine());
-    // A held field is compared to the letter (ruling 9): the server records any value that
-    // passes its typed check as a change of one that fails it, whatever was at the ends.
-    const heldChanged = draft.rows.some((r) => {
-      const e = entryOf(r);
-      return !!e && !r.removed && e.not_typable_fields.some((f) => r[f as TextField] !== (e[f as TextField] ?? ''));
-    });
-    // Compared as the server would see the two lists: space typed at the ends of a field
-    // is not a change, so it is not an edit and it warns of no lost edits.
-    if (!heldChanged && normalPayload(payload) === normalPayload(base)) {
+    if (!medicinesChanged(view, draft)) {
       onDecide({
         unit: UNIT_5A, action: 'accept', ctx: { drugNames: unit.entries.map((e) => e.drug ?? '') },
       });
     } else {
+      const payload = payloadOf(draft);
       onDecide({
         unit: UNIT_5A, action: 'edit', edit: payload,
         ctx: { drugNames: payload.entries.map((e) => (typeof e.drug === 'string' ? e.drug : '')) },
@@ -171,7 +162,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   return (
     <section className="unit" aria-label={M.medicines.heading} data-unit={UNIT_5A}>
       <h3>{M.medicines.heading}{stateWord && <span className="unit-state"> — {stateWord}</span>}</h3>
-      <pre className="doc-text">{blockLines.join('\n')}</pre>
+      <pre className="doc-text">{visibleDirection(blockLines.join('\n'))}</pre>
 
       {editing ? (
         <p>
@@ -266,7 +257,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                       {cites.map((c, i) => (
                         <li key={i}>
                           {fmt(c.quote ? M.medicines.cite : M.medicines.cite_no_quote, {
-                            role: roleWords[c.role], lines: c.lines.join(', '), quote: c.quote ?? '',
+                            role: roleWords[c.role], lines: c.lines.join(', '), quote: visibleDirection(c.quote ?? ''),
                           })}
                         </li>
                       ))}

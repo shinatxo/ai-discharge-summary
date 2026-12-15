@@ -538,7 +538,7 @@ describe('the medicines list', () => {
     const first = medicines().querySelectorAll('.entry')[0] as HTMLElement;
     fireEvent.change(within(first).getByLabelText('Dose'), { target: { value: '250mg' } });
     fireEvent.click(button(first, 'Remove entry'));
-    expect(medicines().textContent).toContain('Removed. It will not be in any document. If the medicine was stopped, keep it and set Change to Stopped, so the GP is told.');
+    expect(medicines().textContent).toContain('Marked for removal. Confirm medicines to update the list, then check all three documents for other mentions. If the medicine was stopped, put it back and set Change to Stopped so the GP is told.');
     fireEvent.click(button(medicines(), 'Put back'));
     fireEvent.click(button(medicines(), 'Add entry'));
     const added = medicines().querySelectorAll('.entry')[4] as HTMLElement;

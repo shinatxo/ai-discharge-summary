@@ -136,7 +136,7 @@ export interface MedicinesDraft { status: string; rows: Row[]; editing: boolean;
 /** What a step unit's draft was made against: the unit's hash, and its recorded decision
  *  ("seq:action", or "" for none). A newer recorded decision can leave the hash as it was
  *  (Codex re-check 1, finding 8). */
-export interface UnitBase { sha: string; decision: string }
+export interface UnitBase { sha: string; decision: string; medicines?: string }
 
 /** What is in an editor, and what the editor opened with. Only a difference between the two
  *  is something the clinician typed (Codex re-check 3, findings 3 and 5). */

@@ -1,4 +1,5 @@
 import raw from './messages.json';
+import { hasDirectionControl } from './hidden';
 import { DOCS, MARK_NOT_TYPABLE, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
 import type { ReviewView } from './types';
 
@@ -175,6 +176,7 @@ function requiredBlocksOk(value: unknown, doc: string, lineCount: number, stepBl
 function documentOk(v: unknown, doc: string): boolean {
   if (!unitBase(v)) return false;
   if (!isStr(v.text) || !strOrNull(v.final_text) || typeof v.can_release !== 'boolean') return false;
+  if (v.final_text && hasDirectionControl(v.final_text)) return false;
   const lineCount = v.text.split('\n').length;
   if (doc === 'part_a' && !stepBlocksOk(v.blocks, lineCount)) return false;
   if (!requiredBlocksOk(v.required_blocks, doc, lineCount, v.blocks)) return false;

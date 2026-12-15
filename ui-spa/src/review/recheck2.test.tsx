@@ -833,7 +833,7 @@ describe('U4 (finding 5): a field is sent as null exactly when the server would 
     }
     expect(Object.keys(sources).length).toBeGreaterThan(15);
     expect(found.sort()).toEqual([
-      '../components/GenerateForm.tsx: const ready = label.trim().length > 0 && pyStrip(notes).length > 0;',
+      '../components/GenerateForm.tsx: const ready = !unsafeDirection && label.trim().length > 0 && pyStrip(notes).length > 0;',
       '../components/GenerateForm.tsx: const sentLabel = label.trim();',
       "./drafts.ts: return out.filter((l) => l.line.trim() !== '');",
     ]);

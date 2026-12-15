@@ -1,4 +1,5 @@
 import { M } from './text';
+import { visibleDirection } from './hidden';
 import type { Unsent } from './types';
 
 /**
@@ -15,7 +16,7 @@ export function UnsentText({ unsent, title }: { unsent: Unsent | undefined; titl
     <div className="unsent">
       {title && <p><strong>{title}</strong></p>}
       <p>{M.screen.unsent_unknown}</p>
-      <pre className="doc-text">{unsent.text}</pre>
+      <pre className="doc-text">{visibleDirection(unsent.text)}</pre>
     </div>
   );
 }

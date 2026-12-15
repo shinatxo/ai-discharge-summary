@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { postGenerate, newIdempotencyKey } from '../api';
+import { useSession } from '../session';
 import { isWellFormed, notesSha256, pyStrip } from '../review/notesHash';
+import { hasDirectionControl } from '../review/hidden';
 import { M, dispatchMessage } from '../review/text';
 
 export interface Accepted {
@@ -54,6 +56,7 @@ interface KeyFor { value: string; notesSha: string; label: string; firstPressedA
  *    and the sentence about a retry could be untrue.
  */
 export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
+  const session = useSession();
   const [label, setLabelState] = useState('');
   const [notes, setNotesState] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -80,7 +83,8 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
   const setLabel = (value: string) => { if (!inFlight.current) { setLabelState(value); changed(); } };
   const setNotes = (value: string) => { if (!inFlight.current) { setNotesState(value); changed(); } };
 
-  const ready = label.trim().length > 0 && pyStrip(notes).length > 0;
+  const unsafeDirection = hasDirectionControl(label) || hasDirectionControl(notes);
+  const ready = !unsafeDirection && label.trim().length > 0 && pyStrip(notes).length > 0;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -113,7 +117,7 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
       key.current = { value: newIdempotencyKey(), notesSha, label: sentLabel, firstPressedAt: pressedAt };
     }
     const startedAt = key.current.firstPressedAt;        // a replay keeps its first start time
-    const answer = await postGenerate(notes, key.current.value);
+    const answer = await postGenerate(session, notes, key.current.value);
     if (!alive.current) return;
     if (answer.kind === 'ok' && !isKnown(answer.body.job_id)) {
       key.current = null;
@@ -175,6 +179,7 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
           {submitting ? M.buttons.submitting : M.buttons.generate}
         </button>
       </div>
+      {unsafeDirection && <p className="error" role="alert">{M.screen.input_direction}</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </form>
   );

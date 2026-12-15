@@ -51,7 +51,7 @@ Everything is **serverless** and — except the one component AWS forces into us
 
 Junior doctors spend a large share of their day on discharge paperwork, and poor summaries are a well-recognised handover risk — they delay GP follow-up and are associated with readmissions. That is a description of *the problem*, and deliberately not a claim about this tool: there is no outcome evidence for it and there won't be without a real-world study ([Model Card](docs/MODEL_CARD.md) §7).
 
-What the tool does is draft a structured summary, a GP letter, and a patient explanation from clinical notes in seconds — and its real point is to do so **without making things up**. It is built with NHS-flavoured, DSPT-aligned controls: Cognito auth, KMS customer-managed-key encryption, and an immutable, **hash-only** audit log that never stores patient-identifiable data.
+The prototype explores how closely three generated drafts follow the same synthetic source. It uses Cognito for authentication, customer-managed KMS keys for encryption and an audit log that records hashes and metadata.
 
 ## What it produces
 
@@ -61,7 +61,7 @@ From one block of free-text notes, three outputs:
 2. **GP letter** — a brief clinician-to-clinician handover mirroring the medication changes and GP actions (the highest-harm interface).
 3. **Patient-friendly version** — plain English at Flesch–Kincaid grade ≤ 8, with safety-net advice; audience-shifted for parents/carers in paediatrics, and flagged for translation when the patient does not speak English.
 
-Wherever the notes are silent, the tool writes **"Not documented"** rather than guessing — so the gaps are *visible* to the reviewing clinician, not invented. Every output is a **draft** (`draft = true` in the audit log) and the clinician remains the author of record. The human sign-off that would flip a draft to *reviewed* is the intended human-in-the-loop control; the SPA today renders the three drafts for review, and the explicit review-gate UI is a documented next step (see [what's not done](#honest-status--whats-not-done)).
+The prompt asks the model to flag missing information as **“Not documented”**. The model can still omit information or add unsupported content. **Compare all three drafts with the synthetic source.** The application displays the drafts for review but [does not enforce sign-off](#honest-status--whats-not-done).
 
 ## How it works
 
@@ -69,7 +69,7 @@ Wherever the notes are silent, the tool writes **"Not documented"** rather than 
 
 **Async generation (202 + poll).** Bedrock generation can take ~50–80s, well past API Gateway's hard 30s integration cap. So `POST /generate` hits a **dispatcher Lambda** that writes a pending audit row + a client-supplied **idempotency** receipt atomically (`TransactWriteItems`), asynchronously invokes the **generate worker**, and returns `202 + {job_id}` in under a second. The client polls a **status Lambda** (`GET /generations/{id}`) until the job is terminal. A retried POST with the same `Idempotency-Key` returns the same `job_id` without re-firing the worker — no double-billed Bedrock calls.
 
-**Generation + Patient v2.** The worker calls **Bedrock** (Claude Sonnet 4.6, on-demand in eu-west-2), splits the output into the three parts, and — under a flag — regenerates the patient leaflet in a **second pass whose only input is the curated clinician summary** (see [Patient v2](#patient-v2--defence-in-depth-against-helpful-hallucination)). Outputs land in a transient `ResultsTable` (24h TTL); the audit table stays hash-only.
+**Generation + Patient v2.** The worker calls **Bedrock** (Claude Sonnet 4.6, on-demand in eu-west-2) and splits the output into three parts. With [Patient v2](#patient-v2--defence-in-depth-against-helpful-hallucination) enabled, the worker uses the unreviewed first draft of PART A to regenerate PART C. The outputs go to a transient `ResultsTable` (24h TTL). The audit table holds hashes and metadata.
 
 **Tamper-evident audit.** The **AuditTable** is write-once, KMS-CMK-encrypted, and stores only **SHA-256 hashes** of inputs/outputs plus metadata — never PHI. Its DynamoDB stream feeds a **ledger Lambda** that copies every change event into an **S3 Object Lock (WORM)** bucket, where it cannot be altered or deleted within its retention window — making the "immutable audit log" claim provable, not aspirational. *(Two gaps in that claim today — see [what's not done](#honest-status--whats-not-done).)*
 
@@ -77,9 +77,10 @@ Wherever the notes are silent, the tool writes **"Not documented"** rather than 
 
 An independent clinician review flagged a subtle failure: the patient leaflet had added *standard-of-care* stoma safety-netting (high-output / no-output / blockage red flags) that was clinically sound but **not in the ward-round notes**. Sound advice the responsible clinician didn't document is still a hallucinated instruction to the patient.
 
-This was fixed two ways:
-- **Prompt level (v0.6):** an explicit "no model-added clinical advice" rule in the patient section, with a generic fall-back safety-net line when none is documented. A cold-eval regression holds **5/5** across textbook traps (COPD, upper-GI-bleed) that tempt the model to invent red flags.
-- **Architecture level (Patient v2a):** the patient leaflet is regenerated in a separate Bedrock pass anchored to the *curated clinician summary alone* — so it is **structurally unable** to reintroduce undocumented advice, independent of prompt wording. It stays on the same UK-region on-demand model (residency unchanged). Design: [`docs/PATIENT_V2_DESIGN.md`](docs/PATIENT_V2_DESIGN.md).
+Two controls aim to reduce this risk.
+
+- **Prompt v0.6** introduced a rule against adding advice. The [five targeted cold evaluations](evals/EVAL_RESULTS.md#3-summary-results-table) passed that specific rule on v0.6. They do not establish performance on other cases or versions.
+- **Patient v2a** uses the generated summary as the only source material for the [second pass](src/generate/app.py#L317-L334). Errors in the summary can carry over. The model can also add unsupported information or change the meaning when it rephrases a condition. See the [design](docs/PATIENT_V2_DESIGN.md).
 
 ## Observability — a canary that caught a real bug
 
@@ -161,8 +162,9 @@ Safety Officer against the [hazard log](docs/WS4-HAZARD-LOG.md).
 
 This system must only ever receive synthetic notes. **If real patient information has been entered,
 that is itself a reportable incident** — email, do not open an issue, and do not paste the notes.
-Reports are acknowledged within two working days; this is a one-person project, and that is the
-honest commitment.
+The target is to acknowledge reports within **two working days**. The
+[incident log](docs/WS4-SAFETY-INCIDENT-LOG.md#5-key-performance-indicators-ig-v32-72)
+records performance against that target.
 
 ## Disclaimer
 

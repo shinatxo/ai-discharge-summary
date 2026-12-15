@@ -5,9 +5,9 @@ clinical details. No real patient information.
 
 These extend the original 4 seed scenarios + 3 adversarial scenarios toward the
 ~20-case Phase 4 set. **Status: DRAFTED BY CLAUDE — Shina to validate clinically.**
-Format matches the seed doc: messy INPUT notes + EXPECTED OUTPUT (the Part A
-structured summary, which is the scored gold) + a Tests line. The GP letter and
-patient version are exercised by the rubric dimensions but not reproduced here.
+Each scenario pairs INPUT notes with an EXPECTED OUTPUT for Part A. Safety-critical
+references require independent clinical validation before use as scored gold.
+The rubric also covers the GP letter and patient version.
 
 > Shina is personally drafting the **Care of the Elderly** scenario (S12 slot below
 > is a placeholder for it). Everything else here is for her review.
@@ -1099,7 +1099,8 @@ Author: [name, grade, date]
   group 1) are from general rules — worth a quick confirm.
 - **Drug-reconciliation richness** is deliberate in S14/S16/S17 (STOPPED/withheld
   drugs) since that is a high-harm dimension; check the change tags read correctly.
-- Once you are happy, these become the scored gold for Phase 4 and feed into
-  `EVAL_RESULTS.md`. I can also run any of them cold through the prompt to extend
-  the eval.
+- Under [CAPA-07](../../docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification),
+  an independent clinician must validate each safety-critical reference against the
+  original input before it can be used as scored gold. The S19 reference remains
+  provisional. See the two 15 December entries in the [§5 run log](../EVAL_RESULTS.md#5-run-log).
 

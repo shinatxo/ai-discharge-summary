@@ -67,7 +67,7 @@ most cases. R3 retains the dependency on meaningful clinician review.
 | HAZ-04 | A superficial review could miss either error. The released configuration lacks an enforced sign-off step. Retain the dependency. |
 | HAZ-07 | All three summaries omitted a required checkpoint. Include it in further evaluation. |
 | HAZ-13 | Record the draft reference error and the gate's misclassification of source context as advice. Reassess both controls. An advisory pass establishes neither D2 nor D4 performance. |
-| HAZ-17 | Runs 2 and 3 changed the meaning of a condition in the patient version. Include S19 in meaning-preservation testing. |
+| HAZ-17 | In the patient version, [run 2](../evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/r2/S19.md?plain=1#L217-L224) gives inconsistent wording for a condition and [run 3](../evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/r3/S19.md?plain=1#L229-L232) changes its meaning. Include both S19 examples in meaning-preservation testing under CAPA-06. |
 
 ### Containment and disposition
 

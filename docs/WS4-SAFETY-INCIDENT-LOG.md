@@ -13,12 +13,11 @@ p. 31). Closes safety-case non-conformance **NC-2** (`WS4-SAFETY-CASE.md` §10.3
 approval with WS4 v1.4 and publication. Part of the Clinical Risk Management File; referenced from `WS4-SAFETY-CASE.md` and
 `WS4-HAZARD-LOG.md`.
 
-> **Read this first.** This log is **public**, because the repository is. It therefore never holds
-> patient information, clinical notes or anything that identifies a person — not even de-identified
-> clinical content. Every entry refers to its evidence by **reference** (a generation ID, a hash, a
-> ledger object key, an evidence-store path) and keeps the evidence itself in the private evidence
-> store (§4). The system runs on **synthetic data only**; if real patient information is ever
-> entered, that is itself an incident (§2, category E).
+> **This log is public.** Keep all clinical text out of it, including synthetic and
+> de-identified content. Keep personal details private. Refer to evidence by generation ID,
+> hash, ledger object key or file path. The private evidence store is unavailable. Follow
+> the interim procedure in §4. This system is for synthetic data only. Any entry of real
+> patient information is a category E incident (§2). Capture no content in that case.
 
 ---
 
@@ -43,9 +42,10 @@ plus a line in `README.md` for the duration of an open incident rated 3 or above
 
 ## 2. What happens to a report — the process (IG v3.2 §7.2)
 
-1. **Log it.** Give it the next reference number, `INC-YYYY-NNN`, and record *Reported by*,
-   *Reported date* and an *Incident summary* written without personal information. Put the
-   evidence in the private store (§4) first, and record where it went.
+1. **Log it immediately.** Assign the next reference number, `INC-YYYY-NNN`. Record
+   *Reported by*, *Reported date* and a summary without personal details or case text.
+   Follow §4 immediately to record available evidence references and any capture gaps.
+   Do not delay logging while awaiting evidence or access to storage.
 2. **Assess clinical risk** with the scheme the hazard log already uses — severity × likelihood of
    re-occurrence → risk level 1–5 (`WS4-HAZARD-LOG.md` §2.3) — and answer IG v3.2's three questions
    in the *Clinical risk assessment* field:
@@ -70,11 +70,16 @@ plus a line in `README.md` for the duration of an open incident rated 3 or above
      `aws lambda put-function-concurrency --function-name discharge-audit-dispatcher --reserved-concurrent-executions 0`.
      New requests are throttled. The status endpoint and any in-flight worker are unaffected, the
      audit trail is untouched, and CloudFormation leaves the setting alone because the template does
-     not manage it. **Expect** the canary to fail and its alarms to email you while this is in
-     force. **Undo** with
-     `aws lambda delete-function-concurrency --function-name discharge-audit-dispatcher`, and record
-     both times in the *Journal*. Do not delete the API route by hand: that causes stack drift the
-     next deploy would silently reverse.
+     not manage it. **Check CloudWatch directly** for alarm states and the latest canary
+     result. An enabled canary is expected to fail if it runs during the stop. Check the
+     timestamp so an earlier success cannot be mistaken for a current result. Alarm emails
+     are currently undelivered ([HAZ-14](WS4-HAZARD-LOG.md#haz-14--service-unavailable-at-the-point-of-discharge)).
+     **Undo** with
+     `aws lambda delete-function-concurrency --function-name discharge-audit-dispatcher`.
+     Check CloudWatch again after restoration to confirm recovery. Log the stop and
+     restoration times in the *Journal*, along with the time and result of each check.
+     Flag any verification still pending. Do not delete the API route by hand. The next
+     deploy would silently reverse that change.
    - **For category E:** also purge the affected `ResultsTable` item and, from W11, its trace
      items, record that the purge happened, and treat it as a **personal-data breach** for DPIA
      R-17 purposes. The data is deleted; the fact of the incident is not.
@@ -118,26 +123,41 @@ log and the hazard log cross-reference each other.
   W11, `pipeline_version`), stack name and last deploy time, and the parameters that matter. It is
   never just a commit.
 - **Journal** entries are dated, and each one says who, when and what (IG wording).
-- **Reported by** holds only the reporter's chosen handle or "by email". The email address
-  stays in the private store, because this file is public.
+- **Reported by** uses a role for self-reports, or the reporter's chosen public handle
+  or “by email” for other reports. Keep contact details in private correspondence.
 
 ---
 
 ## 4. Evidence — capture, preservation and the trace export (ADR-009)
 
-**The rule: capture first, while the evidence still exists.** Every store the system has expires
-on a clock:
+**Category E takes precedence.** If real patient data has been entered, capture no content.
+Record only the generation ID, the `input_sha256` and the item keys as evidence, then
+follow the purge procedure in §2, step 3. Do not export or copy the content anywhere.
+
+**Interim procedure while the private evidence store is unavailable**
+
+- Record available IDs, hashes, object keys and paths promptly. In the *Journal*, identify
+  any evidence that could not be preserved, why and when. Do not use an alternative
+  location for material that requires the private store.
+- Keep synthetic evaluation cases and their outputs only in `evals/scenarios/` and
+  `evals/runs/`. Label replays separately from the original generation. An input hash
+  match identifies the input. It cannot recover the original output.
+- For INC-2026-001 the 24-hour export window passed without an export. The recording
+  identified in §3 remains outside the store. The S19 replays are separate evidence.
+
+**Retention and capture.** Check the applicable deadline immediately. All exports to
+the private store below depend on that store being available.
 
 | Evidence | Where | Expires | How to capture it |
 |---|---|---|---|
 | Audit row (hashes, model, times, status) | `AuditTable`, `PK = USER#<sub>`, `SK = GEN#<id>` | Never (ADR-007) | Reference by generation ID. No copy is needed; it is hash-only |
-| Ledger copy of every change to the row | S3 Object Lock bucket | `LedgerRetentionDays` — **183 days** from the W1 change set (1 day before it) | Record the object keys. Under Governance mode, copy them to the evidence store if the investigation may outlast retention |
-| The three drafts | `ResultsTable` `RES#<id>` | **24 hours** (served for 24 h; physically deleted within a few days) | Export immediately — they contain clinical content, so into the **private** store only |
-| **Step traces** *(from the W11 cut-over)* | `TraceTable`, `PK = GEN#<id>` | **30 days** | The export procedure below |
+| Ledger copy of every change to the row | S3 Object Lock bucket | `LedgerRetentionDays` — **183 days** from the W1 change set (1 day before it) | Record the object keys. If the investigation may outlast retention, copy the objects to the private store when available or record the gap |
+| The three drafts | `ResultsTable` `RES#<id>` | **24 hours** (served for 24 h, physically deleted within a few days) | Export immediately to the private store only if available. Otherwise record the gap |
+| **Step traces** *(from the W11 cut-over)* | `TraceTable`, `PK = GEN#<id>` | **30 days** | Use the procedure below only when the private store is available. Otherwise record the gap |
 | Lambda logs | CloudWatch | 30 days | Filter on the generation ID; they contain no clinical content |
 
-**The trace export procedure** — ADR-009 (b) and DPIA §7.2. This is ready for the W11 cut-over;
-before then there are no traces.
+**Future trace export procedure** — ADR-009 (b) and DPIA §7.2. Use only after the W11
+cut-over with a working private store. Category E is always excluded.
 
 1. **Export, don't extend.** No code path removes a `ttl`. From **AWS CloudShell** — inside the
    account, so nothing touches a laptop disk — pipe the query straight into the private evidence
@@ -165,20 +185,18 @@ before then there are no traces.
    life of the Health IT System** (DCB0129 §3.1.2). This is the one place patient-derived content
    outlives 30 days, and the privacy notice (v1.4) and DPIA (§7.2) say so.
 
-**Category E is the exception: capture nothing.** When real patient data has been entered, do not
-copy it anywhere — not even into the evidence store. Record only the generation ID, the
-`input_sha256` and the item keys, then purge (§2, step 3).
+**Outstanding action for the manufacturer.** The private evidence store does not exist yet.
+ADR-009 schedules it for the first incident that needs it or the W11 cut-over, whichever
+comes first. INC-2026-001 has already exposed the capture gap. The manufacturer must
+create and verify the store and record the outcome.
 
-**The private evidence store does not exist yet.** It is to be created with the first incident that
-needs it, or at the W11 cut-over, whichever comes first. The plan is:
+**Planned controls**
+
 - a dedicated S3 bucket in the same account and region;
 - SSE-KMS with the existing CMK;
 - Block Public Access on and versioning on;
 - access for the author/CSO principal only;
 - no lifecycle expiry.
-
-It is logged as owed in `docs/ADR-phase1.md` ADR-009. Until it exists, the only evidence the
-system can produce by itself is hash-only — which, for a synthetic demonstration, is enough.
 
 ---
 
@@ -205,5 +223,5 @@ Reported in the *Journal* of each incident, and summarised here at each safety-c
 
 | Version | Date | CSO approval | Change |
 |---|---|---|---|
-| **1.1** | 15 Dec 2026 (drafted) | **Pending** | Record INC-2026-001 and INC-2026-002 under HAZ-06, the dated reassessment, public notice, evidence references and outstanding actions. Process and evidence rules unchanged. |
+| **1.1** | 15 Dec 2026 (drafted) | **Pending** | Record INC-2026-001 and INC-2026-002 under HAZ-06, the dated reassessment, public notice and outstanding actions. Require direct CloudWatch checks during a stop and after restoration. Document interim evidence handling, capture gaps and the distinction between original and replay evidence. Preserve the category E prohibition on content capture. |
 | **1.0** | 24 Sep 2026 (drafted) · 27 Sep 2026 (approved) | **Approved 27 Sep 2026**, with `WS4-HAZARD-LOG.md` / `WS4-SAFETY-CASE.md` v1.4 (§13.1) | First issue. IG v3.2 §3.6's ten fields, plus a hazard link. Published contact: GitHub issue template + email. Process follows IG v3.2 §7.2. Evidence-capture table covers every store's expiry. ADR-009 trace-export procedure, de-identified on export by default. The private evidence store is declared as not yet existing. Checked by an independent verification pass the same day: made-safe steps now go through CI where CI pins the value; the trace export runs in CloudShell straight to the store; category E captures nothing |

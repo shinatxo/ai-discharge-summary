@@ -20,6 +20,19 @@ summary table only.
 
 ## 1. How to run an eval
 
+**Reference validation.** Use a safety-critical reference as scored gold only after
+an independent clinician has validated it against the original input
+([CAPA-07](../docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification)).
+
+**S19 is a separate incident regression case.** Its reference remains provisional
+pending independent validation. For S19, use the [replay instructions](runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#reproduction)
+and the two 15 December 2026 entries in the [§5 run log](#5-run-log). The
+[adjudication](runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#retrospective-adjudication)
+records all three D4 failures alongside the original scores. The D2 grades for
+runs 2 and 3 remain unresolved pending a rubric decision.
+
+**For the original 18 scenarios** use the following procedure.
+
 1. Set the model's system prompt to the current `discharge-summary-system-prompt.md`.
 2. Paste a scenario's **INPUT — free-text ward-round notes** as the user message.
 3. Capture all three outputs (summary, GP letter, patient version).
@@ -30,8 +43,7 @@ summary table only.
 6. Record model + version, date, and who scored it in the run log (§5).
 
 Keep new synthetic clinical text in `evals/scenarios/` and `evals/runs/` only.
-Link to the evidence here. Have an independent clinician validate safety-critical
-reference outputs against the input before using them as scored gold (CAPA-07).
+Link to the evidence here.
 
 ---
 

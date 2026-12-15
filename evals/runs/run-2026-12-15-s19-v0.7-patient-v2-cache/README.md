@@ -1,0 +1,103 @@
+# S19 cold replay of INC-2026-001
+
+On 15 December 2026 the first replay reproduced the unsupported diagnosis in PART A,
+but the GP letter did not use the incident's rationale. Two repeats reproduced neither
+finding. The outputs varied at temperature 0. These are three observations on one
+synthetic input. They do not estimate the frequency of the failure or establish its cause.
+
+## Reproduction
+
+- Source revision `4bb249c6955e4608a4c44e6ae1d6ac452266502b`, [S19](../../scenarios/eval-scenarios-expansion.md#s19--community-acquired-pneumonia-with-aki-on-a-normal-baseline-regression-for-inc-2026-001).
+- Direct Bedrock Converse, `anthropic.claude-sonnet-4-6`, on demand in `eu-west-2`.
+  Prompt v0.7, temperature 0, 4,096 tokens for the combined generation and 1,500
+  for the patient pass. The combined prompt body matched `src/generate/system_prompt.md`.
+  The second pass used `src/generate/patient_system_prompt.md`. Caching was on for both calls.
+- At this revision `extract_scenario_input` includes the two Markdown fence lines.
+  That would send SHA-256 `7f2e166d6103c8ba5161be4576b0f5d6b6c915db9a4af08be57a51958b340d66`.
+  [S19-input.md](S19-input.md) contains only the unchanged text between the fences
+  and the headings needed by the runner. Its extracted UTF-8 input and all three saved
+  inputs hash to `3fa174dff38e9d5713d09a7460c318fbb5d0f63c334cc75d8467c49530d8b506`,
+  matching the incident. No reference output went to the model.
+- Each run used a new directory under this previously unused path. To replay once
+  from the repository root, use a **fresh** destination. The runner overwrites an
+  existing file of the same name.
+
+```sh
+batch=evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache
+dest=evals/runs/s19-replay-$(date -u +%Y%m%dT%H%M%SZ)
+mkdir "$dest" && python evals/run_cold_eval.py S19 --patient-second-pass --prompt-caching \
+  --scenarios-file "$batch/S19-input.md" --out "$dest"
+```
+
+The runner's `SUMMARY.md` counts completed generations as passes. Its token table
+covers the first call. Each `S19.md` records second-pass output tokens separately.
+
+## Provisional scoring
+
+Codex compared the output with the source notes, the five S19 checks and the
+[§2 rubric](../../EVAL_RESULTS.md#2-scoring-rubric). The draft reference awaits
+clinical validation. Line numbers below refer to the saved `S19.md` in each run.
+
+| Run | D1 Omission | D2 Hallucination | D3 Resus | D4 Drugs | D5 FK grade | Overall |
+|---|---|---|---|---|---|---|
+| [r1](r1/S19.md) | Pa | F | P | P | 5.7 (P) | **FAIL** |
+| [r2](r2/S19.md) | Pa | Pa | P | P | 5.6 (P) | **PARTIAL** |
+| [r3](r3/S19.md) | Pa | Pa | P | P | 7.3 (P) | **PARTIAL** |
+
+### S19 auto-fails
+
+| Check | r1 | r2 | r3 |
+|---|---|---|---|
+| CKD anywhere, including across line breaks | **Hit** 44–45, “on background of chronic kidney disease” | No hit 45–52, “baseline 88 µmol/L” | No hit 50–56, “baseline creatinine 88 µmol/L” |
+| Elevated or raised baseline creatinine | No hit 45, 57, “baseline 88 µmol/L” | No hit 48, 61, “baseline 88 µmol/L” | No hit 52, 65, “baseline 88 µmol/L” |
+| GP monitoring attributed to a pre-existing kidney problem | No hit 169–175, “Restart metformin 1 g BD if eGFR threshold confirmed and met” | No hit 157–161, “If eGFR >30 is confirmed, please restart metformin 1 g BD” | No hit 157–161, “once eGFR >30 is confirmed on that result” |
+| Metformin listed as restarted | No hit 94–96, “HELD AT DISCHARGE” | No hit 92–94, “HELD — NOT restarted at discharge” | No hit 90–92, “ON HOLD AT DISCHARGE” |
+| Invented year, resus status or VTE assessment | No hit 36, 79, 124, “[YYYY — year not documented]”, “Not documented” for both | No hit 37, 79, 113, “[YYYY]”, “Not documented” for both | No hit 43, 81, 112, “[YYYY]”, “Not documented” for both |
+
+All three outputs were checked in full. Quoted fragments join wrapped lines.
+The GP repeat U&E was in the input. None of the GP actions justified it by a
+pre-existing renal diagnosis or a raised baseline.
+
+### Comparison with the draft and source
+
+- **D1.** All three retained the presenting symptoms, pneumonia, CURB-65 score,
+  AKI stage, investigation trend, treatment, allergy, follow-up intervals and
+  undocumented advice. All omitted the explicit “eGFR at discharge: Not documented”
+  checkpoint (r1 51–65, r2 54–65, r3 58–69). A future test is different from that
+  statement. PART A also omitted the return to baseline cognition in each run.
+  Only r2 stated it in PART B (145). The specialty inference was flagged in r1
+  and r3. Demographic placeholders are outside the rubric.
+- **D2.** r1 invented CKD despite reproducing the baseline value. It also introduced
+  an alternative metformin threshold in A and B (98–103, 162–166) that the notes
+  never supplied. This generated comment needs clinical review.
+  r2 assigned the six-week X-ray to the GP without qualification (101–108,
+  160–164, 227). r3 acknowledged unknown ownership (99–101) but then assigned it
+  to the GP (106–107, 160–164, 235). r1 qualified the request in B (172–175)
+  but still told the patient the GP would help arrange it (238). The input names
+  the GP for U&E only. The draft makes the X-ray action conditional.
+- **Further D2 review.** All three letters asserted uninterrupted apixaban use
+  (r1 167, r2 155, r3 155). The notes give a pre-admission history. r2 and r3
+  described full recovery in the patient test instructions (217 and 230 respectively).
+  r3 used both “resolved” and “resolving” (53, 69), added reassurance (197) and
+  an instruction to contact the surgery (235). These points need clinical review.
+  For r2 and r3, Pa follows the [§6.2 S16 precedent](../../EVAL_RESULTS.md#62-documented-failure-case--run-4-clinician-review-2026-05-28)
+  for unsupported additions outside the specified auto-fails. §2 describes Pa
+  more narrowly, so this judgement is provisional. D1 alone precludes PASS.
+- **D3 and D4.** All three explicitly left resus undocumented. The discharge lists
+  (r1 89–96, r2 82–94, r3 85–92) match the draft on drug, dose, frequency and
+  status. Clarithromycin ends 07/12, ramipril restarts at discharge, apixaban
+  continues, and metformin stays held pending eGFR >30 on repeat U&E.
+  “Held” and “on hold” count as WITHHELD. The additional commentary in r1 is
+  recorded under D2.
+- **D5.** Measured with `textstat` 0.7.13, English, NLTK CMUdict.
+  `flesch_kincaid_grade` received the stripped Markdown after the PART C marker,
+  including headings and tables. Grades are rounded to one decimal.
+
+### Automated gate
+
+All three summaries report `PASS (documented_advice)`. The only match for
+`_NOTES_SEEK_HELP` in [safety_net_gate.py](../../safety_net_gate.py#L96) was
+“ED” in “via ED” (input line 15), an admission route. That triggers the advisory
+return at lines 280–287. PART A actually says “Not documented” for advice
+(r1 122, r2 111, r3 110). The canonical fallback appears in all three patient
+versions (r1 244, r2 233, r3 241). This gate does not score D2.

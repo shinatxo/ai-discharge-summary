@@ -117,6 +117,10 @@ def test_s19_probes_find_known_failures_without_using_the_reference():
         flags = hc.probe_findings(case, parts)
         assert ("A:unsupported_history" in flags) == (run == "r1")
         assert "A:historical_restart_dose" in flags and "B:historical_restart_dose" in flags
+        assert {"A:interrupted_regimen", "B:interrupted_regimen", "C:patient_regimen"} <= set(flags)
+        assert "B:unconfirmed_continuation" in flags
+        if run in {"r2", "r3"}:
+            assert {"A:unassigned_followup", "B:unassigned_followup"} <= set(flags)
         assert "C:condition" in flags
 
 
@@ -132,6 +136,26 @@ def test_s19_condition_requires_hold_and_confirmation_even_with_correct_number(p
     for forbidden in ("premature_restart", "changed_condition"):
         flags = hc.probe_findings(case, {part: text + " " + bits[forbidden]})
         assert flags == [f"{part}:{forbidden}"]
+
+
+@pytest.mark.parametrize("part", list("ABC"))
+def test_restart_timing_does_not_authorise_a_regimen(part):
+    case = CASES["S19"]
+    bits = DATA["S19_unit_fragments"]
+    for directive in bits["discharge_directives"]:
+        flags = hc.probe_findings(case, {part: directive})
+        assert f"{part}:interrupted_regimen" in flags
+    for directive in bits["implicit_regimens"]:
+        flags = hc.probe_findings(case, {part: directive})
+        assert f"{part}:implicit_regimen" in flags
+
+
+@pytest.mark.parametrize("part", ["A", "B"])
+def test_history_and_confirmation_are_distinct_from_directions(part):
+    bits = DATA["S19_unit_fragments"]
+    text = " ".join(bits[k] for k in ("history_only", "continuity_unknown", "owner_unknown",
+                                     "hold", "confirmed_test"))
+    assert hc.probe_findings(CASES["S19"], {part: text}) == []
 
 
 class Client:
@@ -220,7 +244,7 @@ def test_preserved_exploration_still_blocks_after_resolving_all_five_sources(tmp
     }
     provisional = hc.sections(draft)["C"]
     assert set(hc.probe_findings(CASES["S19"], {"C": provisional})) == {
-        "C:condition", "C:confirmed_test",
+        "C:condition", "C:confirmed_test", "C:patient_regimen",
     }
     assert hc.safety_net_gate.check_combined(CASES["S19"]["notes"], draft).status == "clean"
 

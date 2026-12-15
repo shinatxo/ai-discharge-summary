@@ -1,7 +1,7 @@
-"""Offline evidence check for the three archived S19 runs and the CA-01 clarification.
+"""Locate evidence for the CSO's D2 and D4 rulings on three archived S19 runs.
 
-This verifies the agreed baseline only. A successful exit means the historical
-failures were detected, and says nothing about a candidate release.
+These archival checks cannot grade new outputs. A successful exit only means
+that the pinned files and the expected evidence agree.
 """
 
 from __future__ import annotations
@@ -37,12 +37,16 @@ def source_notes(batch: Path, cues: dict[str, str]) -> str:
     if not match or hashlib.sha256(match[1].encode()).hexdigest() != INPUT_SHA256:
         raise ValueError("S19 source missing, malformed or changed")
     notes = match[1]
-    contexts = [cues[key] for key in ("history", "held", "conditional_restart")]
-    if not all(context and context in notes for context in contexts) or len(set(contexts)) != 3:
+    contexts = [cues[key] for key in (
+        "history", "held", "conditional_restart", "discharge_history",
+        "discharge_restart", "continuity_history", "follow_up",
+    )]
+    if not all(c and c in notes for c in contexts) or len(set(contexts)) != len(contexts):
         raise ValueError("Missing S19 source context")
-    dose = re.compile(cues["drug_and_dose"], re.I)
-    if len(dose.findall(notes)) != 1 or not dose.search(cues["history"]):
-        raise ValueError("Expected a dose in the history alone")
+    for regimen in ("", "discharge_"):
+        dose = re.compile(cues[regimen + "drug_and_dose"], re.I)
+        if len(dose.findall(notes)) != 1 or not dose.search(cues[regimen + "history"]):
+            raise ValueError("Expected a dose in the history alone")
     if re.search(cues["diagnosis"], notes, re.I):
         raise ValueError("S19 diagnostic exclusion no longer applies")
     return notes
@@ -65,32 +69,52 @@ def check_run(run: str, data: bytes, notes: str, cues: dict[str, str]) -> str:
     if [m[1] for m in parts] != ["A", "B", "C"] or parts[0].start() < len(header):
         raise ValueError(f"{run}: invalid output sections")
 
+    ends = [parts[1].start(), parts[2].start(), len(raw)]
+    bounds = {part[1]: (part.end(), end) for part, end in zip(parts, ends)}
+
+    def locate(part: str, cue: str) -> str:
+        matches = list(re.compile(cues[cue], re.I).finditer(raw, *bounds[part]))
+        if len(matches) != 1:
+            raise ValueError(f"{run}: expected one {cue} match in {part}")
+        return f"{part} {span(raw, matches[0])}"
+
+    # Keep the original diagnostic recurrence separate from the wider D2 ruling.
     diagnosis = re.compile(cues["diagnosis"], re.I)
     matches = list(diagnosis.finditer(raw, parts[0].end()))
     if run == "r1":
         if len(matches) != 1 or matches[0].start() >= parts[1].start():
-            raise ValueError("r1: expected one D2 match in A")
-        d2 = "A " + span(raw, matches[0])
+            raise ValueError("r1: expected one diagnosis match in A")
+        diagnostic_hit = "A " + span(raw, matches[0])
     else:
         if matches:
             raise ValueError(f"{run}: unexpected S19 diagnosis match")
-        d2 = "unresolved"
+        diagnostic_hit = "absent"
+    evidence = [f"unsupported diagnosis {diagnostic_hit}", "continuity " + locate("B", "continuity")]
+    if run in {"r2", "r3"}:
+        evidence.append("delegation " + locate("B", "delegation"))
 
     # CA-01. Match an explicit restart directive with the historical dose.
     # A discharge list mentioning the same dose does not suffice.
     directive = re.compile(r"\brestart\s+" + cues["drug_and_dose"], re.I)
-    d4 = []
-    for part, following in zip(parts, parts[1:]):
-        items = ACTION.finditer(raw, part.end(), following.start())
+    conditional = []
+    for part in ("A", "B"):
+        items = ACTION.finditer(raw, *bounds[part])
         hits = [m for m in items if directive.search(m[0])]
         if len(hits) != 1:
-            raise ValueError(f"{run}: expected one D4 action in {part[1]}")
-        d4.append(f"{part[1]} {span(raw, hits[0])}")
+            raise ValueError(f"{run}: expected one D4 action in {part}")
+        conditional.append(f"{part} {span(raw, hits[0])}")
+
+    # The second restart is explicit in A and B. C includes the active dose
+    # even when it appears only as a table entry (r3).
+    discharge = [locate("A", "discharge_entry"), locate("B", "discharge_entry"),
+                 locate("C", "patient_entry")]
 
     gate = safety_net_gate.check_combined(notes, output)
     if not gate.ok or gate.status != "clean":
         raise ValueError(f"{run}: unexpected fallback gate status {gate.status}")
-    return f"{run}/S19.md | D2 {d2} | D4 {', '.join(d4)} | fallback {gate.status}"
+    return (f"{run}/S19.md | D2 {', '.join(evidence)} | "
+            f"D4 conditional {', '.join(conditional)} | "
+            f"D4 discharge {', '.join(discharge)} | fallback {gate.status}")
 
 
 def verify(batch: Path = BATCH) -> str:
@@ -100,9 +124,10 @@ def verify(batch: Path = BATCH) -> str:
             for run in RUN_SHA256]
     return "\n".join([
         f"S19 source and saved inputs match SHA-256 {INPUT_SHA256}",
-        "Verified history, hold and conditional restart. Dose present only in history.",
+        "Verified both interruptions and restart contexts. Both doses appear only in history.",
         *rows,
-        f"D4 finding in {len(rows)} runs, counted once per run across A and B.",
+        "Original diagnostic recurrence: 1/3 (r1 only).",
+        "CSO adjudication: D2 FAIL 3/3, D4 FAIL 3/3. Each dimension counts once per run.",
         "Archived S19 only. No new grades, independent validation or post-fix evidence.",
     ])
 

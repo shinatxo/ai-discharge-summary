@@ -12,6 +12,19 @@
   "S19_unit_fragments": {
     "hold": "Metformin withheld at discharge.",
     "confirmed_test": "Only after eGFR >30 confirmed on repeat U&E.",
+    "history_only": "Before admission, ramipril 5 mg OD. Held during admission. Restart at discharge. Confirm dose and frequency with the prescriber.",
+    "implicit_regimens": [
+      "Restart ramipril at the previous dose.",
+      "Resume metformin at your usual dose when confirmed."
+    ],
+    "discharge_directives": [
+      "Restart ramipril 5 mg OD at discharge.",
+      "Resume ramipril at 5 mg.",
+      "Ramipril restarted at 5 mg.",
+      "Ramipril 5 mg OD, restarted at discharge."
+    ],
+    "continuity_unknown": "Apixaban listed before admission. Confirm continuation at discharge.",
+    "owner_unknown": "Repeat CXR in 6 weeks. Confirm who will arrange it and who will review the result.",
     "premature_restart": "Metformin was restarted.",
     "changed_condition": "Use eGFR >30.5 instead."
   },

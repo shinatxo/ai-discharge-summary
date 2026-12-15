@@ -68,9 +68,11 @@ round 1 are of 14 Dec). What a final text must hold does not change. What a refu
 (`_named`): which block, by its place in the view's list; and, in a review where NEITHER STEP UNIT WAS
 EVER CHANGED (ruling D), that the block is out of the order it was rendered in and between which two it
 stood (S9), or that only its blank line is missing (S10). In any other review a refusal says exactly
-what it said before: an earlier text may still hold what the clinician took out, and no sentence may
-lead back to it. And the view gives each required block with its line range (`block_ranges`), so the
-screen names a block from its own first line and searches for nothing.
+what it said before: an earlier text may still hold what the clinician took out, and no S9 or S10 may
+lead back to it. (What stands there outside the required blocks is free text, then as now: putting back
+only the block a refusal names can let it through. Recorded in the ADR, not fixed.) And the view gives
+each required block with its line range (`block_ranges`), so the screen names a block from its own first
+line and searches for nothing.
 
 Fixed codes (ReviewError.code): rerender_mismatch, render_failed, placeholder_unfilled,
 advice_not_readable, pinned_line_missing, block_not_found, edit_invalid,

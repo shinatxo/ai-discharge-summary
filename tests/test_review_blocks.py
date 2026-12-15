@@ -19,7 +19,9 @@ There, and only there, a refusal can say more than that a block is missing or ch
 
 CHANGED: either step unit was ever changed, or decided twice. Every refusal is the one 8730776 gave:
 the block its two steps named, with its place in the view's list, and nothing more. What a clinician
-took out through 5a or 5b may still stand in an earlier text, and no sentence leads back to it.
+took out through 5a or 5b may still stand in an earlier text, and no S9 or S10 leads back to it. (Today's
+sentence says to put the NAMED block back. What was taken out and stands elsewhere in that text is free
+text, and goes out with it: recorded, and pinned below.)
 
 A COPY OF A BLOCK IS FREE TEXT (the residual of 4 Dec 2026), and no rule can tell which of two copies
 "is" the block. So S9 is said only where it is true whichever copy is meant.
@@ -1024,7 +1026,7 @@ def test_c4_no_safety_net_block_is_the_first_lines_of_another_unless_the_advice_
 # S9 and S10 are said only while NEITHER STEP UNIT WAS EVER CHANGED in this review: as it is stored before
 # the request, 5a and 5b each have a counter of exactly 1 and no stored edit. Then each was decided once, by
 # accepting the draft, and every text the screen has shown carries the draft's own boxes. Within this review
-# a medicine or advice is taken out through 5a or 5b only, so no sentence can lead back to it.
+# a medicine or advice is taken out through 5a or 5b only, so no S9 or S10 can lead back to it.
 
 def body_of(v, doc):
     """A document as the editor opens it: PART C without its draft banner."""
@@ -1159,9 +1161,9 @@ def test_ruling_d_the_condition_is_never_true_once_a_document_was_rendered_diffe
     assert met["unchanged"] == 8 and min(met.values()) >= 8, met
 
 
-# THE CLASS ruling D closes: what was taken out through 5a or 5b may still stand in an earlier text, with the
-# box of now as its first lines, inside a value the model wrote, or quoted in advice that was typed and then
-# replaced. The review cannot see every earlier version, so no test of the text can find every case. These are
+# THE CLASS ruling D closes for S9 AND S10: what was taken out through 5a or 5b may still stand in an earlier
+# text, with the box of now as its first lines, inside a value the model wrote, or quoted in advice that was typed
+# and then replaced. The review cannot see every earlier version, so no test of the text can find every case. These are
 # the eight that were found, one after another: three kinds of line that the box prints (ruling 2), the pinned
 # line in the advice, a value with a line break, and Codex's three (the second one both ways).
 
@@ -1223,18 +1225,25 @@ def _ending(doc, tag="new"):
     return f" — {RN.TAG_TEXT[tag] if doc == 'part_c' else AS.TAG_WORD[tag]}"
 
 
-@pytest.mark.parametrize("doc,name", [(doc, name) for doc in RR.DOCS for name in sorted(_the_class(doc))])
-def test_ruling_d_nothing_a_changed_review_says_leads_back_to_what_was_taken_out(gate, fake_ddb, monkeypatch, doc, name):  # noqa: F811
-    """The whole way: the text is shown, the thing is taken out, the earlier text is sent back unchanged. It gets
-    8730776's refusal. Both things today's sentence says to do end in a release without what was taken out."""
-    kw, before, after, gone = _the_class(doc)[name]
+def _shown_and_now(gate, monkeypatch, kw, before, after):  # noqa: F811
+    """(the handler, the view the text was shown in, the view of now) of a case of the class."""
     if kw.pop("child", False):
         facts = F.facts
         monkeypatch.setattr(F, "facts", lambda **more: dict(facts(**more), age_group="child"))
         kw["composition_"] = dict(F.composition(), age_group="child")
     app, _ = gate(**kw)
     shown = do(app, view(app), *before)
-    v = do(app, shown, *after)
+    return app, shown, do(app, shown, *after)
+
+
+@pytest.mark.parametrize("doc,name", [(doc, name) for doc in RR.DOCS for name in sorted(_the_class(doc))])
+def test_ruling_d_no_s9_or_s10_leads_back_to_what_was_taken_out(gate, fake_ddb, monkeypatch, doc, name):  # noqa: F811
+    """The whole way: the text is shown, the thing is taken out, the earlier text is sent back unchanged. It gets
+    8730776's refusal: no S9 and no S10. "Start this edit again" is the draft of now, and is released without what
+    was taken out; so is the earlier text with BOTH boxes put back. (Today's sentence names one block. Only that
+    one put back can leave some of it: the residual, next.)"""
+    kw, before, after, gone = _the_class(doc)[name]
+    app, shown, v = _shown_and_now(gate, monkeypatch, kw, before, after)
     required, _lines, st = current(app, doc)
     earlier = body_of(shown, doc)
     assert all(word in earlier and word not in body_of(v, doc) for word in gone)
@@ -1255,7 +1264,7 @@ def test_ruling_d_nothing_a_changed_review_says_leads_back_to_what_was_taken_out
         assert said is None, (text, said)                      # (a sentence or two is enough; what follows is the danger)
         assert all(word in RR.final_document(doc, st.render, "\n".join(text)) for word in gone)
 
-    # "Put it back exactly as it was": each box of the earlier text as the draft has it now.
+    # Both boxes of the earlier text put back as the draft has them now.
     sent, now = shown["units"][doc], v["units"][doc]
     lines = sent["text"].split("\n")
     ranges = {which: {b["block"]: (b["start_line"], b["end_line"]) for b in u["required_blocks"]} for which, u in (("sent", sent), ("now", now))}
@@ -1267,6 +1276,74 @@ def test_ruling_d_nothing_a_changed_review_says_leads_back_to_what_was_taken_out
     v = do(app, v, (doc, "edit", {"text": body_of(v, doc)}), *((d, "accept", None) for d in RR.DOCS if d != doc))
     assert v["finalised"] and all(v["units"][d]["can_release"] for d in RR.DOCS)
     assert not any(word in v["units"][d]["final_text"] for word in gone for d in RR.DOCS)
+
+
+# THE RESIDUAL that ruling D does not touch (Codex re-check 1 on PR #26, finding 1; ruling G, 15 Dec 2026). What was
+# taken out can stand in an earlier text OUTSIDE the boxes, as free text, and no rule reads free text (the residual
+# of 4 Dec 2026). Today's sentence names one block. Put back that block alone, and the rest goes out with the text.
+# A known issue for the hazard-log entry: recorded in ADR-013, not fixed.
+
+def _outside_the_boxes(doc):
+    """More cases, as `_the_class` gives them. What was taken out stands below a blank line in the earlier text,
+    and above that line the box stands as it is now. In the last two EVERY block of now stands in that text, so it
+    is not refused at all."""
+    accept_5a, accept_5b = ACCEPT_BOTH
+    label = "" if doc == "part_c" else SN.AB_PINNED_LABEL + "\n"
+    two = dict(recon=listed("amoxicillin", "zyxoprine"))
+    goes_on = (U5B, "edit", {"advice": f"Rest at home.\n\n{label}{SN.ADULT_LINE}\n\nTake double the dose."})
+    shorter = (U5B, "edit", {"advice": "Rest at home."})
+    first_only = (U5A, "edit", lambda v: list_edit(v, lambda rows: rows[:1]))
+    return {
+        "advice_that_goes_on_below_the_pinned_line_and_a_medicine": (
+            two, (accept_5a, goes_on), (first_only, shorter), ("Zyxoprine", "double the dose")),
+        "advice_that_goes_on_below_the_pinned_line": (two, (accept_5a, goes_on), (shorter,), ("double the dose",)),
+        "a_value_that_goes_on_below_a_blank_line": (
+            dict(recon=listed(f"zyxoprine{_ending(doc)}\n\nquvalimab 10 mg")), (),
+            ((U5A, "edit", lambda v: list_edit(v, lambda rows: [dict(rows[0], drug="zyxoprine")])), accept_5b), ("quvalimab",)),
+    }
+
+
+def _block_in(unit, at):
+    """The lines of the block at this place of the view's list, as this view of the document has them."""
+    block = unit["required_blocks"][at]
+    return unit["text"].split("\n")[block["start_line"]:block["end_line"]]
+
+
+LEFT_AS_FREE_TEXT = {     # name: (the blocks named on the way, what is released with the text). Every other case: nothing
+    "codex_2_a_box_quoted_in_earlier_advice_no_blank_line": ([MEDS], ["Quvalimab"]),             # Codex's reproduction
+    "advice_that_goes_on_below_the_pinned_line_and_a_medicine": ([MEDS], ["double the dose"]),
+    "advice_that_goes_on_below_the_pinned_line": ([], ["double the dose"]),                      # not refused at all
+    "a_value_that_goes_on_below_a_blank_line": ([], ["quvalimab"]),                              # not refused at all
+}
+
+
+@pytest.mark.parametrize("doc,name", [(doc, name) for doc in RR.DOCS for name in sorted({**_the_class(doc), **_outside_the_boxes(doc)})])
+def test_the_residual_only_the_named_block_put_back_can_release_what_was_taken_out(gate, fake_ddb, monkeypatch, doc, name):  # noqa: F811
+    """It pins the residual and does not fix it. The earlier text is sent back, and each time ONLY the block the
+    refusal names is replaced by the block as it is now, until the text is taken; then the review is finished and
+    read again. The same at 8730776: the blocks it names, and the text it takes."""
+    kw, before, after, gone = {**_the_class(doc), **_outside_the_boxes(doc)}[name]
+    app, shown, v = _shown_and_now(gate, monkeypatch, kw, before, after)
+    required, _lines, _st = current(app, doc)
+    text, named = body_of(shown, doc).split("\n"), []
+    assert all(word in "\n".join(text) and word not in body_of(v, doc) for word in gone)
+    while (then := frozen_missing_block(text, required)) is not None and len(named) < 3:
+        status, out = post(app, v, doc, "edit", {"text": "\n".join(text)})
+        assert (status, out["error"], out["detail"]) == (422, "required_block_missing", as_at_8730776(text, required))
+        assert out["detail"]["block"] == then
+        named.append(then)
+        was, now = (_block_in(view_then["units"][doc], out["detail"]["at"]) for view_then in (shown, v))
+        i = frozen_occurrences(text, was)[0]
+        text[i:i + len(was)] = now
+    do(app, v, (doc, "edit", {"text": "\n".join(text)}), *((d, "accept", None) for d in RR.DOCS if d != doc))
+    v = view(app)
+    assert v["finalised"] and all(v["units"][d]["can_release"] for d in RR.DOCS)
+    left = [word for word in gone if word in v["units"][doc]["final_text"]]
+    if name in LEFT_AS_FREE_TEXT:
+        assert (named, left) == LEFT_AS_FREE_TEXT[name]
+    else:
+        assert named and left == []
+    assert not any(word in v["units"][d]["final_text"] for word in gone for d in RR.DOCS if d != doc)
 
 
 @pytest.mark.parametrize("decision", ["5a accepted", "5a changed", "5b accepted", "5b changed"])

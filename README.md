@@ -1,12 +1,19 @@
 # 🩺 AI Discharge Summary Assistant
 
+> [!WARNING]
+> **Known clinical safety issues · 15 December 2026 · Synthetic demonstrations only**
+>
+> Evaluation of the released configuration identified two safety-critical generation failures, **INC-2026-001** and **INC-2026-002**, both linked to **HAZ-06**. Both remain open pending corrective action and verification. **Clinical use is withheld.**
+>
+> Disclose these limitations before each demonstration. Use synthetic data only. Never use drafts for clinical decisions or copy them into a patient record. See [pinned notice #28](https://github.com/shinatxo/ai-discharge-summary/issues/28), the [incident log](docs/WS4-SAFETY-INCIDENT-LOG.md) and the [safety-case addendum](docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md).
+
 [![CI/CD](https://github.com/shinatxo/ai-discharge-summary/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/shinatxo/ai-discharge-summary/actions/workflows/ci-cd.yml)
 
-Turn a doctor's messy ward-round notes into a structured discharge summary, a GP letter, and a plain-English version for the patient — safely, with every output left as a **draft for a clinician to review and sign**.
+This prototype turns synthetic ward-round notes into three drafts for review — a structured discharge summary, a GP letter and a plain-English patient version.
 
 **Live:** [discharge.shinaoguntoye.dev](https://discharge.shinaoguntoye.dev) · **Status:** deployed on AWS, fully serverless · **All data synthetic** · **Not a medical device** (see [Disclaimer](#disclaimer)).
 
-> The hard problem in clinical AI is not fluency — it's **restraint**. This tool is engineered to report only what the notes support, to surface gaps and contradictions rather than paper over them, and to refuse to invent the fields that cause harm. The architecture below exists to make that restraint *provable*: a hash-only audit log, a tamper-evident WORM ledger, and a synthetic-traffic canary that exercises the live system every night (its alarm emails are not currently delivered — known issue HAZ-14, below).
+The prototype records hashes in an audit log, preserves changes in a tamper-evident WORM ledger and runs a nightly synthetic canary. These checks track system behaviour. A reviewer still needs to compare each draft with its source. Alarm emails are currently undelivered (HAZ-14, below).
 
 > ⚠️ The live link is Cognito-protected with no public self-signup (it's a clinical tool with an audit trail), so it shows a sign-in wall — demo access on request. The full system is in this repo and the [architecture](#architecture) below.
 
@@ -18,10 +25,10 @@ Turn a doctor's messy ward-round notes into a structured discharge summary, a GP
 
 ## Results
 
-- **18** synthetic evaluation scenarios (neonatal → elderly, including adversarial: prompt-injection, contradictory notes, missing data).
-- **65** automated tests, gating every push via CI.
-- **Cold-eval:** 11/11 (expansion set) + 5/5 (v0.6 safety regression) — **no auto-fails**.
-- **Patient-version reading age:** Flesch–Kincaid 2.3–6.2 (target ≤ 8).
+- **18** synthetic scenarios in the canary corpus. **S19** is a separate incident regression case.
+- **68** unit tests in the current test suite.
+- **Cold evaluation** — Earlier runs passed 11/11 expansion cases and 5/5 targeted v0.6 checks. On 15 December 2026, **all three v0.7 replays of S19 failed** under the revised D4 criterion. The [run record](evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md) preserves the original scores and the subsequent clinical review.
+- **Patient-version reading age** — Flesch–Kincaid 2.3–6.2 in earlier runs and 5.6–7.3 for S19 (target ≤ 8).
 - **~73 s** average end-to-end generation (asynchronous — not bound by API Gateway's 30 s cap).
 - **Synthetic canary:** a 3-scenario smoke run nightly, all 18 as a weekly regression. ~85% success on the full run; the remainder was Bedrock on-demand quota throttling (recorded at 5 req/min in June; the quota reads **25 req/min** as of 24 Sep 2026 — baseline to be re-measured), *not* generation errors — by design, and watched by CloudWatch alarms (the alarms evaluate, but their emails are not currently delivered — known issue HAZ-14, see [Observability](#observability--a-canary-that-caught-a-real-bug)).
 - **Cost:** ~£43/month at demo volume (AWS Cost Explorer actual) — **~99% Bedrock inference**; the rest of the stack runs within free tier. Full breakdown + optimisation: [`docs/COST.md`](docs/COST.md).
@@ -44,7 +51,7 @@ Everything is **serverless** and — except the one component AWS forces into us
 
 Junior doctors spend a large share of their day on discharge paperwork, and poor summaries are a well-recognised handover risk — they delay GP follow-up and are associated with readmissions. That is a description of *the problem*, and deliberately not a claim about this tool: there is no outcome evidence for it and there won't be without a real-world study ([Model Card](docs/MODEL_CARD.md) §7).
 
-What the tool does is draft a structured summary, a GP letter, and a patient explanation from clinical notes in seconds — and its real point is to do so **without making things up**. It is built with NHS-flavoured, DSPT-aligned controls: Cognito auth, KMS customer-managed-key encryption, and an immutable, **hash-only** audit log that never stores patient-identifiable data.
+The prototype explores how closely three generated drafts follow the same synthetic source. It uses Cognito for authentication, customer-managed KMS keys for encryption and an audit log that records hashes and metadata.
 
 ## What it produces
 
@@ -54,7 +61,7 @@ From one block of free-text notes, three outputs:
 2. **GP letter** — a brief clinician-to-clinician handover mirroring the medication changes and GP actions (the highest-harm interface).
 3. **Patient-friendly version** — plain English at Flesch–Kincaid grade ≤ 8, with safety-net advice; audience-shifted for parents/carers in paediatrics, and flagged for translation when the patient does not speak English.
 
-Wherever the notes are silent, the tool writes **"Not documented"** rather than guessing — so the gaps are *visible* to the reviewing clinician, not invented. Every output is a **draft** (`draft = true` in the audit log) and the clinician remains the author of record. The human sign-off that would flip a draft to *reviewed* is the intended human-in-the-loop control; the SPA today renders the three drafts for review, and the explicit review-gate UI is a documented next step (see [what's not done](#honest-status--whats-not-done)).
+The prompt asks the model to flag missing information as **“Not documented”**. The model can still omit information or add unsupported content. **Compare all three drafts with the synthetic source.** The application displays the drafts for review but [does not enforce sign-off](#honest-status--whats-not-done).
 
 ## How it works
 
@@ -62,7 +69,7 @@ Wherever the notes are silent, the tool writes **"Not documented"** rather than 
 
 **Async generation (202 + poll).** Bedrock generation can take ~50–80s, well past API Gateway's hard 30s integration cap. So `POST /generate` hits a **dispatcher Lambda** that writes a pending audit row + a client-supplied **idempotency** receipt atomically (`TransactWriteItems`), asynchronously invokes the **generate worker**, and returns `202 + {job_id}` in under a second. The client polls a **status Lambda** (`GET /generations/{id}`) until the job is terminal. A retried POST with the same `Idempotency-Key` returns the same `job_id` without re-firing the worker — no double-billed Bedrock calls.
 
-**Generation + Patient v2.** The worker calls **Bedrock** (Claude Sonnet 4.6, on-demand in eu-west-2), splits the output into the three parts, and — under a flag — regenerates the patient leaflet in a **second pass whose only input is the curated clinician summary** (see [Patient v2](#patient-v2--defence-in-depth-against-helpful-hallucination)). Outputs land in a transient `ResultsTable` (24h TTL); the audit table stays hash-only.
+**Generation + Patient v2.** The worker calls **Bedrock** (Claude Sonnet 4.6, on-demand in eu-west-2) and splits the output into three parts. With [Patient v2](#patient-v2--defence-in-depth-against-helpful-hallucination) enabled, the worker uses the unreviewed first draft of PART A to regenerate PART C. The outputs go to a transient `ResultsTable` (24h TTL). The audit table holds hashes and metadata.
 
 **Tamper-evident audit.** The **AuditTable** is write-once, KMS-CMK-encrypted, and stores only **SHA-256 hashes** of inputs/outputs plus metadata — never PHI. Its DynamoDB stream feeds a **ledger Lambda** that copies every change event into an **S3 Object Lock (WORM)** bucket, where it cannot be altered or deleted within its retention window — making the "immutable audit log" claim provable, not aspirational. *(Two gaps in that claim today — see [what's not done](#honest-status--whats-not-done).)*
 
@@ -70,9 +77,10 @@ Wherever the notes are silent, the tool writes **"Not documented"** rather than 
 
 An independent clinician review flagged a subtle failure: the patient leaflet had added *standard-of-care* stoma safety-netting (high-output / no-output / blockage red flags) that was clinically sound but **not in the ward-round notes**. Sound advice the responsible clinician didn't document is still a hallucinated instruction to the patient.
 
-This was fixed two ways:
-- **Prompt level (v0.6):** an explicit "no model-added clinical advice" rule in the patient section, with a generic fall-back safety-net line when none is documented. A cold-eval regression holds **5/5** across textbook traps (COPD, upper-GI-bleed) that tempt the model to invent red flags.
-- **Architecture level (Patient v2a):** the patient leaflet is regenerated in a separate Bedrock pass anchored to the *curated clinician summary alone* — so it is **structurally unable** to reintroduce undocumented advice, independent of prompt wording. It stays on the same UK-region on-demand model (residency unchanged). Design: [`docs/PATIENT_V2_DESIGN.md`](docs/PATIENT_V2_DESIGN.md).
+Two controls aim to reduce this risk.
+
+- **Prompt v0.6** introduced a rule against adding advice. The [five targeted cold evaluations](evals/EVAL_RESULTS.md#3-summary-results-table) passed that specific rule on v0.6. They do not establish performance on other cases or versions.
+- **Patient v2a** uses the generated summary as the only source material for the [second pass](src/generate/app.py#L317-L334). Errors in the summary can carry over. The model can also add unsupported information or change the meaning when it rephrases a condition. See the [design](docs/PATIENT_V2_DESIGN.md).
 
 ## Observability — a canary that caught a real bug
 
@@ -87,7 +95,7 @@ That's the point of observability: it doesn't just make traffic, it catches prob
 
 ## How it's evaluated
 
-Outputs are scored on five dimensions, three with **auto-fail gates**: omission, hallucination (auto-fail: invented resus / drug / diagnosis), resuscitation-status accuracy (auto-fail), drug reconciliation (auto-fail), and patient-version reading age (Flesch–Kincaid ≤ 8). The set is 18 fully synthetic scenarios spanning neonatal to elderly, medical and surgical, plus adversarial cases (prompt injection, internally contradictory notes, missing data + a non-English-speaking patient).
+The [rubric](evals/EVAL_RESULTS.md#2-scoring-rubric) covers omission, hallucination, resuscitation-status accuracy, drug reconciliation and patient-version reading age. The middle three dimensions have auto-fail rules. The original 18 synthetic scenarios include adversarial cases. S19 is a separate cold regression case.
 
 This repo deliberately documents what **didn't** work — a portfolio that only shows green ticks isn't credible:
 
@@ -95,7 +103,7 @@ This repo deliberately documents what **didn't** work — a portfolio that only 
 - **The evaluation caught errors in its own answer key.** Run cold (no gold in context), the disciplined model disagreed with five hand-written reference answers — and the *model* was right (the gold had invented a resuscitation status and asserted unfounded "None known" allergies). The eval auditing its own answer key is itself evidence the safety rules work.
 - **Independent clinician review (Run 4).** Eleven specialty-matched review packs went to practising doctors; one returned substantive feedback (the "added-advice" finding above), which drove the Patient v2 work. The portfolio narrative is kept honest: *asked 11, 1 responded, here's what they said and how it was addressed* — not a claim of full clinician coverage.
 
-Full rubric, per-scenario checkpoints, and the run log: [`evals/EVAL_RESULTS.md`](evals/EVAL_RESULTS.md). The reusable cold-eval harness (mirrors the deployed Lambda's Bedrock call exactly) is [`evals/run_cold_eval.py`](evals/run_cold_eval.py).
+See the [rubric and run log](evals/EVAL_RESULTS.md). The [cold runner](evals/run_cold_eval.py) sends Markdown fences when they surround the source notes. The S19 replay used a separate input file and verified the submitted bytes against the incident hash.
 
 ## Governance & residency
 
@@ -111,7 +119,7 @@ Governance is treated as a first-class deliverable, not an afterthought:
 
 `Amazon Bedrock` (Claude Sonnet 4.6) · `Lambda` · `API Gateway (HTTP API)` · `Cognito` · `DynamoDB` (+ Streams) · `S3` (Object Lock / WORM, OAC) · `KMS` (CMK) · `CloudFront` · `Route 53` · `ACM` · `EventBridge Scheduler` · `CloudWatch` · `SNS` · `CloudFormation` (plain) · `GitHub Actions` (OIDC, no stored keys) · `Python 3.13` · `React + Vite + Amplify Auth`
 
-CI runs the 68 tests + `cfn-lint` on every push/PR; a push to `main` deploys via OIDC role-assumption. See [`docs/CICD.md`](docs/CICD.md).
+The [CI workflow](.github/workflows/ci-cd.yml) checks tests, the canary corpus and infrastructure templates. Deployment runs on qualifying pushes to `main`. Documentation-only pushes are excluded under the [release procedure](docs/WS4-RELEASE-LOG.md).
 
 ## Repository layout
 
@@ -154,8 +162,9 @@ Safety Officer against the [hazard log](docs/WS4-HAZARD-LOG.md).
 
 This system must only ever receive synthetic notes. **If real patient information has been entered,
 that is itself a reportable incident** — email, do not open an issue, and do not paste the notes.
-Reports are acknowledged within two working days; this is a one-person project, and that is the
-honest commitment.
+The target is to acknowledge reports within **two working days**. The
+[incident log](docs/WS4-SAFETY-INCIDENT-LOG.md#5-key-performance-indicators-ig-v32-72)
+records performance against that target.
 
 ## Disclaimer
 

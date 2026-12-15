@@ -124,6 +124,10 @@ MAX_DOCUMENT_CHARS = 60_000
 # mark for a note to the reviewing clinician (render.py), braces are its placeholders.
 _FORBIDDEN = re.compile(r"[\[\]{}]")
 _PLACEHOLDER = re.compile(r"\{\{[^{}]*\}\}")
+# Unicode Bidi_Control. These can change the visual order of a dose or instruction.
+# Ban the controls themselves, including in a draft accepted as written. Ordinary
+# right-to-left text and the other format characters keep their existing rules.
+_BIDI_CONTROL = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLINICIAN REVIEW"
 
 # --- the flag wording (W10 PR B, R3; the author's rulings of 13 Dec 2026) ----------------------
@@ -504,7 +508,7 @@ def typed_faults(raw, *, max_chars: int, newline: bool) -> list[str]:
         found.add("tab")
     if "\n" in raw and not newline:
         found.add("line_break")
-    if other_controls(raw):
+    if other_controls(raw) or _BIDI_CONTROL.search(raw):
         found.add("other_control")
     if _FORBIDDEN.search(nfkc(raw)):          # in any width (ruling 2 on Codex round 1)
         found.add("bracket_or_brace")
@@ -1263,6 +1267,10 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
         ends = name in ENDING_BLOCKS
         if not same or (ends and not (end == len(lines_of) or blank(lines_of[end]))):
             raise ReviewError("block_not_found")
+        # The two step blocks can be corrected through 5a/5b. Any other protected
+        # block must survive verbatim, so a direction control there cannot be fixed.
+        if name not in (BLOCK_MEDS, BLOCK_SAFETY_NET) and any(_BIDI_CONTROL.search(line) for line in have):
+            raise ReviewError("render_failed")
         located.append({"block": name, "lines": have, "ends": ends, "start": start})
     apart = sorted((b["start"], b["start"] + len(b["lines"])) for b in located)
     if any(later[0] < earlier[1] for earlier, later in zip(apart, apart[1:])):
@@ -1472,6 +1480,7 @@ def final_document(doc: str, rendered: dict, text, *, unchanged: bool = False) -
     that document already holds that character: the text the clinician was shown to edit
     (`generated_body` of this render). The test is per character, not per place. So a
     character the model wrote can be kept, and one that was typed or pasted is refused.
+    Direction controls are always refused, even in the draft accepted as written.
 
     A whole-document edit may change the prose and the header fields, but not the blocks
     in `rendered["required"]`: what code renders from an attested step unit (the medicines
@@ -1506,7 +1515,7 @@ def final_document(doc: str, rendered: dict, text, *, unchanged: bool = False) -
             final = final[len(rendered["banner"]):].lstrip("\n")
         final = final.rstrip() + "\n"
     # Every check below is on the text that would be released — after the banner is gone.
-    if not final.strip():
+    if not final.strip() or _BIDI_CONTROL.search(final):
         raise ReviewError("edit_invalid", {"field": "text"})
     if doc == "part_c":
         compatible = nfkc(final)                  # a square bracket in any width (ruling 2 on Codex round 1)

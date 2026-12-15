@@ -906,10 +906,10 @@ def test_part_cs_spaces_only_line_under_a_box_is_an_end_at_render_and_in_the_fin
 
 @pytest.mark.parametrize("heading,token", [("medicines", "{{MEDICATIONS}}"), ("safety_net", "{{SAFETY_NET}}")])
 def test_a_box_that_the_render_does_not_end_closes_the_render(heading, token):
-    """Fail closed: code should have rendered a blank line (or nothing) under the box."""
+    """A token with extra prose is never expanded. Reject it before looking for blocks."""
     i, step7, _ = inputs()
     next(s for s in step7["sections"] if s["heading"] == heading)["text"] = token + "\nA line step 7 may not write."
-    assert code(RR.render, i, step7) == "block_not_found"
+    assert code(RR.render, i, step7) == "placeholder_unfilled"
 
 
 # --- follow-up 2 again: the names review_render needs from the pipeline, held here ----------------

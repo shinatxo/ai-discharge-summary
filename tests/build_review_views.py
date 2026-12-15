@@ -590,6 +590,13 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     # request may be.
     refusals["payload_too_large"] = post(jobs["steps_accepted"], views["steps_accepted"], "part_a", "edit", expect=413,
                                          edit={"text": "x" * 200_001})
+    # ... and one that a request may carry and the record may not (Codex re-check 1 on PR #26, finding 3): the
+    # document with 51,000 characters of three bytes each after it, sent as a browser writes it.
+    v = views["steps_accepted"]
+    status, refusals["review_state_too_large"] = call(jobs["steps_accepted"], "POST", json.dumps({
+        "unit": "part_a", "action": "edit", "review_rev": v["review_rev"], "base_sha256": v["units"]["part_a"]["sha256"],
+        "edit": {"text": v["units"]["part_a"]["text"] + "\u20ac" * 51_000}}, ensure_ascii=False))
+    assert status == 413, refusals["review_state_too_large"]
 
     # Codex re-check 2 on PR #25, P2: the retry after an entry was put back, with the list the medicines
     # editor then holds (drafts.ts, `payloadOf`), and the review function's answer to that very list.

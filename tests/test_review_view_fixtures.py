@@ -139,6 +139,7 @@ def test_the_fixtures_hold_what_the_spa_tests_rest_on():
         units = views[name]["units"]
         assert (views[name]["review_rev"], units[RR.UNIT_5A]["edited"], units[RR.UNIT_5B]["edited"]) == (rev, False, edited), name
     assert refusals["payload_too_large"] == {"ok": False, "error": "payload_too_large"}
+    assert refusals["review_state_too_large"] == {"ok": False, "error": "review_state_too_large"}
     assert [r["block"] for r in views["two_pointers"]["units"]["part_a"]["required_blocks"]].count("held_back") == 2
     # Codex re-check 2 on PR #25, P2: the real answer to the retry, with the very list it answers.
     assert refusals["status_active_first_put_back"] == {

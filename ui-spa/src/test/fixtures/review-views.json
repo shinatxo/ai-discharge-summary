@@ -1198,6 +1198,10 @@
    "error": "rerender_mismatch",
    "ok": false
   },
+  "review_state_too_large": {
+   "error": "review_state_too_large",
+   "ok": false
+  },
   "stale": {
    "error": "stale",
    "ok": false

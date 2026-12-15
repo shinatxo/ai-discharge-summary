@@ -963,8 +963,8 @@ def _longest_runs(places: list[list[int]], size: list[int]):
     THE TIE RULE. Runs can be equally long: two neighbours changed places, and either may be called the
     one that moved. The run that keeps the draft's earlier blocks comes first, and so on down. EVERY
     distinct one is given, also where two leave the same block out: what is untrue of one can be true of
-    the other (Codex round 1 on PR #26, finding 9). There are never more than the ways to choose three of
-    the blocks."""
+    the other (Codex round 1 on PR #26, finding 9). Their number is at most cubic in the number of blocks:
+    each is given once, as one, two or three of them."""
     n = len(size)
     ends = [0]                                     # ends[k]: the earliest line at which the first k blocks, in order, can end
     for k in range(n):
@@ -1019,8 +1019,9 @@ def _out_of_order(places: list[list[int]], seen: list[list[int]], size: list[int
     on that side is named instead, once on each side (ruling 3 of 14 Dec 2026). Where that run's
     sentence is untrue even so, the next equally long run is taken (confirmed the same day). With ONE
     pasted copy one of these is always true (tests/test_review_blocks.py tries every order of up to six
-    blocks); with two there may be none, and the refusal then says what it said before (recorded, with
-    the residual of 4 Dec 2026)."""
+    blocks). With two there may be none, and the refusal then says what it said before: 70 of the 16,800
+    texts that hold five different one-line blocks and two more copies of them, in every order (`COUNTED`,
+    in the same file). Recorded, with the residual of 4 Dec 2026."""
     for k, after in _longest_runs(places, size):
         before = list(range(k - 1, -1, -1))
         for back, on in ((0, 0), (1, 0), (0, 1), (1, 1)):

@@ -463,7 +463,8 @@ def test_s9_on_small_texts_the_block_and_its_neighbours_worked_out_by_hand(name)
 def test_the_residual_two_pasted_copies_can_leave_todays_sentence():
     """RECORDED, with the residual of 4 Dec 2026 (a second copy is free text). With two copies pasted at
     once there may be no block and neighbours of which S9 is true: here every block of the draft stands
-    below a copy of the one before it. Today's sentence stays, of the block 8730776 named."""
+    below a copy of the one before it. Today's sentence stays, of the block 8730776 named. (How often:
+    `COUNTED`, below.)"""
     assert said_of("BCADBC", 4) == ("D", None, None, None)
     assert SMALL[3] == frozen_missing_block(list("BCADBC"), small(4))
 
@@ -473,8 +474,8 @@ def test_the_residual_two_pasted_copies_can_leave_todays_sentence():
     ("CBDABC", "D", ("D", "A", None)),                        # before D: from C to B, and no further
 ], ids=["on_the_side_after", "on_the_side_before"])
 def test_c5_at_most_one_step_on_each_side(text, named, would_be_true):
-    """Two pasted copies again. A second step on one side would reach a neighbour of which S9 is true; ruling 3
-    allows one, so today's sentence stays, of the block 8730776 named."""
+    """Two pasted copies again (how often: `COUNTED`, below). A second step on one side would reach a neighbour
+    of which S9 is true; ruling 3 allows one, so today's sentence stays, of the block 8730776 named."""
     assert said_of(text, 4) == (named, None, None, None)
     block, before, after = would_be_true
     assert not any((before is None or before in text[:q]) and (after is None or after in text[q + 1:]) for q, c in enumerate(text) if c == block)
@@ -527,16 +528,17 @@ class Read:
                 return use[0]
         return None
 
-    def s9(self):
+    def s9(self, *, runs=None, steps=((0, 0), (1, 0), (0, 1), (1, 1))):
         """S9 AS RULED: the first block outside the longest run, with its nearest neighbours in it. Where a
         copy of the block stands between (or shares a line with) copies of them, ruling 3's one step on each
         side; where that run's sentence is untrue even so, the next run as long. EVERY one, whether or not
         it leaves the same block out (Codex round 1 on PR #26, finding 9). None: S9 is true of none, and
-        today's sentence stays."""
-        for run in self.longest(self.own):
+        today's sentence stays. `runs`, `steps`: with only so many of the runs, and only these steps (what
+        the naming would be without the rest of the ruling: `COUNTED`)."""
+        for run in self.longest(self.own)[:runs]:
             k = next(k for k in range(len(self.own)) if k not in run)
             befores, afters = [j for j in reversed(run) if j < k], [j for j in run if j > k]
-            for back, on in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            for back, on in steps:
                 if back >= max(1, len(befores)) or on >= max(1, len(afters)):
                     continue
                 x, y = befores[back] if befores else None, afters[on] if afters else None
@@ -680,6 +682,55 @@ def test_ruling_3_one_pasted_copy_in_every_order_of_up_to_six_blocks_s9_is_alway
                         assert _literally_true(text, required, said), (text, said)
                     refusals += 1
     assert refusals > 30_000, refusals
+
+
+# THE TWO-COPY RESIDUAL, COUNTED (Codex re-check 1 on PR #26, finding 4; ruling G, 15 Dec 2026: a number comes
+# with its population and a test). THE POPULATION is whole: every text of five different blocks of one line each
+# that holds all five and so many more copies of any of them, in every order, in an unchanged review. Codex
+# counted the same for two more copies. ADR-013, the docstrings and the pull request give these figures only.
+COUNTED = {     # more copies: how many texts; what becomes of them (taken, told S9, left with today's sentence); and
+                # how many would be left with it by the first run's nearest neighbours alone, and with ruling 3's
+                # step but no other run as long
+    0: {"texts": 120, "taken": 1, "S9": 119, "today's": 0, "by the nearest alone": 0, "by one run alone": 0},
+    1: {"texts": 1_800, "taken": 25, "S9": 1_775, "today's": 0, "by the nearest alone": 94, "by one run alone": 31},
+    2: {"texts": 16_800, "taken": 365, "S9": 16_365, "today's": 70, "by the nearest alone": 1_761, "by one run alone": 665},
+}
+
+
+@pytest.mark.parametrize("more", sorted(COUNTED))
+def test_the_residual_counted_over_every_text_of_five_blocks_and_so_many_more_copies(more):
+    """With one more copy S9 is always there; with two, 70 of the 16,435 refused texts keep today's sentence."""
+    five, met = small(5), dict.fromkeys(COUNTED[more], 0)
+    for text in itertools.product("ABCDE", repeat=5 + more):
+        if len(set(text)) < 5:
+            continue
+        met["texts"] += 1
+        said = told(list(text), five)
+        if said is None:
+            met["taken"] += 1
+            continue
+        met["S9" if said.get("reason") == MOVED else "today's"] += 1
+        assert said.get("reason") == MOVED or said == as_at_8730776(list(text), five), (text, said)
+        read = Read(list(text), five)
+        met["by the nearest alone"] += read.s9(runs=1, steps=((0, 0),)) is None
+        met["by one run alone"] += read.s9(runs=1) is None
+    assert met == COUNTED[more]
+
+
+def test_each_run_is_given_once_and_there_are_at_most_cubically_many():
+    """Codex re-check 1 on PR #26, finding 6. A run is given as one, two or three of the n blocks, in order: so
+    there are never more than n + n(n-1)/2 + n(n-1)(n-2)/6. `CBA` gives three, and three blocks can be chosen
+    from three in one way only."""
+    def runs(text, n):
+        places = [[i for i, c in enumerate(text) if c == letter] for letter in "ABCDE"[:n]]
+        return [(k, *after) for k, after in RR._longest_runs(places, [1] * n)]
+    assert runs("CBA", 3) == [(1,), (0, 1), (0, 2)]
+    for n in range(2, 6):
+        for text in itertools.product("ABCDE"[:n], repeat=n + 1):
+            if len(set(text)) == n and told(list(text), small(n)) is not None:
+                given = runs(text, n)
+                assert 1 <= len(given) <= n + n * (n - 1) // 2 + n * (n - 1) * (n - 2) // 6, (text, given)
+                assert len(set(given)) == len(given) and all(list(run) == sorted(set(run)) for run in given), (text, given)
 
 
 def _do_what_it_says(lines, required, said):

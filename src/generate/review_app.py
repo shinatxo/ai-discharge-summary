@@ -29,6 +29,8 @@ content. A document the clinician EDITED is bound to more: to the content of bot
 units as they stood when it was decided. Its final text was typed against them, and the
 server cannot tell whether a later step change left it right, so any change to either
 step unit drops it (State.is_current; Codex round 1, finding 1).
+An accepted GP letter and approved nonempty advice also depend on the medicines
+they were checked against, even when the rendered text stays identical.
 
 THE FLIP. The transaction that records the last document decision — all three documents
 decided, at least one not rejected — also sets draft = false and reviewed_at on the GEN#
@@ -385,16 +387,27 @@ class State:
     def step_hashes(self) -> list[str]:
         return [self.hash[u] for u in RR.STEP_UNITS]
 
+    def decision_bound(self, unit: str, action: str) -> str:
+        """Private decision binding. API and audit hashes still identify the content alone.
+
+        Nonempty advice can name a drug or dose. Bind its approval to both steps,
+        including when advice is checked before medicines. The fixed fallback is
+        independent. Rejecting advice never authorises it.
+        """
+        if unit == RR.UNIT_5B and action != REC.REJECTED and self.cur_advice:
+            return RR.sha256_json({"advice": self.hash[unit], "medicines": self.hash[RR.UNIT_5A]})
+        return self.hash[unit]
+
     def is_current(self, unit: str, d) -> bool:
-        """THE one rule for whether a recorded decision still stands. Every decision: its
-        bound hash is the content's hash now. An EDITED document as well: both step units
-        are as they were when it was decided — its final text is not the rendered text,
-        so the document's own hash cannot show that it went out of date."""
+        """An edited document depends on both steps. B can also retain a generated
+        instruction while its count of continued medicines stays unchanged."""
         if (unit not in RR.UNITS or not isinstance(d, dict) or d.get("action") not in REC.ACTIONS
-                or d.get("bound") != self.hash[unit]):
+                or d.get("bound") != self.decision_bound(unit, d["action"])):
             return False
         if unit in RR.DOCS and d["action"] == REC.EDITED:
             return d.get("steps") == self.step_hashes()
+        if unit == "part_b" and d["action"] == REC.ACCEPTED:
+            return d["steps"][RR.STEP_UNITS.index(RR.UNIT_5A)] == self.hash[RR.UNIT_5A]
         return True
 
     def drop_stale(self) -> None:
@@ -469,6 +482,10 @@ class State:
         # mark changes 5a's hash, so the acceptance stored before it is out of date, and dropping
         # it would leave the review released.
         if at is not None and (RR.unresolved(self.cur_5a) or not self.can_confirm_advice()):
+            raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
+        # A legacy binding cannot prove the new check. Never reopen a finalised
+        # generation for writing or let a stale approval release a sibling.
+        if at is not None and self.cur_advice and not self.is_current(RR.UNIT_5B, units[RR.UNIT_5B]):
             raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
 
     def as_stored(self, unit: str, d) -> bool:
@@ -567,6 +584,15 @@ class State:
             inputs = dict(self.inputs, safety_net=sn,
                           reconciliation=RR.recon_for_render(self.units["reconciliation"], self.cur_5a))
             self.render = RR.render(inputs, self.step7)
+            # The prose comes from the original templates. A removed drug can
+            # still be named in it. Keep its original A/B checks as well as
+            # those for the current list. C has its own banner count.
+            if recon is not None:
+                warnings = self.render["warnings"]
+                for warning in self.gen_render["warnings"]:
+                    if (warning["part"] in ("A", "B") and warning["kind"] in
+                            ("dose_outside_box", "drug_not_in_cited_facts") and warning not in warnings):
+                        warnings.append(warning)
             # The same rule for a render made from an edit. It holds by construction (the
             # block is built from the typed advice); if it ever did not, the change could not
             # be built into the documents, which is what `render_failed` says. Not
@@ -737,7 +763,7 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
                    else RR.changed_5b(st.gen_advice, st.cur_advice))
     st.drop_stale()        # HAZ-04 control 5: a changed document resets, an edited one always
     return {"action": recorded, "generated_sha256": st.gen_hash[unit], "final_sha256": final,
-            "changed": changed, "bound": st.hash[unit]}
+            "changed": changed, "bound": st.decision_bound(unit, recorded)}
 
 
 def _kind(unit: str) -> str:

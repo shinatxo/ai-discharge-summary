@@ -1200,7 +1200,7 @@ def _the_class(doc):
         advice = RN.HEADINGS["adult"]["safety_net"]
         padded = F.patient_version()
         padded["sections"][-1]["text"] = " {{SAFETY_NET}}"                  # a space a step-7 template may carry
-        shorter = ((U5B, "edit", {"advice": "Drink water."}), first_kept(drug="zyxoprine"))
+        shorter = ((U5B, "edit", {"advice": "Drink water."}), first_kept(drug="zyxoprine"), accept_5b)
         out.update({
             "codex_2_a_box_quoted_in_earlier_advice_no_blank_line": (
                 dict(recon=listed("amoxicillin")),
@@ -1361,6 +1361,9 @@ def test_k2_the_condition_is_read_when_the_text_is_sent(gate, fake_ddb, decision
         for text, reason in two:
             assert post(app, v, doc, "edit", {"text": "\n".join(text)})[1]["detail"]["reason"] == reason
     v = do(app, v, _steps(first)[decision])
+    if decision == "5a changed":
+        assert not v["documents_open"] and v["units"][U5B]["state"] is None
+        v = do(app, v, ACCEPT_BOTH[1])
     for doc, two in texts.items():
         required = current(app, doc)[0]
         for text, _reason in two:

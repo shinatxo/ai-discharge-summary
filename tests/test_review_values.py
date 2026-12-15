@@ -1268,7 +1268,8 @@ def test_a_stored_acceptance_of_advice_that_cannot_be_confirmed_closes_the_revie
     assert status == 201
     review = _review(fake_ddb)
     review["seqs"][U5B] = 1
-    review["units"][U5B] = {"seq": 1, "action": "accepted_unchanged", "bound": v["units"][U5B]["sha256"]}
+    bound = RR.sha256_json({"advice": v["units"][U5B]["sha256"], "medicines": v["units"][U5A]["sha256"]})
+    review["units"][U5B] = {"seq": 1, "action": "accepted_unchanged", "bound": bound}
     _store_review(fake_ddb, review)
     _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
 
@@ -1285,8 +1286,10 @@ def _hash_of_5a_before_this_rule(recon: dict) -> str:
 def _store_finalised(fake_ddb, v, *, bound_5a=None, bound_5b=None):
     """A finalised review as the function stores one: all five units accepted as they stand."""
     steps = [bound_5a or v["units"][U5A]["sha256"], bound_5b or v["units"][U5B]["sha256"]]
+    advice_bound = (RR.sha256_json({"advice": steps[1], "medicines": steps[0]})
+                    if v["units"][U5B]["advice_text"] else steps[1])
     units = {U5A: {"seq": 1, "action": "accepted_unchanged", "bound": steps[0]},
-             U5B: {"seq": 1, "action": "accepted_unchanged", "bound": steps[1]}}
+             U5B: {"seq": 1, "action": "accepted_unchanged", "bound": advice_bound}}
     for doc in RR.DOCS:
         units[doc] = {"seq": 1, "action": "accepted_unchanged", "bound": v["units"][doc]["sha256"], "steps": steps}
     _store_review(fake_ddb, {"v": 1, "recon": None, "advice": None, "seqs": {u: 1 for u in RR.UNITS}, "units": units,

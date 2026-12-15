@@ -557,7 +557,7 @@ def test_a_document_cannot_be_decided_before_both_step_units(gate, fake_ddb, ste
     assert not any("#part_" in sk for sk in F.rev_rows(fake_ddb))
 
 
-def test_a_5a_edit_resets_exactly_the_documents_it_changes(gate, fake_ddb):
+def test_a_5a_edit_resets_accepted_b_even_when_its_render_does_not_change(gate, fake_ddb):
     """HAZ-04 control 5. After the first pass PART B prints paracetamol only inside
     'Continued unchanged: 2 medicines', so a new dose for it changes A and C, not B."""
     app, _ = gate()
@@ -574,14 +574,77 @@ def test_a_5a_edit_resets_exactly_the_documents_it_changes(gate, fake_ddb):
     assert v2["units"]["part_c"]["text"] != v["units"]["part_c"]["text"]
     assert v2["units"]["part_b"]["text"] == b_before
     assert v2["units"]["part_a"]["state"] is None and v2["units"]["part_a"]["final_text"] is None
-    assert v2["units"]["part_b"]["state"] == {"action": "accepted_unchanged", "seq": 1}
-    assert v2["units"]["part_b"]["final_text"] == b_before
+    assert v2["units"]["part_b"]["state"] is None
+    assert v2["units"]["part_b"]["final_text"] is None
+    assert v2["documents_open"]  # the pinned line alone needs no additional check
     # the reset document is reviewed again, at the next sequence number; the first record stays
     status, v3 = post(app, v2, "part_a", "accept")
     assert status == 201 and v3["units"]["part_a"]["state"] == {"action": "accepted_unchanged", "seq": 2}
     first, second = rev(fake_ddb, "part_a", 1), rev(fake_ddb, "part_a", 2)
     assert first["rev_generated_sha256"] == {"S": v["units"]["part_a"]["sha256"]}
     assert second["rev_generated_sha256"] == {"S": v2["units"]["part_a"]["sha256"]}
+
+
+def test_removed_continuation_keeps_prose_checks_and_requires_fresh_gp_decision(gate, fake_ddb):
+    comp = F.composition()
+    gp = next(s for s in comp["sections"] if s["part"] == "part_b" and s["heading"] == "gp_actions")
+    gp["text"] = "- Continue zyxoprine 10mg ON."
+    app, _ = gate(composition_=comp)
+    v = _b_decided(app, "accepted_unchanged")
+    before = v["units"]["part_b"]
+    change = confirm_all(v)
+    old = change["entries"].pop(2)
+    change["entries"].append(dict(old, entry_id=None, drug="quvalimab"))
+    assert post(app, v, U5A, "edit", change)[0] == 201
+    v = view(app)
+    assert v["units"]["part_b"]["sha256"] == before["sha256"]
+    assert v["units"]["part_b"]["state"] is v["units"]["part_b"]["final_text"] is None
+    assert {"dose_outside_box", "drug_not_in_cited_facts"} <= {
+        w["kind"] for w in v["warnings"] if w["part"] == "B" and w["heading"] == "gp_actions"}
+    for doc in ("part_a", "part_c"):
+        status, v = post(app, v, doc, "reject")
+        assert status == 201 and not v["finalised"]
+    assert not view(app)["units"]["part_b"]["can_release"]
+    corrected = before["text"].replace(gp["text"], "- Review the updated medicines list.")
+    status, v = post(app, v, "part_b", "edit", {"text": corrected})
+    assert status == 201 and v["finalised"]
+    assert "zyxoprine" not in view(app)["units"]["part_b"]["final_text"]
+    assert rev(fake_ddb, "part_b", 2)["rev_final_sha256"]["S"] == sha(corrected)
+
+
+@pytest.mark.parametrize("documented", [True, False])
+def test_medicines_change_holds_nonempty_advice_but_keeps_its_text(gate, fake_ddb, documented):
+    advice = "Continue zyxoprine 10mg ON."
+    app, _ = gate(advice=advice if documented else False)
+    v = through_steps(app)
+    if not documented:
+        _, v = post(app, v, U5B, "edit", {"advice": advice})
+    _, v = post(app, v, "part_b", "accept")
+    seq = v["units"][U5B]["state"]["seq"]
+    _, same = post(app, v, U5A, "edit", confirm_all(v))
+    assert same["units"][U5B] == v["units"][U5B]
+    assert same["units"]["part_b"]["state"] == v["units"]["part_b"]["state"]
+    edit = confirm_all(same)
+    edit["entries"][2]["dose"] = "15mg"
+    status, changed = post(app, same, U5A, "edit", edit)
+    assert status == 201 and changed == view(app)
+    assert changed["units"][U5B]["state"] is None and not changed["documents_open"]
+    assert changed["units"][U5B]["advice_text"] == advice
+    assert changed["units"]["part_b"]["state"] is None
+    assert post(app, same, U5B, "accept")[1]["error"] == "stale"
+    for doc in RR.DOCS:
+        assert post(app, changed, doc, "accept")[1]["error"] == "unit_order"
+    status, v = post(app, changed, U5B, "edit", {"advice": "Check the updated list."})
+    assert status == 201 and v["documents_open"] and v["units"][U5B]["state"]["seq"] == seq + 1
+    assert v["units"]["part_b"]["state"] is None
+    for doc in RR.DOCS:
+        _, v = post(app, v, doc, "accept")
+    assert view(app)["finalised"]
+    assert all(advice not in v["units"][d]["final_text"] for d in RR.DOCS)
+    stored = _review(fake_ddb)
+    stored["units"][U5B]["bound"] = v["units"][U5B]["sha256"]  # old, content-only binding
+    _store_review(fake_ddb, stored)
+    assert call(app, "GET")[:2] == (409, {"ok": False, "error": "not_reviewable"})
 
 
 def test_a_5b_edit_resets_all_three_documents(gate, fake_ddb):
@@ -1164,7 +1227,7 @@ def test_the_released_text_matches_the_recorded_hash(gate, fake_ddb):
 # CLASS: a document decision whose final text depended on step content that has since changed,
 # where the document's own rendered hash cannot show it. Members: an EDITED document (its final
 # text is not the rendered text) after ANY change to the content of 5a or 5b. Not members: a
-# document accepted unchanged or rejected (its hash is the whole of what it depended on), and a
+# rejection or a document accepted unchanged outside B, and a
 # step decision that changes no content (accepted again, rejected, or an edit equal to what is
 # there).
 
@@ -1227,7 +1290,7 @@ def test_codex_case_a_dose_typed_into_part_b_does_not_survive_the_dose_being_cor
     ("edited", "5a_accepted_again", True),
     ("edited", "5b_accepted_again", True),
     ("edited", "5b_rejected", True),
-    ("accepted_unchanged", "5a_dose_corrected", True),       # B's text did not change: the hash rule
+    ("accepted_unchanged", "5a_dose_corrected", False),      # a count does not identify the medicines
     ("rejected", "5a_dose_corrected", True),
     ("accepted_unchanged", "5a_accepted_again", True),
 ])

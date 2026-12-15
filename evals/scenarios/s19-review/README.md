@@ -14,6 +14,23 @@ are unchanged. Keep the superseded stage 2 form out of circulation. Use the
 Any earlier response remains tied to its original text. Record prior exposure
 and obtain a separate decision on the revision.
 
+## Private preparation
+
+Use separate correspondence for the two reviewers. The local handouts and
+coordinator checklist are excluded from Git. Blank forms establish no consent,
+verification or independent review.
+
+| When | Private action | Evidence needed to proceed |
+|---|---|---|
+| Run 4 follow-up | Ask the original reviewer for permission to record the credentials relevant to the May task. Explain access, use, storage and the agreed return route first. | Record the actual collection date, the position at the time of the task, verification method and any gaps. A current registration check alone cannot establish past status. |
+| Before a new round | The CSO checks the earlier record and the process below against §§3.5, 3.6 and 5.3. | If consent is declined or an item remains unverified, keep the gap visible for CSO review. No assumption of completion. |
+| Stage 0 | Agree a private route, who may see the records, how long they will be kept, the proposed use of coded feedback and availability for both stages. | Obtain the permissions separately, check registration and suitability, record prior exposure and conflicts, and assign a reviewer code. |
+| Stages 1 and 2 | Issue only one handout at a time. Agree a return date for each before starting. | Preserve dated, coded returns against each exact version. A missing response leaves validation outstanding. |
+
+Keep identity, credentials and permissions in the restricted competency record.
+Use a separate coded return for clinical findings. Share no repository links
+or previous assessments during the blind stage.
+
 ## Recruitment and consent
 
 1. Check [CSO appointment §§3.5–3.6](../../../docs/WS4-CSO-APPOINTMENT.md#35-competency-and-experience-record--independent-clinical-reviewer-run-4)

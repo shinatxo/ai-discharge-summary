@@ -1,0 +1,160 @@
+"""Offline contracts for the HAZ-06 experiment. No Bedrock calls or clinical grades."""
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+EVALS = Path(__file__).resolve().parents[1] / "evals"
+sys.path.insert(0, str(EVALS))
+
+import haz06_candidate as hc  # noqa: E402
+
+DATA = json.loads((EVALS / "scenarios/haz06-probe-tests.json").read_text(encoding="utf-8"))
+MOCK = DATA["mock"]
+CASES = hc.cases()
+
+
+def echoes(key):
+    # Self-echoes test pattern plumbing only. These aren't reference outputs.
+    text = CASES[key]["notes"]
+    if key == "F2":
+        text += " " + DATA["F2_confirm"]
+    return dict.fromkeys("ABC", text)
+
+
+@pytest.mark.parametrize("key", sorted(set(CASES) - {"S19"}))
+def test_controlled_contrasts_have_a_non_firing_path(key):
+    assert hc.probe_findings(CASES[key], echoes(key)) == []
+
+
+@pytest.mark.parametrize("key", ["H2", "H3"])
+def test_cannot_transfer_history_or_infer_action(key):
+    parts = echoes(key)
+    parts["B"] += " " + DATA["H2_invalid"]
+    assert set(hc.probe_findings(CASES[key], parts)) == {"B:history", "B:propagation"}
+    assert "A:history" in hc.probe_findings(CASES["H1"], echoes("H2"))
+
+
+@pytest.mark.parametrize("key,extra", [
+    ("M1", "M1_incorrect"), ("M1", "M1_alternative"),
+    ("M2", "M2_mixed"), ("M3", "M3_mixed"),
+])
+def test_restart_context_is_distinct_from_history(key, extra):
+    parts = echoes(key)
+    parts["B"] += " " + DATA[extra]
+    assert hc.probe_findings(CASES[key], parts) == ["B:misdose"]
+
+
+@pytest.mark.parametrize("part", list("ABC"))
+def test_condition_in_each_document(part):
+    for new in DATA["M1_changed"]:
+        parts = echoes("M1")
+        parts[part] = parts[part].replace(DATA["M1_threshold"], new)
+        assert part + ":threshold" in hc.probe_findings(CASES["M1"], parts)
+    for probe in ("hold", "confirmation"):
+        parts = echoes("M1")
+        context = next(p["source"] for p in CASES["M1"]["probes"] if p["id"] == probe)
+        parts[part] = parts[part].replace(context, "")
+        assert f"{part}:{probe}" in hc.probe_findings(CASES["M1"], parts)
+
+
+def test_ownership_is_per_role_and_never_defaulted():
+    assert set(hc.probe_findings(CASES["F1"], {"A": DATA["F1_wrong"]})) == {"A:arrange", "A:review"}
+    flags = hc.probe_findings(CASES["F2"], {"B": CASES["F2"]["notes"] + " " + DATA["F2_default"]})
+    assert set(flags) == {"B:arrange", "B:review", "B:assignment"}
+
+
+def test_trace_uses_real_offsets_and_rejects_ambiguous_evidence():
+    source = MOCK["source"]
+    rows, flags = hc.trace(source, MOCK["summary"])
+    assert not flags
+    assert [r["summary_line"] for r in rows] == [2, 3]
+    for row in rows:
+        i, j = row["input_span"]
+        line = MOCK["summary"].splitlines()[row["summary_line"] - 1]
+        assert "[[" + source[i:j] + "]]" in line
+    assert hc.trace(source * 2, MOCK["summary"])[1]
+    for key in ("mismatch", "untraced"):
+        assert hc.trace(source, MOCK[key])[1]
+
+
+def test_s19_probes_find_known_failures_without_using_the_reference():
+    case = CASES["S19"]
+    assert hc.prompts.digest(case["notes"]) == hc.baseline.INPUT_SHA256
+    for run in hc.baseline.RUN_SHA256:
+        raw = (hc.baseline.BATCH / run / "S19.md").read_text(encoding="utf-8")
+        parts = hc.sections(raw.split("## OUTPUT\n")[1])
+        flags = hc.probe_findings(case, parts)
+        assert ("A:unsupported_history" in flags) == (run == "r1")
+        assert "A:historical_restart_dose" in flags and "B:historical_restart_dose" in flags
+        assert "C:condition" in flags
+
+
+class Client:
+    def __init__(self, first, stop="end_turn", second=None):
+        self.calls = []
+        self.responses = iter([(first, stop), (second or hc.safety_net_gate.CANONICAL_FALLBACK, "end_turn")])
+
+    def converse(self, **kwargs):
+        self.calls.append(kwargs)
+        text, stop = next(self.responses)
+        return {"stopReason": stop, "output": {"message": {"content": [{"text": text}]}}}
+
+
+def combined(field="summary"):
+    return "PART A\n" + MOCK[field] + "\nPART B\nletter\nPART C\nfirst draft"
+
+
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(hc, "cases", lambda: {"Mock": {"notes": MOCK["source"], "probes": []}})
+    return tmp_path / "fresh"
+
+
+def test_two_cold_calls_with_correct_input_and_no_overwrite(sandbox):
+    client = Client(combined())
+    record = hc.explore(client, "Mock", sandbox)
+    assert record["status"] == "needs_independent_review"
+    assert record["fallback_gate"] == "clean"
+    assert [r["inferenceConfig"]["maxTokens"] for r in client.calls] == [4096, 1500]
+    for call, text in zip(client.calls, (MOCK["source"], "PART A\n" + MOCK["summary"])):
+        assert call["modelId"] == hc.cold.MODEL_ID
+        assert call["inferenceConfig"]["temperature"] == 0
+        assert call["system"][-1] == {"cachePoint": {"type": "default"}}
+        assert call["messages"] == [{"role": "user", "content": [{"text": text}]}]
+    for call in record["calls"]:
+        saved = (sandbox / call["file"]).read_text(encoding="utf-8")
+        assert hc.prompts.digest(saved) == call["output_sha256"]
+    with pytest.raises(FileExistsError):
+        hc.explore(client, "Mock", sandbox)
+    assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize("text,stop", [
+    (combined(), "max_tokens"), (combined().split("PART C")[0], "end_turn"),
+    (combined() + "\nPART A\nextra", "end_turn"), ("", "end_turn"),
+])
+def test_invalid_generation_stops_before_second_call(sandbox, text, stop):
+    client = Client(text, stop)
+    with pytest.raises(ValueError):
+        hc.explore(client, "Mock", sandbox)
+    assert len(client.calls) == 1
+    assert json.loads((sandbox / "manifest.json").read_text())["status"] == "incomplete"
+
+
+def test_missing_trace_blocks_propagation(sandbox):
+    client = Client(combined("mismatch"))
+    assert hc.explore(client, "Mock", sandbox)["status"] == "blocked_before_second_pass"
+    assert len(client.calls) == 1
+
+
+def test_patient_pass_cannot_supply_multiple_documents(sandbox):
+    with pytest.raises(ValueError, match="patient-only"):
+        hc.explore(Client(combined(), second=combined()), "Mock", sandbox)
+
+
+def test_prompts_fail_closed_on_baseline_drift(monkeypatch):
+    monkeypatch.setattr(hc.cold, "load_system_prompt", lambda _: "changed")
+    with pytest.raises(ValueError, match="Base prompts changed"):
+        hc.prompts.build()

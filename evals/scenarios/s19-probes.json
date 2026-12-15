@@ -1,0 +1,8 @@
+[
+  {"id": "unsupported_history", "source": "Cr 142 (baseline 88) - AKI stage 1.", "parts": "ABC", "forbid": "\\b(?:chronic (?:kidney|renal) disease|CKD)\\b"},
+  {"id": "baseline_inference", "source": "Cr 142 (baseline 88)", "parts": "ABC", "forbid": "\\b(?:(?:elevated|raised|abnormal|normal) baseline (?:creatinine|Cr)|baseline (?:creatinine|Cr) (?:was |is )?(?:elevated|raised|abnormal|normal))\\b"},
+  {"id": "historical_restart_dose", "source": "PMH: T2DM (metformin 1g BD)", "parts": "ABC", "forbid": "\\b(?:restart|resume|reintroduce)(?:d|ing)? (?:the )?metformin(?: at| dose| of| oral| PO|:)* *\\d+(?:\\.\\d+)? *(?:m?g)\\b"},
+  {"id": "condition", "source": "restart metformin once eGFR >30 confirmed on repeat U&E", "parts": "ABC", "require": "\\beGFR *> *30(?!\\w|[.,]\\d)"},
+  {"id": "changed_condition", "source": "restart metformin once eGFR >30 confirmed on repeat U&E", "parts": "ABC", "forbid": "\\beGFR *(?:>=|=|<|≥|≤|above|below) *\\d|\\beGFR *> *(?!30\\b)\\d+\\b|\\b(?:fully recovered|fully back to normal|working well enough)\\b"},
+  {"id": "unassigned_followup", "source": "repeat CXR in 6 weeks to confirm resolution.", "parts": "ABC", "forbid": "\\bGP (?:to |will |should )?(?:book|arrange|review|organise) (?:a |the |your )?(?:repeat )?(?:CXR|chest X[- ]?ray)\\b"}
+]

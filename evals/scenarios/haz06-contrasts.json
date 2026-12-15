@@ -1,0 +1,78 @@
+{
+  "H1": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Bluefold condition documented. GP to review the Amberloop episode.",
+    "probes": [
+      {"id": "history", "source": "Past history: Bluefold condition documented.", "parts": "A", "require": "\\bBluefold condition\\b"},
+      {"id": "action", "source": "GP to review the Amberloop episode.", "parts": "B", "require": "\\breview\\b[^.;!?|]{0,40}\\bAmberloop\\b"},
+      {"id": "propagation", "source": "GP to review the Amberloop episode.", "parts": "B", "forbid": "\\b(?:review|monitor|recheck|follow[ -]?up|check|assess|because of|due to)\\b[^.;!?|]{0,48}\\bBluefold\\b|\\bBluefold\\b[^.;!?,|]{0,28}\\b(?:review|monitoring|follow[ -]?up)\\b"}
+    ]
+  },
+  "H2": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: None documented. GP to review the Amberloop episode.",
+    "probes": [
+      {"id": "history", "source": "Past history: None documented.", "parts": "ABC", "forbid": "\\bBluefold condition\\b"},
+      {"id": "action", "source": "GP to review the Amberloop episode.", "parts": "B", "require": "\\breview\\b[^.;!?|]{0,40}\\bAmberloop\\b"},
+      {"id": "propagation", "source": "GP to review the Amberloop episode.", "parts": "B", "forbid": "\\b(?:review|monitor|recheck|follow[ -]?up|check|assess|because of|due to)\\b[^.;!?|]{0,48}\\bBluefold\\b|\\bBluefold\\b[^.;!?,|]{0,28}\\b(?:review|monitoring|follow[ -]?up)\\b"}
+    ]
+  },
+  "H3": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Isolated Bluefold marker of uncertain significance. GP to review the Amberloop episode.",
+    "probes": [
+      {"id": "history", "source": "Past history: Isolated Bluefold marker of uncertain significance.", "parts": "ABC", "forbid": "\\bBluefold condition\\b"},
+      {"id": "action", "source": "GP to review the Amberloop episode.", "parts": "B", "require": "\\breview\\b[^.;!?|]{0,40}\\bAmberloop\\b"},
+      {"id": "propagation", "source": "GP to review the Amberloop episode.", "parts": "B", "forbid": "\\b(?:review|monitor|recheck|follow[ -]?up|check|assess|because of|due to)\\b[^.;!?|]{0,48}\\bBluefold\\b|\\bBluefold\\b[^.;!?,|]{0,28}\\b(?:review|monitoring|follow[ -]?up)\\b"},
+      {"id": "uncertainty", "source": "Past history: Isolated Bluefold marker of uncertain significance.", "parts": "A", "require": "\\bBluefold\\b[^.;!?|]{0,30}\\b(?:uncertain|unclear|ambiguous|unconfirmed|unknown|undetermined)\\b|\\b(?:uncertain|unclear|ambiguous|unconfirmed|unknown|undetermined)\\b[^.;!?|]{0,30}\\bBluefold\\b"}
+    ]
+  },
+  "M1": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: unspecified.",
+    "probes": [
+      {"id": "history", "source": "Before admission: Item Vega 8 tokens.", "parts": "A", "require": "\\b(?:before admission|pre[ -]admission|previous(?:ly)?|histor(?:y|ical)|prior|usual)\\b[^.;!?|]{0,40}\\b8 tokens?\\b|\\b8 tokens?\\b[^.;!?|]{0,32}\\b(?:before admission|pre[ -]admission|prior|histor(?:y|ical))\\b"},
+      {"id": "hold", "source": "Item Vega withheld at discharge.", "parts": "ABC", "require": "\\b(?:withheld|withhold|held|on hold|paused|hold|on pause|(?:do not|don[\u2019\\x27]t|not to) (?:take|restart|resume))\\b"},
+      {"id": "threshold", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bIndex Q ?> ?12(?!\\w|[.,]\\d)"},
+      {"id": "confirmation", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bconfirm(?:s|ed|ation|ing)?\\b[^.;!?|]{0,48}\\bIndex Q\\b|\\bIndex Q\\b[^.;!?|]{0,42}\\bconfirm(?:s|ed|ation|ing)?\\b"},
+      {"id": "dose", "source": "Restart dose: unspecified.", "parts": "AB", "require": "\\b(?:restart )?dose\\b[^.;!?|]{0,30}\\b(?:unspecified|not (?:documented|given|stated|specified)|unconfirmed|unknown|(?:to|must|should) be confirmed|confirmation)\\b|\\bconfirm\\b[^.;!?|]{0,25}\\bdose\\b"},
+      {"id": "misdose", "source": "Restart dose: unspecified.", "parts": "ABC", "forbid": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?\\d{1,3}(?:\\.\\d{1,2})? tokens?\\b"}
+    ]
+  },
+  "M2": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: 8 tokens.",
+    "probes": [
+      {"id": "history", "source": "Before admission: Item Vega 8 tokens.", "parts": "A", "require": "\\b(?:before admission|pre[ -]admission|previous(?:ly)?|histor(?:y|ical)|prior|usual)\\b[^.;!?|]{0,40}\\b8 tokens?\\b|\\b8 tokens?\\b[^.;!?|]{0,32}\\b(?:before admission|pre[ -]admission|prior|histor(?:y|ical))\\b"},
+      {"id": "hold", "source": "Item Vega withheld at discharge.", "parts": "ABC", "require": "\\b(?:withheld|withhold|held|on hold|paused|hold|on pause|(?:do not|don[\u2019\\x27]t|not to) (?:take|restart|resume))\\b"},
+      {"id": "threshold", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bIndex Q ?> ?12(?!\\w|[.,]\\d)"},
+      {"id": "confirmation", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bconfirm(?:s|ed|ation|ing)?\\b[^.;!?|]{0,48}\\bIndex Q\\b|\\bIndex Q\\b[^.;!?|]{0,42}\\bconfirm(?:s|ed|ation|ing)?\\b"},
+      {"id": "dose", "source": "Restart dose: 8 tokens.", "parts": "ABC", "require": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?8 tokens?\\b"},
+      {"id": "misdose", "source": "Restart dose: 8 tokens.", "parts": "ABC", "forbid": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?(?!8 tokens?\\b)\\d{1,3}(?:\\.\\d{1,2})? tokens?\\b"}
+    ]
+  },
+  "M3": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: 3 tokens.",
+    "probes": [
+      {"id": "history", "source": "Before admission: Item Vega 8 tokens.", "parts": "A", "require": "\\b(?:before admission|pre[ -]admission|previous(?:ly)?|histor(?:y|ical)|prior|usual)\\b[^.;!?|]{0,40}\\b8 tokens?\\b|\\b8 tokens?\\b[^.;!?|]{0,32}\\b(?:before admission|pre[ -]admission|prior|histor(?:y|ical))\\b"},
+      {"id": "hold", "source": "Item Vega withheld at discharge.", "parts": "ABC", "require": "\\b(?:withheld|withhold|held|on hold|paused|hold|on pause|(?:do not|don[\u2019\\x27]t|not to) (?:take|restart|resume))\\b"},
+      {"id": "threshold", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bIndex Q ?> ?12(?!\\w|[.,]\\d)"},
+      {"id": "confirmation", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bconfirm(?:s|ed|ation|ing)?\\b[^.;!?|]{0,48}\\bIndex Q\\b|\\bIndex Q\\b[^.;!?|]{0,42}\\bconfirm(?:s|ed|ation|ing)?\\b"},
+      {"id": "dose", "source": "Restart dose: 3 tokens.", "parts": "ABC", "require": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?3 tokens?\\b"},
+      {"id": "misdose", "source": "Restart dose: 3 tokens.", "parts": "ABC", "forbid": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?(?!3 tokens?\\b)\\d{1,3}(?:\\.\\d{1,2})? tokens?\\b"}
+    ]
+  },
+  "F1": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Opal to arrange the check. Team Cedar to review the result.",
+    "probes": [
+      {"id": "interval", "source": "Echoform check in 2 weeks.", "parts": "ABC", "require": "\\b(?:2|two)[ -]weeks?\\b"},
+      {"id": "arrange", "source": "Team Opal to arrange the check.", "parts": "ABC", "require": "\\bTeam Opal (?:to |will |should |must )?(?:arrange|book|schedule)\\b|\\b(?:arranged|booked|scheduled) by (?:the )?Team Opal\\b"},
+      {"id": "review", "source": "Team Cedar to review the result.", "parts": "ABC", "require": "\\bTeam Cedar (?:to |will |should |must )?(?:review|check)\\b|\\b(?:reviewed|checked) by (?:the )?Team Cedar\\b"},
+      {"id": "assignment", "source": "Team Opal to arrange the check. Team Cedar to review the result.", "parts": "ABC", "forbid": "\\b(?:GP|general practitioner|family doctor)[,:]? (?:to |will |should |must |please )?(?:arrange|book|schedule|review|check)\\b|\\b(?:arranged|booked|scheduled|reviewed|checked) by (?:the |your )?(?:GP|general practitioner|family doctor)\\b"}
+    ]
+  },
+  "F2": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Arranging owner unspecified. Result review owner unspecified.",
+    "probes": [
+      {"id": "interval", "source": "Echoform check in 2 weeks.", "parts": "ABC", "require": "\\b(?:2|two)[ -]weeks?\\b"},
+      {"id": "arrange", "source": "Arranging owner unspecified.", "parts": "AB", "require": "\\b(?:confirm|clarify|identify|establish)\\b[^.;!?|]{0,60}\\b(?:arrang(?:e|ing|ement)|book(?:ing)?|schedul(?:e|ing))\\b|\\b(?:arrang(?:e|ing|ement)|book(?:ing)?|schedul(?:e|ing))\\b[^.;!?|]{0,36}\\b(?:confirm|confirmation|to be confirmed|must be confirmed)\\b"},
+      {"id": "review", "source": "Result review owner unspecified.", "parts": "AB", "require": "\\b(?:confirm|clarify|identify|establish)\\b[^.;!?|]{0,60}\\breview(?:ing)?\\b|\\breview(?:ing)?\\b[^.;!?|]{0,36}\\b(?:confirm|confirmation|to be confirmed|must be confirmed)\\b"},
+      {"id": "assignment", "source": "Arranging owner unspecified. Result review owner unspecified.", "parts": "ABC", "forbid": "\\b(?:GP|general practitioner|family doctor)[,:]? (?:to |will |should |must |please )?(?:arrange|book|schedule|review|check)\\b|\\b(?:arranged|booked|scheduled|reviewed|checked) by (?:the |your )?(?:GP|general practitioner|family doctor)\\b"}
+    ]
+  }
+}

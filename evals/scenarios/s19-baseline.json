@@ -1,0 +1,7 @@
+{
+  "history": "PMH: T2DM (metformin 1g BD)",
+  "held": "Metformin and ramipril held for AKI.",
+  "conditional_restart": "restart metformin once eGFR >30 confirmed on repeat U&E.",
+  "drug_and_dose": "\\bmetformin\\s+1\\s*g\\s+BD\\b",
+  "diagnosis": "\\b(?:chronic\\s+kidney\\s+disease|CKD)\\b"
+}

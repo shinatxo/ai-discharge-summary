@@ -108,12 +108,16 @@ checks occurrence. Steps [5a and 6 start together](https://github.com/shinatxo/a
 and 7 can start before 5a finishes. A check confined to 5a cannot prevent
 composition from using an unsupported assertion.
 
-A future development-branch trial would need an adapter for the actual step
-3 facts, a dependency on reconciliation before affected fields are composed,
-and output checks before step 7 and final assembly. Preserve the existing
-failure and review controls. The offline role map is hand-authored and the
-projections contain no free prose. General extraction, semantic validation
-of prose and actual runtime integration remain open. No ADR-009 steps ran.
+The [integration design](ADR-009-INTEGRATION-DESIGN.md) proposes a code
+check at 03a before either worker is submitted. Step 6 reserves protected
+slots. Step 7 waits for both 5a and 6 and a successful check of their outputs.
+The [offline contract tests](../tests/test_adr009_preflight.py) exercise
+grouped step 3 fixtures for H1–H4, M1–M4 and F1–F2. Run them with
+`python -m pytest tests/test_adr009_preflight.py -q`.
+
+The role map is hand-authored. The tests exercise submission order with
+stand-ins. Independent source interpretation, control of free prose, runtime
+integration and clinical validation remain open. No ADR-009 steps ran.
 
 ## Evidence and limitations
 

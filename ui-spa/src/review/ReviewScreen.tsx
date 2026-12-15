@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { getReview, postReview } from '../api';
 import { useSession } from '../session';
@@ -66,8 +66,9 @@ type ResetKind = 'confirmed' | 'rejected';
  *    says what it is and points at the screen; it never says the text was saved or that it
  *    was not. A refusal's own sentence still says what the server answered that request.
  *  - A DECISION IN FLIGHT IS KEPT WITH THE GENERATION (re-check 2, finding 3). It is
- *    stored before the POST is awaited. If the screen is left before the answer comes,
- *    what was typed is set aside on return.
+ *    stored at dispatch. If the screen is left before the answer comes, what was typed
+ *    is set aside on return. An outstanding final decision also holds reopening until
+ *    the request settles and a fresh view can be checked.
  *  - NOTHING CHANGES BETWEEN A DECISION BEING BUILT AND BEING SENT (finding 4). While the
  *    lost-edits dialog is open every other control is disabled; any change that still
  *    gets through, and any new view, cancels the waiting decision; and it is sent only if
@@ -91,6 +92,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const viewRef = useRef<ReviewView | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const sending = useRef(false);
+  const edits = useRef(0);
   /** The mount this code is running in; moved on every unmount (and StrictMode re-run). */
   const life = useRef(0);
   /** The newest request made by this component. */
@@ -111,6 +113,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const take = useCallback((next: ReviewView): boolean => {
     const before = viewRef.current;
     if (before && next.review_rev < before.review_rev) return false;
+    // Only one write can win at this revision. Once the revision has advanced
+    // the outstanding decision can no longer change the view we are taking.
+    if (drafts.finishing && next.review_rev > drafts.finishing.revision) delete drafts.finishing;
     reconcile(drafts, next);
     if (before) {
       setWasReset((was) => {
@@ -145,6 +150,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     const mine = life.current;
     req.current += 1;
     const number = req.current;
+    if (drafts.finishing?.waiting) {
+      await drafts.finishing.waiting;
+      if (life.current !== mine || req.current !== number) return 'superseded';
+    }
     const answer = await getReview(session, jobId);
     if (life.current !== mine || req.current !== number) return 'superseded';
     if (answer.kind === 'ok') {
@@ -166,9 +175,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       else close(message.text);
     }
     return 'failed';
-  }, [jobId, take, close, session]);
+  }, [jobId, take, close, session, drafts]);
 
-  useEffect(() => {
+  // End the old dispatch permission synchronously when navigating away.
+  useLayoutEffect(() => {
     life.current += 1;
     // A decision still in flight was sent from a mount that has ended: this mount will not
     // hear its answer, and says nothing about it but what was typed.
@@ -191,42 +201,74 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
    *  press until this read has been answered. */
   const tryAgain = async () => {
     setClosed(null);
-    await read();
+    setBusy(true);
+    if (await read() !== 'superseded') setBusy(false);
   };
 
   const send = async (out: Outgoing) => {
     const before = viewRef.current;
     if (!before || sending.current) return;
-    // Check the current drafts again at dispatch, even if the controls have not redrawn yet.
-    if (drafts.unsent[out.unit]?.needsReview && (!out.typed || out.typed.text === out.typed.opened)) return;
-    if (out.unit !== UNIT_5A && out.unit !== UNIT_5B) {
-      const decision = documentDecision(before, drafts, out.unit);
-      if (out.action === 'reject' ? decision.holdReject : decision.holdConfirm) return;
-    }
+    const decision = () => {
+      if (drafts.finishing) return 'hold';
+      if (drafts.unsent[out.unit]?.needsReview && (!out.typed || out.typed.text === out.typed.opened)) return 'hold';
+      if (out.unit === UNIT_5A || out.unit === UNIT_5B) return 'ordinary';
+      const d = documentDecision(before, drafts, out.unit);
+      if (out.action === 'reject' ? d.holdReject : d.holdConfirm) return 'hold';
+      return (out.action === 'reject' ? d.finalOnReject : d.last) ? 'final' : 'ordinary';
+    };
+    if (decision() === 'hold') return;
     const mine = life.current;
+    const atEdit = edits.current;
     req.current += 1;
     const number = req.current;
     const current = () => life.current === mine && req.current === number;
     sending.current = true;
     setBusy(true);
     setNotice(null);
-    delete drafts.recovery[out.unit];     // a new decision on this unit: the old question is closed
-    // Kept WITH THE GENERATION before the POST is awaited, so that leaving now cannot lose
-    // what was typed (re-check 2, finding 3).
-    drafts.inFlight[out.unit] = { typed: out.typed };
+    let dispatched = false;
+    let release: (() => void) | undefined;
+    // Runs after authorisation, synchronously with fetch. A cancelled request
+    // never became an in-flight decision and must not clear an editor on return.
+    const canStart = () => {
+      if (!current() || viewRef.current !== before || edits.current !== atEdit) return false;
+      const kind = decision();
+      if (kind === 'hold') return false;
+      if (kind === 'final') {
+        drafts.finishing = {
+          revision: before.review_rev,
+          waiting: new Promise<void>((resolve) => { release = resolve; }),
+        };
+      }
+      delete drafts.recovery[out.unit];
+      drafts.inFlight[out.unit] = { typed: out.typed };
+      dispatched = true;
+      return true;
+    };
     const answer = await postReview(session, jobId, {
       unit: out.unit,
       action: out.action,
       review_rev: before.review_rev,
       base_sha256: before.units[out.unit].sha256,
       edit: out.edit,
-    });
+    }, canStart);
+    // The lock lives with the generation, even if the screen that sent the
+    // decision is gone. Never use a departed screen's answer as the new view.
+    if (release) {
+      if (drafts.finishing) delete drafts.finishing.waiting;
+      // A local session failure after dispatch (401) cannot settle the write.
+      if (answer.kind === 'refused' && answer.status !== 401 && isRefusal(answer.status, answer.code)) delete drafts.finishing;
+      release();
+    }
     if (!current()) return;          // superseded: no state, no draft, no read; the record above stays
-    delete drafts.inFlight[out.unit];     // the answer (or that there is none) was heard in this mount
     const done = () => {
       sending.current = false;
       setBusy(false);
     };
+    if (!dispatched && answer.kind === 'network') {
+      done();
+      return;
+    }
+    delete drafts.inFlight[out.unit];     // the answer (or that there is none) was heard in this mount
     if (answer.kind === 'ok') {
       // Recorded (api.ts took it only as the answer to this decision: this generation, and a
       // revision beyond the one sent). What was typed for this unit is now the view's.
@@ -304,6 +346,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   /** Something on screen changed while a decision was waiting: it is no longer what the
    *  clinician is looking at, so it is cancelled. */
   const touch = () => {
+    edits.current += 1;
     if (pendingRef.current) setPending(null);
   };
 
@@ -326,11 +369,11 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       </div>
     );
   }
-  if (!view) return <p className="muted" aria-busy="true" />;
+  if (!view) return <p className="muted" aria-busy="true">{drafts.finishing?.waiting && M.screen.finishing}</p>;
 
   const meds = view.units[UNIT_5A];
   const advice = view.units[UNIT_5B];
-  const frozen = busy || pending !== null;
+  const frozen = busy || pending !== null || !!drafts.finishing;
   /** What a stored, unsettled decision says: the refusal's own sentence, or that the screen
    *  cannot tell. It is the same on every later view, until the unit is decided again here. */
   const recoverySays = (r: Recovery): string => {
@@ -373,6 +416,13 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
         <p className="flag" role="alert">{fmt(M.screen.newer_flag, { time: localTime(newerAt) })}</p>
       )}
       <p className="muted">{fmt(M.screen.expiry, { time: localDateTime(view.expires_at) })}</p>
+
+      {drafts.finishing && !busy && (
+        <div className="warn" role="alert">
+          <p>{M.screen.finish_unknown}</p>
+          <button type="button" className="secondary" onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
+        </div>
+      )}
 
       {view.finalised && <p className="ok-box">{M.screen.complete}</p>}
       {/* What a refused or unanswered decision left behind stays on screen when the refresh

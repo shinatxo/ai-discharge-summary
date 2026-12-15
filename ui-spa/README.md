@@ -83,7 +83,11 @@ In short:
   never "not recorded": a view does not carry which request wrote what it shows. It shows what
   is recorded, with what was typed beside it, until the unit is decided again from this screen.
 - **A decision in flight is kept with the generation.** If the screen is left before the answer
-  comes, what was typed is set aside on return.
+  comes, what was typed is set aside on return. Leaving before dispatch cancels the send.
+  Reopening a generation with a final request in flight waits for that request and reads
+  the latest review. If the outcome is uncertain and the revision has not advanced, the
+  review stays read-only. **Try again** checks the view once. It never resends a decision.
+  Other generations remain available.
 - **A step control shows its own step.** A view is read only if each of PART A's two block
   ranges holds the block the server renders for that unit: its heading, and for the advice the
   pinned line under its label. A view that repeats a medicine's id is not read either.

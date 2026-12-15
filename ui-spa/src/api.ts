@@ -96,10 +96,12 @@ async function request(
   path: string,
   body?: unknown,
   extraHeaders: Record<string, string> = {},
+  canStart?: () => boolean,
 ): Promise<Answer<Record<string, unknown>>> {
   const denied = { kind: 'refused' as const, status: 401, code: 'unauthenticated', detail: {} };
   const grant = await session.authorize();
   if (!grant?.current()) return denied;
+  if (canStart && !canStart()) return { kind: 'network' };
   let res: Response;
   try {
     res = await fetch(`${apiBase}${path}`, {
@@ -189,7 +191,7 @@ export async function getReview(session: Session, jobId: string): Promise<Answer
 
 /** ONE decision on ONE unit. The body is exactly what the server accepts: an extra key
  *  is `bad_request`, so the attestation and the patient label can never be in it. */
-export async function postReview(session: Session, jobId: string, decision: Decision): Promise<Answer<ReviewView>> {
+export async function postReview(session: Session, jobId: string, decision: Decision, canStart: () => boolean): Promise<Answer<ReviewView>> {
   const body: Record<string, unknown> = {
     unit: decision.unit,
     action: decision.action,
@@ -197,7 +199,7 @@ export async function postReview(session: Session, jobId: string, decision: Deci
     base_sha256: decision.base_sha256,
   };
   if (decision.action === 'edit') body.edit = decision.edit;
-  const answer = asView(await request(session, 'POST', `/generations/${encodeURIComponent(jobId)}/review`, body), jobId);
+  const answer = asView(await request(session, 'POST', `/generations/${encodeURIComponent(jobId)}/review`, body, {}, canStart), jobId);
   // Every recorded decision moves the revision on. A 201 whose revision is not greater than
   // the one that was sent is not the answer to this decision, whatever else it holds: it is
   // an answer nobody can read (Codex re-check 1, finding 2).

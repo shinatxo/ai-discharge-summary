@@ -393,6 +393,17 @@ in that unit clears the hold. Dismissal sends nothing and keeps the read-only co
 The same rule applies to advice displaced by a changed base or a refresh of another unit.
 The existing recovery caption and the rule for dropping a medicines list on refresh stand.
 
+**Navigation during a final decision, 15 Dec recheck.** Immediately after authorisation
+and before dispatch, check that the same screen, view and edits are current and the decision
+is still allowed. Leaving before dispatch cancels the send. A dispatched decision that can
+finalise review holds that generation across navigation. On return, wait for the request
+to settle and read the review again. A known refusal settles the write. If the outcome is
+uncertain, a read at the original revision can precede a late commit. Keep editing and
+decisions disabled until a newer revision is seen. The conditional write at the earlier
+revision can then no longer succeed. **Try again** sends one GET. If the revision never
+advances, a correction requires a new generation. The hold lives in this tab's workspace
+and does not affect other generations.
+
 The gate closes the paths the app provides. PR 2 renders copy and download controls only where
 `can_release` is true. Selecting text is not blocked: HAZ-04 counts manual copy-across as
 friction, and blocking it would push a clinician to click through. The residual: selection, a

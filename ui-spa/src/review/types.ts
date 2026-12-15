@@ -203,6 +203,9 @@ export interface JobDrafts {
   unsent: Partial<Record<UnitKey, Unsent>>;
   recovery: Partial<Record<UnitKey, Recovery>>;
   inFlight: Partial<Record<UnitKey, InFlight>>;
+  /** A decision that could release documents. Wait for the request on return.
+   *  If its outcome is uncertain, keep the original revision read-only. */
+  finishing?: { revision: number; waiting?: Promise<void> };
 }
 
 export function emptyDrafts(): JobDrafts {

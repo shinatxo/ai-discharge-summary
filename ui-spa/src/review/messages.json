@@ -98,6 +98,8 @@
     "attest_advice": "I have checked this advice. It is the advice this patient should be given.",
     "attest_document": "I have read this document in full and corrected anything that was wrong. I am responsible for what it says.",
     "last_decision": "This is the last document to decide. After this, nothing can be changed. A correction will need a new generation.",
+    "finishing": "Waiting for the final decision. You can still work on another generation.",
+    "finish_unknown": "The final decision may still take effect. Editing is paused. Select Try again to check the review without sending another decision. If the review stays unchanged, start a new generation.",
     "pending_medicines": "The medicines list has unsaved changes. In the discharge summary, select Confirm medicines or use Discard changes and undo any changes to entry ticks before finishing.",
     "pending_advice": "The safety-net advice has unsaved changes. In the discharge summary, select Confirm advice or use Close editor to set the changes aside before finishing.",
     "pending_documents": "You have unsaved changes to {documents}. Confirm the changes there or use Close editor to set them aside before finishing.",

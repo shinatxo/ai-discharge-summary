@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
@@ -15,10 +16,13 @@ OTHER_SUB = "ffffffff-bbbb-cccc-dddd-someoneelse00"
 JOB_ID = "01HZZZAAAAAAAAAAAAAAAAAAAA"   # 26 char Crockford-safe ULID
 
 
-def _get(job_id=JOB_ID, headers=None, sub=JWT_SUB):
-    return http_api_event(sub, headers=headers,
-                           path_params={"id": job_id},
-                           method="GET", path=f"/generations/{job_id}")
+def _get(job_id=JOB_ID, headers=None, sub=JWT_SUB, *, include=False):
+    evt = http_api_event(sub, headers=headers, path_params={"id": job_id},
+                         method="GET", path=f"/generations/{job_id}")
+    if include:
+        evt.update(rawQueryString="include=unreviewed_generated_draft",
+                   queryStringParameters={"include": "unreviewed_generated_draft"})
+    return evt
 
 
 def _seed_pending(fake_ddb, *, sub=JWT_SUB, job_id=JOB_ID):
@@ -50,6 +54,7 @@ def _seed_complete(fake_ddb, *, sub=JWT_SUB, job_id=JOB_ID, with_outputs=True):
     if with_outputs:
         fake_ddb.items[("discharge-audit-results", f"USER#{sub}", f"RES#{job_id}")] = {
             "PK": {"S": f"USER#{sub}"}, "SK": {"S": f"RES#{job_id}"},
+            "ttl": {"N": str(int(time.time()) + 3600)},
             "summary":   {"S": "DISCHARGE SUMMARY ..."},
             "gp_letter": {"S": "Dear GP, ..."},
             "patient":   {"S": "You came in with ..."},
@@ -82,11 +87,46 @@ def test_pending_returns_200_with_status_pending_and_no_outputs(load_status, fak
     assert "outputs" not in body
 
 
-def test_complete_returns_outputs_from_results_table(load_status, fake_ddb):
+@pytest.mark.parametrize("draft", [True, False])
+def test_normal_poll_reads_ttl_only_and_cannot_return_text_to_old_tabs(load_status, fake_ddb, draft):
+    _seed_complete(fake_ddb)
+    fake_ddb.items[(AUDIT, f"USER#{JWT_SUB}", f"GEN#{JOB_ID}")]["draft"] = {"BOOL": draft}
+    response = load_status().lambda_handler(_get(), None)
+    body = json.loads(response["body"])
+    assert response["headers"]["cache-control"] == "no-store"
+    assert body["status"] == "complete" and body["draft"] is draft
+    assert body["review_path"] == f"/generations/{JOB_ID}/review" and body["input_sha256"] == "abc"
+    assert "outputs" not in body and "outputs_label" not in body
+    assert fake_ddb.get_calls[-1]["fields"] == ["ttl"]
+    assert all(read["ConsistentRead"] for read in fake_ddb.get_calls)
+
+
+@pytest.mark.parametrize("raw, params", [
+    ("include=true", {"include": "true"}),
+    ("include=unreviewed_generated_draft&include=unreviewed_generated_draft",
+     {"include": "unreviewed_generated_draft,unreviewed_generated_draft"}),
+    ("include=unreviewed_generated_draft&extra=1", {"include": "unreviewed_generated_draft", "extra": "1"}),
+    ("include=unreviewed_generated_draft", {"include": "reviewed"}),
+    ("include=unreviewed_generated_draft%0A", {"include": "unreviewed_generated_draft\n"}),
+    ("", {"include": "unreviewed_generated_draft"}),
+])
+def test_ambiguous_or_noncanonical_opt_in_remains_metadata_only(load_status, fake_ddb, raw, params):
+    _seed_complete(fake_ddb)
+    evt = _get(headers={"include": "unreviewed_generated_draft"})
+    evt.update(rawQueryString=raw, queryStringParameters=params)
+    body = json.loads(load_status().lambda_handler(evt, None)["body"])
+    assert body["status"] == "complete" and "outputs" not in body and "outputs_label" not in body
+    assert fake_ddb.get_calls[-1]["fields"] == ["ttl"]
+
+
+def test_explicit_opt_in_returns_only_the_three_generated_outputs(load_status, fake_ddb):
     _seed_complete(fake_ddb, with_outputs=True)
+    fake_ddb.items[(RESULTS, f"USER#{JWT_SUB}", f"RES#{JOB_ID}")]["review_json"] = {"S": "REVIEW-SENTINEL"}
     app = load_status()
-    resp = app.lambda_handler(_get(), None)
+    resp = app.lambda_handler(_get(include=True), None)
     assert resp["statusCode"] == 200
+    assert fake_ddb.get_calls[-1]["fields"] == ["ttl", "summary", "gp_letter", "patient"]
+    assert "REVIEW-SENTINEL" not in resp["body"]
     body = json.loads(resp["body"])
     assert body["status"] == "complete"
     assert body["outputs"]["summary"].startswith("DISCHARGE SUMMARY")
@@ -126,18 +166,36 @@ def test_results_row_inside_its_ttl_is_served(load_status, fake_ddb):
     key = ("discharge-audit-results", f"USER#{JWT_SUB}", f"RES#{JOB_ID}")
     fake_ddb.items[key]["ttl"] = {"N": str(int(_time.time()) + 3600)}
     app = load_status()
-    body = json.loads(app.lambda_handler(_get(), None)["body"])
+    body = json.loads(app.lambda_handler(_get(include=True), None)["body"])
     assert body["status"] == "complete"
     assert body["outputs"]["summary"].startswith("DISCHARGE SUMMARY")
 
 
-def test_unreadable_ttl_fails_closed(load_status, fake_ddb):
+@pytest.mark.parametrize("include", [False, True])
+@pytest.mark.parametrize("ttl", [None, {"N": "not-a-number"}, {"S": "4102444800"}, {"N": "4102444800.0"},
+                                 {"N": "4102444800\n"}, {"N": "0"}, {"N": "1700000000"}])
+def test_missing_expired_or_unreadable_ttl_fails_closed(load_status, fake_ddb, include, ttl):
     _seed_complete(fake_ddb, with_outputs=True)
     key = ("discharge-audit-results", f"USER#{JWT_SUB}", f"RES#{JOB_ID}")
-    fake_ddb.items[key]["ttl"] = {"N": "not-a-number"}
+    if ttl is None:
+        del fake_ddb.items[key]["ttl"]
+    else:
+        fake_ddb.items[key]["ttl"] = ttl
     app = load_status()
-    body = json.loads(app.lambda_handler(_get(), None)["body"])
-    assert body["status"] == "expired"
+    body = json.loads(app.lambda_handler(_get(include=include), None)["body"])
+    assert body["status"] == "expired" and "outputs" not in body and "outputs_label" not in body
+
+
+def test_opt_in_still_requires_the_callers_own_job_and_result(load_status, fake_ddb):
+    _seed_complete(fake_ddb, sub=OTHER_SUB)
+    app = load_status()
+    evt = _get(include=True)
+    assert app.lambda_handler(evt, None)["statusCode"] == 404
+    assert len(fake_ddb.get_calls) == 1
+    _seed_complete(fake_ddb, with_outputs=False)
+    body = json.loads(app.lambda_handler(evt, None)["body"])
+    assert body["status"] == "expired" and "outputs" not in body
+    assert fake_ddb.get_calls[-1]["Key"]["PK"] == {"S": f"USER#{JWT_SUB}"}
 
 
 def test_failed_returns_error_code_and_message_no_outputs(load_status, fake_ddb):
@@ -230,7 +288,7 @@ def test_outputs_always_say_they_are_the_unreviewed_generated_draft(load_status,
     row = fake_ddb.items[("discharge-audit-audit", f"USER#{JWT_SUB}", f"GEN#{JOB_ID}")]
     for draft in (True, False):
         row["draft"] = {"BOOL": draft}
-        body = json.loads(app.lambda_handler(_get(), None)["body"])
+        body = json.loads(app.lambda_handler(_get(include=True), None)["body"])
         assert body["draft"] is draft and "outputs" in body
         assert body["outputs_label"] == "unreviewed_generated_draft"
         assert body["review_path"] == f"/generations/{JOB_ID}/review"

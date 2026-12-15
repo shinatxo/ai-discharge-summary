@@ -96,11 +96,19 @@ class FakeDynamoDB:
             out["LastEvaluatedKey"] = {"PK": {"S": pk}, "SK": {"S": page[-1][0]}}
         return out
 
-    def get_item(self, *, TableName, Key, ConsistentRead=False):
-        self.get_calls.append({"TableName": TableName, "Key": Key,
-                                "ConsistentRead": ConsistentRead})
+    def get_item(self, *, TableName, Key, ConsistentRead=False,
+                 ProjectionExpression=None, ExpressionAttributeNames=None):
+        call = {"TableName": TableName, "Key": Key, "ConsistentRead": ConsistentRead}
+        self.get_calls.append(call)
         pk, sk = self._key_of(Key)
         item = self.items.get((TableName, pk, sk))
+        if ProjectionExpression is not None:
+            names = ExpressionAttributeNames or {}
+            fields = [names[alias.strip()] for alias in ProjectionExpression.split(",")]
+            assert set(names.values()) == set(fields)
+            call["fields"] = fields
+            if item:
+                item = {field: item[field] for field in fields if field in item}
         return {"Item": dict(item)} if item else {}
 
     def update_item(self, *, TableName, Key, UpdateExpression,

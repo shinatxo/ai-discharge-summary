@@ -14,7 +14,7 @@ export function UnsentText({ unsent, title, busy, onDismiss }: {
   unsent: Unsent | undefined; title?: string; busy?: boolean; onDismiss?: () => void;
 }) {
   if (!unsent) return null;
-  const pending = unsent.needsReview && onDismiss;
+  const pending = unsent.needsReview === 'displaced' && onDismiss;
   return (
     <div className="unsent">
       {title && <p><strong>{title}</strong></p>}

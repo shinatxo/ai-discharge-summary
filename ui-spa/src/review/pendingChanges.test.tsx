@@ -1,7 +1,7 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { TITLES, openReview, openTab, viewOf } from '../test/harness';
+import { TITLES, deferred, fixtures, openReview, openTab, viewOf } from '../test/harness';
 import { M, fmt } from './text';
 import { UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, StepKey } from './types';
@@ -78,6 +78,90 @@ async function displaceLetterEdit(step: StepKey) {
 }
 
 describe('a final decision cannot silently discard another change', () => {
+  it.each(['lost', 'stale', 'unheard'])('a %s reply to the first GP correction holds release from C', async (outcome) => {
+    const view = viewOf('two_documents_decided');
+    const api = await openReview(view);
+    await openTab(TITLES.part_b);
+    click(controls('part_b'), M.buttons.edit_document);
+    const box = screen.getByRole('textbox', { name: TITLES.part_b }) as HTMLTextAreaElement;
+    const correction = box.value.replace('1 week', '2 days');
+    expect(correction).not.toBe(box.value);
+    change(box, correction);
+    api.onPostReview = () => {
+      if (outcome === 'unheard') return deferred().promise;
+      if (outcome === 'stale') return { status: 409, body: fixtures.refusals.stale };
+      return 'network';
+    };
+    fireEvent.click(tick('part_b'));
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    if (outcome === 'unheard') {
+      fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: /BED-4-ZZ/ }));
+      await screen.findByRole('tablist');
+      await openTab(TITLES.part_b);
+    }
+    await screen.findByText(M.screen.unsent_unknown);
+    expect(region(TITLES.part_b).querySelector('.unsent')?.textContent).toContain('2 days');
+    await openTab(TITLES.part_c);
+    expectHeld('part_c');
+    expect(api.posts()).toHaveLength(1);
+    // A fresh attestation on B, with both versions visible, resolves the uncertainty.
+    await openTab(TITLES.part_b);
+    const checked = structuredClone(view);
+    checked.review_rev++;
+    checked.units.part_b.state = { action: 'edited', seq: 2 };
+    api.onPostReview = () => ({ status: 201, body: checked });
+    fireEvent.click(tick('part_b'));
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(screen.queryByText(M.screen.unsent_unknown)).toBeNull());
+    expect(api.posts()[1].body).toMatchObject({ unit: 'part_b', edit: { text: view.units.part_b.final_text } });
+    await openTab(TITLES.part_c);
+    expect(tick('part_c').disabled).toBe(false);
+    expect(button(controls('part_c'), M.buttons.reject).disabled).toBe(false);
+  });
+
+  it('a lost correction to approved advice holds final actions until advice is checked again', async () => {
+    const view = viewOf('two_documents_decided');
+    const api = await openReview(view);
+    api.onPostReview = () => 'network';
+    click(advice(), M.buttons.edit_advice);
+    change(within(advice()).getByLabelText(M.advice.box_label), 'SYNTHETIC-ADVICE');
+    fireEvent.click(within(advice()).getByRole('checkbox', { name: M.screen.attest_advice }));
+    click(advice(), M.buttons.confirm_advice);
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.lost_go }));
+    await screen.findByText(M.screen.unsent_unknown);
+    await openTab(TITLES.part_c);
+    expectHeld('part_c', M.screen.displaced_advice);
+    expect(api.posts()).toHaveLength(1);
+    await openTab(TITLES.part_a);
+    const checked = structuredClone(view);
+    checked.review_rev++;
+    checked.units[UNIT_5B].state = { action: 'accepted_unchanged', seq: 2 };
+    api.onPostReview = () => ({ status: 201, body: checked });
+    fireEvent.click(within(advice()).getByRole('checkbox', { name: M.screen.attest_advice }));
+    click(advice(), M.buttons.confirm_advice);
+    await waitFor(() => expect(screen.queryByText(M.screen.unsent_unknown)).toBeNull());
+    await openTab(TITLES.part_c);
+    expect(tick('part_c').disabled).toBe(false);
+  });
+
+  it('a lost replacement cannot weaken an automatic hold into ordinary recovery', async () => {
+    const { api, correction } = await displaceLetterEdit(UNIT_5B);
+    await openTab(TITLES.part_b);
+    click(controls('part_b'), M.buttons.edit_document);
+    change(screen.getByRole('textbox', { name: TITLES.part_b }), correction);
+    api.onPostReview = () => 'network';
+    fireEvent.click(tick('part_b'));
+    click(controls('part_b'), M.buttons.confirm_document);
+    await screen.findByText(M.review.lost.unknown);
+    expectHeld('part_b');
+    expect(button(region(TITLES.part_b), M.buttons.discard_aside).disabled).toBe(false);
+    await openTab(TITLES.part_c);
+    expectHeld('part_c');
+    expect(api.posts()).toHaveLength(3);
+  });
+
   it('a GP edit displaced by 5a still holds both final actions on return until explicitly discarded', async () => {
     const { api } = await displaceLetterEdit(UNIT_5A);
     fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));

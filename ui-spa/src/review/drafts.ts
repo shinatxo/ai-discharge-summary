@@ -2,7 +2,7 @@ import { holdsControl } from './hidden';
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitBase, UnitKey, UnitState } from './types';
+import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitBase, UnitKey, UnitState, Unsent } from './types';
 
 /**
  * What the clinician has typed, and what happens to it (Codex round 1, class A; re-check 1).
@@ -181,7 +181,7 @@ export function medicinesChanged(view: ReviewView, draft: MedicinesDraft): boole
 /** An unchanged confirmation (including resending a previously edited letter)
  *  must not clear a correction displaced by another action. */
 export function needsResolution(drafts: JobDrafts, unit: DocKey | typeof UNIT_5B): boolean {
-  if (!drafts.unsent[unit]?.needsReview) return false;
+  if (drafts.unsent[unit]?.needsReview !== 'displaced') return false;
   if (unit === UNIT_5B) {
     const draft = drafts.advice;
     return !draft || !adviceChanged(draft.text, draft.opened);
@@ -204,11 +204,14 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
     const draft = drafts.documents[key];
     return draft && draft.text !== draft.opened;
   }) : [];
-  const displaced = last ? others.filter((key) => drafts.unsent[key]?.needsReview) : [];
+  const displaced = last ? others.filter((key) => {
+    const reason = drafts.unsent[key]?.needsReview;
+    return reason === 'displaced' || (reason === 'submitted' && view.units[key].state?.action !== 'rejected');
+  }) : [];
   const displacedAdvice = last && !!drafts.unsent[UNIT_5B]?.needsReview;
   const heldElsewhere = medicines || advice || documents.length > 0 || displaced.length > 0 || displacedAdvice;
   const holdConfirm = heldElsewhere || needsResolution(drafts, doc);
-  const holdReject = (finalOnReject && heldElsewhere) || !!drafts.unsent[doc]?.needsReview;
+  const holdReject = (finalOnReject && heldElsewhere) || drafts.unsent[doc]?.needsReview === 'displaced';
   return { last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, heldElsewhere, holdConfirm, holdReject };
 }
 
@@ -228,11 +231,13 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
  *  - It stays until the unit's next 201 (ReviewScreen), or until an editor with a change of
  *    its own replaces it.
  */
-export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, displaced = false): void {
+export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, reason?: Unsent['needsReview']): void {
   if (!typed || typed.text === typed.opened) return;
   const correction = unit !== UNIT_5B || adviceChanged(typed.text, typed.opened);
-  const needsReview = (displaced && correction) || drafts.unsent[unit]?.needsReview;
-  drafts.unsent[unit] = needsReview ? { text: typed.text, needsReview: true } : { text: typed.text };
+  // A failed replacement or a later Close editor must not weaken an existing hold.
+  let needsReview = drafts.unsent[unit]?.needsReview;
+  if (correction && (!needsReview || reason === 'displaced')) needsReview = reason;
+  drafts.unsent[unit] = needsReview ? { text: typed.text, needsReview } : { text: typed.text };
 }
 
 /** Hold every draft and every tick to the view. Run on EVERY view taken, the first one
@@ -245,14 +250,14 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     const current = draft.base.doc === base.doc && draft.base.s5a === base.s5a && draft.base.s5b === base.s5b
       && draft.base.decision === base.decision;
     if (!current || !canEditDocument(view, doc)) {
-      setAside(drafts, doc, draft, true);
+      setAside(drafts, doc, draft, 'displaced');
       delete drafts.documents[doc];
     }
   }
   const sameBase = (a: UnitBase, b: UnitBase) =>
     a.sha === b.sha && a.decision === b.decision && a.medicines === b.medicines;
   if (drafts.advice && (!sameBase(drafts.advice.base, unitBaseOf(view, UNIT_5B)) || view.finalised)) {
-    setAside(drafts, UNIT_5B, drafts.advice, true);
+    setAside(drafts, UNIT_5B, drafts.advice, 'displaced');
     delete drafts.advice;
   }
   const meds = drafts.medicines;
@@ -286,7 +291,7 @@ export function answersNotHeard(drafts: JobDrafts): void {
     if (!sent || sent.left) continue;
     sent.left = true;
     clearUnit(drafts, unit);
-    setAside(drafts, unit, sent.typed);
+    setAside(drafts, unit, sent.typed, 'submitted');
   }
 }
 
@@ -302,10 +307,10 @@ export function clearUnit(drafts: JobDrafts, unit: UnitKey): void {
  *  medicines edit is dropped. */
 export function setAsideAll(drafts: JobDrafts): void {
   for (const doc of DOCS) {
-    setAside(drafts, doc, drafts.documents[doc], true);
+    setAside(drafts, doc, drafts.documents[doc], 'displaced');
     delete drafts.documents[doc];
   }
-  setAside(drafts, UNIT_5B, drafts.advice, true);
+  setAside(drafts, UNIT_5B, drafts.advice, 'displaced');
   delete drafts.advice;
   delete drafts.medicines;
 }

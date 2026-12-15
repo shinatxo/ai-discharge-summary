@@ -210,7 +210,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     if (!before || sending.current) return;
     const decision = () => {
       if (drafts.finishing) return 'hold';
-      if (drafts.unsent[out.unit]?.needsReview && (!out.typed || out.typed.text === out.typed.opened)) return 'hold';
+      if (drafts.unsent[out.unit]?.needsReview === 'displaced' && (!out.typed || out.typed.text === out.typed.opened)) return 'hold';
       if (out.unit === UNIT_5A || out.unit === UNIT_5B) return 'ordinary';
       const d = documentDecision(before, drafts, out.unit);
       if (out.action === 'reject' ? d.holdReject : d.holdConfirm) return 'hold';
@@ -307,7 +307,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       };
       // What was typed for this decision is set aside. A decision nothing was typed for sets
       // nothing aside, and leaves what was set aside before where it is (re-check 3, finding 5).
-      setAside(drafts, out.unit, typed);
+      setAside(drafts, out.unit, typed, 'submitted');
       const result = await read();        // ONE read, to show what is recorded
       if (result === 'superseded') return;
     }

@@ -123,7 +123,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
           <button type="button" className="primary" disabled={busy || mustResolve || !attested} onClick={confirm}>
             {M.buttons.confirm_advice}
           </button>
-          <button type="button" className="danger" disabled={busy || drafts.unsent[UNIT_5B]?.needsReview}
+          <button type="button" className="danger" disabled={busy || drafts.unsent[UNIT_5B]?.needsReview === 'displaced'}
             onClick={() => onDecide({ unit: UNIT_5B, action: 'reject' })}>{M.buttons.reject}</button>
         </div>
       )}

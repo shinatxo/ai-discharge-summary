@@ -106,7 +106,7 @@ describe('a draft is held to every view (findings 12, 13)', () => {
     reconcile(d, next);
     expect(kept(d)).toEqual({ docs: [...docs], aside: [...aside].sort(), advice, medicines });
     for (const unit of aside) expect(d.unsent[unit]).toEqual({
-      text: unit === UNIT_5B ? 'typed advice' : `typed in ${unit}`, needsReview: true,
+      text: unit === UNIT_5B ? 'typed advice' : `typed in ${unit}`, needsReview: 'displaced',
     });
   });
 });

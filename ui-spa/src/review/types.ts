@@ -188,9 +188,10 @@ export interface InFlight {
  *  `saved: 'no' | 'unknown'`, to choose between two captions. */
 export interface Unsent {
   text: string;
-  /** Another action closed an editor containing a correction. Only an explicit
-   *  dismissal or saving a replacement on this unit resolves it. */
-  needsReview?: true;
+  /** An automatically closed editor requires dismissal or a replacement.
+   *  A submitted correction with no clear outcome requires a fresh decision
+   *  on its own unit before another unit can release the previous version. */
+  needsReview?: 'displaced' | 'submitted';
 }
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by

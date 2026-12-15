@@ -65,6 +65,9 @@ In short:
   **Dismiss this correction** to leave the current version in place. The read-only copy
   stays visible. Simply reopening the editor or reconfirming an unchanged step cannot
   remove the hold.
+  If a correction was submitted but the answer was lost, refused or missed while away,
+  check the version shown against the text beside it. Decide that unit again before
+  finishing elsewhere. A failed replacement keeps the original hold.
 - **Identity and display.** The workspace is keyed to the signed-in subject. Requests, replies
   and release actions check the session. A change of account closes the old workspace.
   Use the checked Print button. Native print is blank outside that action. Test a real

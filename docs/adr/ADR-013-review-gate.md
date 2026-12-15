@@ -393,6 +393,14 @@ in that unit clears the hold. Dismissal sends nothing and keeps the read-only co
 The same rule applies to advice displaced by a changed base or a refresh of another unit.
 The existing recovery caption and the rule for dropping a medicines list on refresh stand.
 
+**Submitted text with an uncertain outcome.** A correction sent from its own document
+or advice editor can also end up beside an earlier approval after a refusal, a lost reply
+or navigation. A final action elsewhere waits for a fresh decision on that unit if the
+earlier approval could be released. The clinician can check and confirm the version shown,
+edit it or reject it. The text stays read-only and the app makes no claim about whether
+the earlier request succeeded. A failed attempt to replace an automatically displaced
+correction keeps the original, stricter hold.
+
 **Navigation during a final decision, 15 Dec recheck.** Immediately after authorisation
 and before dispatch, check that the same screen, view and edits are current and the decision
 is still allowed. Leaving before dispatch cancels the send. A dispatched decision that can

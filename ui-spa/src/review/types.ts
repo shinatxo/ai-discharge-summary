@@ -107,6 +107,8 @@ export interface ReviewView {
  *  entry the clinician added. */
 export interface Row {
   key: string;
+  /** A refusal identified this exact edited value as a restored, confirmable mark. */
+  restoredFor?: string;
   entry_id: string | null;
   drug: string;
   tag: string;

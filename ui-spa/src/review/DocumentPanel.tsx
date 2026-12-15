@@ -15,6 +15,7 @@ import { hasDirectionControl, readDirection, visibleDirection } from './hidden';
 interface Props {
   doc: DocKey;
   view: ReviewView;
+  checkOpen: () => boolean;
   drafts: JobDrafts;
   busy: boolean;
   notice: string | null;
@@ -71,20 +72,20 @@ function segmentsOf(shown: string, d: DocumentUnit): Segment[] {
 
 /** The session can change after the last server answer. A later check also has
  * to belong to this exact document panel, still open on the same generation. */
-function ReleasedDocument({ doc, text }: { doc: DocKey; text: string }) {
+function ReleasedDocument({ doc, text, checkOpen }: { doc: DocKey; text: string; checkOpen: () => boolean }) {
   const session = useSession();
   const output = useRef<HTMLPreElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const release = async (action: 'copy' | 'download' | 'print') => {
     const element = output.current;
-    if (!element || busy) return;
+    if (!element || busy || !checkOpen()) return;
     setBusy(true);
     setError(null);
     try {
       const grant = await session.authorize();
       if (!grant?.current() || output.current !== element || !element.isConnected ||
-          element.closest('[hidden]') || document.hidden || element.textContent !== text) return;
+          element.closest('[hidden]') || document.hidden || element.textContent !== text || !checkOpen()) return;
       if (action === 'copy') await copyText(text);
       else if (action === 'download') downloadText(text, M.documents[doc].file);
       else printText(element);
@@ -128,7 +129,7 @@ function ReleasedDocument({ doc, text }: { doc: DocKey; text: string }) {
  *    editor is drawn BELOW the two step units, never in their place.
  *  - Any change to what is shown clears the attestation tick.
  */
-export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, renderUnit, onTouch, onTextChanged, onDecide }: Props) {
+export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, renderUnit, onTouch, onTextChanged, onDecide, checkOpen }: Props) {
   const d = view.units[doc];
   const base = bodyOf(d);
   const editable = canEditDocument(view, doc);
@@ -136,6 +137,9 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
   const [attested, setAttested] = useState(false);
   const [, redraw] = useState(0);
   const title = docTitle(doc);
+  const summaryRejected = view.units.part_a.state?.action === 'rejected';
+  const letter = view.units.part_b.state;
+  const letterApproved = !!letter && letter.action !== 'rejected';
 
   // The server permits release. Each action also checks the current clinician.
   if (d.can_release === true) {
@@ -144,7 +148,10 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
       <section className="document" data-doc={doc} aria-label={title}>
         <h3>{title}</h3>
         {typeof finalText === 'string' ? (
-          <ReleasedDocument key={`${view.job_id}:${view.review_rev}:${doc}`} doc={doc} text={finalText} />
+          <>
+            {doc === 'part_b' && summaryRejected && <p className="warn">{M.screen.gp_only}</p>}
+          <ReleasedDocument key={`${view.job_id}:${view.review_rev}:${doc}`} doc={doc} text={finalText} checkOpen={checkOpen} />
+          </>
         ) : (
           <p className="error" role="alert">{M.screen.release_missing}</p>
         )}
@@ -205,9 +212,16 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
 
   const confirm = () => {
     const ctx = { doc, docText: d.text, blocks: d.required_blocks };
-    const sendEdit = (sentText: string, opened: string) => onDecide({
-      unit: doc, action: 'edit', edit: { text: sentText }, ctx, typed: { text: sentText, opened },
-    });
+    const sendEdit = (sentText: string, opened: string) => {
+      // The server adds a canonical newline after checking its input limit.
+      // Mirror stored_final only on an unchanged resubmission at that boundary.
+      const canonical = handEdited && sentText === d.final_text && sentText.endsWith('\n')
+        && Array.from(sentText).length === M.limits.document_chars + 1;
+      onDecide({
+        unit: doc, action: 'edit', edit: { text: canonical ? sentText.slice(0, -1) : sentText },
+        ctx, typed: { text: sentText, opened },
+      });
+    };
     if (editing) sendEdit(text as string, drafts.documents[doc]?.opened ?? startText);
     else if (handEdited) sendEdit(d.final_text as string, d.final_text as string);   // the edited text on screen, as itself: nothing typed
     else onDecide({ unit: doc, action: 'accept', ctx });
@@ -270,6 +284,8 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
 
       {view.documents_open && (
         <div className="controls">
+          {((doc === 'part_b' && summaryRejected) || (doc === 'part_a' && letterApproved)
+            || (doc === 'part_c' && summaryRejected && letterApproved)) && <p className="warn">{M.screen.gp_only}</p>}
           {holdConfirm && (
             <div className="warn" role="alert">
               {medicines && <p>{M.screen.pending_medicines}</p>}

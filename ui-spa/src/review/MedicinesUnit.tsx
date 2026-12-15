@@ -13,6 +13,7 @@ export interface Outgoing {
   action: 'accept' | 'edit' | 'reject';
   edit?: unknown;
   ctx?: RefusalContext;
+  onMarks?: (detail: Record<string, unknown>) => void;
   /** For an edit of a document or of the advice from an open editor: the text that is sent,
    *  and what the editor opened with. If the answer is lost, or never heard, what was typed
    *  is kept on screen, read-only. */
@@ -78,6 +79,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   const [draft, setDraftState] = useState<MedicinesDraft>(() => drafts.medicines ?? pristine());
   const [attested, setAttested] = useState(false);
   const editing = draft.editing;
+  const full = draft.rows.filter((r) => !r.removed).length >= M.limits.medicine_entries;
   /** The view's own ticks: each entry it records as confirmed, by what it was confirmed with. */
   const recorded = new Map(rowsFromView(view).filter((r) => r.confirmed).map((r) => [r.key, r.tickedFor]));
 
@@ -102,7 +104,8 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
         const now = snapshotOf(next);
         const kept = !next.removed
           && ((next.confirmed && next.tickedFor === now) || (!next.unticked && recorded.get(key) === now));
-        return { ...next, confirmed: kept, tickedFor: kept ? now : null };
+        return { ...next, confirmed: kept, tickedFor: kept ? now : null,
+          restoredFor: !next.removed && next.restoredFor === now ? now : undefined };
       }),
     });
   const setTick = (row: Row, ticked: boolean) =>
@@ -141,6 +144,21 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
       onDecide({
         unit: UNIT_5A, action: 'edit', edit: payload,
         ctx: { drugNames: payload.entries.map((e) => (typeof e.drug === 'string' ? e.drug : '')) },
+        onMarks: (detail) => {
+          // Server indices refer to the submitted list, which omits removed rows.
+          const marked = new Set(Array.isArray(detail.entries) ? detail.entries : []);
+          const held = new Set(Array.isArray(detail.not_typable) ? detail.not_typable : []);
+          let index = -1;
+          const rows = draft.rows.map((row) => {
+            if (row.removed) return row;
+            index += 1;
+            const entry = entryOf(row);
+            if (!marked.has(index) || held.has(index) || entry?.clinician !== 'edited'
+                || cannotBeConfirmed(entry) || entry.marks.length) return row;
+            return { ...row, restoredFor: snapshotOf(row) };
+          });
+          if (rows.some((r, i) => r !== draft.rows[i])) setDraft({ ...draft, rows });
+        },
       });
     }
   };
@@ -178,6 +196,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
         <p>{M.medicines.status_label} {statusWords[draft.status]}</p>
       )}
       {editing && <p className="muted">{fmt(M.medicines.hint_fields, LIMIT_VARS)} {M.medicines.hint_previous}</p>}
+      {editing && full && <p className="warn">{fmt(M.medicines.full, LIMIT_VARS)}</p>}
 
       <ol className="entries">
         {draft.rows.map((row) => {
@@ -186,13 +205,14 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
             return (
               <li key={row.key} className="entry entry-removed">
                 <p>{shown(row.drug)} — {M.medicines.state_removed}</p>
-                <button type="button" className="secondary" disabled={off}
+                <button type="button" className="secondary" disabled={off || full}
                   onClick={() => setRow(row.key, { removed: false })}>{M.buttons.put_back}</button>
               </li>
             );
           }
           number += 1;
-          const marked = !!entry && entry.marks.length > 0;
+          const restored = row.restoredFor === snapshotOf(row);
+          const marked = !!entry && (entry.marks.length > 0 || restored);
           const held = !!entry && cannotBeConfirmed(entry);
           // A citation is shown only with a well-formed line id; any other id is not shown.
           const cites = entry && entry.clinician !== 'added'
@@ -233,11 +253,11 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
               )}
               {marked && entry && (
                 <div className="marked">
-                  <p>{held ? M.medicines.marked_entry_not_typable : M.medicines.marked_entry}</p>
-                  <ul>
+                  <p>{held ? M.medicines.marked_entry_not_typable : restored ? M.medicines.restored : M.medicines.marked_entry}</p>
+                  {!restored && <ul>
                     {markSentences(entry).map((s) => <li key={s}>{s}</li>)}
                     {unknown && <li>{M.medicines.unknown_reason}</li>}
-                  </ul>
+                  </ul>}
                   {/* No tick on an entry that cannot be confirmed as written. */}
                   {!held && (
                     <label htmlFor={tickId}>
@@ -279,7 +299,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           <button type="button" className="secondary" disabled={busy}
             onClick={toggleEditor}>{editing ? M.buttons.discard_changes : M.buttons.edit_medicines}</button>
           {editing && (
-            <button type="button" className="secondary" disabled={busy}
+            <button type="button" className="secondary" disabled={busy || full}
               onClick={() => {
                 // Rows are never dropped from a draft (a removed one is kept, marked), so
                 // the row count is a key no other row of this draft has.

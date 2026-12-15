@@ -60,6 +60,13 @@ correct an affected editable value. A fixed block that cannot be corrected close
 Saving different medicines resets GP approval and requires another check of any nonempty
 advice, even when the letter and advice read exactly as before (ADR-013 §6).
 
+The follow-up also moves `pipeline_version`. Citation checks apply before rendering and
+storage, including the 200-character limit before and after Unicode normalisation.
+Clinician overrides of the discharge status have their own wording. The status endpoint
+returns metadata to the SPA. The canary opts in to labelled originals (ADR-013 §16).
+Both GET and POST recheck the review deadline before returning a view. A late 410 may
+follow a committed transaction, so the client must never assume it can repeat a decision.
+
 A second Lambda is packaged from this folder: `review_app.lambda_handler`, behind
 `GET` and `POST /generations/{id}/review`. It has its own role: no Bedrock grant, no
 `TraceTable` grant, no `PutItem`. It never receives the notes.

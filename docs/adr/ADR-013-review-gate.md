@@ -284,7 +284,9 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
 ### 10. Expiry (correction B, as amended by ruling 1)
 
 - The `RES#` item is read with its `ttl`. Missing, not an integer or past: refused with 410, on
-  GET and POST. Unlike the status endpoint, a row with no `ttl` is refused.
+  GET and POST. Status also withholds the documents in these cases. Check again after
+  serialising the review response. A 410 at that boundary can follow a successful write.
+  It contains no clinical text and does not establish whether the decision was recorded.
 - Every `ResultsTable` update is conditioned on `attribute_exists(PK)` and on the review
   revision that was read. `UpdateItem` creates an item when the key does not exist; without
   `attribute_exists(PK)` a write to a deleted row would leave edited clinical text with no
@@ -297,7 +299,8 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
   outlive the 24-hour bound. With `ttl` off the list, IAM stops this role extending retention.
 - **The cost, accepted.** A write can land on a row that expired between the read and the
   write. That row keeps its `ttl`, is refused on every later read (here and at the status
-  endpoint) and is deleted by DynamoDB TTL. A test shows all three.
+  endpoint) and is eligible for later DynamoDB TTL deletion. The local tests cover access
+  and the unchanged deadline. They do not exercise the service's background deletion.
 - **Size** (Codex round 1, finding 6). The review state has its own limit, and the whole `RES#`
   item is checked against DynamoDB's 400 KB before the write, by the worker's estimate. If
   DynamoDB still cancels the transaction because the item would be too large, the answer is 413
@@ -447,12 +450,21 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
 
 ### 16. The status endpoint never presents generated text as reviewed (Codex round 1, finding 4)
 
-`GET /generations/{id}` serves the worker's generated documents, before and after a review. After
-the flip its `draft` is false, and a consumer could read a rejected or since-edited document
-beside it as signed off. `draft` is kept as it is. Every response that carries `outputs` also
-carries `outputs_label` = `unreviewed_generated_draft` and `review_path`. Final texts and
-whether a document may be released are the review endpoint's to say. The review view labels
-each document's `text` with the same word.
+As amended on 15 Dec 2026, the default `GET /generations/{id}` returns status metadata.
+This stops a cached v1 client displaying originals to an operator after cut-over. It cannot
+withdraw a document already loaded in an older tab. Close old tabs as part of cut-over.
+
+The canary explicitly requests `?include=unreviewed_generated_draft` and checks the job,
+label and review path. An authenticated owner can still request those originals before or
+after review. The query expresses intent and grants no permission. `outputs_label` stays
+`unreviewed_generated_draft` even after `draft` becomes false. Only review supplies finals
+and `can_release`. The SPA never requests this opt-in.
+
+**Provenance (15 Dec).** A clinician's change of discharge status uses neutral wording in
+all three documents. It must not attribute an override to the notes. The pipeline checks
+both raw and NFC quote lengths, handles untrusted line identifiers before rendering and
+withholds affected quotes at storage. Review omits an unlocatable citation and never
+returns a whole quote for a partly withheld source. The original notes remain outside review.
 
 ### The four §7.4 hazards
 

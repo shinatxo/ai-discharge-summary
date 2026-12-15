@@ -46,13 +46,16 @@ RECONCILE = """- Account for each pre-admission drug. When the discharge decisio
   is unspecified, explicitly flag the gap for confirmation in A and B.
   Do not invent a threshold, alternative plan or clinician responsible."""
 
-OWNERS = """- For each follow-up, preserve the interval and distinguish responsibility
+OWNERS = """- Flag all pending results. For each result and follow-up, preserve the
+  documented interval and distinguish responsibility
   for arranging it from responsibility for reviewing the result. Name each
   owner only where explicitly assigned to that task. If either is missing,
   explicitly request confirmation for that role in A and B. Do not infer an
   owner from the next task, the letter's audience or a normal care pathway.
-  Separate unassigned actions from the GP's action list. Do not say a task
-  has been arranged unless the notes establish that."""
+  Put unresolved tasks in a separate clarification section, outside GP
+  ACTIONS and Actions for you. A request to arrange or refer still assigns
+  work, even with a caveat. Keep any missing review owner explicit.
+  Do not say a task has been arranged unless the notes establish that."""
 
 FIDELITY = """Preserve every conditional instruction and the current status separately.
 Repeat the original test name, comparison symbol, numerical value, units
@@ -62,7 +65,8 @@ test, recovery milestone, deadline or assurance. An unconfirmed plan must
 remain unconfirmed. Never present a historical amount as a current or future
 instruction. Leave out historical doses from the leaflet. Where a recorded
 plan needs confirmation, retain that fact without guessing a dose, an owner
-or an instruction. Omit source annotations. Keep the fallback rule unchanged."""
+or an instruction. Keep source annotations in PART A only. Keep the fallback
+rule unchanged."""
 
 
 def digest(text: str) -> str:

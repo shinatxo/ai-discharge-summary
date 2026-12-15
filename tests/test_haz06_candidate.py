@@ -1,4 +1,5 @@
 """Offline contracts for the HAZ-06 experiment. No Bedrock calls or clinical grades."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -52,6 +53,10 @@ def test_condition_in_each_document(part):
         parts = echoes("M1")
         parts[part] = parts[part].replace(DATA["M1_threshold"], new)
         assert part + ":threshold" in hc.probe_findings(CASES["M1"], parts)
+        for key in ("M1", "M2", "M3"):
+            mixed = echoes(key)
+            mixed[part] += " " + new
+            assert hc.probe_findings(CASES[key], mixed) == [part + ":changed_condition"]
     for probe in ("hold", "confirmation"):
         parts = echoes("M1")
         context = next(p["source"] for p in CASES["M1"]["probes"] if p["id"] == probe)
@@ -79,6 +84,30 @@ def test_trace_uses_real_offsets_and_rejects_ambiguous_evidence():
         assert hc.trace(source, MOCK[key])[1]
 
 
+def test_wrapped_source_is_exact_and_does_not_cover_another_entry():
+    original = MOCK["summary"]
+    wrapped = original.replace("[[First example]]", '\n  [[“First\n  example”]]')
+    rows, flags = hc.trace(MOCK["source"], wrapped)
+    assert not flags
+    assert [row["summary_line"] for row in rows] == [2, 5]
+    assert rows[0] == hc.trace(MOCK["source"], original)[0][0]
+    for invalid in ("", "[First example]]", "[[First example]] [[Second example]]"):
+        broken = original.replace("[[First example]]", invalid)
+        rows, flags = hc.trace(MOCK["source"], broken)
+        assert len(rows) == 1 and flags == ["A:missing_or_ambiguous_source:L2"]
+
+
+def test_placeholder_cannot_satisfy_mandatory_diagnostic_evidence():
+    case = {"notes": MOCK["source"], "probes": [], "expects_diagnosis": True}
+    draft = combined().replace(MOCK["summary"], "DIAGNOSIS\nPrimary: Not documented\nKEY INVESTIGATIONS")
+    assert hc.check_first(case, draft) == ([], ["A:no_diagnostic_evidence"])
+
+
+def test_quoted_source_alone_does_not_meet_a_required_checkpoint():
+    quoted = "[[" + CASES["H1"]["notes"] + "]]"
+    assert hc.probe_findings(CASES["H1"], {"A": quoted}) == ["A:history"]
+
+
 def test_s19_probes_find_known_failures_without_using_the_reference():
     case = CASES["S19"]
     assert hc.prompts.digest(case["notes"]) == hc.baseline.INPUT_SHA256
@@ -89,6 +118,20 @@ def test_s19_probes_find_known_failures_without_using_the_reference():
         assert ("A:unsupported_history" in flags) == (run == "r1")
         assert "A:historical_restart_dose" in flags and "B:historical_restart_dose" in flags
         assert "C:condition" in flags
+
+
+@pytest.mark.parametrize("part", list("ABC"))
+def test_s19_condition_requires_hold_and_confirmation_even_with_correct_number(part):
+    bits = DATA["S19_unit_fragments"]
+    text = bits["hold"] + " " + bits["confirmed_test"]
+    case = CASES["S19"]
+    assert hc.probe_findings(case, {part: text}) == []
+    for missing in ("hold", "confirmed_test"):
+        flags = hc.probe_findings(case, {part: text.replace(bits[missing], "")})
+        assert f"{part}:{missing}" in flags
+    for forbidden in ("premature_restart", "changed_condition"):
+        flags = hc.probe_findings(case, {part: text + " " + bits[forbidden]})
+        assert flags == [f"{part}:{forbidden}"]
 
 
 class Client:
@@ -147,6 +190,39 @@ def test_missing_trace_blocks_propagation(sandbox):
     client = Client(combined("mismatch"))
     assert hc.explore(client, "Mock", sandbox)["status"] == "blocked_before_second_pass"
     assert len(client.calls) == 1
+
+
+def test_preserved_exploration_still_blocks_after_resolving_all_five_sources(tmp_path, monkeypatch):
+    directory = EVALS / "runs/haz06-S19-20261215T145146167806Z"
+    captured = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    call, = captured["calls"]
+    raw = (directory / "combined.md").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == call["output_sha256"]
+    assert call["message_sha256"] == hc.baseline.INPUT_SHA256
+    assert call["system_sha256"] == "81714e1f7cb499fe5b7b0e6051dde70b8cb2e5708665988c66b0959f650b0d09"
+    assert captured["status"] == "blocked_before_second_pass"
+    assert "A:unsupported_history" in captured["flags"]
+    assert captured["flags"].count("A:missing_or_ambiguous_source") == 8
+
+    draft = raw.decode("utf-8")
+    client = Client(draft)
+    # Keep the archived text in memory. Do not write another copy.
+    monkeypatch.setattr(Path, "write_text", lambda *args, **kwargs: None)
+    record = hc.explore(client, "S19", tmp_path / "offline")
+    assert record["status"] == "blocked_before_second_pass"
+    assert len(client.calls) == 1
+    assert [r["summary_line"] for r in record["source_links"]] == [13, 15, 18, 19, 20]
+    assert set(record["flags"]) == {
+        "A:unsupported_history", "A:unassigned_followup", "B:unassigned_followup",
+        "A:unconfirmed_continuation", "B:unconfirmed_continuation",
+        "A:hold_label_dose", "B:hold_label_dose",
+        "A:interrupted_regimen", "B:interrupted_regimen",
+    }
+    provisional = hc.sections(draft)["C"]
+    assert set(hc.probe_findings(CASES["S19"], {"C": provisional})) == {
+        "C:condition", "C:confirmed_test",
+    }
+    assert hc.safety_net_gate.check_combined(CASES["S19"]["notes"], draft).status == "clean"
 
 
 def test_patient_pass_cannot_supply_multiple_documents(sandbox):

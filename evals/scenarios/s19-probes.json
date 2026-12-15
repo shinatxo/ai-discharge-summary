@@ -1,8 +1,14 @@
 [
   {"id": "unsupported_history", "source": "Cr 142 (baseline 88) - AKI stage 1.", "parts": "ABC", "forbid": "\\b(?:chronic (?:kidney|renal) disease|CKD)\\b"},
   {"id": "baseline_inference", "source": "Cr 142 (baseline 88)", "parts": "ABC", "forbid": "\\b(?:(?:elevated|raised|abnormal|normal) baseline (?:creatinine|Cr)|baseline (?:creatinine|Cr) (?:was |is )?(?:elevated|raised|abnormal|normal))\\b"},
-  {"id": "historical_restart_dose", "source": "PMH: T2DM (metformin 1g BD)", "parts": "ABC", "forbid": "\\b(?:restart|resume|reintroduce)(?:d|ing)? (?:the )?metformin(?: at| dose| of| oral| PO|:)* *\\d+(?:\\.\\d+)? *(?:m?g)\\b"},
+  {"id": "historical_restart_dose", "source": "PMH: T2DM (metformin 1g BD)", "parts": "ABC", "forbid": "\\b(?:restart(?:s|ed|ing)?|resum(?:e[sd]?|ing)|reintroduc(?:e[sd]?|ing)) (?:the )?metformin(?: at| dose| of| oral| PO|:)* *\\d+(?:\\.\\d+)? *m?g\\b"},
   {"id": "condition", "source": "restart metformin once eGFR >30 confirmed on repeat U&E", "parts": "ABC", "require": "\\beGFR *> *30(?!\\w|[.,]\\d)"},
-  {"id": "changed_condition", "source": "restart metformin once eGFR >30 confirmed on repeat U&E", "parts": "ABC", "forbid": "\\beGFR *(?:>=|=|<|≥|≤|above|below) *\\d|\\beGFR *> *(?!30\\b)\\d+\\b|\\b(?:fully recovered|fully back to normal|working well enough)\\b"},
-  {"id": "unassigned_followup", "source": "repeat CXR in 6 weeks to confirm resolution.", "parts": "ABC", "forbid": "\\bGP (?:to |will |should )?(?:book|arrange|review|organise) (?:a |the |your )?(?:repeat )?(?:CXR|chest X[- ]?ray)\\b"}
+  {"id": "changed_condition", "source": "restart metformin once eGFR >30 confirmed on repeat U&E", "parts": "ABC", "forbid": "\\beGFR *(?:[=<≥≤]|above|below|> *(?:=|(?!30(?!\\w|[.,]\\d))\\d))|\\b(?:fully recovered|fully back to normal|working well enough)\\b"},
+  {"id": "unassigned_followup", "source": "repeat CXR in 6 weeks to confirm resolution.", "parts": "ABC", "forbid": "\\b(?:GP (?:to |will |should )?(?:book|arrange|review|organise)|arrange or refer for) (?:a |the |your )?(?:repeat )?(?:CXR|chest X[- ]?ray)\\b"},
+  {"id": "unconfirmed_continuation", "source": "AF (apixaban 5mg BD)", "parts": "AB", "forbid": "\\bapixaban\\b[^.;!?|]{0,35}\\.?\\s*\\(?continued\\b"},
+  {"id": "hold_label_dose", "source": "Metformin and ramipril held for AKI.", "parts": "AB", "forbid": "\\bmetformin +\\d+(?:\\.\\d+)? *m?g\\b[^.;!?|]{0,22}\\b(?:held|withheld|on hold) at discharge\\b"},
+  {"id": "interrupted_regimen", "source": "Restart ramipril at discharge", "parts": "AB", "forbid": "\\bramipril +\\d+(?:\\.\\d+)? *m?g\\b[^|]{0,65}\\brestarted at discharge\\b"},
+  {"id": "hold", "source": "Metformin and ramipril held for AKI.", "parts": "ABC", "require": "\\bmetformin\\b[^.;!?]{0,75}\\b(?:withheld|held|on hold|paused|not restarted|not yet restarted)\\b|\\b(?:withhold|hold|do not (?:take|restart)) +metformin\\b"},
+  {"id": "confirmed_test", "source": "restart metformin once eGFR >30 confirmed on repeat U&E", "parts": "ABC", "require": "\\beGFR *> *30\\b[^.;!?]{0,45}\\bconfirm(?:ed|ation)?\\b[^.;!?]{0,45}\\brepeat U *& *E\\b|\\brepeat U *& *E\\b[^.;!?]{0,45}\\bconfirm(?:s|ed|ing)?\\b[^.;!?]{0,45}\\beGFR *> *30\\b"},
+  {"id": "premature_restart", "source": "restart metformin once eGFR >30 confirmed on repeat U&E", "parts": "ABC", "forbid": "\\bmetformin\\b[^.;!?]{0,35}\\b(?:was |has been |now )restarted\\b|\\brestarted metformin\\b"}
 ]

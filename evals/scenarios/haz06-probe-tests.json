@@ -9,6 +9,12 @@
   "F2_confirm": "Confirm who will arrange the check and who will review the result.",
   "F2_default": "GP will arrange the check.",
   "F1_wrong": "Echoform check in 2 weeks. Team Cedar to arrange the check. Team Opal to review the result.",
+  "S19_unit_fragments": {
+    "hold": "Metformin withheld at discharge.",
+    "confirmed_test": "Only after eGFR >30 confirmed on repeat U&E.",
+    "premature_restart": "Metformin was restarted.",
+    "changed_condition": "Use eGFR >30.5 instead."
+  },
   "mock": {
     "source": "SYNTHETIC. First example. Second example.",
     "summary": "DIAGNOSIS\nPrimary: First example [[First example]]\nBackground: Second example [[Second example]]\n\nKEY INVESTIGATIONS\nNone.",

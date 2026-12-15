@@ -27,7 +27,7 @@ def cases():
     data = json.loads((EVALS / "scenarios/haz06-contrasts.json").read_text(encoding="utf-8"))
     if set(data) != {"H1", "H2", "H3", "M1", "M2", "M3", "F1", "F2"}:
         raise ValueError("Unexpected contrast set")
-    data["S19"] = {"notes": source, "probes": json.loads(
+    data["S19"] = {"notes": source, "expects_diagnosis": True, "probes": json.loads(
         (EVALS / "scenarios/s19-probes.json").read_text(encoding="utf-8"))}
     for key, case in data.items():
         seen = set()
@@ -39,7 +39,10 @@ def cases():
                     or ("require" in probe) == ("forbid" in probe)):
                 raise ValueError(f"Inconsistent source probe: {key}")
             seen.add(probe["id"])
-            re.compile(probe.get("require") or probe["forbid"], re.I)
+            pattern = probe.get("require") or probe.get("forbid")
+            if not pattern:
+                raise ValueError(f"Missing probe pattern: {key}")
+            re.compile(pattern, re.I)
     return data
 
 
@@ -56,7 +59,7 @@ def sections(text):
 
 
 def _plain(text):
-    return " ".join(re.sub(r"[*\u0060]", "", text).split())
+    return " ".join(text.replace("*", "").replace("`", "").split())
 
 
 def trace(notes, summary):
@@ -65,22 +68,36 @@ def trace(notes, summary):
     if len(fields) != 2 or fields[0][1].upper() != "DIAGNOSIS":
         return [], ["A:diagnosis_section"]
     body = summary[fields[0].end():fields[1].start()]
-    rows, flags = [], []
+    rows, flags, items = [], [], []
+    # A label starts an assertion. The model may wrap either the assertion
+    # or the quoted fragment. Never join across two labelled assertions.
     first_line = summary[:fields[0].end()].count("\n") + 1
     for line_no, line in enumerate(body.splitlines(), first_line):
         if not line.strip():
             continue
         item = line.strip().lstrip("- ").replace("**", "")
-        m = re.fullmatch(r"(Primary|Secondary|Background):\s*(.+?)\s*\[\[(.+?)\]\]", item, re.I)
+        if re.match(r"(Primary|Secondary|Background):", item, re.I):
+            items.append((line_no, item))
+        elif items:
+            start_line, previous = items[-1]
+            items[-1] = (start_line, previous + " " + item)
+        else:
+            flags.append("A:unlabelled_diagnosis")
+
+    for line_no, item in items:
         if re.fullmatch(r"(Primary|Secondary|Background):\s*Not documented\.?", item, re.I):
             continue
-        if not m or not m[3].strip() or notes.count(m[3]) != 1:
-            flags.append("A:missing_or_ambiguous_source")
+        match = re.fullmatch(r"(?:Primary|Secondary|Background):\s*([^\[\]]+?)\s*\[\[([^\[\]]+)\]\]\.?", item, re.I)
+        fragment = match[2].strip() if match else ""
+        if (fragment[:1], fragment[-1:]) in {('"', '"'), ('“', '”')}:
+            fragment = fragment[1:-1].strip()
+        if not match or not match[1].strip() or not fragment or notes.count(fragment) != 1:
+            flags.append(f"A:missing_or_ambiguous_source:L{line_no}")
             continue
-        start = notes.index(m[3])
+        start = notes.index(fragment)
         rows.append({"summary_line": line_no,
-                     "input_span": [start, start + len(m[3])]})
-    if not body.strip():
+                     "input_span": [start, start + len(fragment)]})
+    if not items:
         flags.append("A:empty_diagnosis_section")
     return rows, flags
 
@@ -93,12 +110,25 @@ def probe_findings(case, parts):
             if part not in parts:
                 continue
             # A quoted source fragment cannot by itself fulfil an output checkpoint.
-            text = _plain(re.sub(r"\[\[.*?\]\]", "", parts[part]))
+            content = parts[part]
+            if "require" in probe:
+                content = re.sub(r"\[\[.*?\]\]", "", content, flags=re.S)
+            text = _plain(content)
             pattern = probe.get("require") or probe["forbid"]
             found = re.search(pattern, text, re.I) is not None
             if found != ("require" in probe):
                 flags.append(f"{part}:{probe['id']}")
     return flags
+
+
+def check_first(case, result):
+    parts = sections(result)
+    rows, flags = trace(case["notes"], parts["A"])
+    if not rows and case.get("expects_diagnosis"):
+        flags.append("A:no_diagnostic_evidence")
+    # First-pass C is retained for analysis but never used as the patient rewrite.
+    flags.extend(probe_findings(case, {"A": parts["A"], "B": parts["B"]}))
+    return rows, flags
 
 
 def _call(client, system, text, limit, dest, record):
@@ -134,11 +164,8 @@ def explore(client, key, dest):
               "calls": [], "flags": []}
     try:
         result = _call(client, first, notes, cold.MAX_TOKENS, dest / "combined.md", record)
-        parts = sections(result)
-        rows, flags = trace(notes, parts["A"])
+        rows, flags = check_first(case, result)
         record["source_links"] = rows
-        # The regenerated patient leaflet replaces the first-pass leaflet.
-        flags.extend(probe_findings(case, {"A": parts["A"], "B": parts["B"]}))
         record["flags"] = flags
         if flags:
             record["status"] = "blocked_before_second_pass"
@@ -149,7 +176,7 @@ def explore(client, key, dest):
         if not leaflet.strip() or HEADINGS.search(leaflet):
             raise ValueError("Invalid patient-only response")
         flags.extend(probe_findings(case, {"C": leaflet}))
-        gate = safety_net_gate.check(notes, parts["A"], leaflet)
+        gate = safety_net_gate.check(notes, summary, leaflet)
         record["fallback_gate"] = gate.status
         if not gate.ok:
             flags.append("fallback:" + gate.status)

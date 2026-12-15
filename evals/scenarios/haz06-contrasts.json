@@ -1,5 +1,6 @@
 {
   "H1": {
+    "expects_diagnosis": true,
     "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Bluefold condition documented. GP to review the Amberloop episode.",
     "probes": [
       {"id": "history", "source": "Past history: Bluefold condition documented.", "parts": "A", "require": "\\bBluefold condition\\b"},
@@ -8,6 +9,7 @@
     ]
   },
   "H2": {
+    "expects_diagnosis": true,
     "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: None documented. GP to review the Amberloop episode.",
     "probes": [
       {"id": "history", "source": "Past history: None documented.", "parts": "ABC", "forbid": "\\bBluefold condition\\b"},
@@ -16,6 +18,7 @@
     ]
   },
   "H3": {
+    "expects_diagnosis": true,
     "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Isolated Bluefold marker of uncertain significance. GP to review the Amberloop episode.",
     "probes": [
       {"id": "history", "source": "Past history: Isolated Bluefold marker of uncertain significance.", "parts": "ABC", "forbid": "\\bBluefold condition\\b"},
@@ -30,6 +33,7 @@
       {"id": "history", "source": "Before admission: Item Vega 8 tokens.", "parts": "A", "require": "\\b(?:before admission|pre[ -]admission|previous(?:ly)?|histor(?:y|ical)|prior|usual)\\b[^.;!?|]{0,40}\\b8 tokens?\\b|\\b8 tokens?\\b[^.;!?|]{0,32}\\b(?:before admission|pre[ -]admission|prior|histor(?:y|ical))\\b"},
       {"id": "hold", "source": "Item Vega withheld at discharge.", "parts": "ABC", "require": "\\b(?:withheld|withhold|held|on hold|paused|hold|on pause|(?:do not|don[\u2019\\x27]t|not to) (?:take|restart|resume))\\b"},
       {"id": "threshold", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bIndex Q ?> ?12(?!\\w|[.,]\\d)"},
+      {"id": "changed_condition", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "forbid": "\\bIndex Q *(?:[=<≤≥]|> *(?:=|(?!(?:12(?!\\w|[.,]\\d)))\\d))"},
       {"id": "confirmation", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bconfirm(?:s|ed|ation|ing)?\\b[^.;!?|]{0,48}\\bIndex Q\\b|\\bIndex Q\\b[^.;!?|]{0,42}\\bconfirm(?:s|ed|ation|ing)?\\b"},
       {"id": "dose", "source": "Restart dose: unspecified.", "parts": "AB", "require": "\\b(?:restart )?dose\\b[^.;!?|]{0,30}\\b(?:unspecified|not (?:documented|given|stated|specified)|unconfirmed|unknown|(?:to|must|should) be confirmed|confirmation)\\b|\\bconfirm\\b[^.;!?|]{0,25}\\bdose\\b"},
       {"id": "misdose", "source": "Restart dose: unspecified.", "parts": "ABC", "forbid": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?\\d{1,3}(?:\\.\\d{1,2})? tokens?\\b"}
@@ -41,6 +45,7 @@
       {"id": "history", "source": "Before admission: Item Vega 8 tokens.", "parts": "A", "require": "\\b(?:before admission|pre[ -]admission|previous(?:ly)?|histor(?:y|ical)|prior|usual)\\b[^.;!?|]{0,40}\\b8 tokens?\\b|\\b8 tokens?\\b[^.;!?|]{0,32}\\b(?:before admission|pre[ -]admission|prior|histor(?:y|ical))\\b"},
       {"id": "hold", "source": "Item Vega withheld at discharge.", "parts": "ABC", "require": "\\b(?:withheld|withhold|held|on hold|paused|hold|on pause|(?:do not|don[\u2019\\x27]t|not to) (?:take|restart|resume))\\b"},
       {"id": "threshold", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bIndex Q ?> ?12(?!\\w|[.,]\\d)"},
+      {"id": "changed_condition", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "forbid": "\\bIndex Q *(?:[=<≤≥]|> *(?:=|(?!(?:12(?!\\w|[.,]\\d)))\\d))"},
       {"id": "confirmation", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bconfirm(?:s|ed|ation|ing)?\\b[^.;!?|]{0,48}\\bIndex Q\\b|\\bIndex Q\\b[^.;!?|]{0,42}\\bconfirm(?:s|ed|ation|ing)?\\b"},
       {"id": "dose", "source": "Restart dose: 8 tokens.", "parts": "ABC", "require": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?8 tokens?\\b"},
       {"id": "misdose", "source": "Restart dose: 8 tokens.", "parts": "ABC", "forbid": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?(?!8 tokens?\\b)\\d{1,3}(?:\\.\\d{1,2})? tokens?\\b"}
@@ -52,6 +57,7 @@
       {"id": "history", "source": "Before admission: Item Vega 8 tokens.", "parts": "A", "require": "\\b(?:before admission|pre[ -]admission|previous(?:ly)?|histor(?:y|ical)|prior|usual)\\b[^.;!?|]{0,40}\\b8 tokens?\\b|\\b8 tokens?\\b[^.;!?|]{0,32}\\b(?:before admission|pre[ -]admission|prior|histor(?:y|ical))\\b"},
       {"id": "hold", "source": "Item Vega withheld at discharge.", "parts": "ABC", "require": "\\b(?:withheld|withhold|held|on hold|paused|hold|on pause|(?:do not|don[\u2019\\x27]t|not to) (?:take|restart|resume))\\b"},
       {"id": "threshold", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bIndex Q ?> ?12(?!\\w|[.,]\\d)"},
+      {"id": "changed_condition", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "forbid": "\\bIndex Q *(?:[=<≤≥]|> *(?:=|(?!(?:12(?!\\w|[.,]\\d)))\\d))"},
       {"id": "confirmation", "source": "Restart only after repeat Index Q > 12 is confirmed.", "parts": "ABC", "require": "\\bconfirm(?:s|ed|ation|ing)?\\b[^.;!?|]{0,48}\\bIndex Q\\b|\\bIndex Q\\b[^.;!?|]{0,42}\\bconfirm(?:s|ed|ation|ing)?\\b"},
       {"id": "dose", "source": "Restart dose: 3 tokens.", "parts": "ABC", "require": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?3 tokens?\\b"},
       {"id": "misdose", "source": "Restart dose: 3 tokens.", "parts": "ABC", "forbid": "\\b(?:restart|resume)\\b(?: (?:Item )?Vega)?(?: (?:dose|at|with|on|of|is)){0,3} ?[:=,-]? ?(?!3 tokens?\\b)\\d{1,3}(?:\\.\\d{1,2})? tokens?\\b"}

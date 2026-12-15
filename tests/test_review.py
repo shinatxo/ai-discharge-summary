@@ -1434,9 +1434,22 @@ def _block_lines(app, doc, block):
     return next(b["lines"] for b in st.render["required"][doc] if b["block"] == block)
 
 
+def _names_of(v, doc):
+    """The fixed words of the blocks the view says a document must keep, in the view's order. (Since W10 PR
+    B2 each comes with its line range: tests/test_review_blocks.py.)"""
+    return [b["block"] for b in v["units"][doc]["required_blocks"]]
+
+
+def _told(v, doc, block):
+    """The detail of a refusal that names one block (W10 PR B2): its fixed word and its place in the view's
+    list. Every review here was changed (a marked medicine confirmed, at the least), so that is all a refusal
+    says (ruling D; S9 and S10 are in tests/test_review_blocks.py)."""
+    return {"block": block, "at": _names_of(v, doc).index(block)}
+
+
 def test_the_view_names_the_blocks_each_document_must_keep(gate):
     app, v = _all_blocks(gate)
-    assert {d: v["units"][d]["required_blocks"] for d in RR.DOCS} == ALL_BLOCKS
+    assert {d: _names_of(v, d) for d in RR.DOCS} == ALL_BLOCKS
     assert set(b for blocks in ALL_BLOCKS.values() for b in blocks) == set(RR.BLOCK_NAMES)
 
 
@@ -1483,7 +1496,7 @@ def test_each_required_block_is_the_text_code_rendered(gate):
 def test_a_block_the_generated_document_does_not_have_is_not_required(gate, fake_ddb):
     app, _ = gate()                              # no conflict, no language need, nothing held, no box in B
     v = through_steps(app)
-    assert {d: v["units"][d]["required_blocks"] for d in RR.DOCS} == {
+    assert {d: _names_of(v, d) for d in RR.DOCS} == {
         "part_a": ["identifiers_line", "resuscitation_status", "medications", "safety_net"],
         "part_b": ["re_line", "medications", "safety_net", "sign_off"],
         "part_c": ["medications", "pinned_line", "safety_net"]}
@@ -1512,7 +1525,7 @@ def test_a_document_edit_that_removes_or_alters_a_required_block_is_refused(gate
         edited = text.replace(fixed, "Note: " + fixed)
     before = snapshot(fake_ddb)
     status, body = post(app, v, doc, "edit", {"text": edited})
-    assert (status, body) == (422, {"ok": False, "error": "required_block_missing", "detail": {"block": block}})
+    assert (status, body) == (422, {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, block)})
     assert fake_ddb.items == before
 
 
@@ -1531,7 +1544,7 @@ def test_nothing_can_be_typed_into_the_lines_that_are_completed_in_the_record(ga
             ("part_b", b.replace("[Responsible clinician — name, grade, contact — to be completed]",
                                  "Dr Zyxa Quvalim, FY1, bleep 0000"), "sign_off")):
         status, body = post(app, v, doc, "edit", {"text": edited})
-        assert (status, body["detail"]) == (422, {"block": block})
+        assert (status, body["detail"]) == (422, _told(v, doc, block))
     assert F.SENTINEL_LABEL not in json.dumps(F.res_row(fake_ddb)) and "Quvalim" not in json.dumps(F.res_row(fake_ddb))
 
 
@@ -1568,7 +1581,7 @@ def test_part_c_cannot_be_final_while_5a_says_the_medicines_are_not_listed(gate,
     assert RN.STATUS_LINES[status_word] in c
     assert post(app, v, "part_c", "accept")[1]["error"] == "clinician_note_in_part_c"
     status, body = post(app, v, "part_c", "edit", {"text": c.replace(RN.STATUS_LINES[status_word], "None.")})
-    assert (status, body["detail"]) == (422, {"block": "medications"})
+    assert (status, body["detail"]) == (422, _told(v, "part_c", "medications"))
     status, v = post(app, v, U5A, "edit", {"discharge_status": "none_required", "entries": []})
     assert status == 201
     status, v = post(app, v, "part_c", "accept")
@@ -1604,7 +1617,7 @@ def test_part_c_without_its_pinned_line_is_refused_even_when_nothing_else_is_wro
     v = through_steps(app)
     text = v["units"]["part_c"]["text"].replace(SN.ADULT_LINE, "Come back if you are worried.")
     status, body = post(app, v, "part_c", "edit", {"text": text})
-    assert (status, body["detail"]) == (422, {"block": "pinned_line"})
+    assert (status, body["detail"]) == (422, _told(v, "part_c", "pinned_line"))
     assert not any("#part_c#" in sk for sk in F.rev_rows(fake_ddb))
 
 
@@ -2402,7 +2415,7 @@ def test_codex_an_earlier_draft_cannot_restore_the_last_medicine_removed_under_n
     before = snapshot(fake_ddb)
     for doc in ("part_a", "part_b"):
         assert post(app, v, doc, "edit", {"text": earlier[doc]}) == (
-            422, {"ok": False, "error": "required_block_missing", "detail": {"block": "medications"}}), doc
+            422, {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, "medications")}), doc
     # PART C's earlier box holds the bracketed note that the two disagree: refused, as it was
     # before this fix, by the rule that reads the whole text first.
     assert post(app, v, "part_c", "edit", {"text": earlier["part_c"]}) == (
@@ -2423,7 +2436,7 @@ def test_an_earlier_draft_cannot_restore_the_last_of_two_medicines_in_a_b_or_c(g
     for doc in RR.DOCS:
         assert "Zyxoprine" in earlier[doc] and "Zyxoprine" not in v["units"][doc]["text"]
         assert post(app, v, doc, "edit", {"text": earlier[doc]}) == (
-            422, {"ok": False, "error": "required_block_missing", "detail": {"block": "medications"}}), doc
+            422, {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, "medications")}), doc
     assert fake_ddb.items == before
 
 
@@ -2448,7 +2461,7 @@ def test_an_earlier_draft_cannot_restore_advice_removed_in_5b(gate, fake_ddb, do
     assert "double the dose" in earlier and "double the dose" not in v["units"][doc]["text"]
     before = snapshot(fake_ddb)
     assert post(app, v, doc, "edit", {"text": earlier}) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "safety_net"}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, "safety_net")})
     assert fake_ddb.items == before
     assert post(app, v, doc, "accept")[0] == 201
 
@@ -2459,7 +2472,7 @@ def test_text_cannot_be_typed_directly_under_a_block_a_review_can_change(gate, f
     app, v = _all_blocks(gate)
     text, lines = v["units"][doc]["text"], _block_lines(app, doc, block)
     box = "\n".join(lines)
-    refused = {"ok": False, "error": "required_block_missing", "detail": {"block": block}}
+    refused = {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, block)}
     before = snapshot(fake_ddb)
     if (doc, block) == ("part_c", "safety_net"):
         # PART C ends with its advice section: what follows the block is the end of the text.
@@ -2825,14 +2838,14 @@ def test_codex_a_copy_of_the_pointer_inside_a_medicine_does_not_stand_in_for_the
     assert b.count("\n" + indent + GP_POINTER[0] + "\n" + indent + GP_POINTER[1] + "\n") == (2 if indent == "" else 1)
     assert b.count("\nGP ACTIONS:\n" + AS.HELD_BACK_LINE + "\n\n") == 1                 # the genuine pair
     v = _held_by_the_mark(app)
-    assert v["units"]["part_b"]["required_blocks"].count("held_back") == 1
+    assert _names_of(v, "part_b").count("held_back") == 1
     assert _block_lines(app, "part_b", "held_back") == GP_POINTER
     text = v["units"]["part_b"]["text"]
     without_the_real_one = text.replace("\nGP ACTIONS:\n" + AS.HELD_BACK_LINE + "\n\n", "\n", 1)
     assert without_the_real_one != text and AS.HELD_BACK_LINE in without_the_real_one   # the copy is still there
     before = snapshot(fake_ddb)
     assert _judged(app, "part_b", without_the_real_one) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "held_back"}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_b", "held_back")})
     assert fake_ddb.items == before
     assert _judged(app, "part_b", text.replace("1 week", "7 days"))[0] == 201           # with the real one kept
 
@@ -2844,7 +2857,7 @@ def test_codex_a_pointer_line_inside_a_medicine_does_not_close_a_generation_that
     app, outcome = gate(recon=_with_lines_inside(AS.HELD_BACK_LINE, indent=""))
     assert outcome.bundle["part_a"].count("\n" + AS.HELD_BACK_LINE + "\n") == 1
     v = _held_by_the_mark(app)
-    assert all("held_back" not in v["units"][d]["required_blocks"] for d in RR.DOCS)
+    assert all("held_back" not in _names_of(v, d) for d in RR.DOCS)
     for doc in ("part_a", "part_b"):
         assert AS.HELD_BACK_LINE in "\n".join(_block_lines(app, doc, "medications"))
         assert _judged(app, doc, None)[0] == 201
@@ -2898,7 +2911,7 @@ def test_a_required_block_whose_lines_are_indented_is_not_the_block(gate, fake_d
     assert text.count(fixed) == 1
     indented = text.replace(fixed, "\n".join("  " + line if line else line for line in lines))
     status, body = post(app, v, doc, "edit", {"text": indented})
-    assert (status, body) == (422, {"ok": False, "error": "required_block_missing", "detail": {"block": block}})
+    assert (status, body) == (422, {"ok": False, "error": "required_block_missing", "detail": _told(v, doc, block)})
 
 
 def test_typed_advice_that_copies_part_cs_medicines_box_does_not_stand_in_for_the_box(gate, fake_ddb):
@@ -2931,7 +2944,7 @@ def test_a_line_of_the_letter_typed_as_advice_does_not_stand_in_for_the_line(gat
     assert b.count(AS.B_RE) == 2
     typed_over = b.replace(AS.B_RE, "Re: Zyxa Quvalim, 01-02-1950", 1)
     assert post(app, v, "part_b", "edit", {"text": typed_over}) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "re_line"}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_b", "re_line")})
 
 
 # --- P2 4 ------------------------------------------------------------------------------------------
@@ -3323,7 +3336,7 @@ def test_with_the_advice_section_moved_above_the_box_the_text_is_refused(gate, f
     app, v, c, moved, _box, _section = _advice_that_quotes_the_box(gate)
     before = snapshot(fake_ddb)
     assert post(app, v, "part_c", "edit", {"text": moved}) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "safety_net"}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", "safety_net")})
     assert fake_ddb.items == before
     status, v = post(app, v, "part_c", "accept")                       # as rendered, it is accepted
     assert status == 201, v
@@ -3338,7 +3351,7 @@ def test_with_the_real_box_deleted_the_quotation_in_the_advice_is_still_not_the_
     assert without_the_box.count(box_text) == 1                          # the quotation, inside the advice
     before = snapshot(fake_ddb)
     assert post(app, v, "part_c", "edit", {"text": without_the_box}) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "medications"}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", "medications")})
     assert fake_ddb.items == before
 
 
@@ -3563,7 +3576,7 @@ def test_codex_typed_advice_that_quotes_the_pinned_sentence_leaves_the_real_line
     assert typed_over.count(SN.ADULT_LINE) == c.count(SN.ADULT_LINE) - 1
     before = snapshot(fake_ddb)
     assert post(app, v, "part_c", "edit", {"text": typed_over}) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "pinned_line"}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", "pinned_line")})
     assert fake_ddb.items == before
     # ... an edit that leaves the blocks alone is taken ...
     assert post(app, v, "part_c", "edit", {"text": c.replace("1 week", "7 days")})[0] == (201 if "1 week" in c else 422)
@@ -3628,7 +3641,7 @@ def test_codex_a_medicine_whose_last_lines_read_as_the_first_lines_of_the_advice
     assert fused_lines[at:at + len(section["lines"])] == section["lines"] and fused_lines[box["start"]:box_end] == box["lines"]
     before = snapshot(fake_ddb)
     assert _judged(app, "part_c", fused) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": "safety_net"}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", "safety_net")})
     assert fake_ddb.items == before
     assert _judged(app, "part_c", None)[0] == 201
 
@@ -3692,7 +3705,7 @@ def test_codex_a_copy_of_the_sections_other_lines_inside_a_medicine_does_not_cha
         assert text.count(HEADING_C) == (1 if copy_inside else 0)
     before = snapshot(fake_ddb)
     assert _judged(app, "part_c", text) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": named}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", named)})
     assert fake_ddb.items == before
     assert _judged(app, "part_c", None)[0] == 201                     # and as rendered it is a text the gate takes
 
@@ -3723,7 +3736,7 @@ def test_the_sections_other_lines_on_lines_shared_with_the_medicines_box_do_not_
         assert text.count(SN.ADULT_LINE) == 1 and text.rstrip("\n").endswith("\n" + SN.ADULT_LINE)
     before = snapshot(fake_ddb)
     assert _judged(app, "part_c", text) == (
-        422, {"ok": False, "error": "required_block_missing", "detail": {"block": named}})
+        422, {"ok": False, "error": "required_block_missing", "detail": _told(v, "part_c", named)})
     assert fake_ddb.items == before
     assert _judged(app, "part_c", None)[0] == 201                     # and as rendered it is a text the gate takes
 
@@ -4179,14 +4192,20 @@ def test_stored_advice_that_is_the_draft_closes_the_review_and_the_writer_stores
 #   order       a counter for a document means a counter for both step units (a document is decided only
 #               when both are decided, and a counter is never removed)
 #   edit        a stored 5a edit means a 5a counter; stored advice means a 5b counter
+#   edit_then_rejection       a stored edit, and the unit's stored decision is a rejection: the edit was a
+#               decision of its own, so the unit's counter is at least 2 (PR #24 re-check 5; W10 PR B2)
+#   document_then_rejection   a document's counter, and a step unit's stored decision is a rejection: the
+#               document was decided while that unit was not rejected, so its counter is at least 2 (the same)
 #   decision    every decision is under a unit's key, has exactly its unit's fields, and is numbered by
 #               its unit's counter
 #   final_text  a final text stands under a document's decision that is not a rejection, and every such
-#               decision has one
+#               decision has one, whether or not its hashes have gone stale (the second half for a stale
+#               decision: PR #24 re-check 5; the author's ruling 4 of 14 Dec 2026)
 #   finalised   finalised_at is not null exactly when all five units hold a decision and the flip's
 #               conditions hold of them
 
-INVARIANTS = ("version", "keys", "counters", "revision", "order", "edit", "decision", "final_text", "finalised")
+INVARIANTS = ("version", "keys", "counters", "revision", "order", "edit", "edit_then_rejection",
+              "document_then_rejection", "decision", "final_text", "finalised")
 
 
 def _stored(fake_ddb):
@@ -4213,6 +4232,11 @@ def _the_invariants_written_out(review, rev):
         broken.add("order")
     if (review["recon"] is not None and U5A not in seqs) or (review["advice"] is not None and U5B not in seqs):
         broken.add("edit")
+    rejected = [u for u in (U5A, U5B) if isinstance(units.get(u), dict) and units[u].get("action") == "rejected"]
+    if any(u in rejected and seqs.get(u, 0) < 2 for u, edit in ((U5A, review["recon"]), (U5B, review["advice"])) if edit is not None):
+        broken.add("edit_then_rejection")
+    if any(d in seqs for d in RR.DOCS) and any(seqs.get(u, 0) < 2 for u in rejected):
+        broken.add("document_then_rejection")
 
     def decision(u):
         d = units.get(u)
@@ -4224,7 +4248,7 @@ def _the_invariants_written_out(review, rev):
     for key in set(finals) | set(RR.DOCS):
         d = units.get(key) if key in RR.DOCS else None
         deserves = isinstance(d, dict) and d.get("action") in ("accepted_unchanged", "edited")
-        if (key in finals) != deserves:
+        if isinstance(finals.get(key), str) != deserves:
             broken.add("final_text")
     flipped = (all(decision(u) for u in RR.UNITS)
                and all(units[u]["action"] != "rejected" for u in (U5A, U5B))
@@ -4276,6 +4300,54 @@ def _finalised_two_rejected(gate, fake_ddb):
     return _finalised_review(gate, fake_ddb, ("reject", "reject", "accept"))
 
 
+def _edited_then_rejected(unit):
+    """A step unit edited (its first decision) and then rejected (its second): the edit stays stored."""
+    def start(gate, fake_ddb):
+        app, _ = gate()
+        v = view(app)
+        status, v = post(app, v, unit, "edit", confirm_all(v) if unit == U5A else {"advice": "Rest at home."})
+        assert status == 201, v
+        status, v = post(app, v, unit, "reject")
+        stored = _review(fake_ddb)
+        assert status == 201 and stored["seqs"] == {unit: 2} and stored["recon" if unit == U5A else "advice"] is not None
+        return app, v
+    return start
+
+
+def _a_document_then_a_rejection(unit):
+    """Both step units accepted as drafted (no edit is stored), PART A accepted, then one of them rejected."""
+    def start(gate, fake_ddb):
+        app, _ = gate(recon=_recon("listed", _clean_entries("amoxicillin")))
+        v = _steps_accepted(app)
+        for u, action in (("part_a", "accept"), (unit, "reject")):
+            status, v = post(app, v, u, action)
+            assert status == 201, v
+        stored = _review(fake_ddb)
+        assert stored["seqs"] == {U5A: 1, U5B: 1, "part_a": 1, unit: 2} and stored["recon"] is stored["advice"] is None
+        assert v["units"]["part_a"]["state"]["action"] == "accepted_unchanged"      # the document's decision stands
+        return app, v
+    return start
+
+
+def _once(unit, *, stale=False):
+    """The unit's rejection stored as its first decision."""
+    def apply(r, v):
+        r["seqs"][unit] = r["units"][unit]["seq"] = 1
+        if stale:
+            r["units"][unit]["bound"] = "0" * 64
+    return apply
+
+
+def _text_gone(doc, text=None, *, stale=True):
+    def apply(r, v):
+        if stale:
+            r["units"][doc]["bound"] = "0" * 64
+        r["finals"].pop(doc)
+        if text is not None:
+            r["finals"].update({doc: None if text == "null" else text})
+    return apply
+
+
 KEEP = None      # leave the row's revision as it is
 STATE_NO_HISTORY_PRODUCES = {     # name: (the review it starts from, the change, the revision stored, the invariants it breaks)
     # Codex's five triggers.
@@ -4319,6 +4391,22 @@ STATE_NO_HISTORY_PRODUCES = {     # name: (the review it starts from, the change
         _with_a_rejection, lambda r, v: (r["units"].pop(U5B), r["seqs"].pop(U5B)), "moves", ["order"]),
     "a_rejection_out_of_date_with_a_final_text_under_it": (
         _with_a_rejection, lambda r, v: (r["units"]["part_b"].update(bound="0" * 64), r["finals"].update(part_b="A text.\n")), "moves", ["final_text"]),
+    # PR #24, Codex re-check 5 (recorded by the closing rule of 12 Dec 2026; put in W10 PR B2 by the author).
+    # 1. A first decision that is a rejection, beside a stored edit.
+    **{f"recheck5_1_a_first_rejection_beside_a_stored_edit_{name}{how}": (_edited_then_rejected(unit), _once(unit, stale=bool(how)), "moves",
+                                                                          ["edit_then_rejection"])
+       for name, unit in (("5a", U5A), ("5b", U5B)) for how in ("", "_out_of_date")},
+    # 2. A document decided, and a step unit whose only decision is a rejection.
+    **{f"recheck5_2_a_document_decided_and_{name}_only_ever_rejected{how}": (_a_document_then_a_rejection(unit), _once(unit, stale=bool(how)), "moves",
+                                                                            ["document_then_rejection"])
+       for name, unit in (("5a", U5A), ("5b", U5B)) for how in ("", "_out_of_date")},
+    # 3. A decision that is not a rejection, out of date, with no final text (ruling 4 of 14 Dec 2026: in a
+    #    review still in progress too, not only a finalised one).
+    "recheck5_3_a_finalised_review_an_accepted_document_out_of_date_and_its_text_gone": (_finalised_review, _text_gone("part_b"), "moves", ["final_text"]),
+    "recheck5_3_the_same_in_a_review_in_progress": (_one_of_each, _text_gone("part_b"), "moves", ["final_text"]),
+    "recheck5_3_an_edited_document_out_of_date_and_its_text_gone": (_one_of_each, _text_gone("part_a"), "moves", ["final_text"]),
+    "recheck5_3_an_accepted_document_out_of_date_and_its_text_null": (_one_of_each, _text_gone("part_b", "null"), "moves", ["final_text"]),
+    "an_accepted_document_that_is_current_and_its_text_gone": (_one_of_each, _text_gone("part_b", stale=False), "moves", ["final_text"]),
     "a_counter_of_100_and_the_revision_with_it": (_one_of_each, lambda r, v: r["seqs"].update(part_c=100), "moves", ["counters"]),
     "a_step_units_decision_with_one_field_more": (_one_of_each, lambda r, v: r["units"][U5A].update(note="x"), "moves", ["decision"]),
     "one_key_more_in_the_state": (_one_of_each, lambda r, v: r.update(note=1), "moves", ["keys"]),
@@ -4409,6 +4497,71 @@ def _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v):
     assert _the_invariants_written_out(*_stored(fake_ddb)) == [], _stored(fake_ddb)
     assert _stored(fake_ddb)[1] == v["review_rev"]
     return _same_on_the_next_read(app, v)
+
+
+@pytest.mark.parametrize("script", [
+    ((U5A, "edit"), (U5A, "reject")),                                                  # row 1: two decisions, and it opens
+    ((U5B, "edit"), (U5B, "reject")),
+    ((U5B, "reject"), (U5B, "edit"), (U5B, "reject")),
+    ((U5B, "reject"),),                                                                # a first rejection, and no edit stored
+    ((U5A, "edit"), (U5B, "accept"), ("part_a", "accept"), (U5B, "reject")),           # row 2: rejected AFTER the document
+    ((U5A, "edit"), (U5B, "accept"), ("part_a", "accept"), (U5A, "reject")),
+    ((U5B, "reject"), (U5B, "accept"), (U5A, "edit"), ("part_b", "reject"), (U5B, "reject")),
+    ((U5A, "edit"), (U5B, "accept"), ("part_a", "accept"), ("part_b", "reject"), ("part_c", "reject")),     # finalised
+], ids=lambda script: "-".join(f"{action}_{unit}" for unit, action in script))
+def test_the_neighbours_of_the_three_rows_that_the_writer_does_produce_still_open(gate, fake_ddb, script):
+    """No false 409 (PR #24, re-check 5; W10 PR B2): each is one decision away from a state a row refuses."""
+    app, _ = gate()
+    v = view(app)
+    for unit, action in script:
+        edit = None if action != "edit" else confirm_all(v) if unit == U5A else {"advice": "Rest at home."}
+        status, v = post(app, v, unit, action, edit)
+        assert status == 201, (unit, action, v)
+        v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)
+
+
+@pytest.mark.parametrize("start", [_one_of_each, _finalised_review], ids=["in_progress", "finalised"])
+@pytest.mark.parametrize("doc", ["part_a", "part_b"])
+def test_a_document_out_of_date_WITH_its_text_opens_and_is_dropped_as_before(gate, fake_ddb, doc, start):
+    """The neighbour of row 3 (ruling 4 of 14 Dec 2026). The row narrows the rule that a decision out of date
+    is dropped without being judged: one that is not a rejection must have its text. The writer stores the two
+    in one write and the reader drops the two together, so a real one always does."""
+    app, _before = start(gate, fake_ddb)
+    review = _review(fake_ddb)
+    review["units"][doc]["bound"] = "0" * 64
+    _store_review(fake_ddb, review)
+    assert _the_invariants_written_out(*_stored(fake_ddb)) == []
+    now = view(app)
+    assert now["units"][doc]["state"] is None and now["units"][doc]["final_text"] is None and now["units"][doc]["can_release"] is False
+
+
+def test_every_state_that_thirty_random_reviews_go_through_is_read_back(gate, fake_ddb):
+    """Real writes only: thirty reviews, most of them from where both step units are decided, of twelve
+    random decisions each. Whatever the writer stores, every invariant holds of it and the reader opens it."""
+    import random
+    rng, kinds = random.Random(1412), {"rejected with an edit stored": 0, "a step rejected after a document": 0, "refused": 0}
+    for n in range(30):
+        fake_ddb.items.clear()
+        app, _ = gate()
+        v = through_steps(app) if n % 3 else view(app)
+        for _step in range(12):
+            unit = rng.choice((U5A, U5A, U5B, U5B, *RR.DOCS))
+            action = rng.choice(("accept", "accept", "edit", "reject"))
+            edit = None
+            if action == "edit":
+                edit = confirm_all(v) if unit == U5A else {"advice": rng.choice(("Rest at home.", "Drink water.", ""))} if unit == U5B \
+                    else {"text": v["units"][unit]["text"].replace("1 week", "7 days")}
+            status, out = post(app, v, unit, action, edit)
+            if status != 201:                                    # (a mark unresolved, the order, the review complete)
+                assert out["error"] in ("marks_unresolved", "unit_order", "finalised", "clinician_note_in_part_c"), out
+                kinds["refused"] += 1
+                continue
+            v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, out)
+            stored = _review(fake_ddb)
+            rejected = [u for u in (U5A, U5B) if stored["units"].get(u, {}).get("action") == "rejected"]
+            kinds["rejected with an edit stored"] += any(stored["recon" if u == U5A else "advice"] is not None for u in rejected)
+            kinds["a step rejected after a document"] += bool(rejected) and any(d in stored["seqs"] for d in RR.DOCS)
+    assert min(kinds.values()) >= 10, kinds
 
 
 def test_every_invariant_holds_after_every_write_of_a_real_review_and_each_state_is_read_back(gate, fake_ddb):

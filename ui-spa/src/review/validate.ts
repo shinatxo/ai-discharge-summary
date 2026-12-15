@@ -135,11 +135,49 @@ function stepBlocksHold(text: string, blocks: Obj, advice: Obj): boolean {
   return sameLines(block.slice(1), [pinned]) || (block.length >= 5 && sameLines(block.slice(-3), tail));
 }
 
+/**
+ * THE BLOCKS A DOCUMENT MUST KEEP, EACH ON ITS OWN LINES (W10 PR B2; ruling a2 of 4 Dec 2026). The
+ * screen names a block from the first line of its range, in the list beside the editor and in a refusal.
+ * So each is a block this app has a name for IN THIS DOCUMENT, with exactly its word and its range; each
+ * range is whole numbers with 0 <= start_line < end_line <= the number of lines in the document; and no
+ * two blocks share a line, except PART C's pinned line, which is the last line of its advice section.
+ * In PART A the two step units are listed here and in `blocks`: the same lines in both.
+ * These are the server's own fields about themselves, and it checks them before it sends them
+ * (review_render, `_anchored`): a view that fails here is not the server's.
+ */
+function requiredBlocksOk(value: unknown, doc: string, lineCount: number, stepBlocks: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  const names = raw.blocks.names as Record<string, object>;
+  const wellFormed = value.every((b) => isObj(b) && Object.keys(b).sort().join() === 'block,end_line,start_line'
+    && own(names, b.block) && own(names[b.block as string], doc)
+    && isInt(b.start_line) && isInt(b.end_line)
+    && b.start_line >= 0 && b.start_line < b.end_line && b.end_line <= lineCount);
+  if (!wellFormed) return false;
+  const all = value as { block: string; start_line: number; end_line: number }[];
+  const of = (name: string) => all.filter((b) => b.block === name);
+
+  const placed = all.filter((b) => b.block !== 'pinned_line').sort((a, b) => a.start_line - b.start_line);
+  if (placed.some((b, i) => i > 0 && b.start_line < placed[i - 1].end_line)) return false;
+  const pinned = of('pinned_line');
+  if (pinned.length > 1) return false;
+  if (pinned.length === 1) {
+    const section = of('safety_net')[0];
+    if (!section || pinned[0].end_line !== section.end_line || pinned[0].start_line !== section.end_line - 1) return false;
+  }
+  if (doc !== 'part_a') return true;
+  const ranges = stepBlocks as Record<string, { start_line: number; end_line: number }>;
+  return ([['medications', UNIT_5A], ['safety_net', UNIT_5B]] as const).every(([name, unit]) => {
+    const found = of(name);
+    return found.length === 1 && found[0].start_line === ranges[unit].start_line && found[0].end_line === ranges[unit].end_line;
+  });
+}
+
 function documentOk(v: unknown, doc: string): boolean {
   if (!unitBase(v)) return false;
   if (!isStr(v.text) || !strOrNull(v.final_text) || typeof v.can_release !== 'boolean') return false;
-  if (!strings(v.required_blocks) || !v.required_blocks.every((b) => own(raw.blocks.names, b))) return false;
-  if (doc === 'part_a' && !stepBlocksOk(v.blocks, v.text.split('\n').length)) return false;
+  const lineCount = v.text.split('\n').length;
+  if (doc === 'part_a' && !stepBlocksOk(v.blocks, lineCount)) return false;
+  if (!requiredBlocksOk(v.required_blocks, doc, lineCount, v.blocks)) return false;
   if (doc === 'part_c' && !isStr(v.banner)) return false;
   return true;
 }

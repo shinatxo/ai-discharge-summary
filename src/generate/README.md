@@ -58,10 +58,10 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
 `GET` and `POST /generations/{id}/review`. It has its own role: no Bedrock grant, no
 `TraceTable` grant, no `PutItem`. It never receives the notes.
 
-- `review_app.py` — the handler. `GET` returns the review view: the three documents, the two
-  step units (5a's entries, 5b's advice), where those two blocks sit in PART A, and each unit's
-  decision. `POST` records **one** decision (`accept`, `edit` or `reject`) on **one** of the five
-  gated units, in one transaction:
+- `review_app.py` — the handler. `GET` returns the review view: the three documents, each with the
+  lines its required blocks stand on, the two step units (5a's entries, 5b's advice), where those
+  two blocks sit in PART A, and each unit's decision. `POST` records **one** decision (`accept`,
+  `edit` or `reject`) on **one** of the five gated units, in one transaction:
   1. a `REV#<generation_id>#<unit>#<seq>` item in the audit table, created once and never
      changed (hashes, fixed words and counts only);
   2. the review state on the generation's `RES#` item (`review_json`, `review_rev`), only if the
@@ -97,16 +97,16 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   field (4,000 in the advice), no control character (the advice may hold line breaks), no
   square bracket or brace, none of the flag wording, and a string UTF-8 can encode. The flag
   wording is one list, `FLAG_WORDING`, built from the pipeline's own constants, and matched on
-  letters and digits only (`match_form`: NFKC, then casefold, then only the characters for
-  which `str.isalnum()` is true; a text holds a note when the note's form is a substring of
-  the text's). The match ignores every character that is neither a letter nor a digit after
-  NFKC (a space, a punctuation mark, a dash, a control or format character); a symbol that
-  NFKC turns into letters or digits is kept as those. What it does not see is recorded in
-  ADR-013. Brackets and braces count in any width (the NFKC form). A test fails when
-  `render.py` or `assemble.py` gains a module-level string, a new member of a table or a
-  changed value that is neither a constant the list was built from nor written down in
-  `FLAG_WORDING_EXCLUDED` by its place and its exact value. A 5a entry that fails carries the review's mark `not_typable`: it is
-  never confirmed, only changed or removed, and the view names its fields
+  letters and digits only (`match_form`): it keeps the characters for which `str.isalnum()` is
+  true after NFKC and casefold, in order, and ignores every other (a space, a punctuation mark,
+  a dash, a control or format character); a text holds a note when the note's form is a
+  substring of the text's. A symbol that the two steps turn into letters or digits is kept as
+  those. What it does not see is recorded in ADR-013. Brackets and braces count in any width
+  (the NFKC form). A test fails when `render.py` or `assemble.py` gains a module-level string, a
+  new member of a table or a changed value that is neither a constant the list was built from nor
+  written down in `FLAG_WORDING_EXCLUDED` by its place and its exact value. A 5a entry that fails
+  carries the review's mark `not_typable`: it is never confirmed, only changed or removed, and the
+  view names its fields
   (`not_typable_fields`) and gives each as the draft wrote it. The draft's advice that fails
   cannot be accepted (`advice_not_typable`; the view's `can_confirm`). A stored acceptance
   these rules refuse closes the review, and so does a finalised review whose 5a still holds an
@@ -137,21 +137,38 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   stores null for an edit that changes nothing (ADR-013, "After Codex re-check 3 on PR #24").
 - **The stored state as a whole is one the function's own writes can produce.** The counters
   add up to the revision; a document's counter means both step units' counters; a stored edit
-  means its unit's counter; `finalised_at` is not null exactly when all five units hold a
-  decision as stored and the flip's conditions hold of them; a final text never stands under
-  a rejection. What needs the audit row is not checked (ADR-013, "After Codex re-check 4 on
-  PR #24", which has the table).
+  means its unit's counter; a step unit whose stored decision is a rejection has a counter of at
+  least 2 where its edit is stored or a document has been decided; `finalised_at` is not null
+  exactly when all five units hold a decision as stored and the flip's conditions hold of them; a
+  final text never stands under a rejection, and a document's decision that is not a rejection
+  always has one, even out of date. What needs the audit row is not checked (ADR-013, "After Codex
+  re-check 4 on PR #24", which has the table).
 - **A required block stands where the layout code put it** (ADR-013, "After Codex re-check 2 on
   PR #24: the anchored-block design"). At render no block is searched for: 8a and PART C's
   assembly report each protected block's lines, and the review checks the lines there and
   fails closed (`block_not_found`) if they are not the block. PART C's pinned line is the last
   line of its advice section. A final text must hold the blocks to the letter **in the order
   they were rendered**, each after the one before it ends; a block moved out of that order is
-  refused. A refusal names the first block with no place of its own, or, if every block has
-  one, the first that cannot follow the blocks before it. It names PART C's pinned line in
-  place of the advice section only when the section's other lines stand at a place that
-  shares no line with another protected block. The "Held back" pointers must stand in the order
-  they were derived in.
+  refused. The "Held back" pointers must stand in the order they were derived in.
+- **A refusal says which block** (ADR-013, "PR B2: the view's sentences and line ranges"). The detail of
+  `required_block_missing` gives a block by its fixed word and its place in the view's
+  `required_blocks`: never text. Named, as missing or changed: the first block with no place of its
+  own, or, where each has one, the first that cannot follow the blocks before it. PART C's pinned line
+  is named in place of the advice section only when the section's other lines stand at a place that
+  shares no line with another protected block.
+- **It says why only in a review where neither step unit was ever changed** (ruling D;
+  `State.steps_unchanged`: 5a and 5b each with a counter of exactly 1 and no stored edit). There every text
+  the screen has shown carries the draft's own boxes. In any other review an earlier text may hold what
+  the clinician has since taken out, and doing what these two sentences say (S9, S10) would end in a text
+  that is accepted with it. The condition has no part in what is refused, and is off unless it is passed.
+  What an earlier text holds outside its blocks is free text in every review, and putting back only the
+  block a refusal names can let it through: a known issue, recorded in the ADR beside ruling D's.
+  - `reason: "out_of_order"`: every block stands, and not in the rendered order. Named: the first block
+    outside the longest run still in that order, with its neighbours in the run (`before`, `after`).
+  - `reason: "no_blank_line_after"`: the medicines box or the safety-net block stands to the letter and no
+    blank line follows it. Not where the line straight under the medicines box is of a kind the box itself
+    prints (ruling E): there the sentence that points to the medicines list is kept. Ruling E has a part
+    only where this reason would be given, and none in `out_of_order`.
 - **A string UTF-8 cannot encode** (a lone surrogate) is refused as the bad field it is
   (`edit_invalid` with the field), never by an exception. A stored value that holds one
   closes the review (`not_reviewable`): every hash of stored content on the load is taken

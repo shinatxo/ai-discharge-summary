@@ -29,9 +29,15 @@ import review_fixture as F
 from conftest import http_api_event
 
 import review_render as RR  # noqa: E402  (review_fixture put src/generate on the path)
+from pipeline import assemble as AS  # noqa: E402
+from pipeline import render as RN  # noqa: E402
+from pipeline import route as RT  # noqa: E402
+from pipeline import safety_net as SN  # noqa: E402
+from pipeline.compose import A_HEADINGS, B_HEADINGS, BOXES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "ui-spa" / "src" / "test" / "fixtures" / "review-views.json"
+MESSAGES = ROOT / "ui-spa" / "src" / "review" / "messages.json"
 
 COMPLETED = datetime(2026, 12, 4, 10, 1, 0, tzinfo=timezone.utc)
 U5A, U5B = RR.UNIT_5A, RR.UNIT_5B
@@ -44,6 +50,18 @@ HELD_DOSE = "500mg (source not verified — check the notes)"       # the pipeli
 HELD_FREQUENCY = "OD\tfor 5 days\nthen stop"                       # a tab and a line break
 HELD_PREVIOUS_DOSE = "5mg\t"                                       # a tab at the end: Python's strip removes it
 HELD_ADVICE = "return [see the leaflet] if breathing gets worse"
+
+
+def two_pointers() -> dict:
+    """W10 PR B2: step 6 held back two headings of PART A and two of PART B, so each of the two documents
+    prints two "Held back" pointers."""
+    comp = F.composition(held=True)
+    comp["sections"] = [s for s in comp["sections"] if s["heading"] != "follow_up"]
+    comp["checks"] += [{"check": "section_held_back", "part": part, "heading": "follow_up"} for part in ("part_a", "part_b")]
+    return comp
+
+
+POINTERS = dict({k: v for k, v in RICH.items() if k != "held"}, composition_=two_pointers())
 
 
 def held_recon() -> dict:
@@ -86,6 +104,80 @@ def clean_recon(*held: int) -> dict:
     for i in held:
         entries[i]["dose"] = "500mg\tstat"
     return dict(F.reconciliation(), reconciliation=entries)
+
+
+# --- the names of the required blocks (W10 PR B2; ruling 1 of 14 Dec 2026, correction C1) ----------
+# The screen names a block by the opening words of its own first line in the draft. Every name is what it
+# was at 8730776, letter for letter, but the "Held back" pointer's. 8730776 found a name by a label it
+# looked for in the whole text; this is its table (messages.json, blocks.names), copied from that commit.
+NAMES_AT_8730776 = {     # block: {document: (what its name was found by, the name)}
+    "medications": {
+        "part_a": (["MEDICATIONS:"], "\"{found}\" box"),
+        "part_b": (["MEDICATIONS:"], "\"{found}\" box"),
+        "part_c": (["Your medicines", "Your child's medicines"], "\"{found}\" box"),
+    },
+    "safety_net": {
+        "part_a": (["SAFETY NET:"], "\"{found}\" block"),
+        "part_b": (["SAFETY NET:"], "\"{found}\" block"),
+        "part_c": (["Advice and getting help"], "\"{found}\" section"),
+    },
+    "pinned_line": {"part_c": (["If you have been given a number to call"], "standard seek-help line (\"{found}…\")")},
+    "contradictions": {
+        "part_a": (["NOTES CONFLICT"], "\"{found}\" block"),
+        "part_b": (["NOTES CONFLICT"], "\"{found}\" block"),
+    },
+    "resuscitation_status": {
+        "part_a": (["RESUSCITATION STATUS"], "\"{found}\" box"),
+        "part_b": (["RESUSCITATION STATUS"], "\"{found}\" box"),
+    },
+    "held_back": {
+        "part_a": (["Held back —"], "\"{found}\" line and the heading above it"),
+        "part_b": (["Held back —"], "\"{found}\" line and the heading above it"),
+    },
+    "language_line": {"part_a": (["LANGUAGE:"], "\"{found}\" line")},
+    "translation_header": {"part_c": (["FOR TRANSLATION"], "\"{found}\" header")},
+    "identifiers_line": {"part_a": (["PATIENT IDENTIFIERS:"], "\"{found}\" line")},
+    "re_line": {"part_b": (["Re:"], "\"{found}\" line")},
+    "sign_off": {"part_b": (["Yours sincerely,"], "sign-off (\"{found}\" and the line below it)")},
+}
+
+
+def name_at_8730776(block: str, doc: str, lines: list[str]) -> str:
+    """text.ts at 8730776 (`blockName`): the first label some line of the text starts with, else the first."""
+    find, name = NAMES_AT_8730776[block][doc]
+    found = next((f for f in find if any(line.startswith(f) for line in lines)), find[0])
+    return name.replace("{found}", found)
+
+
+def first_lines() -> list[tuple[str, str, str]]:
+    """(document, block, first line) for every first line the renderer can print, from its own constants
+    and functions: the headings through `label`, PART C for both audiences, the LANGUAGE line with the ids
+    of one note line, of three and of forty. tests/test_review_blocks.py holds this list to real renders."""
+    out = []
+    for doc, headings in (("part_a", A_HEADINGS), ("part_b", B_HEADINGS)):
+        out += [(doc, RR.BLOCK_HELD, AS.label(h)) for h in headings if h not in BOXES]
+        out += [(doc, RR.BLOCK_MEDS, AS.label("medications")), (doc, RR.BLOCK_SAFETY_NET, AS.label("safety_net")),
+                (doc, RR.BLOCK_RESUS, RT.HEADING), (doc, RR.BLOCK_CONFLICTS, AS.CONFLICT_HEAD)]
+    out += [("part_a", RR.BLOCK_IDENTIFIERS, AS.IDENTIFIERS_LINE), ("part_b", RR.BLOCK_RE, AS.B_RE),
+            ("part_b", RR.BLOCK_SIGN_OFF, AS.B_SIGN_OFF[0])]
+    out += [("part_a", RR.BLOCK_LANGUAGE, AS.language_line([{"line": f"L{n:03d}"} for n in ids]))
+            for ids in ((8,), (8, 12, 103), range(1, 41))]
+    for audience in RN.AUDIENCES:
+        out += [("part_c", RR.BLOCK_TRANSLATION, RN.translation_header([{"line": "L008"}], audience)),
+                ("part_c", RR.BLOCK_MEDS, RN.HEADINGS[audience]["medicines"]),
+                ("part_c", RR.BLOCK_SAFETY_NET, RN.HEADINGS[audience]["safety_net"])]
+    out += [("part_c", RR.BLOCK_PINNED, line) for line in (SN.ADULT_LINE, SN.PAEDIATRIC_LINE)]
+    return list(dict.fromkeys(out))
+
+
+def block_names() -> list[dict]:
+    """Each of those lines with the name 8730776 showed for it and the name the screen must show now."""
+    out = []
+    for doc, block, line in first_lines():
+        was = name_at_8730776(block, doc, [line, AS.HELD_BACK_LINE] if block == RR.BLOCK_HELD else [line])
+        now = f'"{line}" heading with the "Held back" line under it' if block == RR.BLOCK_HELD else was
+        out.append({"doc": doc, "block": block, "first_line": line, "name_at_8730776": was, "name": now})
+    return out
 
 
 class _Clock:
@@ -190,6 +282,11 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         v = post(job, v, U5A, "edit", {"discharge_status": v["units"][U5A]["discharge_status"],
                                         "entries": rows(v)})
         return post(job, v, U5B, "accept")
+
+    def accepted(job):
+        """Both step units accepted as drafted: a review in which neither was ever changed, the only kind that
+        hears S9 and S10 (ruling D on Codex round 1 on PR #26). (`steps` confirms the marks, which is a change.)"""
+        return post(job, post(job, get(job), U5A, "accept"), U5B, "accept")
 
     def edit_b(job, v):
         text = v["units"]["part_b"]["text"]
@@ -412,10 +509,112 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     refusals["edit_invalid_two_alike_first_removed"] = post(job, v, U5A, "edit", expect=422, edit={
         "discharge_status": "listed", "entries": rows(v, confirmed=False)[1:]})
 
+    # --- W10 PR B2 ----------------------------------------------------------------------------------
+    # What the review function says of a block that is missing, moved or without its blank line, in PART A, B
+    # and C; and two "Held back" pointers in one document, each named for itself. `sent`: the exact edit a
+    # refusal answers, where a screen test sends that edit itself.
+    sent = {}
+
+    def with_block_put(v, doc, i, above):
+        """A document's text with its i-th required block put above another, or (None) at the end."""
+        lines, blocks = v["units"][doc]["text"].split("\n"), v["units"][doc]["required_blocks"]
+        at, end = blocks[i]["start_line"], blocks[i]["end_line"]
+        gone = end + (lines[end] == "")                           # with the blank line under it, if it has one
+        to = len(lines) if above is None else blocks[above]["start_line"]
+        rest = lines[:at] + lines[gone:]
+        to -= gone - at if to > at else 0
+        return "\n".join(rest[:to] + lines[at:end] + [""] + rest[to:])
+
+    def with_line_under(v, doc, i, line):
+        """A document's text with `line` straight under its i-th required block, or (None) the blank line gone."""
+        lines, end = v["units"][doc]["text"].split("\n"), v["units"][doc]["required_blocks"][i]["end_line"]
+        assert lines[end] == ""
+        return "\n".join(lines[:end] + ([] if line is None else [line]) + lines[end + (1 if line is None else 0):])
+
+    def blocks_of(v, doc, name):
+        return [i for i, b in enumerate(v["units"][doc]["required_blocks"]) if b["block"] == name]
+
+    def refuse(name, job, v, doc, text):
+        refusals[name] = post(job, v, doc, "edit", expect=422, edit={"text": text})
+        assert refusals[name]["error"] == "required_block_missing", refusals[name]
+
+    job = seed("two_pointers", **dict(POINTERS, recon=clean_recon()))
+    views["two_pointers"] = v = accepted(job)
+    [identifiers], [first, second] = blocks_of(v, "part_a", RR.BLOCK_IDENTIFIERS), blocks_of(v, "part_a", RR.BLOCK_HELD)
+    refuse("pointer_moved", job, v, "part_a", with_block_put(v, "part_a", second, identifiers))
+    changed = v["units"]["part_a"]["text"].split("\n")
+    assert changed[v["units"]["part_a"]["required_blocks"][second]["start_line"] + 1] == AS.HELD_BACK_LINE
+    changed[v["units"]["part_a"]["required_blocks"][second]["start_line"] + 1] = "See the notes."
+    refuse("pointer_changed", job, v, "part_a", "\n".join(changed))
+
+    # S9 and S10, in a review where neither step unit was ever changed, with every block there is. And a
+    # medicine typed straight under the box, which keeps the sentence that points to the medicines list (E).
+    unchanged = dict(RICH, recon=clean_recon())
+    job = seed("steps_accepted", **unchanged)
+    views["steps_accepted"] = v = accepted(job)
+    [identifiers], [meds] = blocks_of(v, "part_a", RR.BLOCK_IDENTIFIERS), blocks_of(v, "part_a", RR.BLOCK_MEDS)
+    [re_line], [sign_off] = blocks_of(v, "part_b", RR.BLOCK_RE), blocks_of(v, "part_b", RR.BLOCK_SIGN_OFF)
+    [header], [meds_c] = blocks_of(v, "part_c", RR.BLOCK_TRANSLATION), blocks_of(v, "part_c", RR.BLOCK_MEDS)
+    [advice_a] = blocks_of(v, "part_a", RR.BLOCK_SAFETY_NET)
+    sent["block_moved_first_a"] = {"text": with_block_put(v, "part_a", identifiers, None)}
+    sent["block_not_ended_a"] = {"text": with_line_under(v, "part_a", advice_a, "Ring the ward on Monday.")}
+    refuse("block_moved_first_a", job, v, "part_a", sent["block_moved_first_a"]["text"])
+    refuse("block_moved_between_a", job, v, "part_a", with_block_put(v, "part_a", meds, identifiers))
+    refuse("block_moved_last_b", job, v, "part_b", with_block_put(v, "part_b", sign_off, re_line))
+    refuse("block_moved_between_c", job, v, "part_c", with_block_put(v, "part_c", meds_c, header))
+    refuse("block_not_ended_c", job, v, "part_c", with_line_under(v, "part_c", meds_c, None))
+    refuse("block_not_ended_a", job, v, "part_a", sent["block_not_ended_a"]["text"])
+    refuse("block_medicine_typed_under_a", job, v, "part_a", with_line_under(v, "part_a", meds, "- Ibuprofen 400mg PRN \u2014 NEW"))
+
+    # Two of the same edits in a review that WAS changed (the marks were confirmed): today's sentence (D).
+    job, v = jobs["steps_decided"], views["steps_decided"]
+    [identifiers], [meds] = blocks_of(v, "part_a", RR.BLOCK_IDENTIFIERS), blocks_of(v, "part_a", RR.BLOCK_MEDS)
+    [meds_c] = blocks_of(v, "part_c", RR.BLOCK_MEDS)
+    refuse("block_moved_between_a_changed_review", job, v, "part_a", with_block_put(v, "part_a", meds, identifiers))
+    refuse("block_not_ended_c_changed_review", job, v, "part_c", with_line_under(v, "part_c", meds_c, None))
+
+    # K2: a step unit is decided again after a refusal, and the very same text of PART A is sent again.
+    # The same generation twice more, so that each review is the one the screen would then be in.
+    for name, unit, action, edit, after in (
+            ("medicines_accepted_again", U5A, "accept", None, "after_the_medicines"),
+            ("advice_changed_later", U5B, "edit", {"advice": "Come back if you feel worse."}, "after_the_advice")):
+        job = seed(name, **unchanged)
+        before = accepted(job)
+        assert before["units"]["part_a"]["text"] == views["steps_accepted"]["units"]["part_a"]["text"]
+        views[name] = v = post(job, before, unit, action, edit)
+        for text in ("block_moved_first_a", "block_not_ended_a"):
+            refuse(f"{text}_{after}", job, v, "part_a", sent[text]["text"])
+
+    # Codex round 1 on PR #26, finding 4: every refusal of a document edit whose sentence is about the text.
+    # (The others are above: a block, a note in PART C, a text that cannot be saved.) This one is longer than a
+    # request may be.
+    refusals["payload_too_large"] = post(jobs["steps_accepted"], views["steps_accepted"], "part_a", "edit", expect=413,
+                                         edit={"text": "x" * 200_001})
+    # ... and one that a request may carry and the record may not (Codex re-check 1 on PR #26, finding 3): the
+    # document with 51,000 characters of three bytes each after it, sent as a browser writes it.
+    v = views["steps_accepted"]
+    status, refusals["review_state_too_large"] = call(jobs["steps_accepted"], "POST", json.dumps({
+        "unit": "part_a", "action": "edit", "review_rev": v["review_rev"], "base_sha256": v["units"]["part_a"]["sha256"],
+        "edit": {"text": v["units"]["part_a"]["text"] + "\u20ac" * 51_000}}, ensure_ascii=False))
+    assert status == 413, refusals["review_state_too_large"]
+
+    # Codex re-check 2 on PR #25, P2: the retry after an entry was put back, with the list the medicines
+    # editor then holds (drafts.ts, `payloadOf`), and the review function's answer to that very list.
+    def retry(name, status, ticked, expect, change=lambda rows: None):
+        rows_ = [dict({f: e[f] for f in RR.VALUE_FIELDS}, entry_id=e["entry_id"], confirmed=i in ticked)
+                 for i, e in enumerate(views["fresh"]["units"][U5A]["entries"])]
+        change(rows_)
+        sent[name] = {"discharge_status": status, "entries": rows_}
+        refusals[name] = post(jobs["fresh"], views["fresh"], U5A, "edit", expect=expect, edit=sent[name])
+
+    retry("status_active_first_put_back", "none_required", (1, 2, 3), 409)
+    retry("edit_invalid_first_put_back", "listed", (), 422, lambda rows_: rows_[3].update(dose="x" * (RR.MAX_FIELD_CHARS + 1)))
+
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "
                  "generation. Do not edit by hand.",
         "views": views, "refusals": refusals, "released_final_sha256": released, "inputs": inputs,
+        "sent": sent, "block_names": block_names(),
         "notes_hash_cases": notes_hash_cases(), "strip_code_points": strip_code_points(),
         "normal_cases": {"documents": documents, "advice": advice, "fields": fields, "fields_refused": fields_refused},
     })

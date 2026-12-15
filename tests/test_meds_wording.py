@@ -562,7 +562,8 @@ def test_the_note_is_inside_the_required_medicines_block_of_each_document(doc, n
     assert text.count(note + "\n") == 1
     with pytest.raises(RR.ReviewError) as refused:                     # a hand edit cannot take the note out
         RR.final_document(doc, rendered, text.replace(note + "\n", ""))
-    assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": "medications"})
+    at = next(i for i, b in enumerate(rendered["required"][doc]) if b["block"] == RR.BLOCK_MEDS)      # W10 PR B2
+    assert (refused.value.code, refused.value.detail) == ("required_block_missing", {"block": "medications", "at": at})
 
 
 @pytest.mark.parametrize("status", NO_LIST)

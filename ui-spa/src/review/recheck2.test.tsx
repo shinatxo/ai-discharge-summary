@@ -75,6 +75,17 @@ const aside = (within_: HTMLElement) => ({
 });
 const readable = (view: ReviewView) => readView(structuredClone(view) as unknown, view.job_id) !== null;
 
+/** The view gives PART A's two step units twice: in `blocks`, and among the blocks the document must keep
+ *  (W10 PR B2). A test that moves one moves the other, so that the view is refused for the reason the test
+ *  is about and not because the two disagree. `grew`: lines added (or, below 0, taken out) at line `at`. */
+function inStep(view: ReviewView, at = Infinity, grew = 0): void {
+  const a = view.units.part_a;
+  const unit = { medications: UNIT_5A, safety_net: UNIT_5B } as const;
+  a.required_blocks = a.required_blocks.map((b) => (b.block === 'medications' || b.block === 'safety_net'
+    ? { block: b.block, ...(a.blocks as NonNullable<typeof a.blocks>)[unit[b.block]] }
+    : b.start_line >= at ? { ...b, start_line: b.start_line + grew, end_line: b.end_line + grew } : b));
+}
+
 /** Put another 5b block into PART A, as the review function would have rendered it. */
 function reblock(view: ReviewView, block: string[], unit: Partial<ReviewView['units'][typeof UNIT_5B]>): ReviewView {
   const a = view.units.part_a;
@@ -89,6 +100,7 @@ function reblock(view: ReviewView, block: string[], unit: Partial<ReviewView['un
     blocks[UNIT_5A].end_line += grew;
   }
   range.end_line = range.start_line + block.length;
+  inStep(view, range.start_line, grew);
   Object.assign(view.units[UNIT_5B], unit);
   return view;
 }
@@ -116,8 +128,11 @@ describe('U1 (finding 1): each step block is the block review_render renders for
   const changed = (name: ViewName, change: Change): ReviewView => {
     const view = viewOf(name);
     const lines = view.units.part_a.text.split('\n');
+    const before = lines.length;
+    const at = (view.units.part_a.blocks as NonNullable<typeof view.units.part_a.blocks>)[UNIT_5B].start_line;
     change(view, lines, view.units.part_a.blocks as unknown as Record<string, { start_line: number; end_line: number }>);
     view.units.part_a.text = lines.join('\n');
+    inStep(view, at, lines.length - before);
     return view;
   };
   const swap: Change = (_v, _l, b) => { [b[UNIT_5A], b[UNIT_5B]] = [b[UNIT_5B], b[UNIT_5A]]; };

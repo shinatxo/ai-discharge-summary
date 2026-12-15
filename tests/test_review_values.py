@@ -113,9 +113,10 @@ WORDING = {
 # THE MATCH (the author's ruling 2 on Codex round 1, as revised on 13 Dec 2026 at about 18:00):
 # LETTERS AND DIGITS ONLY. A text and each entry of the list are put in one form - Unicode NFKC,
 # then casefold, then only the characters for which str.isalnum() is true, in order - and a text
-# holds a note when the note's form is a substring of the text's form. Every space, punctuation
-# mark, dash, symbol, control character and format character is ignored, inside a word or between
-# words. Why the design changed and not the patch: the first rule listed seven dashes and missed
+# holds a note when the note's form is a substring of the text's form. Every other character is
+# ignored, inside a word or between words: a space, a punctuation mark, a dash, a control character,
+# a format character. (What is kept is said of the characters AFTER NFKC and casefold: "™" is kept as
+# "tm", and U+0345, a combining mark, as the Greek iota casefold makes of it.) Why the design changed and not the patch: the first rule listed seven dashes and missed
 # U+2011; the second (1f2c043) removed format characters and folded Unicode's dashes and white
 # space, and still let "veri\x1ffied" through, because Python counts U+001F as white space.
 DASHES = [c for c in map(chr, range(0x110000)) if unicodedata.category(c) == "Pd"] + ["\u2212"]
@@ -265,11 +266,11 @@ def test_the_leak_at_1f2c043_a_control_character_inside_a_word_of_a_note_in_part
 
 
 # THE RESIDUAL, as one class (the author's ruling 4 on Codex re-check 1 on PR #25, 13 Dec 2026, about
-# 18:50; recorded in ADR-013 and the pull request, and not fixed). The match ignores every character
-# that is neither a letter nor a digit AFTER NFKC. So it does not see through a character that IS a
-# letter or a digit to Unicode, or that NFKC turns into letters or digits, inserted into a note's
-# wording or put in place of its letters. Closing it needs Unicode's confusable-skeleton data
-# (UTS #39), for later.
+# 18:50; recorded in ADR-013 and the pull request, and not fixed). The match keeps the characters for
+# which str.isalnum() is true after NFKC and casefold. So it does not see through a character that is
+# KEPT - a letter or a digit, or one that NFKC or casefold turns into letters or digits - inserted into
+# a note's wording or put in place of its letters. Closing it needs Unicode's confusable-skeleton data
+# (UTS #39), for later. (Worded again after Codex re-check 2 on PR #25, P3 3: casefold too.)
 RESIDUALS = {
     # in place of a note's letters
     "a_cyrillic_letter_that_looks_latin": "sоurce not verified — check the notes",
@@ -290,6 +291,10 @@ RESIDUALS = {
     "the_hangul_choseong_filler": "source not veriᅟfied — check the notes",
     "the_hangul_filler_of_the_compatibility_block": "source not veriㅤfied — check the notes",
     "the_half_width_hangul_filler": "source not veriﾠfied — check the notes",
+    # inserted: the two characters that only CASEFOLD makes letters (Codex re-check 2 on PR #25, P3 3). Neither
+    # is kept by NFKC alone: U+0345 is a combining mark, and NFKC takes U+037A apart into a space and U+0345.
+    "codex_a_combining_mark_that_casefold_makes_an_iota": "source not veri\u0345fied — check the notes",
+    "a_spacing_mark_that_nfkc_and_casefold_make_an_iota": "source not veri\u037afied — check the notes",
 }
 
 
@@ -302,9 +307,11 @@ def test_recorded_and_not_fixed_what_the_match_does_not_see(name):
     assert all(c.isalnum() for c in RR.match_form(value))
 
 
-def test_the_match_ignores_exactly_the_characters_that_are_neither_letters_nor_digits_after_nfkc():
-    """What the docstring, ADR-013 and the README claim, to the letter. NOT "every symbol": a
-    symbol that NFKC turns into letters or digits is kept as those letters or digits."""
+def test_the_match_keeps_exactly_the_characters_isalnum_is_true_of_after_nfkc_and_casefold():
+    """What the docstring, ADR-013 and the README claim, to the letter. NOT "ignores every symbol": a
+    symbol that NFKC turns into letters or digits is kept as those letters or digits. And not "after
+    NFKC" alone: casefold makes a letter of two characters NFKC does not."""
+    only_by_casefold = []
     kept, ignored, expanded = 0, 0, 0
     for cp in range(0x110000):
         if 0xD800 <= cp <= 0xDFFF:
@@ -312,13 +319,29 @@ def test_the_match_ignores_exactly_the_characters_that_are_neither_letters_nor_d
         c = chr(cp)
         want = "".join(x for x in unicodedata.normalize("NFKC", c).casefold() if x.isalnum())
         assert RR.match_form(c) == want, hex(cp)
+        after_nfkc = any(x.isalnum() for x in unicodedata.normalize("NFKC", c))
+        assert want or not after_nfkc, hex(cp)                     # casefold takes nothing away that NFKC leaves
+        only_by_casefold += [cp] if want and not after_nfkc else []
         kept, ignored = kept + bool(want), ignored + (not want)
         expanded += bool(want) and not c.isalnum()
     assert kept > 130_000 and ignored > 900_000
     assert expanded > 100                                         # symbols and marks that NFKC makes letters or digits of
+    assert only_by_casefold == [0x345, 0x37A] and RR.match_form("\u0345") == RR.match_form("\u037a") == "\u03b9"
     assert RR.match_form("™") == "tm" and not "™".isalnum()
     for filler in "ᅟᅠㅤﾠ":
         assert RR.match_form(filler) != "" and filler.isalnum()
+
+
+def test_every_place_that_says_what_the_match_keeps_says_it_of_nfkc_and_casefold():
+    """Codex re-check 2 on PR #25, P3 3: the docstring, the README and ADR-013 said "after NFKC", and of two
+    characters that was untrue. The three are held to one wording, and to none of the old ones."""
+    texts = {"match_form": RR.match_form.__doc__, "README": (PIPELINE.parent / "README.md").read_text(encoding="utf-8"),
+             "ADR-013": (ROOT / "docs" / "adr" / "ADR-013-review-gate.md").read_text(encoding="utf-8")}
+    for name, text in texts.items():
+        flat = " ".join(text.split())
+        assert "for which `str.isalnum()` is true after NFKC and casefold" in flat, name
+        for old in ("neither a letter nor a digit after NFKC", "NEITHER A LETTER NOR A DIGIT AFTER NFKC", "or that NFKC turns into letters or digits"):
+            assert old not in flat, (name, old)
 
 
 NOT_A_NOTE = [     # ordinary clinical text that shares some of a note's words, but not the whole sequence
@@ -357,7 +380,7 @@ def test_ordinary_clinical_text_that_shares_some_of_a_notes_words_is_not_matched
     ("notes disagree \u2014 confirmed", "assemble.NOTE_CONFLICT"),          # the note, and more letters after it
 ])
 def test_the_cost_a_text_that_repeats_a_notes_words_in_order_is_refused(value, name):
-    """Recorded in ADR-013 and the pull request. With only characters that are not letters or digits
+    """Recorded in ADR-013 and the pull request. With only characters that the match does not keep
     between them - and even where the sequence starts inside a longer word - a note's words in
     order are the note. S4, S5 and S7 stay true of the refusal: each says "wording this system adds
     to flag something for you"."""
@@ -426,34 +449,92 @@ def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
 # There is no filter on spaces or length, and NO EXCLUSION BY RULE: a lower-case word may be an
 # identifier or an instruction ("confirm"), and no rule tells them apart. So a new string, a new
 # member of an excluded table, or a changed value fails here until someone classifies it.
+# "Module-level" is every name the file binds in the module: at the top, or in an `if`, a `for`, a
+# `while`, a `try`, a `with` or a `match`, at any depth (Codex re-check 2 on PR #25); and in whatever
+# Python evaluates when the module RUNS A DEFINITION: a default, a decorator, a class's bases and
+# keywords, an annotation unless the file postpones them (Codex round 1 on PR #26, finding 8). Never in
+# the body of a function, a class or a lambda. In a definition a string is read where it is written, too,
+# whether or not a name holds it. A name bound only in a branch that did not run has no value to read:
+# the name itself fails the test.
 # Outside the test, and recorded: a note written inline in a function body; a compiled pattern; a
 # docstring.
 
 MODULES = {"render": (RN, PIPELINE / "render.py"), "assemble": (AS, PIPELINE / "assemble.py")}
 
 
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)          # what their bodies bind is not the module's
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)          # nor is a comprehension's loop name
+
+
+def _run_with_the_definition(node, postponed: bool) -> list[ast.AST]:
+    """The expressions Python evaluates when the module runs a definition: never its body. `postponed`: the
+    file has `from __future__ import annotations`, and evaluates no annotation."""
+    if isinstance(node, ast.ClassDef):
+        return [*node.decorator_list, *node.bases, *(k.value for k in node.keywords)]
+    a = node.args
+    run = [d for d in (*a.defaults, *a.kw_defaults) if d is not None]
+    if isinstance(node, ast.Lambda):
+        return run
+    given = [x.annotation for x in (*a.posonlyargs, *a.args, a.vararg, *a.kwonlyargs, a.kwarg) if x is not None]
+    return [*node.decorator_list, *run, *(() if postponed else (x for x in (*given, node.returns) if x is not None))]
+
+
+def run_by_the_module(path: Path):
+    """(a node, is it inside a comprehension, the name of the definition it is run with, or None) for every
+    node Python runs when it imports the file."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    postponed = any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and any(a.name == "annotations" for a in n.names)
+                    for n in tree.body)
+
+    def walk(node, comprehension, definition):
+        if isinstance(node, _DEFINITIONS):
+            for expression in _run_with_the_definition(node, postponed):
+                yield from walk(expression, comprehension, definition or getattr(node, "name", "lambda"))
+            return
+        yield node, comprehension, definition
+        for child in ast.iter_child_nodes(node):
+            if not (postponed and isinstance(node, ast.AnnAssign) and child is node.annotation):
+                yield from walk(child, comprehension or isinstance(node, _COMPREHENSIONS), definition)
+    yield from walk(tree, False, None)
+
+
 def module_level_names(path: Path) -> list[str]:
+    """Every name the file binds in the module (not the modules it imports whole), once each."""
     names = []
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign):
-            names += [n.id for t in node.targets for n in ast.walk(t) if isinstance(n, ast.Name)]
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+    for node, comprehension, _definition in run_by_the_module(path):
+        if isinstance(node, ast.ImportFrom):
+            names.extend(a.asname or a.name for a in node.names)
+        elif isinstance(node, ast.NamedExpr):                  # `:=` binds in the module even inside a comprehension
             names.append(node.target.id)
-        elif isinstance(node, ast.ImportFrom):
-            names += [a.asname or a.name for a in node.names]
-    return names
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and not comprehension:
+            names.append(node.id)                              # an assignment of any kind, a `for` or a `with` target
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            names.append(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            names.append(node.rest)
+    return list(dict.fromkeys(names))
+
+
+def written_in_definitions(label: str, path: Path) -> dict:
+    """{"<file>.<<definition>>.<n>": text} for every string written in what a definition is run with. No name
+    need hold it: a default is kept by the function, and a decorator's argument by whoever took it."""
+    found: dict = {}
+    for node, _comprehension, definition in run_by_the_module(path):
+        if definition and isinstance(node, ast.Constant) and isinstance(node.value, str):
+            n = sum(place.startswith(f"{label}.<{definition}>.") for place in found)
+            found[f"{label}.<{definition}>.{n}"] = node.value
+    return found
 
 
 def strings_in(value, place: str):
     """(place, string) for every string, each at a place of its own: the value itself; a value of
-    a dict at "<place>.<key>" and its key at "<place>.<key>:key"; a member of a tuple or a list at
-    "<place>.<index>"; a member of a set at "<place>.<member>"."""
+    a dict at "<place>.<key>" and its key at "<place>.<key>:key", a string inside a key below that; a
+    member of a tuple or a list at "<place>.<index>"; a member of a set at "<place>.<member>"."""
     if isinstance(value, str):
         yield place, value
     elif isinstance(value, dict):
         for key, inner in value.items():
-            if isinstance(key, str):
-                yield f"{place}.{key}:key", key
+            yield from strings_in(key, f"{place}.{key}:key")
             yield from strings_in(inner, f"{place}.{key}")
     elif isinstance(value, (tuple, list)):
         for n, inner in enumerate(value):
@@ -479,10 +560,12 @@ def on_the_list(text: str) -> bool:
     return bare(text) in listed or bare(text.split("{", 1)[0]) in listed
 
 
-def unclassified(label: str, names, namespace: dict) -> list[str]:
+def unclassified(label: str, names, namespace: dict, written: dict | None = None) -> list[str]:
+    """The places of the strings nobody has classified. `written`: the strings of `written_in_definitions`."""
     excluded = RR.excluded_strings()
-    return [place for place, text in strings_of(label, names, namespace).items()
-            if not on_the_list(text) and excluded.get(place, (None, ""))[0] != text]
+    unread = [f"{label}.{name}" for name in names if name not in namespace]        # bound in a branch that did not run
+    return unread + [place for place, text in {**strings_of(label, names, namespace), **(written or {})}.items()
+                     if not on_the_list(text) and excluded.get(place, (None, ""))[0] != text]
 
 
 @pytest.mark.parametrize("label", sorted(MODULES))
@@ -490,7 +573,7 @@ def test_every_string_constant_of_the_two_files_is_on_the_list_or_excluded_by_it
     module, path = MODULES[label]
     names = module_level_names(path)
     assert len(names) > 20
-    assert unclassified(label, names, vars(module)) == []
+    assert unclassified(label, names, vars(module), written_in_definitions(label, path)) == []
 
 
 PROBES = {     # each a new constant that escaped the test at one head or another, and others of the kind
@@ -560,10 +643,130 @@ def test_the_drift_test_fires_on_a_new_member_or_a_changed_value_of_an_excluded_
     assert unclassified(label, module_level_names(path), _with(module, table, change)) == places
 
 
+# Codex re-check 2 on PR #25, P2 1 (W10 PR B2). The collector read the module's top-level statements and
+# no further, and a dict's key only where the key was a string. A module binds a name in many more
+# places, and a key can hold strings at any depth. Each probe is written at the end of the real file,
+# and run in a copy of that module's own namespace: the drift test then reads the two as it reads the file.
+BINDINGS = {
+    "codex_a_string_in_a_tuple_used_as_a_key": 'NEW = {("adult", "[confirm]"): 1}',
+    "codex_an_assignment_in_a_module_level_if": 'if True:\n    NEW = "[confirm]"',
+    "codex_an_import_by_name_in_a_module_level_if": "if True:\n    from pipeline.safety_net import AB_PINNED_LABEL as NEW",
+    "a_string_two_deep_in_a_key": 'NEW = {("a", ("b", "[confirm]")): 1}',
+    "a_string_in_a_frozen_set_used_as_a_key": 'NEW = {frozenset({"[confirm]"}): 1}',
+    "else": 'if False:\n    pass\nelse:\n    NEW = "[confirm]"',
+    "elif": 'if False:\n    pass\nelif True:\n    NEW = "[confirm]"',
+    "try": 'try:\n    NEW = "[confirm]"\nexcept ValueError:\n    pass',
+    "except": 'try:\n    raise ValueError\nexcept ValueError:\n    NEW = "[confirm]"',
+    "finally": 'try:\n    pass\nfinally:\n    NEW = "[confirm]"',
+    "inside_a_for": 'for _ in (1,):\n    NEW = "[confirm]"',
+    "the_name_a_for_binds": 'for NEW in ("[confirm]",):\n    pass',
+    "inside_a_while": 'while True:\n    NEW = "[confirm]"\n    break',
+    "inside_a_with": 'import contextlib\nwith contextlib.nullcontext():\n    NEW = "[confirm]"',
+    "the_name_a_with_binds": 'import contextlib\nwith contextlib.nullcontext("[confirm]") as NEW:\n    pass',
+    "inside_a_match": 'match 1:\n    case 1:\n        NEW = "[confirm]"',
+    "the_name_a_match_binds": 'match "[confirm]":\n    case NEW:\n        pass',
+    "two_blocks_deep": 'if True:\n    for _ in (1,):\n        NEW = "[confirm]"',
+    "an_assignment_expression": 'if (NEW := "[confirm]"):\n    pass',
+    "added_to_a_name_in_a_block": 'NEW = ""\nif True:\n    NEW += "[confirm]"',
+    # A branch that does not run binds nothing to read. The name alone fails the test, until somebody looks.
+    "a_branch_that_is_not_taken": 'if False:\n    NEW = "[confirm]"',
+    # Codex round 1 on PR #26, finding 8. What Python evaluates when the module RUNS A DEFINITION binds in the
+    # module: a default, a decorator, a class's bases and keywords. (Annotations: the test after these.)
+    "codex_a_default_of_a_function": 'def f(a=(NEW := "[check]")): pass',
+    "a_keyword_default_of_a_function": 'def f(*, a=(NEW := "[confirm]")):\n    pass',
+    "a_default_of_an_async_function": 'async def f(a=(NEW := "[confirm]")):\n    pass',
+    "a_default_of_a_lambda": '_ = lambda a=(NEW := "[confirm]"): a',
+    "a_keyword_default_of_a_lambda": '_ = lambda *, a=(NEW := "[confirm]"): a',
+    "a_decorator_of_a_function": 'def keep(note):\n    return lambda thing: thing\n@keep(NEW := "[confirm]")\ndef f():\n    pass',
+    "a_decorator_of_a_class": 'def keep(note):\n    return lambda thing: thing\n@keep(NEW := "[confirm]")\nclass C:\n    pass',
+    "a_base_of_a_class": 'class C((NEW := "[confirm]") and object):\n    pass',
+    "a_keyword_of_a_class": 'class C(metaclass=(NEW := "[confirm]") and type):\n    pass',
+    "a_comprehension_in_a_default": 'def f(a=[NEW := "[confirm]" for _ in (1,)]):\n    pass',
+    "a_default_of_a_lambda_that_is_itself_a_default": 'def f(a=lambda b=(NEW := "[confirm]"): b):\n    pass',
+    "a_default_of_a_function_in_an_if": 'if True:\n    def f(a=(NEW := "[confirm]")):\n        pass',
+}
+WRITTEN_IN_A_DEFINITION = {     # the same expressions, with a string that no name holds: it is read where it is written
+    "a_default": 'def f(mark="[confirm]"):\n    pass',
+    "a_keyword_default": 'def f(*, mark="[confirm]"):\n    pass',
+    "a_default_of_a_lambda": '_ = lambda mark="[confirm]": mark',
+    "a_decorators_argument": 'def keep(note):\n    return lambda thing: thing\n@keep("[confirm]")\ndef f():\n    pass',
+    "a_keyword_of_a_class": 'class B:\n    def __init_subclass__(cls, mark=None):\n        pass\nclass C(B, mark="[confirm]"):\n    pass',
+    "one_lower_case_word": 'def f(mark="confirm"):\n    pass',
+}
+NOT_THE_MODULES = {     # outside the test, and recorded: the body of a function, a class or a lambda, and a comprehension's own names
+    "inside_a_function": 'def f():\n    NEW = "[confirm]"',
+    "inside_a_class": 'class C:\n    NEW = "[confirm]"',
+    "inside_a_function_in_an_if": 'if True:\n    def f():\n        NEW = "[confirm]"',
+    "inside_a_lambda": '_ = lambda: (NEW := "[confirm]")',
+    "a_default_inside_a_class": 'class C:\n    def f(self, a=(NEW := "[confirm]")):\n        pass',
+    "a_default_inside_a_function": 'def g():\n    def f(a=(NEW := "[confirm]")):\n        pass',
+    "inside_a_lambda_that_is_a_default": 'def f(a=lambda: (NEW := "[confirm]")):\n    pass',
+    "a_comprehensions_own_name": '_ = [NEW for NEW in (1, 2)]',
+}
+ANNOTATIONS = {     # {}: what is written in the annotation
+    "of_a_parameter": "def f(a: {}):\n    pass",
+    "of_a_keyword_parameter": "def f(*, a: {}):\n    pass",
+    "of_the_rest_of_the_parameters": "def f(*a: {}):\n    pass",
+    "of_what_is_returned": "def f() -> {}:\n    pass",
+    "of_a_name": "x: {} = 1",
+}
+
+
+def _probed(label, probe, tmp_path):
+    """What the drift test says of the real file with `probe` written at its end."""
+    module, path = MODULES[label]
+    changed = tmp_path / path.name
+    changed.write_text(path.read_text(encoding="utf-8") + "\n\n" + probe + "\n", encoding="utf-8")
+    namespace = dict(vars(module))
+    exec(compile(probe, str(changed), "exec"), namespace)                        # noqa: S102 (this file's own probes)
+    return unclassified(label, module_level_names(changed), namespace, written_in_definitions(label, changed))
+
+
+@pytest.mark.parametrize("label", sorted(MODULES))
+@pytest.mark.parametrize("name", sorted(BINDINGS))
+def test_the_drift_test_sees_a_string_wherever_the_module_binds_it(name, label, tmp_path):
+    places = _probed(label, BINDINGS[name], tmp_path)
+    assert any(place.startswith(f"{label}.NEW") for place in places), places
+    assert all(place.startswith((f"{label}.NEW", f"{label}.<")) for place in places), places
+
+
+@pytest.mark.parametrize("label", sorted(MODULES))
+@pytest.mark.parametrize("name", sorted(WRITTEN_IN_A_DEFINITION))
+def test_the_drift_test_sees_a_string_no_name_holds_where_a_definition_is_run(name, label, tmp_path):
+    [place] = _probed(label, WRITTEN_IN_A_DEFINITION[name], tmp_path)
+    assert place.startswith(f"{label}.<")
+
+
+@pytest.mark.parametrize("name", sorted(ANNOTATIONS))
+def test_the_drift_test_reads_an_annotation_where_the_file_evaluates_it(name, tmp_path):
+    """Unless the file postpones its annotations, as both pipeline files do. Python then lets no name be bound in
+    one, and evaluates no string in one: there is nothing to read."""
+    path, postponed = tmp_path / "file.py", "from __future__ import annotations\n"
+
+    def places(source):
+        path.write_text(source, encoding="utf-8")
+        namespace: dict = {}
+        exec(compile(source, str(path), "exec", dont_inherit=True), namespace)                                  # noqa: S102
+        return unclassified("file", module_level_names(path), namespace, written_in_definitions("file", path))
+    assert "file.NEW" in places(ANNOTATIONS[name].format('(NEW := "[confirm]")'))
+    assert places(ANNOTATIONS[name].format('"[confirm]"')) == ([] if name == "of_a_name" else ["file.<f>.0"])     # (a name's own annotation is run with no definition)
+    with pytest.raises(SyntaxError):
+        compile(postponed + ANNOTATIONS[name].format('(NEW := "[confirm]")'), str(path), "exec", dont_inherit=True)
+    assert places(postponed + ANNOTATIONS[name].format('"[confirm]"')) == []
+    assert all(postponed in file.read_text(encoding="utf-8") for _module, file in MODULES.values())
+
+
+@pytest.mark.parametrize("label", sorted(MODULES))
+@pytest.mark.parametrize("name", sorted(NOT_THE_MODULES))
+def test_the_drift_test_stops_at_a_function_a_class_and_a_comprehension(name, label, tmp_path):
+    assert _probed(label, NOT_THE_MODULES[name], tmp_path) == []
+
+
 def test_every_exclusion_names_a_string_that_exists_to_the_letter_has_a_reason_and_none_is_spare():
     found = {}
     for label, (module, path) in MODULES.items():
         found.update(strings_of(label, module_level_names(path), vars(module)))
+        assert written_in_definitions(label, path) == {}       # (the two files' definitions are run with no string)
     excluded = RR.excluded_strings()
     assert len(found) == 252 and sum(on_the_list(text) for text in found.values()) == 21
     assert len(excluded) == 252 - 21

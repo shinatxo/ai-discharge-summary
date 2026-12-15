@@ -21,6 +21,9 @@ interface Props {
   /** PART A only: the two step units, drawn where their blocks sit in the text. */
   renderUnit?: (unit: StepKey, blockLines: string[]) => ReactNode;
   onTouch: () => void;
+  /** This document's text on the screen is no longer the text that was last sent: a change typed, the edit
+   *  started again, the editor closed. A refusal that describes that text is cleared (ReviewScreen). */
+  onTextChanged: () => void;
   onDecide: (out: Outgoing) => void;
 }
 
@@ -83,7 +86,7 @@ function segmentsOf(shown: string, d: DocumentUnit): Segment[] {
  *    editor is drawn BELOW the two step units, never in their place.
  *  - Any change to what is shown clears the attestation tick.
  */
-export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, renderUnit, onTouch, onDecide }: Props) {
+export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, renderUnit, onTouch, onTextChanged, onDecide }: Props) {
   const d = view.units[doc];
   const base = bodyOf(d);
   const editable = canEditDocument(view, doc);
@@ -158,10 +161,11 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
     setTextState(null);
     redraw((n) => n + 1);
     touched();
+    onTextChanged();
   };
 
   const confirm = () => {
-    const ctx = { doc, docText: d.text };
+    const ctx = { doc, docText: d.text, blocks: d.required_blocks };
     const sendEdit = (sentText: string, opened: string) => onDecide({
       unit: doc, action: 'edit', edit: { text: sentText }, ctx, typed: { text: sentText, opened },
     });
@@ -189,14 +193,22 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
           <div className="editor">
             <p>{M.screen.editor_note}</p>
             <ul className="required-blocks">
+              {/* Keyed by place: two "Held back" pointers of one document share the block's word. */}
               {d.required_blocks.map((b) => (
-                <li key={b}>{fmt(M.blocks.list_item, { block: blockName(b, doc, d.text) })}</li>
+                <li key={`${b.start_line}-${b.end_line}`}>{fmt(M.blocks.list_item, { block: blockName(b, doc, d.text) })}</li>
               ))}
             </ul>
             <textarea className="notes doc-editor" rows={24} aria-label={title} value={text as string} disabled={busy}
-              onChange={(e) => setText(e.target.value)} />
+              onChange={(e) => {
+                setText(e.target.value);
+                onTextChanged();
+              }} />
             <p>
-              <button type="button" className="secondary" disabled={busy} onClick={() => setText(base)}>
+              <button type="button" className="secondary" disabled={busy}
+                onClick={() => {
+                  setText(base);
+                  onTextChanged();
+                }}>
                 {M.buttons.restart_edit}
               </button>{' '}
               <span className="muted">{M.screen.restart_note}</span>

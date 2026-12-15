@@ -85,12 +85,37 @@ async function refused(kind: keyof typeof KINDS): Promise<FakeApi> {
   return api;
 }
 
+/**
+ * The retry, once entry 1 has been put back: what the screen sends, and the review function's answer to
+ * that very list (Codex re-check 2 on PR #25, P2; tests/build_review_views.py sends the same list). With
+ * nothing but the removal undone the list is the view's own, so the still-marked branch sends an accept.
+ */
+const RETRIES: Record<keyof typeof KINDS, { reply: Reply; says: string; sent: { action: string; edit?: unknown } }> = {
+  'the still-marked refusal (S3)': {
+    reply: { status: 409, body: fixtures.refusals.marks_unresolved }, sent: { action: 'accept' },
+    says: '3 entries are still marked: ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Confirm, change or remove each one.',
+  },
+  'a status reason': {
+    reply: { status: 409, body: fixtures.refusals.status_active_first_put_back },
+    sent: { action: 'edit', edit: fixtures.sent.status_active_first_put_back },
+    says: 'The status says there are no discharge medicines to list, but the list has medicines that are not stopped or withheld: '
+      + 'amoxicillin (entry 1), ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Change the status or the entries.',
+  },
+  'a field in an entry that cannot be saved (S4)': {
+    reply: { status: 422, body: fixtures.refusals.edit_invalid_first_put_back },
+    sent: { action: 'edit', edit: fixtures.sent.edit_invalid_first_put_back },
+    says: FIELD.replace('entry 3', 'entry 4'),
+  },
+};
+
+const THE_CHANGE_WORD = 'the change word of an entry changed';
+
 /** Each kind of change to the medicines list on the screen. */
 const CHANGES: Record<string, () => void> = {
   'a field typed': () => fireEvent.change(box(1, 'Frequency'), { target: { value: 'BD' } }),
   'one space typed at the end of a field': () => fireEvent.change(box(2, 'Dose'), { target: { value: `${box(2, 'Dose').value} ` } }),
   'a tick given or taken': () => fireEvent.click(entryTick(2)),
-  'the change word of an entry changed': () => fireEvent.change(within(entry(1)).getByLabelText(M.medicines.tag_label), { target: { value: 'stopped' } }),
+  [THE_CHANGE_WORD]: () => fireEvent.change(within(entry(1)).getByLabelText(M.medicines.tag_label), { target: { value: 'stopped' } }),
   'an entry removed': () => fireEvent.click(button(entry(2), M.buttons.remove_entry)),
   'an entry put back': () => fireEvent.click(button(entry(0), M.buttons.put_back)),
   'an entry added': () => fireEvent.click(button(medicines(), M.buttons.add_entry)),
@@ -100,7 +125,10 @@ const CHANGES: Record<string, () => void> = {
 
 describe('a refusal that names entries does not outlive the list it was sent for', () => {
   for (const kind of Object.keys(KINDS)) {
-    it.each(Object.keys(CHANGES))(`${kind}: cleared by %s`, async (change) => {
+    // (For a status reason every entry left has a tick, which goes with its change word and would clear the
+    // refusal by itself: that case is below, on an entry that has none.)
+    const changes = Object.keys(CHANGES).filter((change) => !(kind === 'a status reason' && change === THE_CHANGE_WORD));
+    it.each(changes)(`${kind}: cleared by %s`, async (change) => {
       const api = await refused(kind);
       CHANGES[change]();
       expect(said()).toBeNull();
@@ -125,13 +153,38 @@ describe('a refusal that names entries does not outlive the list it was sent for
       const api = await refused(kind);
       fireEvent.click(button(entry(0), M.buttons.put_back));
       expect(said()).toBeNull();
-      api.onPostReview = () => ({ status: 409, body: fixtures.refusals.marks_unresolved });
+      const { reply, says, sent } = RETRIES[kind];
+      api.onPostReview = () => reply;
       await confirmMedicines();
-      await waitFor(() => expect(said()).toBe(
-        '3 entries are still marked: ramipril (entry 2), zyxoprine (entry 3), paracetamol (entry 4). Confirm, change or remove each one.'));
+      await waitFor(() => expect(said()).toBe(says));
       expect(headings()).toEqual(['Entry 1: amoxicillin', 'Entry 2: ramipril', 'Entry 3: zyxoprine', 'Entry 4: paracetamol']);
+      // ... and the answer is the review function's to what was sent, to the letter
+      const view = viewOf('fresh');
+      expect(api.posts()).toHaveLength(2);
+      expect(api.posts()[1].body).toEqual({
+        unit: UNIT_5A, review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256, ...sent,
+      });
     });
   }
+
+  it(`a status reason: cleared by ${THE_CHANGE_WORD}, and by nothing else that changes with it`, async () => {
+    // Nothing is removed here: entry 1 is marked by nothing, so it has no tick to lose. The list sent is the
+    // one the retry above sends, and so is its answer.
+    const api = await openReview(viewOf('fresh'));
+    const { reply, says, sent } = RETRIES['a status reason'];
+    api.onPostReview = () => reply;
+    fireEvent.click(button(medicines(), M.buttons.edit_medicines));
+    fireEvent.change(status(), { target: { value: 'none_required' } });
+    for (const i of [1, 2, 3]) fireEvent.click(entryTick(i));
+    await confirmMedicines();
+    await waitFor(() => expect(said()).toBe(says));
+    expect(api.posts()[0].body).toMatchObject(sent);
+    expect(entryTicks(0)).toHaveLength(0);
+    fireEvent.change(within(entry(0)).getByLabelText(M.medicines.tag_label), { target: { value: 'stopped' } });
+    expect(said()).toBeNull();
+    expect([1, 2, 3].map((i) => entryTick(i).checked)).toEqual([true, true, true]);      // no tick went with it
+    expect(api.posts()).toHaveLength(1);
+  });
 });
 
 describe('Codex\'s case: amoxicillin, then two entries named ramipril, the first of them held', () => {

@@ -2,11 +2,11 @@ import { shown } from './hidden';
 import raw from './messages.json';
 import { pyStrip } from './notesHash';
 import { MARK_NOT_TYPABLE } from './types';
-import type { DocKey, Entry } from './types';
+import type { DocKey, Entry, RequiredBlock } from './types';
 
 /**
- * Every clinician-facing sentence comes from messages.json (wording: the CSO, 4 and 5 Dec
- * 2026). tests/test_review_messages.py holds that file to the server's code: every status
+ * Every clinician-facing sentence comes from messages.json (wording: the CSO; the file says
+ * when). tests/test_review_messages.py holds that file to the server's code: every status
  * and code the API can return, every block, reason, warning kind, mark, check and limit.
  *
  * Refusal messages are keyed on HTTP status AND code (ruling a4). A 409 `render_failed`
@@ -70,11 +70,15 @@ export function entryName(name: string | undefined, n: number): string {
  *  `drugNames` is the list the server was asked about, in its order: the view's entries for
  *  an accept, the entries AS SENT for an edit (a removed entry left out). An index of a
  *  refusal is a place in that list, and place i is the entry whose heading reads "Entry
- *  {i + 1}", because the headings leave a removed entry out too. */
+ *  {i + 1}", because the headings leave a removed entry out too.
+ *
+ *  `docText` is the draft as the view sent it, and `blocks` the blocks its final text must keep, each
+ *  with its lines in that text. A refusal names a block by its place in that list (W10 PR B2). */
 export interface RefusalContext {
   drugNames?: string[];
   doc?: DocKey;
   docText?: string;
+  blocks?: RequiredBlock[];
 }
 
 /**
@@ -91,18 +95,96 @@ export function describesTheList(status: number, code: string | null, detail: Re
   return status === 422 && code === 'edit_invalid' && namesAnEntryField(detail);
 }
 
+/**
+ * Does this refusal's sentence describe a DOCUMENT'S TEXT as it was sent (Codex round 1 on PR #26,
+ * finding 4; the author's rulings of 14 Dec 2026, about 15:12 and 15:30)? A block that is missing, moved or
+ * without its blank line; a note left in the patient version; a text that cannot be saved; and every 413, a
+ * text too long to send or too large to keep with the generation (re-check 1, finding 3; ruling G).
+ * The other half of `describesTheList`, by the same reasoning: the sentence is true of the text the server
+ * was asked about, and the screen clears it as soon as that document's text changes, on "Start this edit
+ * again" and when its editor closes. (A document's own refusals only, which `ReviewScreen` sees to: a 413 for
+ * the medicines list or for the advice stays through all of that.)
+ */
+export function describesTheText(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
+  if (status === 413) return true;
+  if (status !== 422) return false;
+  return code === 'required_block_missing' || code === 'clinician_note_in_part_c' || (code === 'edit_invalid' && detail.field === 'text');
+}
+
+/**
+ * Did the server REFUSE, so that it is known that nothing was written? Read from the answer: a status below
+ * 500 and a code this app knows FOR THAT STATUS. With no code, a status that has one meaning is read by itself
+ * (`lookup`). A server failure leaves it open, and so does a code nobody here knows, whatever its status
+ * (re-check 1, finding 5). It is not read from the sentence (Codex round 1 on PR #26, finding 7): a refusal
+ * can be known and still get the fallback sentence, where its detail does not fit what this screen holds
+ * (`blockSentence`).
+ */
+export function isRefusal(status: number, code: string | null): boolean {
+  if (status >= 500) return false;
+  const table = M.review.by_status as Record<string, Record<string, unknown>>;
+  if (code === null) return lookup(table, status, code) !== undefined;
+  return has(table, String(status)) && has(table[String(status)], code);
+}
+
 function namesAnEntryField(detail: Record<string, unknown>): boolean {
   const field = typeof detail.field === 'string' ? detail.field : '';
   return typeof detail.entry === 'number' && has(M.medicines.fields, field);
 }
 
-export function blockName(block: string, doc: DocKey, docText: string): string {
-  const names = M.blocks.names as Record<string, Partial<Record<DocKey, { find: string[]; name: string }>>>;
-  const entry = has(names, block) ? names[block][doc] : undefined;
-  if (!entry) return '';              // never the server's own string (a view with an unknown block is not read at all)
-  const lines = docText.split('\n');
-  const found = entry.find.find((f) => lines.some((line) => line.startsWith(f))) ?? entry.find[0];
-  return fmt(entry.name, { found });
+/**
+ * The words a line opens with (ruling 1 of 14 Dec 2026; correction C1). Of the colons, the commas and
+ * the dashes (U+2014, no other) in the line, the one that stands FIRST decides, whichever it is; one
+ * that is the line's last character is not looked at.
+ *   a colon            the line up to and including it: "PATIENT IDENTIFIERS:"
+ *   a comma, a dash    what stands before it, less the spaces at its end: "NOTES CONFLICT"
+ *   none               the whole line: "Advice and getting help", "Yours sincerely,"
+ */
+export function openingOf(line: string): string {
+  const at = line.search(/[:,\u2014](?!$)/);
+  if (at < 0) return line;
+  return line[at] === ':' ? line.slice(0, at + 1) : line.slice(0, at).replace(/ +$/, '');
+}
+
+/** What the screen calls a block the document must keep: the opening words of the block's own first line
+ *  in the draft, in the template for that block and document. Nothing is searched for, so a label in the
+ *  prose, or another "Held back" pointer, cannot lend its name. A block or a document this app has no
+ *  template for has no name: never the server's own string (validate.ts does not read such a view). */
+export function blockName(b: RequiredBlock, doc: DocKey, docText: string): string {
+  const names = M.blocks.names as Record<string, Partial<Record<DocKey, string>>>;
+  const template = has(names, b.block) ? names[b.block][doc] : undefined;
+  return template ? fmt(template, { found: openingOf(docText.split('\n')[b.start_line] ?? '') }) : '';
+}
+
+/**
+ * The sentence for a block a final text does not hold (S9 and S10: the author, 13 Dec 2026), or null
+ * where the refusal and this screen's own view do not agree.
+ *
+ * THE SCREEN HOLDS EACH BLOCK THE REFUSAL NAMES TO THE VIEW (correction C2). The server gives a block,
+ * and for S9 its neighbours, by its fixed word AND its place in the view's list. If the block at that
+ * place is not the one the refusal says, or the reason is not one this app knows, nothing is guessed.
+ */
+function blockSentence(detail: Record<string, unknown>, ctx: RefusalContext): string | null {
+  const { doc, docText = '', blocks = [] } = ctx;
+  const named = (entry: unknown): string | null => {
+    const { block, at } = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
+    const b = typeof at === 'number' ? blocks[at] : undefined;
+    return doc && b && b.block === block ? blockName(b, doc, docText) : null;
+  };
+  const block = named(detail);
+  if (block === null) return null;
+  if (!('reason' in detail)) {
+    const ways = M.blocks.ways as Record<string, string>;
+    return `${fmt(M.blocks.frame, { block })} ${ways[detail.block as string]}`;
+  }
+  if (detail.reason === 'no_blank_line_after') return fmt(M.blocks.no_blank_line_after, { block });
+  if (detail.reason !== 'out_of_order') return null;
+  const before = 'before' in detail ? named(detail.before) : undefined;
+  const after = 'after' in detail ? named(detail.after) : undefined;
+  if (before === null || after === null) return null;
+  const said = M.blocks.out_of_order;
+  if (before !== undefined && after !== undefined) return fmt(said.between, { block, before, after });
+  if (after !== undefined) return fmt(said.first, { block, after });
+  return before !== undefined ? fmt(said.last, { block, before }) : null;
 }
 
 /** The message for one refusal of the review API. Unknown pairs get the fallback, which
@@ -158,13 +240,8 @@ export function reviewMessage(
     return { text: M.review.edit_invalid.other, after };
   }
   if (status === 422 && code === 'required_block_missing') {
-    const block = typeof detail.block === 'string' ? detail.block : '';
-    const ways = M.blocks.ways as Record<string, string>;
-    if (!ctx.doc || !Object.prototype.hasOwnProperty.call(ways, block)) {
-      return { text: M.review.fallback.text, after: 'refresh' };
-    }
-    const name = blockName(block, ctx.doc, ctx.docText ?? '');
-    return { text: `${fmt(M.blocks.frame, { block: name })} ${ways[block]}`, after };
+    const text = blockSentence(detail, ctx);
+    return text === null ? { text: M.review.fallback.text, after: 'refresh' } : { text, after };
   }
   // A sentence may quote a limit (409 `advice_not_typable`, S6 of 13 Dec 2026): the server's own.
   return { text: fmt(entry.text, LIMIT_VARS), after };

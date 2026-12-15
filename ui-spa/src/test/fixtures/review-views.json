@@ -1,6 +1,279 @@
 {
  "about": "Built by tests/build_review_views.py from the real review function on an invented generation. Do not edit by hand.",
+ "block_names": [
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "PRESENTING COMPLAINT:",
+   "name": "\"PRESENTING COMPLAINT:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "DIAGNOSIS:",
+   "name": "\"DIAGNOSIS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "KEY INVESTIGATIONS:",
+   "name": "\"KEY INVESTIGATIONS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "TREATMENT:",
+   "name": "\"TREATMENT:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "RISK ASSESSMENT:",
+   "name": "\"RISK ASSESSMENT:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "MEDICATION CONFLICTS:",
+   "name": "\"MEDICATION CONFLICTS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "ALLERGIES:",
+   "name": "\"ALLERGIES:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "FOLLOW UP:",
+   "name": "\"FOLLOW UP:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "GP ACTIONS:",
+   "name": "\"GP ACTIONS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_a",
+   "first_line": "VTE ASSESSMENT:",
+   "name": "\"VTE ASSESSMENT:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "medications",
+   "doc": "part_a",
+   "first_line": "MEDICATIONS:",
+   "name": "\"MEDICATIONS:\" box",
+   "name_at_8730776": "\"MEDICATIONS:\" box"
+  },
+  {
+   "block": "safety_net",
+   "doc": "part_a",
+   "first_line": "SAFETY NET:",
+   "name": "\"SAFETY NET:\" block",
+   "name_at_8730776": "\"SAFETY NET:\" block"
+  },
+  {
+   "block": "resuscitation_status",
+   "doc": "part_a",
+   "first_line": "RESUSCITATION STATUS",
+   "name": "\"RESUSCITATION STATUS\" box",
+   "name_at_8730776": "\"RESUSCITATION STATUS\" box"
+  },
+  {
+   "block": "contradictions",
+   "doc": "part_a",
+   "first_line": "NOTES CONFLICT \u2014 requires clarification before relying on these entries:",
+   "name": "\"NOTES CONFLICT\" block",
+   "name_at_8730776": "\"NOTES CONFLICT\" block"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_b",
+   "first_line": "OPENING:",
+   "name": "\"OPENING:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_b",
+   "first_line": "ADMISSION SUMMARY:",
+   "name": "\"ADMISSION SUMMARY:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_b",
+   "first_line": "DIAGNOSIS:",
+   "name": "\"DIAGNOSIS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_b",
+   "first_line": "MEDICATION CONFLICTS:",
+   "name": "\"MEDICATION CONFLICTS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_b",
+   "first_line": "GP ACTIONS:",
+   "name": "\"GP ACTIONS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_b",
+   "first_line": "FOLLOW UP:",
+   "name": "\"FOLLOW UP:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "held_back",
+   "doc": "part_b",
+   "first_line": "PENDING RESULTS:",
+   "name": "\"PENDING RESULTS:\" heading with the \"Held back\" line under it",
+   "name_at_8730776": "\"Held back \u2014\" line and the heading above it"
+  },
+  {
+   "block": "medications",
+   "doc": "part_b",
+   "first_line": "MEDICATIONS:",
+   "name": "\"MEDICATIONS:\" box",
+   "name_at_8730776": "\"MEDICATIONS:\" box"
+  },
+  {
+   "block": "safety_net",
+   "doc": "part_b",
+   "first_line": "SAFETY NET:",
+   "name": "\"SAFETY NET:\" block",
+   "name_at_8730776": "\"SAFETY NET:\" block"
+  },
+  {
+   "block": "resuscitation_status",
+   "doc": "part_b",
+   "first_line": "RESUSCITATION STATUS",
+   "name": "\"RESUSCITATION STATUS\" box",
+   "name_at_8730776": "\"RESUSCITATION STATUS\" box"
+  },
+  {
+   "block": "contradictions",
+   "doc": "part_b",
+   "first_line": "NOTES CONFLICT \u2014 requires clarification before relying on these entries:",
+   "name": "\"NOTES CONFLICT\" block",
+   "name_at_8730776": "\"NOTES CONFLICT\" block"
+  },
+  {
+   "block": "identifiers_line",
+   "doc": "part_a",
+   "first_line": "PATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record",
+   "name": "\"PATIENT IDENTIFIERS:\" line",
+   "name_at_8730776": "\"PATIENT IDENTIFIERS:\" line"
+  },
+  {
+   "block": "re_line",
+   "doc": "part_b",
+   "first_line": "Re: patient identifiers not extracted \u2014 confirm from the patient record",
+   "name": "\"Re:\" line",
+   "name_at_8730776": "\"Re:\" line"
+  },
+  {
+   "block": "sign_off",
+   "doc": "part_b",
+   "first_line": "Yours sincerely,",
+   "name": "sign-off (\"Yours sincerely,\" and the line below it)",
+   "name_at_8730776": "sign-off (\"Yours sincerely,\" and the line below it)"
+  },
+  {
+   "block": "language_line",
+   "doc": "part_a",
+   "first_line": "LANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.",
+   "name": "\"LANGUAGE:\" line",
+   "name_at_8730776": "\"LANGUAGE:\" line"
+  },
+  {
+   "block": "language_line",
+   "doc": "part_a",
+   "first_line": "LANGUAGE: the notes record an interpreter or language need (L008, L012, L103) \u2014 arrange an interpreter; the patient version is marked for translation.",
+   "name": "\"LANGUAGE:\" line",
+   "name_at_8730776": "\"LANGUAGE:\" line"
+  },
+  {
+   "block": "language_line",
+   "doc": "part_a",
+   "first_line": "LANGUAGE: the notes record an interpreter or language need (L001, L002, L003, L004, L005, L006, L007, L008, L009, L010, L011, L012, L013, L014, L015, L016, L017, L018, L019, L020, L021, L022, L023, L024, L025, L026, L027, L028, L029, L030, L031, L032, L033, L034, L035, L036, L037, L038, L039, L040) \u2014 arrange an interpreter; the patient version is marked for translation.",
+   "name": "\"LANGUAGE:\" line",
+   "name_at_8730776": "\"LANGUAGE:\" line"
+  },
+  {
+   "block": "translation_header",
+   "doc": "part_c",
+   "first_line": "FOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.",
+   "name": "\"FOR TRANSLATION\" header",
+   "name_at_8730776": "\"FOR TRANSLATION\" header"
+  },
+  {
+   "block": "medications",
+   "doc": "part_c",
+   "first_line": "Your medicines",
+   "name": "\"Your medicines\" box",
+   "name_at_8730776": "\"Your medicines\" box"
+  },
+  {
+   "block": "safety_net",
+   "doc": "part_c",
+   "first_line": "Advice and getting help",
+   "name": "\"Advice and getting help\" section",
+   "name_at_8730776": "\"Advice and getting help\" section"
+  },
+  {
+   "block": "translation_header",
+   "doc": "part_c",
+   "first_line": "FOR TRANSLATION \u2014 do not hand to the parent or carer untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.",
+   "name": "\"FOR TRANSLATION\" header",
+   "name_at_8730776": "\"FOR TRANSLATION\" header"
+  },
+  {
+   "block": "medications",
+   "doc": "part_c",
+   "first_line": "Your child's medicines",
+   "name": "\"Your child's medicines\" box",
+   "name_at_8730776": "\"Your child's medicines\" box"
+  },
+  {
+   "block": "pinned_line",
+   "doc": "part_c",
+   "first_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+   "name": "standard seek-help line (\"If you have been given a number to call\u2026\")",
+   "name_at_8730776": "standard seek-help line (\"If you have been given a number to call\u2026\")"
+  },
+  {
+   "block": "pinned_line",
+   "doc": "part_c",
+   "first_line": "If you have been given a number to call, use that first. Otherwise, if you are worried about your child, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+   "name": "standard seek-help line (\"If you have been given a number to call\u2026\")",
+   "name_at_8730776": "standard seek-help line (\"If you have been given a number to call\u2026\")"
+  }
+ ],
  "inputs": {
+  "advice_changed_later": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA24",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
   "advice_not_typable": {
    "input_sha256": "e289134e6a9cab945823c3033d47a9581b4851193511cdf7ad57a217615dd992",
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA18",
@@ -51,6 +324,11 @@
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA16",
    "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week."
   },
+  "medicines_accepted_again": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA23",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
   "medicines_edited": {
    "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA11",
@@ -81,6 +359,11 @@
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA10",
    "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
   },
+  "steps_accepted": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA22",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
   "steps_decided": {
    "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA02",
@@ -94,6 +377,11 @@
   "two_documents_decided": {
    "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA04",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
+  "two_pointers": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA21",
    "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
   },
   "two_rejected": {
@@ -573,6 +861,140 @@
    "error": "advice_not_typable",
    "ok": false
   },
+  "block_medicine_typed_under_a": {
+   "detail": {
+    "at": 4,
+    "block": "medications"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_moved_between_a": {
+   "detail": {
+    "after": {
+     "at": 5,
+     "block": "safety_net"
+    },
+    "at": 4,
+    "before": {
+     "at": 3,
+     "block": "resuscitation_status"
+    },
+    "block": "medications",
+    "reason": "out_of_order"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_moved_between_a_changed_review": {
+   "detail": {
+    "at": 4,
+    "block": "medications"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_moved_between_c": {
+   "detail": {
+    "after": {
+     "at": 3,
+     "block": "safety_net"
+    },
+    "at": 1,
+    "before": {
+     "at": 0,
+     "block": "translation_header"
+    },
+    "block": "medications",
+    "reason": "out_of_order"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_moved_first_a": {
+   "detail": {
+    "after": {
+     "at": 1,
+     "block": "language_line"
+    },
+    "at": 0,
+    "block": "identifiers_line",
+    "reason": "out_of_order"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_moved_first_a_after_the_advice": {
+   "detail": {
+    "at": 5,
+    "block": "safety_net"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_moved_first_a_after_the_medicines": {
+   "detail": {
+    "at": 1,
+    "block": "language_line"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_moved_last_b": {
+   "detail": {
+    "at": 5,
+    "before": {
+     "at": 4,
+     "block": "safety_net"
+    },
+    "block": "sign_off",
+    "reason": "out_of_order"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_not_ended_a": {
+   "detail": {
+    "at": 5,
+    "block": "safety_net",
+    "reason": "no_blank_line_after"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_not_ended_a_after_the_advice": {
+   "detail": {
+    "at": 5,
+    "block": "safety_net"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_not_ended_a_after_the_medicines": {
+   "detail": {
+    "at": 5,
+    "block": "safety_net"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_not_ended_c": {
+   "detail": {
+    "at": 1,
+    "block": "medications",
+    "reason": "no_blank_line_after"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "block_not_ended_c_changed_review": {
+   "detail": {
+    "at": 1,
+    "block": "medications"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
   "clinician_note_in_part_c": {
    "error": "clinician_note_in_part_c",
    "ok": false
@@ -587,6 +1009,14 @@
   "edit_invalid_field": {
    "detail": {
     "entry": 2,
+    "field": "dose"
+   },
+   "error": "edit_invalid",
+   "ok": false
+  },
+  "edit_invalid_first_put_back": {
+   "detail": {
+    "entry": 3,
     "field": "dose"
    },
    "error": "edit_invalid",
@@ -727,8 +1157,38 @@
    "error": "outputs_unavailable",
    "ok": false
   },
+  "payload_too_large": {
+   "error": "payload_too_large",
+   "ok": false
+  },
+  "pointer_changed": {
+   "detail": {
+    "at": 7,
+    "block": "held_back"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
+  "pointer_moved": {
+   "detail": {
+    "after": {
+     "at": 5,
+     "block": "safety_net"
+    },
+    "at": 7,
+    "before": {
+     "at": 4,
+     "block": "medications"
+    },
+    "block": "held_back",
+    "reason": "out_of_order"
+   },
+   "error": "required_block_missing",
+   "ok": false
+  },
   "required_block_missing": {
    "detail": {
+    "at": 4,
     "block": "medications"
    },
    "error": "required_block_missing",
@@ -738,11 +1198,28 @@
    "error": "rerender_mismatch",
    "ok": false
   },
+  "review_state_too_large": {
+   "error": "review_state_too_large",
+   "ok": false
+  },
   "stale": {
    "error": "stale",
    "ok": false
   },
   "status_active": {
+   "detail": {
+    "entries": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "reason": "active_entry_under_no_list"
+   },
+   "error": "status_contradicts_entries",
+   "ok": false
+  },
+  "status_active_first_put_back": {
    "detail": {
     "entries": [
      0,
@@ -792,6 +1269,112 @@
    "part_c": null
   }
  },
+ "sent": {
+  "block_moved_first_a": {
+   "text": "PART A \u2014 CLINICAL SUMMARY\n\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\n"
+  },
+  "block_not_ended_a": {
+   "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\nRing the ward on Monday.\n\nVTE ASSESSMENT:\nNot documented\n"
+  },
+  "edit_invalid_first_put_back": {
+   "discharge_status": "listed",
+   "entries": [
+    {
+     "confirmed": false,
+     "dose": "500mg",
+     "drug": "amoxicillin",
+     "entry_id": "reconciliation.0",
+     "frequency": "TDS",
+     "previous_dose": null,
+     "previous_frequency": null,
+     "route": null,
+     "tag": "new"
+    },
+    {
+     "confirmed": false,
+     "dose": "2.5mg",
+     "drug": "ramipril",
+     "entry_id": "reconciliation.1",
+     "frequency": "OD",
+     "previous_dose": "5mg",
+     "previous_frequency": null,
+     "route": null,
+     "tag": "decreased"
+    },
+    {
+     "confirmed": false,
+     "dose": "10mg",
+     "drug": "zyxoprine",
+     "entry_id": "reconciliation.2",
+     "frequency": "ON",
+     "previous_dose": null,
+     "previous_frequency": null,
+     "route": null,
+     "tag": "continued"
+    },
+    {
+     "confirmed": false,
+     "dose": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "drug": "paracetamol",
+     "entry_id": "reconciliation.3",
+     "frequency": "QDS",
+     "previous_dose": null,
+     "previous_frequency": null,
+     "route": null,
+     "tag": "continued"
+    }
+   ]
+  },
+  "status_active_first_put_back": {
+   "discharge_status": "none_required",
+   "entries": [
+    {
+     "confirmed": false,
+     "dose": "500mg",
+     "drug": "amoxicillin",
+     "entry_id": "reconciliation.0",
+     "frequency": "TDS",
+     "previous_dose": null,
+     "previous_frequency": null,
+     "route": null,
+     "tag": "new"
+    },
+    {
+     "confirmed": true,
+     "dose": "2.5mg",
+     "drug": "ramipril",
+     "entry_id": "reconciliation.1",
+     "frequency": "OD",
+     "previous_dose": "5mg",
+     "previous_frequency": null,
+     "route": null,
+     "tag": "decreased"
+    },
+    {
+     "confirmed": true,
+     "dose": "10mg",
+     "drug": "zyxoprine",
+     "entry_id": "reconciliation.2",
+     "frequency": "ON",
+     "previous_dose": null,
+     "previous_frequency": null,
+     "route": null,
+     "tag": "continued"
+    },
+    {
+     "confirmed": true,
+     "dose": "1g",
+     "drug": "paracetamol",
+     "entry_id": "reconciliation.3",
+     "frequency": "QDS",
+     "previous_dose": null,
+     "previous_frequency": null,
+     "route": null,
+     "tag": "continued"
+    }
+   ]
+  }
+ },
  "strip_code_points": [
   9,
   10,
@@ -824,6 +1407,256 @@
   12288
  ],
  "views": {
+  "advice_changed_later": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796466900,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA24",
+   "ok": true,
+   "review_rev": 3,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 32,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 47,
+       "start_line": 42
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 32,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 47,
+       "start_line": 42
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "5ce8bb2b6ca6bf1df71097e51ff8dcd5d00fe42e4465d4997bfebf6c9eb70aa3",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\nCome back if you feel worse.\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "aee4794216dfcc14e8cb6adc0e094027f49e96adc81b8b5b7c4da90c6a56e1c9",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\nCome back if you feel worse.\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 16,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 24,
+       "start_line": 23
+      },
+      {
+       "block": "safety_net",
+       "end_line": 24,
+       "start_line": 20
+      }
+     ],
+     "sha256": "e3abaf636a686fbaf970f117d0fd62c07490c749caa151c1c02c5065a22870ed",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 500mg three times a day \u2014 new medicine\n- Paracetamol 500mg three times a day \u2014 new medicine\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nCome back if you feel worse.\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": false,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "7d53347f1a255de671957f1fc91370b24d814cc26df60c5685d7efb54719cf5f",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "Come back if you feel worse.",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": true,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "dab8cac05d1f1ed81065ceab7f4259d9d0e46e94145fe107e070aca7dccc7cda",
+     "state": {
+      "action": "edited",
+      "seq": 2
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
   "advice_not_typable": {
    "completed_at": "2026-12-04T10:01:00+00:00",
    "documents_open": false,
@@ -849,10 +1682,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "resuscitation_status",
-      "medications",
-      "safety_net"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 23,
+       "start_line": 21
+      },
+      {
+       "block": "medications",
+       "end_line": 29,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 44,
+       "start_line": 39
+      }
      ],
      "sha256": "e33bf5aacbf74577f1e852e2ba4efdc837b65c2526d295bfb73d308a863fe57f",
      "state": null,
@@ -863,10 +1712,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "medications",
-      "safety_net",
-      "sign_off"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 20,
+       "start_line": 15
+      },
+      {
+       "block": "safety_net",
+       "end_line": 32,
+       "start_line": 27
+      },
+      {
+       "block": "sign_off",
+       "end_line": 35,
+       "start_line": 33
+      }
      ],
      "sha256": "f7ad827bb9ca57731896625dae18709754bf352d51a259532b5d4b8418d666d8",
      "state": null,
@@ -878,9 +1743,21 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "medications",
+       "end_line": 15,
+       "start_line": 10
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 23,
+       "start_line": 22
+      },
+      {
+       "block": "safety_net",
+       "end_line": 23,
+       "start_line": 19
+      }
      ],
      "sha256": "f83369dab28bb34c299b9f121535d9b086ed8d9c7bae0fa5d264ec4ecb043468",
      "state": null,
@@ -1057,13 +1934,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "55034ea36b1c40387a2113025b9650960f225d10f2453673dbaa868271a93529",
      "state": null,
@@ -1074,13 +1979,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "0e40bdf7c7d4750c519c143f2b6875793b1228214782411654f2eaa590c95739",
      "state": null,
@@ -1092,10 +2025,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1d259bdfbd3304cd9f2fccc507b7cb59b535e5a5300f0e3d0c6ff171e33b9958",
      "state": null,
@@ -1268,13 +2217,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": {
@@ -1288,13 +2265,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": {
@@ -1309,10 +2314,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": {
@@ -1488,13 +2509,41 @@
      "can_release": false,
      "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": {
@@ -1508,13 +2557,41 @@
      "can_release": false,
      "final_text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia, improving on treatment.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": {
@@ -1529,10 +2606,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": null,
@@ -1705,13 +2798,41 @@
      "can_release": true,
      "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": {
@@ -1725,13 +2846,41 @@
      "can_release": true,
      "final_text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": {
@@ -1746,10 +2895,26 @@
      "can_release": true,
      "final_text": "Your discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": {
@@ -1925,13 +3090,41 @@
      "can_release": true,
      "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": {
@@ -1945,13 +3138,41 @@
      "can_release": true,
      "final_text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia, improving on treatment.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": {
@@ -1966,10 +3187,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": {
@@ -2145,13 +3382,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "f8c7045e1b1554ed17ec8d8878fdd8b22c8411ba04d128657b091692fa4c5c16",
      "state": null,
@@ -2162,13 +3427,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 26,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 38,
+       "start_line": 33
+      },
+      {
+       "block": "sign_off",
+       "end_line": 41,
+       "start_line": 39
+      },
+      {
+       "block": "held_back",
+       "end_line": 29,
+       "start_line": 27
+      }
      ],
      "sha256": "2b9afe7a8fed1e51de1597b73bcf2decace7618b81adaa9341820574308c99f3",
      "state": null,
@@ -2180,10 +3473,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "829c45065bdd9ae033c88319dc17871369e19c9cdf3ee3e4861104912e75fb75",
      "state": null,
@@ -2360,10 +3669,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "resuscitation_status",
-      "medications",
-      "safety_net"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 23,
+       "start_line": 21
+      },
+      {
+       "block": "medications",
+       "end_line": 30,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 45,
+       "start_line": 40
+      }
      ],
      "sha256": "ac4c53f8c630fb5716fb6fd25127160a3d7e065a87e67859fd34d7b54ab8e701",
      "state": null,
@@ -2374,10 +3699,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "medications",
-      "safety_net",
-      "sign_off"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 21,
+       "start_line": 15
+      },
+      {
+       "block": "safety_net",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "sign_off",
+       "end_line": 36,
+       "start_line": 34
+      }
      ],
      "sha256": "eae5834f0ed75dcc84bb6475c5fba6c5abb37a85de455ef624a9078ae7a41683",
      "state": null,
@@ -2389,9 +3730,21 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "medications",
+       "end_line": 16,
+       "start_line": 10
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 24,
+       "start_line": 23
+      },
+      {
+       "block": "safety_net",
+       "end_line": 24,
+       "start_line": 20
+      }
      ],
      "sha256": "97fa37a061a6d13eed85d6e6f50171b8c73d838ce9d9c162aab96aa8d054724e",
      "state": null,
@@ -2577,10 +3930,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "resuscitation_status",
-      "medications",
-      "safety_net"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 23,
+       "start_line": 21
+      },
+      {
+       "block": "medications",
+       "end_line": 29,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 44,
+       "start_line": 39
+      }
      ],
      "sha256": "2a59b0270bec7353e0c56ea9746dd8ce81f21c3cece8f2bc29ab98d756e723a3",
      "state": null,
@@ -2591,10 +3960,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "medications",
-      "safety_net",
-      "sign_off"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 19,
+       "start_line": 15
+      },
+      {
+       "block": "safety_net",
+       "end_line": 31,
+       "start_line": 26
+      },
+      {
+       "block": "sign_off",
+       "end_line": 34,
+       "start_line": 32
+      }
      ],
      "sha256": "f8ff190048ad54b930bddbe56786ae024d6b5171d2917c5cd3b8e5c423466628",
      "state": null,
@@ -2606,9 +3991,21 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "medications",
+       "end_line": 15,
+       "start_line": 10
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 23,
+       "start_line": 22
+      },
+      {
+       "block": "safety_net",
+       "end_line": 23,
+       "start_line": 19
+      }
      ],
      "sha256": "1aef19d53923ecffe0727bd7afd6b8aa66d48ca7588a4a01d0a0fc5b9c38df9e",
      "state": null,
@@ -2778,10 +4175,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "resuscitation_status",
-      "medications",
-      "safety_net"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 23,
+       "start_line": 21
+      },
+      {
+       "block": "medications",
+       "end_line": 28,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 40,
+       "start_line": 38
+      }
      ],
      "sha256": "c94a308f13a456dcf3b87ad110bed3328d0c1e286ba0c4589a5e95883dc1289e",
      "state": null,
@@ -2792,10 +4205,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "medications",
-      "safety_net",
-      "sign_off"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 19,
+       "start_line": 15
+      },
+      {
+       "block": "safety_net",
+       "end_line": 28,
+       "start_line": 26
+      },
+      {
+       "block": "sign_off",
+       "end_line": 31,
+       "start_line": 29
+      }
      ],
      "sha256": "ced69a6e23febe574534859364b7bb39ae0b56e29f6a34f6cc46f8add83ec5e8",
      "state": null,
@@ -2807,9 +4236,21 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "medications",
+       "end_line": 14,
+       "start_line": 10
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 20,
+       "start_line": 19
+      },
+      {
+       "block": "safety_net",
+       "end_line": 20,
+       "start_line": 18
+      }
      ],
      "sha256": "dcc566b728f5e10a8e38169d17f86d1861e5ce497ec2d92e6e7f774c1ec7edc0",
      "state": null,
@@ -2924,6 +4365,256 @@
     }
    ]
   },
+  "medicines_accepted_again": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796466810,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA23",
+   "ok": true,
+   "review_rev": 3,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 32,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 47,
+       "start_line": 42
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 32,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 47,
+       "start_line": 42
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "142999b03d1fc8eea3c535c3b96d31261eb0758b00f5275d6c5bbccd87f275e7",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "95372fbbd9177bd984841df3abf2e6af746755c9e5abf1543dec217ce41c4175",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 16,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 24,
+       "start_line": 23
+      },
+      {
+       "block": "safety_net",
+       "end_line": 24,
+       "start_line": 20
+      }
+     ],
+     "sha256": "a2fe7e75722e6768f455f36c77e06c32c7d5ce362207d6e43cd079406d941b96",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 500mg three times a day \u2014 new medicine\n- Paracetamol 500mg three times a day \u2014 new medicine\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": false,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "7d53347f1a255de671957f1fc91370b24d814cc26df60c5685d7efb54719cf5f",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 2
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
   "medicines_edited": {
    "completed_at": "2026-12-04T10:01:00+00:00",
    "documents_open": false,
@@ -2949,13 +4640,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 34,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 49,
+       "start_line": 44
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "c634aa319b98f8fc98f28917c584308fe78cc2fead71af469fdbaea4c724ad75",
      "state": null,
@@ -2966,13 +4685,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 26,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 38,
+       "start_line": 33
+      },
+      {
+       "block": "sign_off",
+       "end_line": 41,
+       "start_line": 39
+      },
+      {
+       "block": "held_back",
+       "end_line": 29,
+       "start_line": 27
+      }
      ],
      "sha256": "5f5ce4ecaa214cd95a9c2bddd65eba5a13223a2f22b1af31ad356961d87b64d6",
      "state": null,
@@ -2984,10 +4731,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 18,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 26,
+       "start_line": 25
+      },
+      {
+       "block": "safety_net",
+       "end_line": 26,
+       "start_line": 22
+      }
      ],
      "sha256": "50ff0544eb38fbab0e4b3a78de1aac2ec35e14fb46db3168d1d1445016be8beb",
      "state": null,
@@ -3173,13 +4936,41 @@
      "can_release": false,
      "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": {
@@ -3193,13 +4984,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": null,
@@ -3211,10 +5030,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": null,
@@ -3387,10 +5222,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "resuscitation_status",
-      "medications",
-      "safety_net"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 23,
+       "start_line": 21
+      },
+      {
+       "block": "medications",
+       "end_line": 26,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 38,
+       "start_line": 36
+      }
      ],
      "sha256": "4b6a99ac2211efe5b1e321790dcd28d8aa58091a5b2ca0b26a3eeb1f45171736",
      "state": null,
@@ -3401,10 +5252,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "medications",
-      "safety_net",
-      "sign_off"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 15
+      },
+      {
+       "block": "safety_net",
+       "end_line": 26,
+       "start_line": 24
+      },
+      {
+       "block": "sign_off",
+       "end_line": 29,
+       "start_line": 27
+      }
      ],
      "sha256": "20854c695a7b84f7b195c79b49887fca41827c034eda2d7af67487b0b0762c40",
      "state": null,
@@ -3416,9 +5283,21 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "medications",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 18,
+       "start_line": 17
+      },
+      {
+       "block": "safety_net",
+       "end_line": 18,
+       "start_line": 16
+      }
      ],
      "sha256": "88966a3bb7b6f0b52c6c2911208dd54acec4660020eba928a722ddf2f15c76ae",
      "state": null,
@@ -3485,10 +5364,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "resuscitation_status",
-      "medications",
-      "safety_net"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 23,
+       "start_line": 21
+      },
+      {
+       "block": "medications",
+       "end_line": 27,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 39,
+       "start_line": 37
+      }
      ],
      "sha256": "bd48a1876da86185d1b2fa7a7c95d416b4d0f6c3b4e2901e2726fbb9b646c754",
      "state": null,
@@ -3499,10 +5394,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "medications",
-      "safety_net",
-      "sign_off"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 18,
+       "start_line": 15
+      },
+      {
+       "block": "safety_net",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "sign_off",
+       "end_line": 30,
+       "start_line": 28
+      }
      ],
      "sha256": "cb7eac5c796fc6006823956d3d83a255fc7299bb035f3079112d6c357397294d",
      "state": null,
@@ -3514,9 +5425,21 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "medications",
+       "end_line": 13,
+       "start_line": 10
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 19,
+       "start_line": 18
+      },
+      {
+       "block": "safety_net",
+       "end_line": 19,
+       "start_line": 17
+      }
      ],
      "sha256": "76dc26172e913d1004701126cfccced0ef39d20d3c4e721a8e0e18c054ab8d38",
      "state": null,
@@ -3636,13 +5559,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "f8c7045e1b1554ed17ec8d8878fdd8b22c8411ba04d128657b091692fa4c5c16",
      "state": null,
@@ -3653,13 +5604,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 26,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 38,
+       "start_line": 33
+      },
+      {
+       "block": "sign_off",
+       "end_line": 41,
+       "start_line": 39
+      },
+      {
+       "block": "held_back",
+       "end_line": 29,
+       "start_line": 27
+      }
      ],
      "sha256": "2b9afe7a8fed1e51de1597b73bcf2decace7618b81adaa9341820574308c99f3",
      "state": null,
@@ -3671,10 +5650,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "829c45065bdd9ae033c88319dc17871369e19c9cdf3ee3e4861104912e75fb75",
      "state": null,
@@ -3829,6 +5824,256 @@
     }
    ]
   },
+  "steps_accepted": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796466750,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA22",
+   "ok": true,
+   "review_rev": 2,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 32,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 47,
+       "start_line": 42
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 32,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 47,
+       "start_line": 42
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "142999b03d1fc8eea3c535c3b96d31261eb0758b00f5275d6c5bbccd87f275e7",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "95372fbbd9177bd984841df3abf2e6af746755c9e5abf1543dec217ce41c4175",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 16,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 24,
+       "start_line": 23
+      },
+      {
+       "block": "safety_net",
+       "end_line": 24,
+       "start_line": 20
+      }
+     ],
+     "sha256": "a2fe7e75722e6768f455f36c77e06c32c7d5ce362207d6e43cd079406d941b96",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 500mg three times a day \u2014 new medicine\n- Paracetamol 500mg three times a day \u2014 new medicine\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": false,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "7d53347f1a255de671957f1fc91370b24d814cc26df60c5685d7efb54719cf5f",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
   "steps_decided": {
    "completed_at": "2026-12-04T10:01:00+00:00",
    "documents_open": true,
@@ -3854,13 +6099,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": null,
@@ -3871,13 +6144,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": null,
@@ -3889,10 +6190,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": null,
@@ -4065,10 +6382,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "resuscitation_status",
-      "medications",
-      "safety_net"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 23,
+       "start_line": 21
+      },
+      {
+       "block": "medications",
+       "end_line": 28,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 40,
+       "start_line": 38
+      }
      ],
      "sha256": "b29e473a2bf226df38d33db114c2189fe87aa5e330f0c57d530e69e990794d9e",
      "state": null,
@@ -4079,10 +6412,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "medications",
-      "safety_net",
-      "sign_off"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 19,
+       "start_line": 15
+      },
+      {
+       "block": "safety_net",
+       "end_line": 28,
+       "start_line": 26
+      },
+      {
+       "block": "sign_off",
+       "end_line": 31,
+       "start_line": 29
+      }
      ],
      "sha256": "906e75572a4ee22dcf4c53df7f9384173df011a03d2694034d66bd529f98f6ba",
      "state": null,
@@ -4094,9 +6443,21 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "medications",
+       "end_line": 14,
+       "start_line": 10
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 20,
+       "start_line": 19
+      },
+      {
+       "block": "safety_net",
+       "end_line": 20,
+       "start_line": 18
+      }
      ],
      "sha256": "7f8c0fa1a2f8ab7a8a2f5024e6a1760798096368e0c44ecc2347b6a8b0ac4b68",
      "state": null,
@@ -4239,13 +6600,41 @@
      "can_release": false,
      "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": {
@@ -4259,13 +6648,41 @@
      "can_release": false,
      "final_text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia, improving on treatment.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": {
@@ -4280,10 +6697,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": null,
@@ -4431,6 +6864,266 @@
     }
    ]
   },
+  "two_pointers": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796466690,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA21",
+   "ok": true,
+   "review_rev": 2,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 32,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 47,
+       "start_line": 42
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 32,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 47,
+       "start_line": 42
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      },
+      {
+       "block": "held_back",
+       "end_line": 38,
+       "start_line": 36
+      }
+     ],
+     "sha256": "1162d66de991c7dd54b8f5f0d626386ce3f691c65421c31583181440e1a3873c",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      },
+      {
+       "block": "held_back",
+       "end_line": 31,
+       "start_line": 29
+      }
+     ],
+     "sha256": "d030f339fdeec6c724f6853c08f0fb5e85627b3621c2eaefce336824a19ba32b",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 16,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 24,
+       "start_line": 23
+      },
+      {
+       "block": "safety_net",
+       "end_line": 24,
+       "start_line": 20
+      }
+     ],
+     "sha256": "a2fe7e75722e6768f455f36c77e06c32c7d5ce362207d6e43cd079406d941b96",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 500mg three times a day \u2014 new medicine\n- Paracetamol 500mg three times a day \u2014 new medicine\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": false,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "role": "discharge"
+        }
+       ],
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "7d53347f1a255de671957f1fc91370b24d814cc26df60c5685d7efb54719cf5f",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
   "two_rejected": {
    "completed_at": "2026-12-04T10:01:00+00:00",
    "documents_open": true,
@@ -4456,13 +7149,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "identifiers_line",
-      "language_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "held_back"
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
      ],
      "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
      "state": {
@@ -4476,13 +7197,41 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "re_line",
-      "contradictions",
-      "resuscitation_status",
-      "medications",
-      "safety_net",
-      "sign_off",
-      "held_back"
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
      ],
      "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
      "state": {
@@ -4497,10 +7246,26 @@
      "can_release": false,
      "final_text": null,
      "required_blocks": [
-      "translation_header",
-      "medications",
-      "pinned_line",
-      "safety_net"
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
      ],
      "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
      "state": null,

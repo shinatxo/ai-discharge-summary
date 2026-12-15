@@ -205,23 +205,33 @@ def test_every_required_block_has_a_name_in_each_document_that_can_require_it_an
         RR.BLOCK_HELD: {"part_a", "part_b"}, RR.BLOCK_MEDS: set(RR.DOCS), RR.BLOCK_SAFETY_NET: set(RR.DOCS),
     }
     assert {b: set(d) for b, d in names.items()} == can_require
+    # A name is one template, filled with the opening words of the block's own first line (W10 PR B2, ruling
+    # 1 of 14 Dec 2026). There is nothing to search the document for, and so no list of labels to find.
     for per_doc in names.values():
-        for entry in per_doc.values():
-            assert entry["find"] and "{found}" in entry["name"]
+        for template in per_doc.values():
+            assert isinstance(template, str) and template.count("{found}") == 1
 
 
-def test_each_block_label_is_what_the_fixture_document_that_requires_it_prints(messages):
-    """T11: a display label cannot drift from the document. Every required block of every
-    document in every fixture view is found by its label, at the start of a line."""
+def test_each_blocks_name_is_what_its_own_first_line_in_the_fixture_document_opens_with(messages):
+    """T11, since W10 PR B2: a name cannot drift from the document. For every required block of every
+    document in every fixture view, the line its range starts on is that block's first line, and the name
+    quotes its opening words. (The names to the letter, and the rule that cuts a line, are in
+    tests/test_review_blocks.py and blocks.test.tsx.)"""
+    from test_review_blocks import opening
     views = json.loads(FIXTURES.read_text(encoding="utf-8"))["views"]
+    first = {}
+    for n in json.loads(FIXTURES.read_text(encoding="utf-8"))["block_names"]:
+        first.setdefault((n["doc"], n["block"]), {})[n["first_line"]] = n["name"]
     seen = set()
     for name, view in views.items():
         for doc in RR.DOCS:
             lines = view["units"][doc]["text"].split("\n")
-            for block in view["units"][doc]["required_blocks"]:
-                finds = messages["blocks"]["names"][block][doc]["find"]
-                assert any(line.startswith(f) for line in lines for f in finds), (name, doc, block)
-                seen.add((doc, block))
+            for r in view["units"][doc]["required_blocks"]:
+                line = lines[r["start_line"]]
+                assert line in first[(doc, r["block"])], (name, doc, r)
+                named = messages["blocks"]["names"][r["block"]][doc].replace("{found}", opening(line))
+                assert named == first[(doc, r["block"])][line] and line.startswith(opening(line)), (name, doc, r)
+                seen.add((doc, r["block"]))
     every = {(doc, block) for block, docs in messages["blocks"]["names"].items() for doc in docs}
     assert seen == every, f"no fixture document requires: {sorted(every - seen)}"
 
@@ -311,6 +321,8 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
         for doc in RR.DOCS:
             unit = view["units"][doc]
             assert {"sha256", "state", "text", "final_text", "can_release", "required_blocks"} <= set(unit), (name, doc)
+            # W10 PR B2: each block with its line range in `text`.
+            assert unit["required_blocks"] and all(set(b) == {"block", "start_line", "end_line"} for b in unit["required_blocks"])
         assert set(view["units"]["part_a"]["blocks"]) == set(RR.STEP_UNITS)
         assert isinstance(view["units"]["part_c"]["banner"], str)
         meds = view["units"][RR.UNIT_5A]
@@ -494,7 +506,8 @@ def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
              "block", "found", "role", "lines", "quote", "heading", "text", "line",
              "field_chars", "advice_chars", "document_chars", "notes_chars",
              "fields", "held", "them",          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
-             "name"}                            # Codex round 1 on PR #25: "{name} (entry {n})"
+             "name",                            # Codex round 1 on PR #25: "{name} (entry {n})"
+             "before", "after"}                 # W10 PR B2: S9's two neighbours
     composed = 0
 
     def walk(node, path):
@@ -620,3 +633,47 @@ def test_a_refusal_that_lists_entries_names_each_one_with_its_number(messages):
             return [t for v in node.values() for t in holding(v)]
         return [node] if isinstance(node, str) and ("{names}" in node or "{held}" in node) else []
     assert sorted(holding(messages)) == sorted(listing)                     # and no other sentence lists entries
+
+
+# --- W10 PR B2: S9 and S10, ruled on 13 Dec 2026, word for word -----------------------------------------
+
+S9 = {
+    "between": ("The {block} is not where it was in the draft, between the {before} and the {after}. Put it back there, "
+                "or press \"Start this edit again\"."),
+    "first": "The {block} is not where it was in the draft, before the {after}. Put it back there, or press \"Start this edit again\".",
+    "last": "The {block} is not where it was in the draft, after the {before}. Put it back there, or press \"Start this edit again\".",
+}
+S10 = "The {block} must be followed by a blank line. Leave one straight after it, before any other text."
+
+
+def test_s9_and_s10_are_in_the_file_word_for_word_under_the_reasons_the_server_gives(messages):
+    blocks = messages["blocks"]
+    assert blocks["out_of_order"] == S9 and blocks["no_blank_line_after"] == S10
+    assert (RR.REASON_OUT_OF_ORDER, RR.REASON_NO_BLANK_LINE) == ("out_of_order", "no_blank_line_after")
+    # every other refusal of a block keeps the sentence it had, with its way through
+    assert blocks["frame"] == "The {block} is missing or changed. Put it back exactly as it was, or press \"Start this edit again\"."
+    assert set(blocks) == {"frame", "out_of_order", "no_blank_line_after", "list_item", "names", "ways"}
+    about = messages["_about"]
+    assert "S9 and S10" in about and "13 Dec" in about and "14 Dec" in about
+
+
+def test_no_clinician_facing_text_of_the_blocks_changed_but_the_held_back_pointers_name(messages):
+    """Ruling 1 of 14 Dec 2026. The names' templates, the list item and every way through, against the table
+    and the file of 8730776; the two "Held back" templates are the one change."""
+    import build_review_views as V
+    changed = {}
+    for block, docs in V.NAMES_AT_8730776.items():
+        for doc, (_find, name) in docs.items():
+            if messages["blocks"]["names"][block][doc] != name:
+                changed[(block, doc)] = messages["blocks"]["names"][block][doc]
+    held = "\"{found}\" heading with the \"Held back\" line under it"
+    assert changed == {("held_back", "part_a"): held, ("held_back", "part_b"): held}
+    assert messages["blocks"]["list_item"] == "the {block}"
+    from_notes = "It comes from the notes and cannot be changed here. If it is wrong, reject this document and write it by hand."
+    in_record = "It is completed in the patient record, not here."
+    assert messages["blocks"]["ways"] == {
+        "medications": "To change a medicine, use the medicines list.", "safety_net": "To change the advice, use the safety-net advice.",
+        "pinned_line": "This line is fixed. It cannot be changed or removed.",
+        "contradictions": "The notes still disagree, so the block stays. Write your conclusion in the text.",
+        "resuscitation_status": from_notes, "held_back": from_notes, "language_line": from_notes, "translation_header": from_notes,
+        "identifiers_line": in_record, "re_line": in_record, "sign_off": in_record}

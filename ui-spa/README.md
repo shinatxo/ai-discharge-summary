@@ -46,6 +46,37 @@ CI runs `npm ci`, `npm test` and `npm run build` in the `test` job.
 
 ## What the review screen does
 
+### W10 follow-ups on 15 December 2026
+
+```text
+Generate → poll status → verify notes hash → read review and expiry
+                                                │
+  change 5a → check existing 5b again ───────────┤
+         └──→ approve GP letter again           ↓
+                   decide A, B and C → finalise approved subset
+                                                ↓
+                check account and expiry → copy, download or print
+```
+
+- Release uses the current subject and the earliest expiry known for that job. An
+  expired row drops its label, notes hash, edits and documents, including while another
+  job is open. Returning to the tab rechecks wall time. A closed review is never marked
+  ready. This depends on the device clock and cannot recall an earlier export.
+- Budget 15 seconds for each identity or notes hash check and 35 seconds for the HTTP
+  response including the body. Polling has an independent five-minute deadline.
+  A decision timeout starts one recovery read. The original request can still commit.
+- Restoring a marked value can bring its checkbox back on the server's refusal.
+  It applies only to the submitted row and values. Non-confirmable rows stay untickable.
+  Added and restored rows count toward the same 60 active entries. Reconfirming an
+  unchanged edit at the character limit discounts only the server's added final newline.
+- Warning sentence numbers refer to the draft. A GP letter may refer to the full list
+  in a rejected summary. In that case the clinician must ensure the GP gets the list.
+- Before losing hand edits, compare only lines between the common ends. The comparison
+  table is capped at 4 MiB. If it would exceed the limit or show over 500 changed lines,
+  show the document-level warning instead. Cancel to review the saved text first.
+
+### Controls and safeguards
+
 `docs/adr/ADR-013-review-gate.md` holds the decisions; "The SPA, as built" there is the summary.
 In short:
 
@@ -108,7 +139,7 @@ In short:
 - **One normalisation.** Whatever is sent or compared with the server is cleaned as the server
   cleans it (Python's `strip()`), never with JavaScript's `trim()`.
 - **Documents come from the review view**, never from the status endpoint's `outputs`.
-- **Nothing is sent twice.** After a refusal that a refresh could explain, the app reads the
+- **Decisions are never retried automatically.** After a refusal that a refresh could explain, the app reads the
   view once and shows what is recorded; what was typed is kept beside it, read-only. If a read
   of the view gets no answer, "Try again" sends one more read and nothing else.
 - **The patient label stays in the tab.** It is in no request, storage, URL or title.
@@ -134,7 +165,8 @@ In short:
 | `src/review/drafts.ts` | What is typed and not sent: held to every view; the lost-answer comparison; the line diff. |
 | `src/review/DocumentPanel.tsx` | One document: the draft, the editor, the decision, and the released text. |
 | `src/review/MedicinesUnit.tsx`, `AdviceUnit.tsx` | The two step units, inline in the discharge summary. |
-| `src/review/release.ts` | Copy and download. |
+| `src/review/release.ts` | Copy, download and print. |
+| `src/session.tsx`, `src/deadline.ts` | Identity and elapsed-time checks. |
 | `src/review/newer.ts` | The newer-generation message between tabs. |
 | `src/components/GenerateForm.tsx`, `JobStatus.tsx` | The label and notes form; the status poll and the hash check. |
 | `src/api.ts` | The four calls. It keeps nothing of the status endpoint's `outputs`. |
@@ -143,6 +175,9 @@ In short:
 ## Idempotency and identity
 
 - Submit is disabled while a request is in flight.
+- A fresh 202 uses the latest press time. A 200 replay uses the original press time.
+  A retained key protects retries during the receipt window (24 hours here).
+  After that a retry can create a new generation.
 - The `Idempotency-Key` is bound to the notes and the label (ADR-013 decision 13). The app
   sends the same key again only where it cannot know whether the request reached the server:
   no answer came back, or a 2xx came back that cannot be used. After any answered refusal, and

@@ -103,7 +103,32 @@ describe('before can_release, nothing can leave', () => {
   });
 });
 
-describe('the control is keyed on can_release and on nothing else', () => {
+describe('release checks expiry even before the tab has processed its timer', () => {
+  it.each(['copy', 'download', 'print'] as const)('%s at expiry cannot start', async (action) => {
+    const view = viewOf('finalised_all');
+    view.expires_at = Math.floor(Date.now() / 1000) + 10;
+    await openReview(view, LABEL);
+    vi.spyOn(Date, 'now').mockReturnValue(view.expires_at * 1000);
+    fireEvent.click(screen.getByRole('button', { name: M.buttons[action] }));
+    await screen.findByText(M.review.by_status['410'].outputs_unavailable.text);
+    nothingCanLeave();
+  });
+
+  it.each(['copy', 'download', 'print'] as const)('%s expires during the identity check', async (action) => {
+    const view = viewOf('finalised_all');
+    view.expires_at = Math.floor(Date.now() / 1000) + 10;
+    await openReview(view, LABEL);
+    const checking = pendingSession();
+    vi.mocked(fetchAuthSession).mockReturnValueOnce(checking.promise);
+    fireEvent.click(screen.getByRole('button', { name: M.buttons[action] }));
+    vi.spyOn(Date, 'now').mockReturnValue(view.expires_at * 1000);
+    await act(async () => checking.resolve(authSession()));
+    await screen.findByText(M.review.by_status['410'].outputs_unavailable.text);
+    nothingCanLeave();
+  });
+});
+
+describe('the control requires can_release on this document', () => {
   it('a finalised view whose document says can_release false gives no control, final text or not', async () => {
     const view = viewOf('finalised_all');
     view.units.part_a.can_release = false;

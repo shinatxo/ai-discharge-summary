@@ -503,6 +503,19 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
   and the wording of "source not verified") are PR 3. They change the pipeline. **Built**
   (10 Dec 2026): "PR 3: the medicines wording".
 
+### Screen changes for review on 15 December 2026
+
+The [screen guide](../../ui-spa/README.md) records the deadline checks, bounded comparison,
+retry times, corrections to the medicines editor and release controls. The service's expiry
+ends access even if physical deletion is later. An open tab removes expired content using
+its local clock and treats a definitive expiry reply as terminal for the originating job.
+The limits on waiting apply to the client. A timed-out decision can still be recorded.
+
+These are local implementation changes. Shina approved the §6 reset policy. The revised
+wording and clinical changes still need CSO review and a hazard-log reassessment before W11.
+Revisit the safety case if clinical risk has changed. Earlier dated entries below describe
+the decisions as they stood at the time.
+
 ## Consequences
 
 - **Change control.** The gate bears on HAZ-04 and the hazards in §4.4, HAZ-15, HAZ-01 and
@@ -585,7 +598,9 @@ and only a released document's final text carries the marker that shows it.
 **The gate covers the app's own controls, and says so.** Text on the screen can still be
 selected and copied by hand, before review as after it (decision 14: blocking selection would
 push a clinician to click through). And **Reject needs no attestation tick**: the tick attests
-what is confirmed, and a rejection releases nothing.
+what is confirmed. Rejecting a document withholds that document only. If another document
+is approved, the final rejection releases the approved subset. The screen warns when a GP
+letter could be issued without the summary containing the full list of medicines.
 
 **What cannot be edited** (ruling a2). The view gives the names of a document's required
 blocks, not their lines, so the editor lists them, each by the label or heading the document

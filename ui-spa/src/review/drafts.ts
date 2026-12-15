@@ -178,6 +178,18 @@ export function medicinesChanged(view: ReviewView, draft: MedicinesDraft): boole
   });
 }
 
+/** An unchanged confirmation (including resending a previously edited letter)
+ *  must not clear a correction displaced by another action. */
+export function needsResolution(drafts: JobDrafts, unit: DocKey | typeof UNIT_5B): boolean {
+  if (!drafts.unsent[unit]?.needsReview) return false;
+  if (unit === UNIT_5B) {
+    const draft = drafts.advice;
+    return !draft || !adviceChanged(draft.text, draft.opened);
+  }
+  const draft = drafts.documents[unit];
+  return !draft || draft.text === draft.opened;
+}
+
 /** ADR-013 decision 5. Once the other documents are decided, Confirm finishes review.
  *  Reject does too if another document would be released. The current document's own
  *  edit is either sent or explicitly rejected. A decision cannot settle another editor. */
@@ -192,8 +204,12 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
     const draft = drafts.documents[key];
     return draft && draft.text !== draft.opened;
   }) : [];
-  const holdConfirm = medicines || advice || documents.length > 0;
-  return { last, finalOnReject, medicines, advice, documents, holdConfirm, holdReject: finalOnReject && holdConfirm };
+  const displaced = last ? others.filter((key) => drafts.unsent[key]?.needsReview) : [];
+  const displacedAdvice = last && !!drafts.unsent[UNIT_5B]?.needsReview;
+  const heldElsewhere = medicines || advice || documents.length > 0 || displaced.length > 0 || displacedAdvice;
+  const holdConfirm = heldElsewhere || needsResolution(drafts, doc);
+  const holdReject = (finalOnReject && heldElsewhere) || !!drafts.unsent[doc]?.needsReview;
+  return { last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, heldElsewhere, holdConfirm, holdReject };
 }
 
 /**
@@ -212,9 +228,11 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
  *  - It stays until the unit's next 201 (ReviewScreen), or until an editor with a change of
  *    its own replaces it.
  */
-export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined): void {
+export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, displaced = false): void {
   if (!typed || typed.text === typed.opened) return;
-  drafts.unsent[unit] = { text: typed.text };
+  const correction = unit !== UNIT_5B || adviceChanged(typed.text, typed.opened);
+  const needsReview = (displaced && correction) || drafts.unsent[unit]?.needsReview;
+  drafts.unsent[unit] = needsReview ? { text: typed.text, needsReview: true } : { text: typed.text };
 }
 
 /** Hold every draft and every tick to the view. Run on EVERY view taken, the first one
@@ -227,14 +245,14 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     const current = draft.base.doc === base.doc && draft.base.s5a === base.s5a && draft.base.s5b === base.s5b
       && draft.base.decision === base.decision;
     if (!current || !canEditDocument(view, doc)) {
-      setAside(drafts, doc, draft);
+      setAside(drafts, doc, draft, true);
       delete drafts.documents[doc];
     }
   }
   const sameBase = (a: UnitBase, b: UnitBase) =>
     a.sha === b.sha && a.decision === b.decision && a.medicines === b.medicines;
   if (drafts.advice && (!sameBase(drafts.advice.base, unitBaseOf(view, UNIT_5B)) || view.finalised)) {
-    setAside(drafts, UNIT_5B, drafts.advice);
+    setAside(drafts, UNIT_5B, drafts.advice, true);
     delete drafts.advice;
   }
   const meds = drafts.medicines;
@@ -284,10 +302,10 @@ export function clearUnit(drafts: JobDrafts, unit: UnitKey): void {
  *  medicines edit is dropped. */
 export function setAsideAll(drafts: JobDrafts): void {
   for (const doc of DOCS) {
-    setAside(drafts, doc, drafts.documents[doc]);
+    setAside(drafts, doc, drafts.documents[doc], true);
     delete drafts.documents[doc];
   }
-  setAside(drafts, UNIT_5B, drafts.advice);
+  setAside(drafts, UNIT_5B, drafts.advice, true);
   delete drafts.advice;
   delete drafts.medicines;
 }

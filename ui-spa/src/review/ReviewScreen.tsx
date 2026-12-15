@@ -198,6 +198,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     const before = viewRef.current;
     if (!before || sending.current) return;
     // Check the current drafts again at dispatch, even if the controls have not redrawn yet.
+    if (drafts.unsent[out.unit]?.needsReview && (!out.typed || out.typed.text === out.typed.opened)) return;
     if (out.unit !== UNIT_5A && out.unit !== UNIT_5B) {
       const decision = documentDecision(before, drafts, out.unit);
       if (out.action === 'reject' ? decision.holdReject : decision.holdConfirm) return;

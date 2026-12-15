@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { adviceChanged, setAside, unitBaseOf } from './drafts';
+import { adviceChanged, needsResolution, setAside, unitBaseOf } from './drafts';
 import { shown, typed, visibleDirection } from './hidden';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
@@ -42,6 +42,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
   const [attested, setAttested] = useState(false);
   const [, redraw] = useState(0);
   const editing = text !== null;
+  const mustResolve = needsResolution(drafts, UNIT_5B);
 
   const touched = (changed: boolean) => {
     setAttested(false);
@@ -104,7 +105,10 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
         <strong>{M.advice.pinned_label}</strong>: {unit.pinned_line} <span className="muted">{M.advice.pinned_fixed}</span>
       </p>
 
-      <UnsentText unsent={drafts.unsent[UNIT_5B]} />
+      <UnsentText unsent={drafts.unsent[UNIT_5B]} busy={busy} onDismiss={() => {
+        redraw((n) => n + 1);
+        touched(true);
+      }} />
 
       {notice && <p className="error" role="alert">{notice}</p>}
 
@@ -113,13 +117,13 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
           <button type="button" className="secondary" disabled={busy}
             onClick={toggleEditor}>{editing ? M.buttons.close_editor : M.buttons.edit_advice}</button>
           <label className="attest">
-            <input type="checkbox" checked={attested} disabled={busy} onChange={(e) => setAttested(e.target.checked)} />
+            <input type="checkbox" checked={attested} disabled={busy || mustResolve} onChange={(e) => setAttested(e.target.checked)} />
             {' '}{M.screen.attest_advice}
           </label>
-          <button type="button" className="primary" disabled={busy || !attested} onClick={confirm}>
+          <button type="button" className="primary" disabled={busy || mustResolve || !attested} onClick={confirm}>
             {M.buttons.confirm_advice}
           </button>
-          <button type="button" className="danger" disabled={busy}
+          <button type="button" className="danger" disabled={busy || drafts.unsent[UNIT_5B]?.needsReview}
             onClick={() => onDecide({ unit: UNIT_5B, action: 'reject' })}>{M.buttons.reject}</button>
         </div>
       )}

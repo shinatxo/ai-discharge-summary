@@ -60,6 +60,11 @@ In short:
 - **Confirm needs an attestation tick; Reject does not.** The tick attests what is confirmed.
   A rejected document stays withheld. A last rejection can release other approved documents.
   Resolve edits elsewhere before finishing, including any open medicines or advice change.
+  When another action closes a document or advice editor, the screen keeps the correction
+  beside the current version. Check both. Edit and confirm the replacement, or select
+  **Dismiss this correction** to leave the current version in place. The read-only copy
+  stays visible. Simply reopening the editor or reconfirming an unchanged step cannot
+  remove the hold.
 - **Identity and display.** The workspace is keyed to the signed-in subject. Requests, replies
   and release actions check the session. A change of account closes the old workspace.
   Use the checked Print button. Native print is blank outside that action. Test a real

@@ -186,7 +186,12 @@ export interface InFlight {
  *  caption makes no claim about whether it was saved (the CSO's decision C of 7 Dec 2026:
  *  that is a fact about the server the screen cannot always know). Until then it carried
  *  `saved: 'no' | 'unknown'`, to choose between two captions. */
-export interface Unsent { text: string }
+export interface Unsent {
+  text: string;
+  /** Another action closed an editor containing a correction. Only an explicit
+   *  dismissal or saving a replacement on this unit resolves it. */
+  needsReview?: true;
+}
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
  *  job id, never shown or sent under another). There is no draft that is not on screen:

@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import { TITLES, openReview, openTab, viewOf } from '../test/harness';
 import { M, fmt } from './text';
-import { UNIT_5B } from './types';
-import type { DocKey } from './types';
+import { UNIT_5A, UNIT_5B } from './types';
+import type { DocKey, StepKey } from './types';
 
 const region = (name: string) => screen.getByRole('region', { name });
 const medicines = () => region(M.medicines.heading);
@@ -23,9 +23,9 @@ function editDocument(doc: DocKey) {
   return value;
 }
 
-function expectHeld(doc: DocKey, message: string) {
+function expectHeld(doc: DocKey, message?: string) {
   const area = controls(doc);
-  expect(within(area).getByRole('alert').textContent).toContain(message);
+  if (message) expect(within(area).getByRole('alert').textContent).toContain(message);
   expect(tick(doc).checked).toBe(false);
   expect(tick(doc).disabled).toBe(true);
   for (const name of [M.buttons.confirm_document, M.buttons.reject]) {
@@ -34,7 +34,113 @@ function expectHeld(doc: DocKey, message: string) {
   }
 }
 
+async function displaceLetterEdit(step: StepKey) {
+  const view = viewOf('two_documents_decided');
+  const api = await openReview(view);
+  await openTab(TITLES.part_b);
+  click(controls('part_b'), M.buttons.edit_document);
+  const box = screen.getByRole('textbox', { name: TITLES.part_b }) as HTMLTextAreaElement;
+  expect(box.value).toContain('1 week');
+  const correction = box.value.replace('1 week', '2 days');
+  change(box, correction);
+  await openTab(TITLES.part_c);
+  expectHeld('part_c', fmt(M.screen.pending_documents, { documents: 'the GP letter' }));
+
+  // Rejecting a step closes the documents. Reconfirming it unchanged reopens them
+  // with the earlier approved letter still in force.
+  const rejected = structuredClone(view);
+  rejected.review_rev = 5;
+  rejected.documents_open = false;
+  rejected.units[step].state = { action: 'rejected', seq: 2 };
+  const reopened = structuredClone(view);
+  reopened.review_rev = 6;
+  reopened.units[step].state = { action: step === UNIT_5A ? 'edited' : 'accepted_unchanged', seq: 3 };
+  api.onPostReview = (id, body) => {
+    api.views[id] = body.action === 'reject' ? rejected : reopened;
+    return { status: 201, body: api.views[id] };
+  };
+  await openTab(TITLES.part_a);
+  const area = step === UNIT_5A ? medicines : advice;
+  click(area(), M.buttons.reject);
+  await screen.findByText(step === UNIT_5A ? M.screen.step_rejected_medicines : M.screen.step_rejected_advice);
+  const attest = step === UNIT_5A ? M.screen.attest_medicines : M.screen.attest_advice;
+  fireEvent.click(within(area()).getByRole('checkbox', { name: attest }));
+  click(area(), step === UNIT_5A ? M.buttons.confirm_medicines : M.buttons.confirm_advice);
+  await screen.findByRole('button', { name: M.buttons.confirm_document });
+  await openTab(TITLES.part_c);
+  expectHeld('part_c', fmt(M.screen.displaced_documents, { documents: 'the GP letter' }));
+  expect(screen.queryByRole('button', { name: M.buttons.copy })).toBeNull();
+  expect(api.posts().map((p) => p.body)).toEqual([
+    expect.objectContaining({ unit: step, action: 'reject', review_rev: 4 }),
+    expect.objectContaining({ unit: step, action: 'accept', review_rev: 5 }),
+  ]);
+  return { api, correction, reopened };
+}
+
 describe('a final decision cannot silently discard another change', () => {
+  it('a GP edit displaced by 5a still holds both final actions on return until explicitly discarded', async () => {
+    const { api } = await displaceLetterEdit(UNIT_5A);
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: /BED-4-ZZ/ }));
+    await screen.findByRole('tablist');
+    await openTab(TITLES.part_c);
+    expectHeld('part_c');
+    await openTab(TITLES.part_b);
+    expect(region(TITLES.part_b).querySelector('.unsent')?.textContent).toContain('2 days');
+    // Reconfirming the older hand edit or just opening and closing its editor
+    // must not silently acknowledge a correction.
+    expectHeld('part_b');
+    click(controls('part_b'), M.buttons.edit_document);
+    expectHeld('part_b');
+    click(controls('part_b'), M.buttons.close_editor);
+    expectHeld('part_b');
+    click(region(TITLES.part_b), M.buttons.discard_aside);
+    await openTab(TITLES.part_c);
+    expect(tick('part_c').disabled).toBe(false);
+    expect(button(controls('part_c'), M.buttons.reject).disabled).toBe(false);
+    expect(api.posts()).toHaveLength(2);
+  });
+
+  it('a refreshed view cannot quietly clear a correction to advice on a different unit', async () => {
+    const view = viewOf('two_documents_decided');
+    const api = await openReview(view);
+    click(advice(), M.buttons.edit_advice);
+    change(within(advice()).getByLabelText(M.advice.box_label), 'SYNTHETIC-ADVICE');
+    api.onPostReview = () => 'network';
+    fireEvent.click(within(medicines()).getByRole('checkbox', { name: M.screen.attest_medicines }));
+    click(medicines(), M.buttons.confirm_medicines);
+    await screen.findByRole('button', { name: M.buttons.discard_aside });
+    await openTab(TITLES.part_c);
+    expectHeld('part_c', M.screen.displaced_advice);
+    await openTab(TITLES.part_a);
+    expect(button(advice(), M.buttons.reject).disabled).toBe(true);
+    click(advice(), M.buttons.discard_aside);
+    await openTab(TITLES.part_c);
+    expect(tick('part_c').disabled).toBe(false);
+    expect(api.posts()).toHaveLength(1);
+  });
+
+  it('a GP edit displaced by 5b can be reviewed and saved before finalising', async () => {
+    const { api, correction, reopened } = await displaceLetterEdit(UNIT_5B);
+    await openTab(TITLES.part_b);
+    expect(region(TITLES.part_b).querySelector('.unsent')?.textContent).toContain('2 days');
+    click(controls('part_b'), M.buttons.edit_document);
+    change(screen.getByRole('textbox', { name: TITLES.part_b }), correction);
+    const saved = structuredClone(reopened);
+    saved.review_rev = 7;
+    saved.units.part_b.final_text = correction;
+    saved.units.part_b.state = { action: 'edited', seq: 2 };
+    api.onPostReview = () => ({ status: 201, body: saved });
+    fireEvent.click(tick('part_b'));
+    click(controls('part_b'), M.buttons.confirm_document);
+    await screen.findByRole('button', { name: M.buttons.edit_document });
+    expect(api.posts()[2].body).toMatchObject({ unit: 'part_b', action: 'edit', edit: { text: correction }, review_rev: 6 });
+    expect(region(TITLES.part_b).querySelector('.unsent')).toBeNull();
+    await openTab(TITLES.part_c);
+    expect(tick('part_c').disabled).toBe(false);
+    expect(button(controls('part_c'), M.buttons.reject).disabled).toBe(false);
+  });
+
   it('a removal holds both actions on another tab until explicitly discarded', async () => {
     const view = viewOf('two_documents_decided');
     const api = await openReview(view);

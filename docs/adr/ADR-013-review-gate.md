@@ -383,6 +383,16 @@ decision that would finalise review while another unit has pending changes. That
 the last rejection when another document would be released. Editing a step clears the
 affected attestations even before the clinician sends the change.
 
+**Pending corrections, 15 Dec recheck.** A clinician can deliberately close an editor to
+set text aside. When another action closes it, the app keeps a separate indication that the
+correction still needs review. For example, rejecting 5a or 5b closes all document editors.
+Reconfirming that step unchanged can leave the original GP approval in force. Neither
+Confirm nor Reject on the last document may then release the earlier GP letter until the
+clinician checks the correction. Saving a replacement or choosing **Dismiss this correction**
+in that unit clears the hold. Dismissal sends nothing and keeps the read-only copy visible.
+The same rule applies to advice displaced by a changed base or a refresh of another unit.
+The existing recovery caption and the rule for dropping a medicines list on refresh stand.
+
 The gate closes the paths the app provides. PR 2 renders copy and download controls only where
 `can_release` is true. Selecting text is not blocked: HAZ-04 counts manual copy-across as
 friction, and blocking it would push a clinician to click through. The residual: selection, a

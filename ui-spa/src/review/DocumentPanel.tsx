@@ -166,7 +166,8 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
   const decided = d.state !== null && d.state.action !== 'rejected' && d.final_text !== null;
   const shown = decided ? (d.final_text as string) : d.text;
   const blocked = doc === 'part_c' && partCBlocked(view);
-  const { last, finalOnReject, medicines, advice, documents, holdConfirm, holdReject } = documentDecision(view, drafts, doc);
+  const { last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, heldElsewhere, holdConfirm, holdReject }
+    = documentDecision(view, drafts, doc);
 
   // The steps edit shared drafts. A change invalidates a document tick immediately,
   // and the controls must also update when the clinician puts the original value back.
@@ -264,17 +265,22 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
         <pre className="doc-text">{visibleDirection(shown)}</pre>
       )}
 
-      <UnsentText unsent={drafts.unsent[doc]} />
+      <UnsentText unsent={drafts.unsent[doc]} busy={busy} onDismiss={() => {
+        redraw((n) => n + 1);
+        touched();
+      }} />
 
       {notice && <p className="error" role="alert">{notice}</p>}
 
       {view.documents_open && (
         <div className="controls">
-          {holdConfirm && (
+          {heldElsewhere && (
             <div className="warn" role="alert">
               {medicines && <p>{M.screen.pending_medicines}</p>}
               {advice && <p>{M.screen.pending_advice}</p>}
               {documents.length > 0 && <p>{fmt(M.screen.pending_documents, { documents: listOfDocs(documents) })}</p>}
+              {displaced.length > 0 && <p>{fmt(M.screen.displaced_documents, { documents: listOfDocs(displaced) })}</p>}
+              {displacedAdvice && <p>{M.screen.displaced_advice}</p>}
             </div>
           )}
           {finalOnReject && !holdConfirm && <p className="last-decision">{M.screen.last_decision}</p>}

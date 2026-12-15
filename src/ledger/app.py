@@ -5,7 +5,7 @@ This is the tamper-evidence half of ADR-002. The audit table (slice 1) is
 hash-only and write-once, and its execution role (slice 2) has no DeleteItem -
 but those are controls a sufficiently privileged principal could still work
 around (disable PITR, rewrite an item via a wider policy, etc.). This function
-turns "we log usage" into "we can PROVE the log was not tampered with":
+provides a separate copy against which an audit change can be checked:
 
   DynamoDB Stream (every change event)  ->  THIS Lambda  ->  S3 Object Lock (WORM)
 
@@ -13,17 +13,17 @@ Every INSERT / MODIFY / REMOVE on the audit table emits a stream record. We copy
 each record verbatim into an S3 bucket that has Object Lock enabled, so each
 written object is immutable for its retention period - it cannot be overwritten
 or deleted, not even by an admin (Compliance mode) or by normal principals
-(Governance mode). The result is an append-only, independently-verifiable ledger
-of every change the audit table ever saw.
+(Governance mode). A gap still requires reconciliation (ADR-014).
 
-No PHI is involved: the audit table is hash-only by design (ADR-002), so the
-stream images - and therefore the ledger objects - contain only SHA-256 hashes,
-ids, timestamps, and operational metadata. Never raw clinical content.
+The writers enforce the hash-only audit contract (ADR-002). Ledger and recovery
+copies preserve the original stream images. A hash checks integrity and cannot
+establish whether an unexpected writer put sensitive text into a record.
 
 The execution role (see infra/template.yaml) can do exactly:
   - read THIS table's stream            (GetRecords/GetShardIterator/DescribeStream)
   - s3:PutObject to the ledger bucket   (no Get, no Delete, no retention-bypass)
-  - kms:GenerateDataKey/Decrypt on the CMK *via S3 only*
+  - list the recovery bucket and write Lambda's failed-batch prefix (ADR-014)
+  - use the audit key via DynamoDB for the stream, via S3 for encrypted writes
   - write to this function's own log group.
 Note the deliberate absence of s3:DeleteObject, s3:PutObjectRetention and
 s3:BypassGovernanceRetention: the writer itself cannot shorten or remove a lock.
@@ -36,10 +36,11 @@ import os
 from datetime import datetime, timezone
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 REGION = os.environ.get("AWS_REGION", "eu-west-2")
 LEDGER_BUCKET = os.environ["LEDGER_BUCKET_NAME"]
+AUDIT_STREAM_ARN = os.environ["AUDIT_STREAM_ARN"]
 LEDGER_SCHEMA_VERSION = int(os.environ.get("LEDGER_SCHEMA_VERSION", "1"))
 
 logger = logging.getLogger()
@@ -61,7 +62,7 @@ def _object_key(record: dict, captured_at: datetime) -> str:
     Hive-partition by date (year=/month=/day=) so the ledger is cheap to scan
     by period later (and friendly to Athena/S3 Select if we ever query it).
     """
-    event_id = record.get("eventID", "no-event-id")
+    event_id = record["eventID"]
     return (
         "ledger/"
         f"year={captured_at:%Y}/month={captured_at:%m}/day={captured_at:%d}/"
@@ -74,8 +75,7 @@ def _envelope(record: dict, captured_at: datetime) -> dict:
 
     We keep the DynamoDB-typed images (Keys/NewImage/OldImage) VERBATIM rather
     than deserialising them - the faithful, byte-for-byte record is what makes
-    the ledger evidentially useful. Because the table is hash-only, these images
-    carry no PHI.
+    the ledger evidentially useful.
     """
     ddb = record.get("dynamodb", {})
     return {
@@ -96,16 +96,25 @@ def _envelope(record: dict, captured_at: datetime) -> dict:
 
 def lambda_handler(event, context):
     """Consume a batch of DynamoDB stream records and append each to the WORM
-    ledger. Returns partial-batch failures so Lambda only retries the records
-    that actually failed (the event source mapping is configured with
-    FunctionResponseTypes: ReportBatchItemFailures).
+    ledger. Lambda retries from the earliest failed sequence, so a later
+    success can appear more than once. Reconcile by source ARN and event ID.
+    After exhaustion Lambda saves the original payload for recovery (ADR-014).
     """
-    records = event.get("Records", [])
+    records = event.get("Records")
+    # A manual replay must supply the decoded payload from this audit stream.
+    # Reject a wrapper or a missing checkpoint instead of reporting success.
+    if not isinstance(records, list) or not records:
+        raise ValueError("ledger_expected_stream_records")
+    for record in records:
+        sequence = (record.get("dynamodb") or {}).get("SequenceNumber")
+        if (record.get("eventSourceARN") != AUDIT_STREAM_ARN or not record.get("eventID")
+                or not isinstance(sequence, str) or not sequence.isascii() or not sequence.isdecimal()):
+            raise ValueError("ledger_invalid_stream_record")
     failures = []
     written = 0
 
     for record in records:
-        seq = record.get("dynamodb", {}).get("SequenceNumber")
+        seq = record["dynamodb"]["SequenceNumber"]
         try:
             captured_at = datetime.now(timezone.utc)
             envelope = _envelope(record, captured_at)
@@ -120,6 +129,9 @@ def lambda_handler(event, context):
                 Key=_object_key(record, captured_at),
                 Body=body,
                 ContentType="application/json",
+                # Object Lock requires an upload checksum. Request it explicitly
+                # independently of the metadata digest used for reconciliation.
+                ChecksumAlgorithm="SHA256",
                 # Bucket default encryption (SSE-KMS via the CMK) and the bucket's
                 # default Object Lock retention apply automatically - we do not
                 # set retention per-object, so the writer can't choose a weaker
@@ -131,14 +143,12 @@ def lambda_handler(event, context):
                 },
             )
             written += 1
-        except ClientError as exc:
+        except (ClientError, BotoCoreError) as exc:
             # Log the error class only (no record content), and mark THIS record
             # for retry. DynamoDB stream batches are ordered per shard, so we
             # report the failure and let Lambda redrive from this point.
-            logger.error("ledger_put_failed: %s seq=%s",
-                         exc.response.get("Error", {}).get("Code", "Unknown"), seq)
-            if seq:
-                failures.append({"itemIdentifier": seq})
+            logger.error("ledger_put_failed: %s seq=%s", type(exc).__name__, seq)
+            failures.append({"itemIdentifier": seq})
 
     logger.info(json.dumps({
         "event": "ledger_batch_complete",

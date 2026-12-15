@@ -1,0 +1,19 @@
+{
+  "synthetic_admission_context": {
+    "route": "Admission via ED.",
+    "referral": "ED referral for assessment.",
+    "transfer": "ED -> theatre -> ITU.",
+    "presentation": "Self-presented to A&E.",
+    "repeat_visit": "Re-presented to the emergency department overnight.",
+    "location": "Reviewed in the Emergency Department.",
+    "wrapped": "Admitted via\nA & E."
+  },
+  "synthetic_documented_advice": {
+    "return": "Return to ED if symptoms recur.",
+    "attendance": "Advised to attend A&E if febrile.",
+    "wrapped": "If symptoms recur, go to your nearest\nemergency department.",
+    "shorthand": "A & E if bleeding recurs.",
+    "abbreviation": "Re-attend ED if pain recurs.",
+    "full_name": "Go back to Accident and Emergency if pain recurs."
+  }
+}

@@ -1,6 +1,6 @@
 """Tests for the safety-net gate (evals/safety_net_gate.py).
 
-The FAIL cases are not invented: each is text the deployed prompt actually
+The original FAIL cases use text the deployed prompt actually
 produced, quoted from the saved cold-eval runs, paired with the real source
 notes. They are regression tests for the drift the WS2a determination review
 found (docs/WS2a-DEVICE-DETERMINATION.md §5.2), so a prompt change that
@@ -20,12 +20,14 @@ that follows the advice block and broke the parser.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "evals"))
+EVALS = Path(__file__).resolve().parents[1] / "evals"
+sys.path.insert(0, str(EVALS))
 
 from safety_net_gate import (  # noqa: E402
     CANONICAL_FALLBACK,
@@ -160,6 +162,42 @@ def test_documented_trigger_makes_the_gate_advisory():
             "litres in a day, call the ward or NHS 111.")
     res = check(NOTES_WITH_TRIGGER, PART_A_NO_ADVICE, _part_c(body))
     assert res.ok and res.status == "documented_advice"
+
+
+# --- CAPA-05: distinguish admission context from documented advice ------------
+
+_CONTEXTS = json.loads((EVALS / "scenarios" / "safety-net-gate.json").read_text(encoding="utf-8"))
+_ADMISSIONS = _CONTEXTS["synthetic_admission_context"]
+_DIRECTIONS = _CONTEXTS["synthetic_documented_advice"]
+
+
+@pytest.mark.parametrize("case", _ADMISSIONS)
+def test_admission_context_keeps_the_gate_active(case):
+    notes = _ADMISSIONS[case]
+    assert not notes_document_seek_help(notes)
+    assert check(notes, PART_A_NO_ADVICE, "").status == "missing_fallback"
+    assert check(notes, PART_A_S15_INVENTED, CANONICAL_FALLBACK).status == "added_advice_part_a"
+    extra = _DIRECTIONS["return"]
+    assert check(notes, PART_A_NO_ADVICE, CANONICAL_FALLBACK + "\n" + extra).status == "added_advice"
+
+
+@pytest.mark.parametrize("case", _DIRECTIONS)
+def test_explicit_advice_after_admission_still_makes_the_gate_advisory(case):
+    advice = _DIRECTIONS[case]
+    notes = _ADMISSIONS["route"] + " " + advice
+    assert notes_document_seek_help(advice)
+    assert check(notes, PART_A_NO_ADVICE, advice).status == "documented_advice"
+
+
+@pytest.mark.parametrize("run", ["r1", "r2", "r3"])
+def test_saved_s19_fallback_is_checked_instead_of_bypassed(run):
+    batch = EVALS / "runs" / "run-2026-12-15-s19-v0.7-patient-v2-cache"
+    saved = (batch / run / "S19.md").read_text(encoding="utf-8")
+    header, _, output = saved.partition("## OUTPUT\n")
+    notes = header.split("```")[1].strip()
+    result = check_combined(notes, output)
+    # This status concerns the fallback only. The independent D4 failures stand.
+    assert result.ok and result.status == "clean"
 
 
 # --- failures: PART A, where the invention actually happens ------------------

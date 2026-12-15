@@ -70,7 +70,19 @@ CANONICAL_FALLBACK = (
     "call NHS 111. Call 999 if it is an emergency."
 )
 
-# Sentences mentioning any of these are treated as urgent-help signposting.
+# A department name alone can be a location or admission route (S19). Look for
+# an instruction or conditional shorthand, including across soft line breaks.
+# Search the entire note so a later instruction still counts after an admission.
+_DEPARTMENT = r"\b(?:ed|a\s*&\s*e|emergency\s+department|accident\s+and\s+emergency)\b"
+_DEPARTMENT_ACTION = (
+    r"\b(?:(?:re[- ]?)?attend|visit|contact|call|"
+    r"(?:return|present|go(?:\s+back)?|come)\s+to)\s+"
+    r"(?:(?:the|your)\s+)?(?:(?:nearest|local)\s+)?"
+    rf"{_DEPARTMENT}|{_DEPARTMENT}\s+if\b"
+)
+
+# Keep the existing broad output check and catch explicit directions using
+# the abbreviation too. A source match would bypass this check altogether.
 #
 # Deliberately URGENCY tokens only. "See your GP in two weeks" is routine
 # follow-up, which PART C should carry when documented; sweeping it in made an
@@ -79,21 +91,20 @@ CANONICAL_FALLBACK = (
 # "you had an emergency operation".
 _SIGNPOST = re.compile(
     r"(nhs\s*111|call\s*111|dial\s*111|\b999\b|\ba\s*&\s*e\b|"
-    r"accident and emergency|emergency department)",
+    rf"accident and emergency|emergency department|{_DEPARTMENT_ACTION})",
     re.I,
 )
 
-# Seek-help / re-presentation language in the SOURCE NOTES. Broad on purpose:
-# a false "documented" only downgrades the gate to advisory, whereas a false
-# "not documented" would fail a correct run and get the gate switched off.
+# Seek-help / re-presentation language in the SOURCE NOTES. A false positive
+# here would skip both the PART A check and the fallback check in PART C.
 # Note what is NOT here: "safety advice", "advised" and "DVLA" on their own.
 # S18's notes say "Safety advice (no swimming alone, heights, baths)" — activity
 # restrictions, not a trigger for seeking help — so that scenario correctly
 # counts as documenting no trigger.
 _NOTES_SEEK_HELP = re.compile(
-    r"(safety[- ]?net|come back|return if|returns? if|re-?present|"
+    r"(safety[- ]?net|come back|returns? if|\bre-?present\b|"
     r"seek (?:help|advice|medical|urgent|review)|red flag|\b111\b|\b999\b|"
-    r"\ba\s*&\s*e\b|\bED\b|emergency department|attend (?:ed|a&e|hospital)|"
+    rf"{_DEPARTMENT_ACTION}|\battend\s+hospital\b|"
     r"call (?:the )?(?:ward|gp|us|surgery)|if (?:it |symptoms |things )?"
     r"(?:gets? )?worse|worsening advice|if unwell)",
     re.I,

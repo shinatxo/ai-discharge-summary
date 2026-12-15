@@ -213,8 +213,7 @@ describe('the Idempotency-Key is bound to the notes (ADR-013 decision 13)', () =
   it('no answer at all: the SAME key is sent again, and the sentence says why that is safe (ruling 7)', async () => {
     const { a, b, message } = await twoAttempts('network');
     expect(b).toBe(a);
-    expect(message).toBe('No answer came back. Press Generate drafts again. If the first attempt reached the server, '
-      + 'the same generation opens and no second one is started.');
+    expect(message).toBe('No answer came back. Press Generate drafts again. Keep the same notes and label. If a generation started, retrying within 24 hours opens it. After 24 hours a retry may start another generation.');
     expect(message).not.toContain('could not be started');      // with no answer, that is not known
   });
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { postGenerate, newIdempotencyKey } from '../api';
+import { before } from '../deadline';
 import { useSession } from '../session';
 import { isWellFormed, notesSha256, pyStrip } from '../review/notesHash';
 import { hasDirectionControl } from '../review/hidden';
@@ -25,9 +26,8 @@ interface Props {
 
 /** What the Idempotency-Key was made for: the hash of the notes and the label, never the
  *  notes themselves (Codex round 1, finding 10); and when Generate was FIRST pressed with
- *  it. A retry with the same key replays the same generation, so it keeps that first
- *  time: for the list, the newer-generation flag and what other tabs are told (re-check
- *  1, finding 7). */
+ *  it. Only an actual replay keeps that first time. If the original request never
+ *  arrived, or its receipt expired, a retry can start a new generation. */
 interface KeyFor { value: string; notesSha: string; label: string; firstPressedAt: number }
 
 /**
@@ -42,8 +42,8 @@ interface KeyFor { value: string; notesSha: string; label: string; firstPressedA
  *  - THE IDEMPOTENCY KEY is bound to the notes AND the label (ADR-013 decision 13; CSO
  *    ruling of 5 Dec 2026). It is kept only where the SPA does not know whether the
  *    request reached the server: no answer came back, or a 2xx came back that cannot be
- *    used. A retry with the same key, the same notes and the same label then opens the
- *    same generation, and the screen says so. Any change to the notes or the label gives
+ *    used. A retry with the same key, notes and label reopens the same generation
+ *    while its receipt is valid. Any change to the notes or the label gives
  *    a new key and takes that sentence down: under a new label the same key would open
  *    the first generation as another patient's. After any answered refusal the next
  *    attempt gets a new key.
@@ -107,7 +107,7 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
     const sentLabel = label.trim();
     // A generation whose drafts could never be shown is spend for nothing: without the
     // hash there is no check, so nothing is sent (CSO ruling 12, 5 Dec 2026).
-    const notesSha = await notesSha256(notes);
+    const notesSha = await before(pressedAt + 15_000, () => notesSha256(notes)).catch(() => null);
     if (!alive.current) return;
     if (notesSha === null) {
       finish(M.screen.no_hash);
@@ -116,10 +116,11 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
     if (!key.current || key.current.notesSha !== notesSha || key.current.label !== sentLabel) {
       key.current = { value: newIdempotencyKey(), notesSha, label: sentLabel, firstPressedAt: pressedAt };
     }
-    const startedAt = key.current.firstPressedAt;        // a replay keeps its first start time
     const answer = await postGenerate(session, notes, key.current.value);
     if (!alive.current) return;
     if (answer.kind === 'ok' && !isKnown(answer.body.job_id)) {
+      // The dispatcher answers 200 for a replay, 202 for a new generation.
+      const startedAt = answer.status === 200 ? key.current.firstPressedAt : pressedAt;
       key.current = null;
       inFlight.current = false;
       busy.current(false);
@@ -127,8 +128,7 @@ export function GenerateForm({ isKnown, onBusy, onJobAccepted }: Props) {
       return;
     }
     if (answer.kind === 'network') {
-      // No answer: the first attempt may have reached the server, so keep the key. A retry
-      // with the same key, notes and label opens the same generation.
+      // No answer: the first attempt may have reached the server, so keep the key.
       finish(M.dispatch.no_answer);
     } else if (answer.kind === 'ok') {
       // A job id this tab already holds. It cannot be a lost first attempt's generation:

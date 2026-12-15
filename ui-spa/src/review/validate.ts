@@ -195,7 +195,7 @@ export function readView(body: unknown, jobId: string): ReviewView | null {
   if (!isObj(body) || body.job_id !== jobId || !isUlid(body.job_id)) return null;
   if (!isInt(body.review_rev) || body.review_rev < 0) return null;
   if (typeof body.finalised !== 'boolean' || typeof body.documents_open !== 'boolean') return null;
-  if (typeof body.expires_at !== 'number' || !Number.isFinite(body.expires_at)) return null;
+  if (!isInt(body.expires_at) || !Number.isFinite(new Date(body.expires_at * 1000).getTime())) return null;
   if (!strOrNull(body.completed_at ?? null)) return null;
   const units = body.units;
   if (!isObj(units)) return null;

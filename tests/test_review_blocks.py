@@ -1281,9 +1281,9 @@ def test_ruling_d_no_s9_or_s10_leads_back_to_what_was_taken_out(gate, fake_ddb, 
 
 
 # THE RESIDUAL that ruling D does not touch (Codex re-check 1 on PR #26, finding 1; ruling G, 15 Dec 2026). What was
-# taken out can stand in an earlier text OUTSIDE the boxes, as free text, and no rule reads free text (the residual
-# of 4 Dec 2026). Today's sentence names one block. Put back that block alone, and the rest goes out with the text.
-# A known issue for the hazard-log entry: recorded in ADR-013, not fixed.
+# taken out can stand in an earlier text OUTSIDE the boxes, as free text, where no rule looks for a medicine or for
+# advice (the residual of 4 Dec 2026). Today's sentence names one block. Put back that block alone, and the rest
+# goes out with the text. A known issue for the hazard-log entry: recorded in ADR-013, not fixed.
 
 def _outside_the_boxes(doc):
     """More cases, as `_the_class` gives them. What was taken out stands below a blank line in the earlier text,

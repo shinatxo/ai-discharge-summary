@@ -690,6 +690,8 @@ def test_ruling_3_one_pasted_copy_in_every_order_of_up_to_six_blocks_s9_is_alway
 # with its population and a test). THE POPULATION is whole: every text of five different blocks of one line each
 # that holds all five and so many more copies of any of them, in every order, in an unchanged review. Codex
 # counted the same for two more copies. ADR-013, the docstrings and the pull request give these figures only.
+# (It holds the search, and not every step of it: no text here needs the step on both sides at once. That is
+# `one_step_on_both_sides`, above, with three more copies.)
 COUNTED = {     # more copies: how many texts; what becomes of them (taken, told S9, left with today's sentence); and
                 # how many would be left with it by the first run's nearest neighbours alone, and with ruling 3's
                 # step but no other run as long

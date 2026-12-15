@@ -2132,15 +2132,16 @@ the audit table, the trace or a log.
 function and the SPA. No file under `src/generate/pipeline/` changes.
 
 It builds what PR #22, #24 and #25 left for it, all of it ruled before any code. Shina (author/CSO)
-ruled on 4 Dec 2026 that the view gives line ranges (ruling a2), on 13 Dec the two sentences S9 and
-S10, and on 14 Dec, about 13:00, four rulings on the plan: 1, the blocks' names; 2, S10 and a removed
+ruled on 4 Dec 2026 that the view gives line ranges (ruling a2), on 13 Dec the two sentences S9 and S10,
+and on 14 Dec, about 13:00, four rulings on the plan: 1, the blocks' names; 2, S10 and a removed
 medicine; 3, S9 and a pasted copy; 4, a document's decision without its final text. At about 14:50 Shina
-confirmed the two points where the build had gone past the letter of rulings 2 and 3. After Codex
-round 1 on PR #26 Shina ruled D and on findings 4 to 10 (about 15:12), and E and F (about 15:30); those
-rulings replace part of what was built, and the text below is as it now stands. Codex found the
-stored-state rows (re-check 5 on PR #24), the three items of its re-check 2 on PR #25, and the ten of
-round 1, below. Claude Code found the cases behind rulings 2, 3 and E, and that ruling 4's state opened
-in a review in progress too. Cowork drafted S9, S10 and the corrections C1 to C8 and K1 to K6.
+confirmed the two points where the build had gone past the letter of rulings 2 and 3. After Codex round
+1 on PR #26 Shina ruled D and on findings 4 to 10 (about 15:12), and E and F (about 15:30); those
+rulings replace part of what was built, and the text below is as it now stands. Ruling G (15 Dec, about
+12:30) is on the six findings of re-check 1. Codex found the stored-state rows (re-check 5 on PR #24),
+the three items of its re-check 2 on PR #25, and the ten of round 1 and the six of re-check 1, below.
+Claude Code found the cases behind rulings 2, 3 and E, and that ruling 4's state opened in a review in
+progress too. Cowork drafted S9, S10 and the corrections C1 to C8 and K1 to K6.
 
 **What is refused does not change.** For every final text, whether a document edit is refused, and
 with which code, is what it was at `8730776`, in both kinds of review below. What changes is the block a
@@ -2185,12 +2186,27 @@ exactly 1 and no stored edit: each was decided once, by accepting the draft.
 - **The cost, a known issue for the hazard-log entry.** In a changed review a block that was only moved is
   again told that it "is missing or changed", and the refusal may name a block that did not move. That is
   `8730776`'s behaviour ("After Codex re-check 2 on PR #24"). Nothing is saved either way.
+- **What it does not do: a second known issue for the hazard-log entry** (Codex re-check 1, finding 1;
+  ruling G). Ruling D guarantees that no S9 or S10 leads back to what was taken out through 5a or 5b. The
+  earlier sentence is as it was at `8730776`, and says two things: put the named block back, or press
+  "Start this edit again". "Start this edit again" gives the draft as it is now. Putting back *only* the
+  named block can leave removed content elsewhere in the text, as free text, and the text is taken. So
+  **text pasted from an earlier version of the documents can carry content removed through 5a or 5b as
+  free text, and repairing only the block a refusal names lets it through to release.** Codex's case is
+  PART C's: a medicines box quoted in advice that was later replaced. The medicines box is named and put
+  back, and the released leaflet still holds the removed advice. The test written for it found the same in
+  all three documents. And where the blocks of now all stand in the pasted text, in their order, nothing is
+  refused at all. It was so at `8730776`: it is the residual of 4 Dec 2026 (a second, conflicting list or
+  advice elsewhere in the text is not refused), reached by a paste. HAZ-01, HAZ-04, HAZ-06. A test pins it,
+  and it is not fixed (`test_the_residual_only_the_named_block_put_back_can_release_what_was_taken_out`).
 
 It was confirmed from the writer, over every order of up to four decisions on the two step units: the
 condition was never true once a document had been rendered differently (a test holds every order of up
 to three). And no text the screen has shown is ever told S9 or S10: in an unchanged review it is the
-draft's own and is taken as it stands, and in any other neither is said. A test holds that over random
-reviews through the writer.
+draft's own, whose blocks stand in their order with their blank lines, and in any other neither is said. A
+test holds that over random reviews through the writer. It is no claim that the draft is taken. It can be
+refused for something else: where 5a's status is `not_documented` or `referenced_not_listed`, PART C's
+medicines box is a note to the clinician, and the unchanged draft gets `clinician_note_in_part_c`.
 
 ### What a refusal says
 
@@ -2209,10 +2225,13 @@ reviews through the writer.
   not the one the refusal says, or the reason is one the app does not know, it guesses nothing: the
   fallback sentence, and the view is read again. That sentence stays through the read: whether the server
   refused is read from its status and code (`isRefusal`), not from which sentence was chosen (finding 7).
+  A code that came must be one the app knows for that status; only with no code is a status that has one
+  meaning read by itself (re-check 1, finding 5).
 - **A refusal goes with the text it was about** (finding 4, ruled as its class; ruling F). It is true of
   the text that was sent. So a block that is missing, moved or without its blank line, a note left in the
-  patient version, a text that cannot be saved and a text that is too long (413) are cleared as soon as
-  that document's text changes, on "Start this edit again", and when its editor closes
+  patient version, a text that cannot be saved, and every 413 (a text too long to send, or too large to
+  keep with the generation: re-check 1, finding 3) are cleared as soon as that document's text changes, on
+  "Start this edit again", and when its editor closes
   (`describesTheText`; the other half of "After Codex re-check 1 on PR #25"). They stay through anything
   else done in another unit. Any decision that is sent clears the one message on the screen, as before;
   so an S9 or S10 is gone before a step decision could make it the wrong thing to follow. *The cost,
@@ -2235,13 +2254,25 @@ Every block before {block} is in the run, so only the document's first block has
   once on each side.
 - *Then every other run as long, and only then the sentence as it was before.* Ruling 3 goes from its one
   step straight to the earlier sentence. The plan had said that this closes every case with one pasted
-  copy, and it does not: with one block moved and one pasted a second time, in every place, two invented
-  drafts give 8,342 refused texts. The nearest neighbours leave 379 of them with the earlier sentence,
-  which is untrue there; ruling 3's step leaves 67; the next run as long leaves none. Shina confirmed this
-  step on 14 Dec, about 14:50. A run that leaves the *same* block out is another run: what is untrue of
-  one can be true of the other, and the first build passed those over (Codex round 1, finding 9).
-- *Recorded.* With two or more pasted copies the earlier sentence can still appear: 19 of about 16,400
-  small texts in which every block stands. A test pins one. It goes with the residual of 4 Dec 2026.
+  copy, and it does not (the count below). Shina confirmed the next run as long on 14 Dec, about 14:50. A
+  run that leaves the *same* block out is another run: what is untrue of one can be true of the other, and
+  the first build passed those over (Codex round 1, finding 9).
+- *Recorded.* With two or more pasted copies the earlier sentence can still appear, and it is untrue
+  there. It goes with the residual of 4 Dec 2026.
+
+**The count** (Codex re-check 1, finding 4; ruling G: a number comes with its population and a test).
+The population is every text that holds five different blocks of one line each, and one or two more copies
+of any of them, in every order, in an unchanged review. `COUNTED` in `tests/test_review_blocks.py` counts
+it.
+
+| | One more copy | Two more copies |
+|---|---|---|
+| Texts | 1,800 | 16,800 |
+| Accepted | 25 | 365 |
+| Refused, with S9 | 1,775 | 16,365 |
+| Refused, with the earlier sentence | 0 | 70 |
+| ... had only the nearest neighbours been tried | 94 | 1,761 |
+| ... and with ruling 3's step, but no other run as long | 31 | 665 |
 
 On small texts the rule is held to an oracle that tries every run, every copy and every step (C3).
 On edited drafts each S9 is held to be true of every copy.
@@ -2260,6 +2291,11 @@ medicines list: a line that starts "- ", the note that the status and the list d
 which one is the first lines of the other (C4). Two cases reach it, both found by Claude Code: a medicine
 typed there, which S10 would leave in one document and in no list; and the text of an earlier generation
 whose notes named one medicine more.
+
+**Ruling E's reach is S10's, and no wider.** It is asked only where S10 would be said. Where the refusal
+says S9, of whatever block, it is not asked, and a medicine straight under a medicines box changes nothing.
+And any other kind of line there gets S10, a medicine typed without a bullet or indented among them (Codex
+re-check 1, finding 2; recorded, below).
 
 **Ruling 2 is narrowed by D and E.** It said where S10 is not used, so that a removed medicine is not led
 back into a document. Ruling D now does that work for everything taken out in this review. Of its
@@ -2338,11 +2374,32 @@ Findings 5 and 6 are one class: the screen can name a block from a first line th
 The decision of 6 Dec 2026 (a finding that needs the server's own fields to contradict each other) and the
 closing rule of 12 Dec send them to the follow-ups.
 
+### After Codex re-check 1 on PR #26 (15 Dec 2026)
+
+Codex re-checked the head at `6b64183` and said "Ready to merge": nothing it found meets the merge-hold
+rule. It raised six findings that are not holds. Shina (author/CSO) ruled on them the same day, about 12:30
+(ruling G): one small last round, and no further re-check.
+
+| Finding | What was done |
+|---|---|
+| 1 (P2): the class test put back both boxes, and the pull request claimed more of the earlier sentence than that shows | The claim is corrected, and the residual is pinned by a test and recorded as a known issue, above |
+| 2 (P2): ruling E is asked only where S10 would be said, so an S9 can leave a typed medicine in one document | Recorded, below. Ruling E's reach is stated, above |
+| 3 (P2): "too large to save with this generation" outlived the text it was said of | Fixed as its class: every 413 for a document is about its text |
+| 4 (P2): the two-copy residual was given without its population or a test | Both given, above. The figures given before, which no committed test reproduced, are gone |
+| 5 (P3): a code the app does not know counted as a refusal where its status has one meaning | Fixed (`isRefusal`). Codex found no path on the screen that it changed |
+| 6 (P3): this section said that an unchanged review's draft is taken, and a docstring gave a bound that does not hold | Corrected, both |
+
 ### Recorded, not fixed
 
 - A moved block in a changed review, above: a known issue for the hazard-log entry.
+- Content removed through 5a or 5b that an earlier text carries back as free text, above: the second known
+  issue for the hazard-log entry.
 - Text pasted from another generation, beyond ruling E's case, above.
-- Two or more pasted copies, above.
+- Two or more pasted copies, above, with the count.
+- Codex re-check 1, finding 2, with the residual of 4 Dec 2026. In an unchanged review an S9 can lead to a
+  typed medicine kept as free text in one document only: the line stands straight under one medicines box,
+  a second whole box stands below it, and S9 is said of another block. A medicine typed under the box
+  without a bullet, or indented, gets S10. Neither involves anything removed through 5a or 5b.
 - Codex round 1, findings 5 and 6. To the SPA follow-ups.
 - A block pasted between PART C's advice heading and its pinned line still names the pinned line, as
   "After Codex re-check 3 on PR #24" records.
@@ -2362,8 +2419,9 @@ the limit.
 ### Change control
 
 Clinical behaviour (CLAUDE.md (h2): the review gate). It needs a hazard-log re-assessment entry before
-it goes live at W11. Nothing on this branch is live before W11. It bears on, by the short titles of
-`docs/WS4-HAZARD-LOG.md` §4.2:
+it goes live at W11. Nothing on this branch is live before W11. Two known issues go with that entry, both
+under "Two kinds of review": ruling D's cost; and removed content that an earlier text carries back as
+free text (HAZ-01, HAZ-04, HAZ-06). It bears on, by the short titles of `docs/WS4-HAZARD-LOG.md` §4.2:
 
 - HAZ-01 (Invented safety-netting advice) and HAZ-03 (Paediatric fall-back improvised): the safety-net
   block, and PART C's advice section with its fixed seek-help line;

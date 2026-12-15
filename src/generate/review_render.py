@@ -160,6 +160,8 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     ("render.NOTE_STATUS_DISAGREES", RN.NOTE_STATUS_DISAGREES),
     ("render.STATUS_LINES.not_documented", RN.STATUS_LINES["not_documented"]),
     ("render.STATUS_LINES.referenced_not_listed", RN.STATUS_LINES["referenced_not_listed"]),
+    ("render.REVIEW_STATUS_LINES.not_documented", RN.REVIEW_STATUS_LINES["not_documented"]),
+    ("render.REVIEW_STATUS_LINES.referenced_not_listed", RN.REVIEW_STATUS_LINES["referenced_not_listed"]),
     # PART A's and PART B's marks and notes (assemble.py)
     ("assemble.INFERRED_MARK", AS.INFERRED_MARK),
     ("assemble.STATUS_INCONSISTENT", AS.STATUS_INCONSISTENT),
@@ -175,6 +177,8 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     # the twins of PART C's two above, and two notes assemble.py prints from another module.
     ("assemble.MED_STATUS.not_documented", AS.MED_STATUS["not_documented"]),
     ("assemble.MED_STATUS.referenced_not_listed", AS.MED_STATUS["referenced_not_listed"]),
+    ("assemble.REVIEW_MED_STATUS.not_documented", AS.REVIEW_MED_STATUS["not_documented"]),
+    ("assemble.REVIEW_MED_STATUS.referenced_not_listed", AS.REVIEW_MED_STATUS["referenced_not_listed"]),
     ("route.FLAGGED_NOT_QUOTED", AS.FLAGGED_NOT_QUOTED),
     ("compose.HELD_MARK", AS.HELD_MARK),
 ))
@@ -243,6 +247,10 @@ FLAG_WORDING_EXCLUDED = {
         "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
         "none_required:key": "none_required",
         "none_required": "The notes say no medicines are needed on discharge.",
+    }),
+    "render.REVIEW_STATUS_LINES": (_PATIENT, {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines are needed on discharge.",
     }),
     "render.FREQUENCY": (_PATIENT, {
         "od:key": "od", "od": "once a day", "bd:key": "bd", "bd": "twice a day", "tds:key": "tds",
@@ -333,6 +341,10 @@ FLAG_WORDING_EXCLUDED = {
     "assemble.MED_STATUS": ("the statuses' keys, and the statement for the GP under none_required; the other two lines are on the list", {
         "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
         "none_required:key": "none_required", "none_required": "No medicines required on discharge (as documented)",
+    }),
+    "assemble.REVIEW_MED_STATUS": ("the status keys and the clinician's statement for the GP under none_required", {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines required on discharge.",
     }),
     "assemble.MED_STATUSES": (_KEY, {
         "0": "listed", "1": "not_documented", "2": "referenced_not_listed", "3": "none_required",
@@ -788,7 +800,11 @@ def recon_for_render(stored: dict, content: dict) -> dict:
                         "dose": e["dose"], "route": e["route"], "frequency": e["frequency"],
                         "previous": prev if (prev["dose"] or prev["frequency"]) else None,
                         "conflict": False, "basis": "clinician", "citation_status": "verified"})
-    return dict(stored, discharge_status=content["discharge_status"], reconciliation=entries)
+    # Compare with the original, even after a second edit or a reload. The flag is
+    # derived for rendering only. An entry edit alone leaves the status as generated.
+    status = content["discharge_status"]
+    return dict(stored, discharge_status=status, reconciliation=entries,
+                status_overridden=status != stored["discharge_status"])
 
 
 def changed_5a(generated: dict, final: dict) -> dict:

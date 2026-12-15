@@ -37,7 +37,7 @@ new CSO decision. Defined here ONCE: pipeline/safety_net_gate.py imports them
 from __future__ import annotations
 
 from .errors import StepError
-from .validate import normalise
+from .validate import may_quote, normalise
 
 ADULT_LINE = (
     "If you have been given a number to call, use that first. Otherwise, if you are "
@@ -81,8 +81,8 @@ def select_safety_net(inp: dict) -> dict:
         for item in facts["documented_advice"]:
             cites = item["cites"]
             ok = (item["citation_status"] == "verified" and cites
-                  and all(c["verified"] is True for c in cites)
-                  and not any(lid in flagged for c in cites for lid in c["lines"]))
+                  and all(c["verified"] is True and may_quote(c, flagged) and normalise(c["quote"])
+                          for c in cites))
             if not ok:
                 excluded += 1
                 continue

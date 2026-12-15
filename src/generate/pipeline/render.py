@@ -77,6 +77,13 @@ STATUS_LINES = {
                               "leaflet is given.]"),
     "none_required": "The notes say no medicines are needed on discharge.",
 }
+# A clinician's change to the status is a review decision, not evidence from the notes.
+# The two incomplete statuses still require correction before the leaflet can be released.
+REVIEW_STATUS_LINES = {
+    "not_documented": "[Discharge medicines list not documented — add it before this leaflet is given.]",
+    "referenced_not_listed": "[Add the separate discharge medicines list before this leaflet is given.]",
+    "none_required": "No medicines are needed on discharge.",
+}
 # Directly under the status line where it says there is nothing to list and the list holds
 # an active entry (reconcile.active_where_none_documented). Wording: Shina (author/CSO),
 # 10 Dec 2026 (W4).
@@ -166,9 +173,10 @@ def medicines_box(recon: dict) -> str:
         lines = [medicine_line(e) for e in entries]
     except (KeyError, TypeError):
         raise StepError("bad_input") from None
-    head = STATUS_LINES.get(status)
+    wording = REVIEW_STATUS_LINES if recon.get("status_overridden") is True else STATUS_LINES
+    head = wording.get(status)
     if status == "listed" and not lines:
-        head = STATUS_LINES["not_documented"]
+        head = wording["not_documented"]
     top = [head] if head else []
     if head and active_where_none_documented(status, entries):
         top.append(NOTE_STATUS_DISAGREES)             # CSO, 10 Dec 2026, R2

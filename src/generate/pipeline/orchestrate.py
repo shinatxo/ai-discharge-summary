@@ -84,7 +84,7 @@ from .context import StepContext
 from .errors import StepError
 from .registry import STEPS, run_step
 from .schemas import record_facts_schema
-from .validate import QUOTE_MAX_CHARS
+from .validate import line_id, may_quote
 
 DEADLINE_S = 270          # ADR-009 Q3 (2): internal deadline; the worker Timeout is 300 s
 START_MARGIN_S = 10       # a request starts only if read timeout + 10 s remain
@@ -118,14 +118,15 @@ def _is_raw_index(d: dict) -> bool:
                            for k, v in d.items())
 
 
-def scrub(obj: Any, notes_sha256: str) -> Any:
+def scrub(obj: Any, notes_sha256: str, *, flagged: frozenset[str] = frozenset()) -> Any:
     """Note text out, structure in (R3, CSO 5 Nov 2026).
 
     - a raw line index (under ANY key)  -> {"notes_sha256", "line_ids"} (by reference, [A6])
     - a raw "notes" string              -> {"notes_sha256", "withheld": "raw_notes"}
     - a "lines" LIST (a citation)       -> kept, but only well-formed line IDs survive; any
                                            other entry (malformed model output) -> "[withheld]"
-    - any "quote" over 200 characters   -> "" (cleared, never truncated)
+    - a quote over 200 characters (raw or NFC), or with a malformed or flagged line
+                                         -> "" (cleared, never truncated)
     Everything else is kept: fact IDs, reasons, verification flags, counts, documents."""
     if isinstance(obj, dict):
         if _is_raw_index(obj):
@@ -135,14 +136,14 @@ def scrub(obj: Any, notes_sha256: str) -> Any:
             if k == "notes" and isinstance(v, str):
                 out[k] = {"notes_sha256": notes_sha256, "withheld": "raw_notes"}
             elif k == "lines" and isinstance(v, list):
-                out[k] = [x if isinstance(x, str) and _LINE_ID.fullmatch(x) else WITHHELD for x in v]
-            elif k == "quote" and isinstance(v, str) and len(v) > QUOTE_MAX_CHARS:
+                out[k] = [x if line_id(x) else WITHHELD for x in v]
+            elif k == "quote" and not may_quote(obj, flagged):
                 out[k] = ""
             else:
-                out[k] = scrub(v, notes_sha256)
+                out[k] = scrub(v, notes_sha256, flagged=flagged)
         return out
     if isinstance(obj, list):
-        return [scrub(x, notes_sha256) for x in obj]
+        return [scrub(x, notes_sha256, flagged=flagged) for x in obj]
     return obj
 
 
@@ -277,6 +278,7 @@ class _Run:
         self.running: dict[str, str] = {}     # step name -> seq, for deadline attribution
         self.started_wall = wall()
         self.line_count: int | None = None
+        self.flagged: frozenset[str] = frozenset()
 
     # requests -------------------------------------------------------------------------
     def admit(self, step: str, read_timeout: int) -> int:
@@ -354,8 +356,8 @@ class _Run:
             "PK": f"GEN#{self.generation_id}", "SK": f"STEP#{spec.seq}#{name}#A{ATTEMPT}",
             "step_name": name, "seq": spec.seq, "kind": spec.kind, "status": status,
             "attempt": ATTEMPT, "started_at": _iso(started), "latency_ms": latency_ms,
-            "input": scrub(inp, self.notes_sha256),
-            "output": scrub(out, self.notes_sha256) if out is not None else None,
+            "input": scrub(inp, self.notes_sha256, flagged=self.flagged),
+            "output": scrub(out, self.notes_sha256, flagged=self.flagged) if out is not None else None,
             "error_code": code, "ttl": trace_ttl(self.started_wall),
         }
         if spec.kind == "model":
@@ -433,6 +435,7 @@ class _Run:
 def _phase_a(r: _Run, notes: str) -> dict:
     g = r.step("guard_input", {"notes": notes})
     r.line_count = g["line_count"]
+    r.flagged = frozenset(f["line"] for f in g["flags"])
     lines = g["lines"]
     x = r.step("extract_facts", {"lines": lines})
     v = r.step("validate_facts", {"facts": x["facts"], "lines": lines})
@@ -506,9 +509,9 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
         # propagation need — never from TraceTable (ADR-009 (c)).
         "units": scrub({"facts": facts, "evidence": ev, "flags": g["flags"], "resus": a["resus"],
                         "safety_net": a["safety_net"], "reconciliation": outs["reconcile_medications"]},
-                       r.notes_sha256),
+                       r.notes_sha256, flagged=r.flagged),
         "templates": scrub({"composition": outs["compose_clinical"], "patient": outs["compose_patient"]},
-                           r.notes_sha256),
+                           r.notes_sha256, flagged=r.flagged),
         "warnings": o8b["warnings"],
         "hashes": o8b["hashes"],
         "generated_on": generated_on,

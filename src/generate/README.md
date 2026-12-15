@@ -67,6 +67,11 @@ returns metadata to the SPA. The canary opts in to labelled originals (ADR-013 Â
 Both GET and POST recheck the review deadline before returning a view. A late 410 may
 follow a committed transaction, so the client must never assume it can repeat a decision.
 
+The audit line comparison switches algorithms on dense edits and skips section-like
+lines inside protected blocks. Run `tests/test_review_accounting.py --durations=5`
+with the project's pytest command to exercise the repeated-line and long-append cases.
+These examples check the edit summary separately from release and text hashing.
+
 A second Lambda is packaged from this folder: `review_app.lambda_handler`, behind
 `GET` and `POST /generations/{id}/review`. It has its own role: no Bedrock grant, no
 `TraceTable` grant, no `PutItem`. It never receives the notes.

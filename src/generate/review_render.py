@@ -1608,19 +1608,86 @@ def _section_labels() -> dict[str, str]:
     return labels
 
 
-def changed_document(doc: str, generated_text: str, final_text: str) -> dict:
+def _prefix_lengths(a: list[str], b: list[str]) -> list[int]:
+    """LCS lengths against every prefix of b, with one bit per column.
+
+    A set bit marks where the length rises by one. For each row, match a
+    column as early as possible between consecutive rises. Subtraction
+    borrows up to the first available bit in each such interval. This is the
+    bit-vector LCS recurrence of Allison and Dix. Never build a line matrix.
+    """
+    positions = {}
+    for j, line in enumerate(b):
+        positions[line] = positions.get(line, 0) | (1 << j)
+    rises = 0
+    for line in a:
+        available = rises | positions.get(line, 0)
+        rises = available & ~(available - ((rises << 1) | 1))
+    packed = rises.to_bytes((len(b) + 7) // 8, "little")
+    lengths = [0]
+    for j in range(len(b)):
+        lengths.append(lengths[-1] + ((packed[j // 8] >> (j % 8)) & 1))
+    return lengths
+
+
+def _dense_matches(a: list[str], b: list[str], i: int = 0, j: int = 0):
+    """Yield ordered matching line pairs by Hirschberg's divide and conquer."""
+    if not a or not b:
+        return
+    if len(a) == 1:
+        if a[0] in b:
+            yield i, j + b.index(a[0])
+        return
+    mid = len(a) // 2
+    left = _prefix_lengths(a[:mid], b)
+    right = _prefix_lengths(a[mid:][::-1], b[::-1])
+    split = max(range(len(b) + 1), key=lambda k: left[k] + right[len(b) - k])
+    del left, right
+    yield from _dense_matches(a[:mid], b[:split], i, j)
+    yield from _dense_matches(a[mid:], b[split:], i + mid, j + split)
+
+
+def _changes(before: list[str], after: list[str]):
+    """Changed half-open ranges. Preserve ordinary audit summaries. Repeated
+    lines on both sides make an unbounded SequenceMatcher too slow for Lambda."""
+    if before == after:
+        return
+    if len(before) * len(after) <= 250_000:
+        for op, i, end_i, j, end_j in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+            if op != "equal":
+                yield i, end_i, j, end_j
+        return
+    i = j = 0
+    end_a, end_b = len(before), len(after)
+    while i < end_a and j < end_b and before[i] == after[j]:
+        i += 1
+        j += 1
+    while end_a > i and end_b > j and before[end_a - 1] == after[end_b - 1]:
+        end_a -= 1
+        end_b -= 1
+    for x, y in _dense_matches(before[i:end_a], after[j:end_b], i, j):
+        if i != x or j != y:
+            yield i, x, j, y
+        i, j = x + 1, y + 1
+    if i != end_a or j != end_b:
+        yield i, end_a, j, end_b
+
+
+def changed_document(doc: str, generated_text: str, final_text: str, *, required=()) -> dict:
     """Counts and fixed section keys — never a line of text."""
     labels = _section_labels()
     before, after = generated_text.split("\n"), final_text.split("\n")
     keys, key = [], SECTION_HEADER
-    for line in before:
-        key = labels.get(line.strip(), key)
+    # The heading of a required block can name a section. Its contents cannot,
+    # even when a line of advice or a medicine name happens to equal a heading.
+    inside = {i for block in required for i in range(block["start"] + 1, block["start"] + len(block["lines"]))}
+    for i, line in enumerate(before):
+        if i not in inside:
+            key = labels.get(line.strip(), key)
         keys.append(key)
     added = removed = 0
     sections = set()
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-        if op == "equal":
-            continue
+    for i1, i2, j1, j2 in _changes(before, after):
         removed += i2 - i1
         added += j2 - j1
         sections.update(keys[i1:i2] or [keys[max(i1 - 1, 0)]])

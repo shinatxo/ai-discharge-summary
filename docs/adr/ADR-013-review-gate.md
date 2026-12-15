@@ -191,6 +191,17 @@ decision.
 
 ### 7. Hand edits, and where the re-render runs
 
+**Edit accounting, 15 Dec 2026.** The audit summary needs counts and fixed section
+names. At most 250,000 line pairs use the original comparison for continuity. Larger
+comparisons strip identical ends and calculate a longest common subsequence by
+Hirschberg's algorithm with bit vectors. This avoids a quadratic table and repeated
+searches through thousands of identical lines. Where several alignments are possible
+the counts or sections can differ from the old heuristic. The final text and its hash
+are independent of this summary. Only a block's first line can introduce a section.
+The renderer supplies the protected ranges in the document body, below C's banner.
+This addresses the deferred timeout and decision 3 recorded below. Repeat the timing
+check in the deployed runtime before cut-over.
+
 - **5a.** The clinician sends the final list: each generated entry kept (confirmed or with new
   values), left out (removed), plus any added entry, and the discharge status. An entry the
   clinician confirmed, edited or added is rendered without a mark. The stored state keeps what

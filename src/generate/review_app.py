@@ -821,7 +821,8 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
     st.review["finals"][doc] = final
     return {"action": REC.ACCEPTED if final == body else REC.EDITED,
             "generated_sha256": generated_sha, "final_sha256": RR.sha256_text(final),
-            "changed": RR.changed_document(doc, body, final), "bound": generated_sha}
+            "changed": RR.changed_document(doc, body, final, required=st.render["required"][doc]),
+            "bound": generated_sha}
 
 
 def _post(sub: str, job_id: str, event, seen: dict) -> dict:

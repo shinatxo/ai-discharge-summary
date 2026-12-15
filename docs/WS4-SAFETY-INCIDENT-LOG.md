@@ -1,7 +1,10 @@
 # WS4 — Safety Incident Management Log
 
 **AI Discharge Summary Assistant**
-Document version **1.0** · drafted 24 September 2026 · **approved by the CSO 27 September 2026** · Author: Shina Oguntoye
+Document version **1.1 · draft, 15 December 2026 · CSO approval pending** · Author: Shina Oguntoye
+
+Version 1.0 remains the historical issue of 27 September 2026 (see §6).
+
 Produced under **DCB0129 v4.2** §3.6.1 (*"The Manufacturer MUST maintain a Safety Incident
 Management Log"*) and §7.2.5 (*"A record of safety incidents, including their resolution, MUST be
 maintained by the Manufacturer in a Safety Incident Management Log"*), with the fields prescribed
@@ -93,7 +96,22 @@ log and the hazard log cross-reference each other.
 
 | Reference | Reported by | Reported date | Incident summary | Clinical risk assessment | System release | Journal | Made safe date | Closed date | Cause | Hazard link |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **INC-2026-001** | Self-reported (author, during a demo rehearsal) | 5 Dec 2026 (found) · 15 Dec 2026 (logged) | **Category A, invention.** On a new synthetic case outside the scenario library, PART A stated a **pre-existing chronic kidney disease** the notes did not support. The notes gave a normal baseline creatinine and no CKD history. PART B then carried the invention forward as a GP action justified by an "elevated baseline creatinine", with an added note claiming that action came from the notes. The case is now scenario **S19** (`evals/scenarios/eval-scenarios-expansion.md`) | **Realisation of a recorded hazard: HAZ-06** (fabrication of a safety-critical field: a diagnosis). **Not a new hazard.** **Controls failed:** HAZ-06 control 2 (the never-infer list, which names diagnoses) did not hold on this input. Control 3 (the D2 hallucination auto-fail gate) never ran on it, because the gate runs only on library scenarios, not on live generations. The false note about where the action came from also bears on **HAZ-13** (false assurance). **Severity** as HAZ-06: Major (single). **Likelihood:** the HAZ-06 residual of *Low* rests on 11/11 cold passes on library scenarios, and this is one failure on the first out-of-library case examined. *Draft assessment 15 Dec 2026, not re-scored here; the CSO's decision on HAZ-06's residual is pending* | Released configuration as approved at v1.4 (27 Sep 2026): stack `discharge-audit`, prompt v0.7, `ModelId=anthropic.claude-sonnet-4-6` (eu-west-2, on demand), `PatientV2SecondPass=on`, `PromptCaching=on`. The last deploy before the incident completed on **30 Nov 2026 at 16:06:27 UTC** (`WS4-RELEASE-LOG.md`, row 12). CloudFormation reports `LastUpdatedTime=2026-11-30T16:05:53.633Z` and `UPDATE_COMPLETE` (checked 15 Dec 2026). | **5 Dec 2026** (author): found by reading the output against the source notes during a demo rehearsal. Job ID `01M933FY04FH8NK5N1F9903CD2` (as shown in the SPA), `input_sha256` `3fa174dff38e9d5713d09a7460c318fbb5d0f63c334cc75d8467c49530d8b506`; output hashes in the audit row. The drafts (`ResultsTable`) were **not exported within 24 hours**, and no private evidence store exists (§4). The output text survives only in the author's local demo recording, outside the evidence store. **7 Dec 2026:** the failure was shown, as a failure, in a demonstration to a UHDB Medical Information Officer. **15 Dec 2026** (author): logged; regression scenario S19 added with draft gold, pending clinical validation. **KPI:** acknowledgement target of 2 working days missed (logged 6 working days after detection)<br>**15 Dec 2026** (Codex, at the author’s request) ran S19 cold three times on the released settings with the recorded input hash. Only r1 reproduced the PART A D2 failure. No run reproduced the PART B rationale. The failure recurred intermittently, but these results do not establish the proposed cause. ADR-009 was not run. Evidence and provisional scores are in `evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md` (commit `04005b5`). | *Not applied.* The system is a synthetic-only demonstration with no clinical users and no route to a record. Whether a README line or pinned issue is warranted: CSO decision pending | — | **Provisional:** the model completed a familiar clinical pattern (an elderly patient with AKI) with a plausible chronic diagnosis, despite the never-infer rule. The library did not exercise an AKI on a normal baseline, so the gate had no case that could have caught it. To be confirmed by running S19 cold, repeated, on the released configuration and on the ADR-009 pipeline | HAZ-06 (primary); HAZ-13 |
+| **INC-2026-001** | Author, demo rehearsal | Found 5 Dec 2026. Logged 15 Dec 2026. | **Open · Category A.** PART A introduced an unsupported assertion. PART B acted on it and falsely attributed the action to the source. This synthetic case was outside the library and is now S19. | **Existing HAZ-06. Major (single) / Medium → 3 — Undesirable.** Control 2 failed. Control 3 did not run on the live generation. The attribution also raises HAZ-13. See RA-01–06 in the [addendum](WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#risk-reassessment). | Released configuration per v1.4 (27 Sep 2026). Stack `discharge-audit`, prompt v0.7, `ModelId=anthropic.claude-sonnet-4-6` (eu-west-2, on demand), `PatientV2SecondPass=on`, `PromptCaching=on`. The last deploy before the incident completed on **30 Nov 2026 at 16:06:27 UTC** (`WS4-RELEASE-LOG.md`, row 12). CloudFormation reports `LastUpdatedTime=2026-11-30T16:05:53.633Z` and `UPDATE_COMPLETE` (checked 15 Dec 2026). | **5 Dec 2026** — The author identified the failure by comparing the output with the source. Job `01M933FY04FH8NK5N1F9903CD2`, `input_sha256` `3fa174dff38e9d5713d09a7460c318fbb5d0f63c334cc75d8467c49530d8b506`. Output hashes are in the audit row. The author did not export the drafts within the 24-hour window. The only surviving original text is in the author's local demo recording, outside the evidence store (§4).<br>**7 Dec 2026** — The author demonstrated the failure to a UHDB Medical Information Officer.<br>**15 Dec 2026** — The author logged the incident and added S19. At the author's request Codex ran three cold replays with the matching input hash. Only r1 reproduced the PART A D2 failure. None reproduced the PART B rationale. The CSO reassessed HAZ-06 and requested the measures below. Six full working days elapsed between detection and logging (7–11 and 14 Dec). Both acknowledgement and assessment missed their targets. | Pending verification | — | **Provisional.** Completion of a familiar pattern is a hypothesis. The library lacked this case. The replays establish recurrence only. | HAZ-06 (primary), HAZ-13 |
+| **INC-2026-002** | Author, S19 clinical review | Found and logged 15 Dec 2026. | **Open · Category A.** A historical value became a new instruction without supporting evidence. The initial draft reference shared that assumption. | **Existing HAZ-06. Major (single) / Medium → 3 — Undesirable.** Control 4 did not prevent the error. The reference and initial interpretation of control 3 masked it. See CA-01–03 and RA-01–06 in the [addendum](WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md). | Cold replay on 15 Dec 2026 using the `discharge-audit` settings from the 30 Nov 2026 16:06:27 UTC deploy (row 12). Direct Bedrock in eu-west-2, `anthropic.claude-sonnet-4-6`, prompt v0.7, `PatientV2SecondPass=on`, `PromptCaching=on`. | **15 Dec 2026** — The CSO identified a separate finding in the same S19 evidence, clarified D4 and adjudicated r1, r2 and r3 FAIL. The original provisional grades remain available. These were three replays of one input. There is no separate live job ID. The CSO requested separate tracking and closure. Acknowledgement and assessment were both on the day of detection. | Pending verification | — | **Under investigation.** The review established the reference and scoring gap. The generation mechanism remains uncertain. | HAZ-06 (primary), HAZ-13 |
+
+**Evidence and action journal shared by both incidents**
+
+- **15 Dec 2026** — Codex saved the [S19 evidence](../evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md)
+  in commit `04005b5`. The [retrospective adjudication](../evals/runs/run-2026-12-15-s19-v0.7-patient-v2-cache/README.md#retrospective-adjudication)
+  uses those same outputs. Neither incident exposed a patient. ADR-009 was not run.
+- **15 Dec 2026** — At the CSO's request Codex published and verified [pinned notice #28](https://github.com/shinatxo/ai-discharge-summary/issues/28).
+  The README warning is in [PR #27](https://github.com/shinatxo/ai-discharge-summary/pull/27).
+  Publication on the default branch and verification of the demonstration restrictions
+  remain outstanding. Use only synthetic data and disclose both limitations before each
+  demonstration. Clinical release remains withheld.
+- The manufacturer will record each made-safe date after verifying containment. The
+  [corrective actions and closure tests](WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification)
+  apply separately. Keep the shared warning in place while either incident remains open.
 
 **Field notes:**
 - **System release** is the configuration as `WS4-SAFETY-CASE.md` states it — prompt version (from
@@ -174,7 +192,12 @@ Reported in the *Journal* of each incident, and summarised here at each safety-c
 - time to close;
 - open incidents by risk level.
 
-*No incidents to summarise as at 27 Sep 2026.*
+**15 December 2026** — Two open incidents at level 3. Both await verified containment and closure.
+
+| Incident | Acknowledgement | Clinical risk assessment | Made safe and closed |
+|---|---|---|---|
+| INC-2026-001 | Logged 15 Dec after detection on 5 Dec. The two-working-day target was missed. | 15 Dec. The five-working-day target was missed. | Both dates pending |
+| INC-2026-002 | Same day, 15 Dec | Same day, 15 Dec | Both dates pending |
 
 ---
 
@@ -182,5 +205,5 @@ Reported in the *Journal* of each incident, and summarised here at each safety-c
 
 | Version | Date | CSO approval | Change |
 |---|---|---|---|
-| **1.1** | 15 Dec 2026 (drafted) | **Pending** | First entry, **INC-2026-001**, a realisation of HAZ-06. No change to the process, fields or evidence rules |
+| **1.1** | 15 Dec 2026 (drafted) | **Pending** | Record INC-2026-001 and INC-2026-002 under HAZ-06, the dated reassessment, public notice, evidence references and outstanding actions. Process and evidence rules unchanged. |
 | **1.0** | 24 Sep 2026 (drafted) · 27 Sep 2026 (approved) | **Approved 27 Sep 2026**, with `WS4-HAZARD-LOG.md` / `WS4-SAFETY-CASE.md` v1.4 (§13.1) | First issue. IG v3.2 §3.6's ten fields, plus a hazard link. Published contact: GitHub issue template + email. Process follows IG v3.2 §7.2. Evidence-capture table covers every store's expiry. ADR-009 trace-export procedure, de-identified on export by default. The private evidence store is declared as not yet existing. Checked by an independent verification pass the same day: made-safe steps now go through CI where CI pins the value; the trace export runs in CloudShell straight to the store; category E captures nothing |

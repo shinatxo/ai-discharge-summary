@@ -16,16 +16,18 @@ from dataclasses import dataclass
 from .errors import StepError
 from .guard import guard_input
 from .schemas import FIELD_NAMES
-from .validate import validate_facts
+from .validate import validate_facts, verify_cite
 
 STEP = "validate_protected_facts"
-RULES = "synthetic-03a-v2"
-# Only these invented identifiers establish a responsible party. Subject
-# names use a separate grammar and convey no authority to act.
+RULES = "synthetic-03a-v3"
+# Closed invented vocabularies by role. A team code cannot identify a
+# subject. Unsupported polarity, placeholders and free names fail closed.
 _TEAMS = frozenset({"Cedar", "Delta", "Opal"})
-_NAME = (r"(?!(?:Unknown|None|Unassigned|Unspecified|Missing|Not|Pending|Unclear|Unconfirmed|"
-         r"Unallocated|Nobody|Unavailable|Unidentified|Undecided|Unresolved|Tbd|Tbc|Nil|Null|Other)\b)"
-         r"[A-Z][a-z]{1,31}")
+_EVENT = r"Amberloop"
+_CONDITION = r"Bluefold"
+_ITEM = r"(?:Vega|Lyric|Vireo|Lumina)"
+_TASK = r"(?:Echoform|Nightwind)"
+_INDEX = r"[JQ]"
 _N = r"[1-9][0-9]{0,3}"
 
 
@@ -107,45 +109,46 @@ def _inventory(lines):
 
     def interruption(item, amount):
         nonlocal previous_restart_closed
-        hold = take(fr"Item ({_NAME}) withheld (at discharge|during admission)")
+        hold = take(fr"Item ({_ITEM}) withheld (at discharge|during admission)")
         if not hold:
             confirm("continuation")
             return
         if hold[1] != item:
             raise StepError("ambiguous_source")
         timing = hold[2]
-        bind(spans[i - 1], "discharge", "hold", timing=timing)
+        section = "treatment" if timing == "during admission" else "instructions"
+        bind(spans[i - 1], section, "hold", timing=timing)
         competing = timing in hold_timings
         hold_timings.add(timing)
         if timing == "during admission":
             if not take("Restart at discharge"):
                 confirm("continuation")
                 return
-            bind(spans[i - 1], "discharge", "restart")
+            bind(spans[i - 1], "instructions", "restart")
         else:
-            condition = take(fr"Restart only after repeat Index ([A-Z]) (>=|<=|>|<) ({_N}) is confirmed")
+            condition = take(fr"Restart only after repeat Index ({_INDEX}) (>=|<=|>|<) ({_N}) is confirmed")
             if not condition:
                 return  # Explicit disposition. No authority for a restart.
-            bind(spans[i - 1], "discharge", "conditional", index=condition[1],
+            bind(spans[i - 1], "instructions", "conditional", index=condition[1],
                  comparator=condition[2], threshold=int(condition[3]))
         if competing:
             raise StepError("ambiguous_source")
 
         first_detail = len(slots)
         if dose := take(fr"Restart dose: ({_N}) tokens"):
-            bind(spans[i - 1], "discharge", "restart_dose", amount=int(dose[1]))
+            bind(spans[i - 1], "instructions", "restart_dose", amount=int(dose[1]))
         elif take("Restart dose: resume the previous dose"):
-            bind(spans[i - 1], "discharge", "resume_prior", amount=amount, linked_role="prior")
+            bind(spans[i - 1], "instructions", "resume_prior", amount=amount, linked_role="prior")
         else:
             if take("Restart dose: unspecified"):
-                bind(spans[i - 1], "discharge", "unspecified")
+                bind(spans[i - 1], "instructions", "unspecified")
             confirm("dose")
         if freq := take(fr"Restart frequency: every ({_N}) hours"):
-            bind(spans[i - 1], "discharge", "frequency", hours=int(freq[1]))
+            bind(spans[i - 1], "instructions", "frequency", hours=int(freq[1]))
         else:
             confirm("frequency")
         if owner := team(r"Responsible prescriber: Team (.+)"):
-            bind(spans[i - 1], "discharge", "prescriber", team=owner)
+            bind(spans[i - 1], "instructions", "prescriber", team=owner)
         else:
             confirm("prescriber")
 
@@ -161,14 +164,14 @@ def _inventory(lines):
 
     i = 0
     while i < len(spans):
-        if match := take(fr"Admission for an? ({_NAME}) episode"):
+        if match := take(fr"Admission for an? ({_EVENT}) episode"):
             subject = "event:" + match[1]
             bind(spans[i - 1], "presenting_complaint", "admission")
             for pattern, role in (
-                (fr"({_NAME}) condition documented", "history"),
+                (fr"({_CONDITION}) condition documented", "history"),
                 (r"None documented", "undocumented"),
-                (fr"Isolated ({_NAME}) marker of uncertain significance", "uncertain"),
-                (fr"({_NAME}) condition explicitly excluded", "excluded"),
+                (fr"Isolated ({_CONDITION}) marker of uncertain significance", "uncertain"),
+                (fr"({_CONDITION}) condition explicitly excluded", "excluded"),
             ):
                 if history := take("Past history: " + pattern):
                     bind(spans[i - 1], "diagnosis_background", role,
@@ -179,17 +182,21 @@ def _inventory(lines):
             # background statements need the future controlled conflict block.
             if any(s.startswith("event:") for s in seen):
                 raise StepError("ambiguous_source")
-            if action := take(fr"GP to review the ({_NAME}) episode"):
+            if action := take(fr"GP to review the ({_EVENT}) episode"):
                 if action[1] != match[1]:
                     raise StepError("ambiguous_source")
                 bind(spans[i - 1], "gp_actions", "gp_action")
 
-        elif match := take(fr"Before admission: Item ({_NAME}) ({_N}) tokens"):
+        elif match := take(fr"Before admission: Item ({_ITEM}) ({_N}) tokens"):
             subject = "item:" + match[1]
             bind(spans[i - 1], "pre_admission", "prior", amount=int(match[2]))
             interruption(match[1], int(match[2]))
 
-        elif match := take(fr"({_NAME}) check in ({_N}) weeks?"):
+        elif match := take(fr"Discharge list: Item ({_ITEM}) ({_N}) tokens"):
+            subject = "item:" + match[1]
+            bind(spans[i - 1], "discharge", "listed_item", amount=int(match[2]))
+
+        elif match := take(fr"({_TASK}) check in ({_N}) weeks?"):
             prior_task = any(s.startswith("task:") for s in seen)
             subject = "task:" + match[1]
             bind(spans[i - 1], "follow_up", "follow_up", weeks=int(match[2]))
@@ -220,13 +227,15 @@ def _inventory(lines):
 
 def _projection(lines, slots):
     """Derive a fresh step-3 projection using its own schema and citation code."""
-    sections = {s["section"] for s in slots}
+    facts = [s for s in slots if s["section"] != "instructions"]
+    sections = {s["section"] for s in facts}
+    listed = any(s["role"] == "listed_item" for s in facts)
     wire = {
         "field_status": [{"field": name, "status": "documented" if name in sections
                           else "not_documented"} for name in FIELD_NAMES],
         "facts": [{"section": s["section"], "value": s["quote"],
-                   "cites": [{"lines": [s["line"]], "quote": s["quote"]}]} for s in slots],
-        "discharge_status": "listed" if "discharge" in sections else "not_documented",
+                   "cites": [{"lines": [s["line"]], "quote": s["quote"]}]} for s in facts],
+        "discharge_status": "listed" if listed else "not_documented",
         "resus": {"form_or_discussion_documented": False, "status_documented": "not_documented",
                   "changed": "not_documented", "cites": []},
         "age_group": "not_documented", "suspicious_text": [],
@@ -243,6 +252,34 @@ def _same_statement(value, source):
         return False
     value = re.sub(r"[ \t\r\n]+", " ", value.strip(" \t\r\n"))
     return value == source or value == source.removesuffix(".")
+
+
+def _check_instructions(lines, slots, rows):
+    """Check offline plan evidence separately from the step-3 medication list.
+
+    Keep only the independently derived slots. Each claim has one exact
+    citation, no side fields and the same value comparison as ordinary facts.
+    """
+    if type(rows) is not list:
+        raise StepError("protected_shape")
+    wanted = {(s["line"], s["quote"]) for s in slots if s["section"] == "instructions"}
+    if len(rows) != len(wanted):
+        raise StepError("missing_role" if len(rows) < len(wanted) else "unmapped")
+    for row in rows:
+        if (type(row) is not dict or row.keys() != {"value", "cites"}
+                or type(row["cites"]) is not list or len(row["cites"]) != 1):
+            raise StepError("protected_shape")
+        cite = row["cites"][0]
+        if (type(cite) is not dict or cite.keys() != {"lines", "quote"}
+                or type(cite["lines"]) is not list or len(cite["lines"]) != 1
+                or not verify_cite(cite, lines)["verified"]):
+            raise StepError("unverified")
+        key = (cite["lines"][0], cite["quote"])
+        if key not in wanted:
+            raise StepError("unmapped")
+        wanted.remove(key)
+        if not _same_statement(row["value"], cite["quote"]):
+            raise StepError("unsupported_value")
 
 
 def _compare(expected, actual):
@@ -292,7 +329,8 @@ def validate_protected_facts(inp: dict) -> dict:
     The returned plan is private in-memory data. Only summary() may be logged.
     """
     try:
-        if type(inp) is not dict or set(inp) != {"notes", "input_sha256", "guard", "validated"}:
+        required = {"notes", "input_sha256", "guard", "validated"}
+        if type(inp) is not dict or inp.keys() - {"job_id", "instructions"} != required:
             raise StepError("protected_shape")
         source = guard_input({"notes": inp["notes"]})
         if (inp["input_sha256"] != source["notes_sha256"]
@@ -303,22 +341,41 @@ def validate_protected_facts(inp: dict) -> dict:
         slots, tasks = _inventory(source["lines"])
         expected = _projection(source["lines"], slots)
         _compare(expected, inp["validated"])
+        _check_instructions(source["lines"], slots, inp.get("instructions", []))
         plan = {"rules": RULES, "notes_sha256": source["notes_sha256"],
                 "facts": expected["facts"], "slots": slots, "confirmations": tasks}
-        return {**plan, "plan_sha256": hashlib.sha256(_encoded(plan)).hexdigest()}
+        plan["plan_sha256"] = hashlib.sha256(_encoded(plan)).hexdigest()
+        # Keep the canonical content digest reproducible across offline runs.
+        # The coordinator also checks the job and source against its own inputs.
+        if "job_id" in inp:
+            job = inp["job_id"]
+            if type(job) is not str or not job:
+                raise StepError("protected_shape")
+            plan["job_id"] = job
+            plan["handoff_sha256"] = _handoff(job, plan["plan_sha256"])
+        return plan
     except (KeyError, TypeError, ValueError, IndexError):
         raise StepError("protected_shape") from None
+
+
+def _handoff(job_id, digest):
+    return hashlib.sha256(_encoded([job_id, digest])).hexdigest()
 
 
 def summary(plan: dict) -> dict:
     """Build metadata from trusted fields only, never echo a caller's values."""
     keys = {"rules", "notes_sha256", "facts", "slots", "confirmations"}
-    if (type(plan) is not dict or plan.keys() != keys | {"plan_sha256"}
+    binding = {"job_id", "handoff_sha256"}
+    if (type(plan) is not dict or plan.keys() - binding != keys | {"plan_sha256"}
             or plan["rules"] != RULES or type(plan["slots"]) is not list
             or type(plan["confirmations"]) is not list):
         raise StepError("stale_plan")
     digest = hashlib.sha256(_encoded({k: plan[k] for k in keys})).hexdigest()
     if plan["plan_sha256"] != digest:
         raise StepError("stale_plan")
+    if binding & plan.keys():
+        job = plan.get("job_id")
+        if type(job) is not str or not job or plan.get("handoff_sha256") != _handoff(job, digest):
+            raise StepError("stale_plan")
     return {"rules": RULES, "slot_count": len(plan["slots"]),
             "confirmation_count": len(plan["confirmations"]), "plan_sha256": digest}

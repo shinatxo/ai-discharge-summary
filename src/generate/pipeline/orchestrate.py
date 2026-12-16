@@ -399,6 +399,16 @@ class _Run:
         }
 
     # steps ----------------------------------------------------------------------------
+    def checked_summary(self, plan, guard):
+        """Check at step completion and again on receipt by the coordinator."""
+        if (self.source_check is None or type(plan) is not dict
+                or plan.get("job_id") != self.generation_id
+                or plan.get("notes_sha256") != self.notes_sha256
+                or self.source_check.input_sha256 != self.notes_sha256
+                or guard["notes_sha256"] != self.notes_sha256):
+            raise StepError("stale_plan")
+        return protected.summary(plan)
+
     def step(self, name: str, inp: dict) -> dict:
         if self.cancel.is_set():
             raise _Failed(name, "cancelled")          # never started: no item
@@ -414,6 +424,8 @@ class _Run:
         started, t0 = self.wall(), self.now()
         try:
             out, status, code = self.step_runner(name, inp, ctx=ctx), "ok", None
+            if name == protected.STEP:
+                self.checked_summary(out, inp["guard"])
         except StepError as exc:
             out, code = None, exc.code
             status = "cancelled" if code == "cancelled" else "failed"
@@ -453,11 +465,20 @@ def _phase_a(r: _Run, notes: str) -> dict:
     lines = g["lines"]
     check = r.source_check
     wire = check.wire if check is not None else r.step("extract_facts", {"lines": lines})["facts"]
+    # The synthetic instruction channel belongs to 03a alone. Keep the step 3
+    # wire schema and the caller's fixture intact.
+    extra = {}
+    if check is not None and isinstance(wire, dict) and "instructions" in wire:
+        wire = wire.copy()
+        extra["instructions"] = wire.pop("instructions")
     v = r.step("validate_facts", {"facts": wire, "lines": lines})
     if check is not None:
         plan = r.step(protected.STEP, {"notes": notes, "input_sha256": check.input_sha256,
-                                       "guard": g, "validated": v})
-        return protected.summary(plan)
+                                       "guard": g, "validated": v, "job_id": r.generation_id, **extra})
+        try:
+            return r.checked_summary(plan, g)
+        except StepError as exc:
+            raise _Failed(protected.STEP, exc.code) from None
     facts = v["facts"]
     ev = r.step("retrieve_evidence", {"facts": facts, "lines": lines, "flags": g["flags"]})
     rr = r.step("route_resus", {"facts": facts, "evidence": ev, "lines": lines})
@@ -570,23 +591,35 @@ def run(notes: str, *, generation_id: str, clients: dict, model_id: str, trace: 
 
 def check_source(notes: str, *, input_sha256: str, wire: dict, trace: TraceWriter,
                  deadline: float, on_failure: Callable[[Failure], None],
-                 now: Callable[[], float] = time.monotonic) -> dict | None:
+                 now: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
+                 job_id: str | None = None) -> dict | None:
     """Run only the offline ADR-014 prefix. No model clients or releasable Outcome.
 
     The caller supplies an independent dispatch digest and a synthetic step-2
     tool response. A success returns metadata only. Failure uses the normal
     callback, deadline, cancellation and required trace-write machinery.
+    The checker can allocate a fresh job ID before starting the run.
     """
+    if job_id is None:
+        job_id = "offline-" + uuid.uuid4().hex
+    if type(job_id) is not str or not re.fullmatch(r"offline-[0-9a-f]{32}", job_id):
+        raise ValueError("invalid_offline_job_id")
     try:
         digest = hashlib.sha256(notes.encode("utf-8")).hexdigest() if isinstance(notes, str) else ""
     except UnicodeEncodeError:
         digest = ""  # guard_input will fail inside the traced step
-    r = _Run(generation_id="offline-" + uuid.uuid4().hex, notes_sha256=digest, clients={},
+    r = _Run(generation_id=job_id, notes_sha256=digest, clients={},
              model_id="offline", prompt_caching=False, trace=trace, deadline=deadline,
-             now=now, wall=time.time, sleep=None, jitter=random.uniform,
+             now=now, wall=wall, sleep=None, jitter=random.uniform,
              on_failure=on_failure, step_runner=run_step,
              source_check=_SourceCheck(input_sha256, wire))
-    return _execute(r, notes, "offline")
+    result = _execute(r, notes, "offline")
+    # Include pool shutdown in the offline budget. A completed META cannot
+    # authorise a return at the deadline, even if the write succeeded.
+    if result is not None and now() >= deadline:
+        r.fail(META_RUNNING_KEY, "deadline_reached")
+        return None
+    return result
 
 
 def _execute(r: _Run, notes: str, generated_on: str) -> dict | None:

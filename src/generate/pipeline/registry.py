@@ -19,6 +19,7 @@ from .compose_patient import compose_patient
 from .errors import StepError
 from .extract import extract_facts
 from .guard import guard_input
+from . import protected
 from .reconcile import reconcile_medications
 from .retrieve import retrieve_evidence
 from .route import route_resus
@@ -43,6 +44,7 @@ _ALL_STEPS = (
     Step("guard_input", "01", "code", guard_input),
     Step("extract_facts", "02", "model", extract_facts),
     Step("validate_facts", "03", "code", validate_facts),
+    Step(protected.STEP, "03a", "code", protected.validate_protected_facts),  # ADR-014 offline only
     Step("retrieve_evidence", "03b", "code", retrieve_evidence),
     Step("route_resus", "04", "code", route_resus),
     Step("reconcile_medications", "05a", "model", reconcile_medications),
@@ -91,4 +93,6 @@ def run_step(name: str, input: dict, *, ctx: StepContext | None = None) -> dict:
 
 def trace_view(output: dict) -> dict:
     """The part of a step output that may be written to a trace: everything but the notes."""
+    if {"plan_sha256", "slots", "confirmations"} & output.keys():
+        return protected.summary(output)
     return {k: v for k, v in output.items() if k != NOTES_KEY}

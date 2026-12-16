@@ -255,7 +255,7 @@ def test_an_uncertain_claim_stops_model_calls_and_takes_nothing_over(worker, fak
 
 # --- fail-closed and the release contract (HAZ-19) -------------------------------------
 
-@pytest.mark.parametrize("case_id", sorted(controls.REJECTIONS))
+@pytest.mark.parametrize("case_id", [*sorted(controls.REJECTIONS), "H4"])
 def test_offline_03a_failure_cannot_reach_review(worker, fake_ddb, load_status, monkeypatch, caplog, case_id):
     """Inject only the offline fixture at the serial phase, never via an event switch."""
     case = controls.read_controls()[case_id]
@@ -266,7 +266,17 @@ def test_offline_03a_failure_cannot_reach_review(worker, fake_ddb, load_status, 
     phase = app.orchestrate._phase_a
 
     def injected(run, notes):
-        run.source_check = app.orchestrate._SourceCheck(event["input_sha256"], controls.wire(case["claims"]))
+        run.source_check = app.orchestrate._SourceCheck(event["input_sha256"], controls.case_wire(case))
+        if case_id == "H4":
+            # A valid positive plan for these notes, but from a different job.
+            original = run.step_runner
+
+            def replay(name, inp, **kwargs):
+                if name == "validate_protected_facts":
+                    inp = {**inp, "job_id": "prior-job"}
+                return original(name, inp, **kwargs)
+
+            run.step_runner = replay
         return phase(run, notes)
 
     monkeypatch.setattr(app.orchestrate, "_phase_a", injected)
@@ -274,7 +284,7 @@ def test_offline_03a_failure_cannot_reach_review(worker, fake_ddb, load_status, 
     result = app.lambda_handler(event, Ctx())
     row = _row(fake_ddb)
     assert result == {"ok": False, "job_id": JOB_ID, "status": "failed",
-                      "error_code": controls.REJECTIONS[case_id]}
+                      "error_code": "stale_plan" if case_id == "H4" else controls.REJECTIONS[case_id]}
     assert bedrock.calls == 0 and _res(fake_ddb) is None
     assert row["status"]["S"] == "failed" and row["failed_step"]["S"] == "validate_protected_facts"
     assert "output_sha256" not in row and "safety_net_gate" not in row

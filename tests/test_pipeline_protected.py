@@ -23,8 +23,11 @@ STEP = "validate_protected_facts"
 def payload(name, *, case=None):
     case = case or CASES[name]
     guard = run_step("guard_input", {"notes": case["notes"]})
-    v = run_step("validate_facts", {"facts": controls.wire(case["claims"]), "lines": guard["lines"]})
-    return {"notes": case["notes"], "input_sha256": case["input_sha256"], "guard": guard, "validated": v}
+    wire = controls.case_wire(case)
+    instructions = wire.pop("instructions", [])
+    v = run_step("validate_facts", {"facts": wire, "lines": guard["lines"]})
+    return {"notes": case["notes"], "input_sha256": case["input_sha256"], "guard": guard,
+            "validated": v, "instructions": instructions}
 
 
 def rejected(inp, code):
@@ -71,6 +74,112 @@ def test_two_interruptions_keep_separate_subjects_and_confirmation_tasks():
     assert "restart" in by_subject[second]
     assert {(t["subject"], t["role"]) for t in plan["confirmations"]} == {
         (first, "dose"), (first, "frequency"), (first, "prescriber")}
+
+
+@pytest.mark.parametrize("name", sorted(controls.POSITIVE))
+def test_only_an_explicit_list_supplies_discharge_entries(name):
+    inp = payload(name)
+    plan = run_step(STEP, inp)
+    assert plan["plan_sha256"] == CASES[name]["expected_plan_sha256"]
+    meds = plan["facts"]["medications"]
+    if name == "Listed":
+        assert meds["discharge_status"] == "listed"
+        assert [s["role"] for s in plan["slots"]] == ["listed_item", "listed_item"]
+        assert [r["value"] for r in meds["discharge"]] == [s["quote"] for s in plan["slots"]]
+        assert not plan["confirmations"]
+    else:
+        assert meds["discharge_status"] == "not_documented"
+        assert not meds["discharge"]
+    for s in plan["slots"]:
+        if s["role"] == "hold":
+            assert s["section"] == ("treatment" if s["details"]["timing"] == "during admission"
+                                    else "instructions")
+        elif s["role"] in {"restart", "conditional", "restart_dose", "resume_prior",
+                            "unspecified", "frequency", "prescriber"}:
+            assert s["section"] == "instructions"
+    # All non-marker lines have evidence even when step 3 sees only ordinary facts.
+    assert set(inp["validated"]["uncited_lines"]) <= {
+        "L001", *(s["line"] for s in plan["slots"] if s["section"] == "instructions")}
+
+
+@pytest.mark.parametrize("name", ["M1", "M2", "M3", "M4", "Mixed", "Unseen",
+                                  "Held", "InpatientHold", "TwoRestarts"])
+def test_discharge_status_must_be_supported_separately(name):
+    for unsupported in ("listed", "none_required", "referenced_not_listed"):
+        case = {**CASES[name], "discharge_status": unsupported}
+        rejected(payload(None, case=case), "protected_mismatch")
+
+    # Reproduce the earlier fixture representation with real, verified evidence.
+    legacy = deepcopy(CASES[name])
+    legacy["discharge_status"] = "listed"
+    for row in legacy["claims"]:
+        if row[0] in ("instructions", "treatment"):
+            row[0] = "discharge"
+    inp = payload(None, case=legacy)
+    assert inp["validated"]["counts"]["items_unverified"] == 0
+    rejected(inp, "missing_role" if name in {"Mixed", "InpatientHold", "TwoRestarts"} else "unmapped")
+
+
+@pytest.mark.parametrize("change,code", [
+    (lambda p: p.pop("instructions"), "missing_role"),
+    (lambda p: p.update(instructions=None), "protected_shape"),
+    (lambda p: p["instructions"][0].update(extra=True), "protected_shape"),
+    (lambda p: p["instructions"][0]["cites"][0].update(verified=True), "unverified"),
+    (lambda p: p["instructions"][0]["cites"].clear(), "protected_shape"),
+    (lambda p: p["instructions"][0].update(cites=p["instructions"][1]["cites"]), "unsupported_value"),
+    (lambda p: p["instructions"].__setitem__(1, p["instructions"][0]), "unmapped"),
+])
+def test_instruction_channel_cannot_bypass_checks(change, code):
+    inp = payload("M1")
+    change(inp)
+    rejected(inp, code)
+
+
+@pytest.mark.parametrize("name,old,new", [
+    ("H1", "Amberloop", "Opal"), ("H1", "Bluefold", "Amberloop"),
+    ("F1", "Echoform", "Vega"), ("M4", "Vega", "Bluefold"),
+    ("Unseen", " J ", " Z "), ("Listed", "Lyric", "Unknown"),
+])
+def test_known_codes_cannot_authorise_the_wrong_kind_of_subject(name, old, new):
+    case = deepcopy(CASES[name])
+    assert old in case["notes"]
+    case["notes"] = case["notes"].replace(old, new)
+    for row in case["claims"]:
+        row[2] = row[2].replace(old, new)
+    case["input_sha256"] = hashlib.sha256(case["notes"].encode()).hexdigest()
+    rejected(payload(None, case=case), "unsupported_source")
+
+
+def test_crossed_source_at_coordinator_handoff_stops_before_final_success(monkeypatch):
+    original = orchestrate._Run.step
+
+    def crossed(run, name, inp):
+        output = original(run, name, inp)
+        if name == STEP:
+            return run_step(STEP, {**payload("H1"), "job_id": inp["job_id"]})
+        return output
+
+    monkeypatch.setattr(orchestrate._Run, "step", crossed)
+    result, failures, items = check("H4", monkeypatch)
+    assert result is None
+    failure, = failures
+    assert (failure.step, failure.code, failure.model_calls) == (STEP, "stale_plan", 0)
+    assert items[-1]["status"] == "failed" and items[-1]["error_code"] == "stale_plan"
+
+
+def test_checker_rejects_matching_but_crossed_output_and_trace(monkeypatch, capsys):
+    original = orchestrate.check_source
+
+    def replace(*args, **kwargs):
+        result = original(*args, **kwargs)
+        result["plan_sha256"] = CASES["H1"]["expected_plan_sha256"]
+        kwargs["trace"].items[2]["output"] = dict(result)
+        return result
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {"H4": CASES["H4"]})
+    monkeypatch.setattr(orchestrate, "check_source", replace)
+    assert controls.main() == 1
+    assert "invalid_evidence" in capsys.readouterr().out
 
 
 def test_prior_reuse_requires_explicit_link_even_when_numbers_agree():
@@ -198,10 +307,14 @@ def test_each_required_claim_is_independently_bound(name):
         swapped = [*claims]
         swapped[i] = [*claim, different]
         rejected(proposal(swapped), "unsupported_value")
-        # Exercise step 3 as well as 03a for a partially valid citation.
+        # Corrupt the citation on the channel that carries this claim.
         inp = payload(name)
-        wire = controls.wire(claims)
-        wire["facts"][i]["cites"][0]["lines"].append("L999")
+        wire = controls.case_wire(case)
+        instructions = wire.pop("instructions", [])
+        j = sum(row[0] == "instructions" for row in claims[:i])
+        row = instructions[j] if claim[0] == "instructions" else wire["facts"][i - j]
+        row["cites"][0]["lines"].append("L999")
+        inp["instructions"] = instructions
         inp["validated"] = run_step("validate_facts", {"facts": wire, "lines": inp["guard"]["lines"]})
         rejected(inp, "unverified")
 
@@ -352,7 +465,7 @@ def check(name, monkeypatch, *, writer=None, now=time.monotonic):
     monkeypatch.setattr(orchestrate, "ThreadPoolExecutor", Spy)
     case = CASES[name]
     result = orchestrate.check_source(
-        case["notes"], input_sha256=case["input_sha256"], wire=controls.wire(case["claims"]),
+        case["notes"], input_sha256=case["input_sha256"], wire=controls.case_wire(case),
         trace=trace, deadline=now() + 5, now=now, on_failure=failures.append)
     assert calls == (["_phase_a", "write"] if result else ["_phase_a"])
     for item in trace.items:
@@ -629,5 +742,179 @@ def test_offline_cli_requires_distinct_jobs(monkeypatch, capsys):
     assert capsys.readouterr().out.count("invalid_evidence") == 1
 
 
+@pytest.mark.parametrize("name", ["F1", "Omitted"])
+@pytest.mark.parametrize("record", ["03a", "META"])
+def test_trace_write_must_be_acknowledged_even_if_record_is_visible(name, record, monkeypatch, capsys):
+    class Unacknowledged(controls.MemoryTrace):
+        def put(self, item):
+            super().put(item)
+            if item.get("seq", item["SK"]) == record:
+                raise RuntimeError("private")
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(controls, "MemoryTrace", Unacknowledged)
+    assert controls.main() == 1
+    output = capsys.readouterr().out
+    assert "invalid_evidence" in output and "private" not in output
+
+
 def test_offline_cli_accepts_complete_successes_and_expected_rejections():
     assert controls.main() == 0
+
+
+@pytest.mark.parametrize("fault", ["crossed_source", "prior_job", "unbound", "changed_rule", "changed_hash"])
+def test_offline_handoff_rejects_stale_plan_before_success_trace(monkeypatch, fault):
+    """H1 and H4 have the same counts. An intact plan can still be for the wrong job or source."""
+    def substitute(name, inp, **kwargs):
+        plan = run_step(name, inp, **kwargs)
+        if name != STEP:
+            return plan
+        if fault == "crossed_source":
+            return run_step(STEP, {**payload("H1"), "job_id": inp["job_id"]})
+        if fault == "prior_job":
+            return run_step(STEP, {**inp, "job_id": "offline-" + "1" * 32})
+        if fault == "unbound":
+            return run_step(STEP, payload("H4"))
+        if fault == "changed_rule":
+            plan["rules"] = "previous"
+        else:
+            plan["plan_sha256"] = "0" * 64
+        return plan
+
+    monkeypatch.setattr(orchestrate, "run_step", substitute)
+    result, failures, items = check("H4", monkeypatch)
+    assert result is None
+    failure, = failures
+    assert (failure.step, failure.code, failure.model_calls) == (STEP, "stale_plan", 0)
+    assert [item.get("seq") for item in items] == ["01", "03", "03a", None]
+    assert items[-2]["status"] == "failed" and items[-2]["output"] is None
+    assert items[-1]["status"] == "failed" and items[-1]["error_code"] == "stale_plan"
+
+
+@pytest.mark.parametrize("finished", [4.999, 5.0, 5.001])
+def test_offline_meta_must_complete_strictly_before_deadline(finished):
+    clock = [0.0]
+
+    class Writer(controls.MemoryTrace):
+        def put(self, item):
+            super().put(item)
+            if item["SK"] == "META":
+                clock[0] = finished
+
+    case, trace, failures = CASES["F1"], Writer(), []
+    job_id = "offline-" + "a" * 32
+    result = orchestrate.check_source(
+        case["notes"], input_sha256=case["input_sha256"], wire=controls.wire(case["claims"]),
+        trace=trace, deadline=5, now=lambda: clock[0], wall=lambda: 1000.0, job_id=job_id,
+        on_failure=failures.append)
+    assert {item["PK"] for item in trace.items} == {"GEN#" + job_id}
+    assert {item["ttl"] for item in trace.items} == {orchestrate.trace_ttl(1000.0)}
+    if finished < 5:
+        assert result is not None and not failures
+    else:
+        assert result is None
+        failure, = failures
+        assert (failure.step, failure.code, failure.model_calls) == ("trace", "deadline_reached", 0)
+
+
+@pytest.mark.parametrize("job_id", ["", "private", "offline-" + "a" * 31, "offline-" + "Z" * 32, 1])
+def test_offline_invalid_job_id_cannot_enter_trace(job_id):
+    case, trace = CASES["H1"], controls.MemoryTrace()
+    with pytest.raises(ValueError, match="^invalid_offline_job_id$"):
+        orchestrate.check_source(
+            case["notes"], input_sha256=case["input_sha256"], wire=controls.wire(case["claims"]),
+            trace=trace, deadline=time.monotonic() + 5, job_id=job_id, on_failure=pytest.fail)
+    assert trace.items == []
+
+
+@pytest.mark.parametrize("name", ["F1", "Omitted"])
+@pytest.mark.parametrize("days", [-1, 1])
+def test_offline_cli_rejects_shifted_trace_even_with_matching_ttl(name, days, monkeypatch, capsys):
+    from datetime import datetime, timedelta
+
+    class Shifted(controls.MemoryTrace):
+        def put(self, item):
+            delta = timedelta(days=days)
+            for key in ("started_at", "completed_at"):
+                if key in item:
+                    stamp = datetime.fromisoformat(item[key]) + delta
+                    item[key] = stamp.isoformat(timespec="milliseconds")
+            item["ttl"] += int(delta.total_seconds())
+            super().put(item)
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(controls, "MemoryTrace", Shifted)
+    assert controls.main() == 1
+    assert "invalid_evidence" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["F1", "Omitted"])
+def test_offline_cli_refuses_prior_job_trace_even_with_same_source_and_time(name, monkeypatch, capsys):
+    original = orchestrate.check_source
+    prior = []
+
+    def replay(*args, **kwargs):
+        result = original(*args, **kwargs)
+        items = kwargs["trace"].items
+        if prior:
+            assert items[-1]["PK"] != prior[-1]["PK"]
+            items[:] = prior
+        else:
+            prior.extend(items)
+        return result
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(orchestrate, "check_source", replay)
+    # Both valid traces fall in the same millisecond. Only the job can distinguish them.
+    def wall():
+        return 1_700_000_000.987654
+
+    assert controls.main(now=lambda: 0.0, wall=wall) == 0
+    assert controls.main(now=lambda: 0.0, wall=wall) == 1
+    assert capsys.readouterr().out.count("invalid_evidence") == 1
+
+
+@pytest.mark.parametrize("name", ["F1", "Omitted"])
+def test_offline_cli_denies_credit_at_exact_deadline(name, monkeypatch, capsys):
+    clock = [0.0]
+
+    class AtDeadline(controls.MemoryTrace):
+        def put(self, item):
+            if item["SK"] == "META":
+                clock[0] = controls.CHECK_SECONDS
+            super().put(item)
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(controls, "MemoryTrace", AtDeadline)
+    assert controls.main(now=lambda: clock[0]) == 1
+    assert "invalid_evidence" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["F1", "Omitted"])
+def test_offline_cli_withholds_credit_if_verification_reaches_deadline(name, monkeypatch, capsys):
+    clock = [0.0]
+    original = controls._matches
+
+    def delayed(*args, **kwargs):
+        valid = original(*args, **kwargs)
+        clock[0] = controls.CHECK_SECONDS
+        return valid
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(controls, "_matches", delayed)
+    assert controls.main(now=lambda: clock[0]) == 1
+    assert "invalid_evidence" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("field", ["job_id", "handoff_sha256"])
+def test_offline_summary_rejects_partial_or_changed_job_binding(field):
+    plan = run_step(STEP, {**payload("H1"), "job_id": "offline-" + "1" * 32})
+    other = run_step(STEP, {**payload("H1"), "job_id": "offline-" + "2" * 32})
+    assert plan["plan_sha256"] == other["plan_sha256"]
+    assert plan["handoff_sha256"] != other["handoff_sha256"]
+    del plan[field]
+    with pytest.raises(StepError, match="stale_plan"):
+        protected.summary(plan)
+    plan[field] = other[field]
+    with pytest.raises(StepError, match="stale_plan"):
+        protected.summary(plan)

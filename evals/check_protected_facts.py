@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 import time
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "generate"))
@@ -22,7 +23,7 @@ CONTROLS = ROOT / "evals" / "scenarios" / "adr014-controls.json"
 POSITIVE = {
     "H1": 0, "H2": 0, "H3": 0, "H4": 0, "M1": 3, "M2": 2, "M3": 2, "M4": 2,
     "F1": 0, "F2": 2, "Mixed": 3, "Gaps": 2, "Unseen": 3,
-    "Silent": 0, "Held": 0, "InpatientHold": 1, "TwoGaps": 4, "TwoRestarts": 6,
+    "Silent": 0, "Held": 0, "InpatientHold": 1, "TwoGaps": 4, "TwoRestarts": 6, "Listed": 0,
 }
 REJECTIONS = {
     "Ambiguous": "ambiguous_source", "Conflict": "unsupported_source",
@@ -35,21 +36,40 @@ REJECTIONS = {
     "TwoHolds": "ambiguous_source", "TwoConditions": "ambiguous_source",
     "UnscopedDetails": "ambiguous_source", "UnscopedPrescriber": "ambiguous_source",
     "OrphanDetail": "unsupported_source",
+    "NegatedHistory": "unsupported_source", "PossibleHistory": "unsupported_source",
+    "UncertainHistory": "unsupported_source", "UnrecordedHistory": "unsupported_source",
+    "NegatedTask": "unsupported_source", "NegatedGap": "unsupported_source",
+    "UncertainItem": "unsupported_source", "UnknownTask": "unsupported_source",
+    "UnknownEvent": "unsupported_source", "InpatientAsList": "missing_role",
+    "DispositionAsList": "unmapped", "UnsupportedStatus": "protected_mismatch",
+    "OmittedInstruction": "missing_role",
 }
 
 
-def wire(claims):
-    """Construct the proposed step-2 wire solely from a fixture's claims."""
+def case_wire(case):
+    """Fixture status is an independent assertion, never inferred from row count."""
+    return wire(case["claims"], case["discharge_status"])
+
+
+def wire(claims, discharge_status="not_documented"):
+    """Supply the step-2 facts plus a separate offline-only instruction channel."""
     if any(type(row) is not list or len(row) not in (3, 4) for row in claims):
         raise ValueError("invalid_claim")
     sections = {c[0] for c in claims}
+    facts, instructions = [], []
+    for section, line, quote, *override in claims:
+        row = {"value": (override or [quote])[0],
+               "cites": [{"lines": [f"L{line:03d}"], "quote": quote}]}
+        if section == "instructions":
+            instructions.append(row)
+        else:
+            facts.append({"section": section, **row})
     return {
         "field_status": [{"field": n, "status": "documented" if n in sections else "not_documented"}
                          for n in FIELD_NAMES],
-        "facts": [{"section": section, "value": (override or [quote])[0],
-                   "cites": [{"lines": [f"L{line:03d}"], "quote": quote}]}
-                  for section, line, quote, *override in claims],
-        "discharge_status": "listed" if "discharge" in sections else "not_documented",
+        "facts": facts,
+        "discharge_status": discharge_status,
+        **({"instructions": instructions} if instructions else {}),
         "resus": {"form_or_discussion_documented": False, "status_documented": "not_documented",
                   "changed": "not_documented", "cites": []},
         "age_group": "not_documented", "suspicious_text": [],
@@ -64,6 +84,22 @@ class MemoryTrace:
         self.items.append(item)
 
 
+class _CheckedTrace:
+    """Count acknowledged writes even on the best-effort failure path."""
+
+    def __init__(self):
+        self.sink = MemoryTrace()
+        self.acknowledged = 0
+
+    @property
+    def items(self):
+        return self.sink.items
+
+    def put(self, item):
+        self.sink.put(item)
+        self.acknowledged += 1
+
+
 def _unique(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
@@ -75,6 +111,9 @@ def read_controls():
     cases = json.loads(CONTROLS.read_text(encoding="utf-8"), object_pairs_hook=_unique)
     if POSITIVE.keys() & REJECTIONS.keys() or cases.keys() != POSITIVE.keys() | REJECTIONS.keys():
         raise ValueError("control_set_changed")
+    for name, case in cases.items():
+        if name in POSITIVE and not re.fullmatch("[0-9a-f]{64}", case.get("expected_plan_sha256", "")):
+            raise ValueError("missing_plan_digest")
     return cases
 
 
@@ -83,7 +122,7 @@ def _same(left, right):
     return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(right, sort_keys=True)
 
 
-def _matches(name, case, result, failures, items):
+def _matches(name, case, result, failures, items, *, job_id, before, after):
     """Require agreement of callback, return value and the complete offline trace.
 
     META alone is insufficient. It can still say complete when a late write
@@ -96,6 +135,7 @@ def _matches(name, case, result, failures, items):
                 or set(result) != {"rules", "plan_sha256", "slot_count", "confirmation_count"}
                 or result["rules"] != protected.RULES
                 or not re.fullmatch("[0-9a-f]{64}", result["plan_sha256"])
+                or result["plan_sha256"] != case["expected_plan_sha256"]
                 or type(result["slot_count"]) is not int or result["slot_count"] != len(case["claims"])
                 or type(result["confirmation_count"]) is not int
                 or result["confirmation_count"] != POSITIVE[name]):
@@ -106,15 +146,22 @@ def _matches(name, case, result, failures, items):
             return False
 
     *steps, meta = items
-    job = meta["PK"]
+    # An internally consistent trace can still belong to a previous invocation.
+    job = "GEN#" + job_id
     digest = hashlib.sha256(case["notes"].encode()).hexdigest()
     if digest != case["input_sha256"] or not re.fullmatch("GEN#offline-[0-9a-f]{32}", job):
         return False
 
-    # Use the monotonic clock for the deadline. Wall times must also be coherent.
+    # Independently bracket the run. Trace timestamps truncate to milliseconds.
+    # The execution deadline is enforced separately on the monotonic clock.
     start = datetime.fromisoformat(meta["started_at"])
     end = datetime.fromisoformat(meta["completed_at"])
-    if start.tzinfo != UTC or end.tzinfo != UTC or not 0 <= (end - start).total_seconds() <= CHECK_SECONDS:
+    earliest = datetime.fromtimestamp(before, UTC)
+    latest = datetime.fromtimestamp(after, UTC)
+    tolerance = timedelta(milliseconds=1)
+    if (start.tzinfo != UTC or end.tzinfo != UTC or latest < earliest
+            or not earliest - tolerance <= start <= end <= latest
+            or (end - start).total_seconds() >= CHECK_SECONDS):
         return False
     ttl = orchestrate.trace_ttl(start.timestamp())
     if not _same(meta, {
@@ -129,8 +176,7 @@ def _matches(name, case, result, failures, items):
         return False
 
     previous = earliest_end = start
-    # Serial steps cannot overlap. Allow 1 ms for truncation and clock sampling.
-    tolerance = timedelta(milliseconds=1)
+    # Serial steps cannot overlap beyond the timestamp precision.
     prefix = (("01", "guard_input"), ("03", "validate_facts"), ("03a", step))
     for item, (seq, step_name) in zip(steps, prefix, strict=True):
         when = datetime.fromisoformat(item["started_at"])
@@ -154,27 +200,33 @@ def _matches(name, case, result, failures, items):
     return earliest_end <= end + tolerance
 
 
-def main(*, now=time.monotonic):
+def main(*, now=time.monotonic, wall=time.time):
     controls = read_controls()
     correct = True
     seen = set()
     for name, case in controls.items():
-        failures, trace = [], MemoryTrace()
+        failures, trace = [], _CheckedTrace()
+        job_id = "offline-" + uuid.uuid4().hex
         deadline = now() + CHECK_SECONDS
+        before = wall()
         result = orchestrate.check_source(
-            case["notes"], input_sha256=case["input_sha256"], wire=wire(case["claims"]),
-            trace=trace, deadline=deadline, now=now, on_failure=failures.append)
+            case["notes"], input_sha256=case["input_sha256"], wire=case_wire(case),
+            trace=trace, deadline=deadline, now=now, wall=wall, job_id=job_id,
+            on_failure=failures.append)
+        after = wall()
         expected = REJECTIONS.get(name)
         try:
-            valid = (now() < deadline and _matches(name, case, result, failures, trace.items)
-                     and trace.items[-1]["PK"] not in seen)
-        except (KeyError, TypeError, ValueError, OverflowError):
+            valid = (trace.acknowledged == 4 and job_id not in seen and now() < deadline
+                     and _matches(name, case, result, failures, trace.items,
+                                  job_id=job_id, before=before, after=after)
+                     and now() < deadline)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
             valid = False
+        seen.add(job_id)
         if not valid:
             correct = False
             print(name, "invalid_evidence")
             continue
-        seen.add(trace.items[-1]["PK"])
         if expected:
             print(name, protected.STEP, expected)
         else:

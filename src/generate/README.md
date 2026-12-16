@@ -56,11 +56,13 @@
 
 Run `python evals/check_protected_facts.py` from the repository root to
 exercise 03a with synthetic inputs and fixture extractions. A zero exit
-requires all 18 supported cases and all 18 expected rejections to match
-the timely step traces, final metadata and callback or returned summary.
+requires all 19 supported cases and all 31 expected rejections to match
+their expected results and four timely, acknowledged trace records.
+Version 3 separates fixture-only instruction evidence from ordinary facts.
+The offline validator checks this evidence against the original source.
+Each positive control also pins its expected plan digest.
 An `invalid_evidence` result fails the check. The offline coordinator
-stops after checking the source, before retrieval, parallel
-composition or review. No model clients are supplied. The worker's normal
+stops before retrieval, composition or review. No model clients are supplied. The worker's normal
 step order above is unchanged. See [ADR-014](../../docs/adr/ADR-014-protected-facts.md)
 for the supported grammar, intentionally rejected inputs, trace behaviour
 and outstanding controls. The new package code changes `pipeline_version`.

@@ -181,7 +181,7 @@ incidents remain open.
 
 Run `python evals/check_protected_facts.py` from the repository root. It
 loads the [invented controls](../../evals/scenarios/adr014-controls.json).
-Each carries a digest and an independently supplied step 2 extraction.
+Each carries a digest, fixture extraction and explicit list status.
 The [offline entry](../../src/generate/pipeline/orchestrate.py) uses the
 real coordinator, guard, step 3 and registered code step 03a. It has no
 model clients. It bypasses extraction and stops before retrieval even on
@@ -195,12 +195,15 @@ bounded synthetic sentence grammar. Every nonblank sentence after the
 synthetic marker must match a supported group. It derives roles, offsets,
 values, qualifiers and confirmation tasks from the original lines before
 comparing the entire annotated extraction, including unused channels.
-Rule set `synthetic-03a-v2` allows one exact, single-line citation per
+Rule set `synthetic-03a-v3` allows one exact, single-line citation per
 item. Within-section row order can vary after positional IDs have been
 checked. The comparison permits spaces, tabs, CR and LF in extracted
 values at the boundaries and between existing tokens. Source punctuation,
 quotes, physical positions and digests are preserved in the returned plan.
 
+- Event, condition, item, task and index identifiers are from separate
+  closed synthetic vocabularies. Unsupported negatives, names and
+  uncertainty forms stop validation before any dependent action.
 - A silent background has no slot. A statement about missing information
   has its own evidence and typed role. Neither supports a positive finding.
 - The only invented team codes are `Cedar`, `Delta` and `Opal`. Silence or
@@ -217,22 +220,54 @@ quotes, physical positions and digests are preserved in the returned plan.
   or a first block ending with an explicit unspecified dose. Partial
   second sets and competing timing contexts stop validation.
 
-The [offline checker](../../evals/check_protected_facts.py) requires
-consistent and timely evidence for both positive and rejection controls.
-It compares the return value, failure callback, three serial step records
-and final metadata. Checks include unique job keys, hashes, rule and
-pipeline versions, expected counts, outcomes, timings and zero model
-requests. A completion record alone cannot establish success. A required
-write can finish late even if the recorded status says complete. The
-five-second offline control budget is separate from D5.
+### Verification changes in version 3
 
-The [source tests](../../tests/test_pipeline_protected.py) exercise all
-36 controls, including the original 18, and challenge each of the 70
-required claims with omission, substitution, duplication and an invalid
-citation. The [worker tests](../../tests/test_worker.py) inject every
-expected rejection to check that no result is stored or exposed.
+**Recognition and extraction.** The [version 2 controls][controls-v2] retain
+their source strings, input digests, line references, quotes and value
+overrides. Of the 57 reclassified rows in 16 controls, seven describe
+inpatient treatment and 50 carry separate instruction evidence. The
+fixture supplies an explicit expected discharge status independently of the
+number of rows. Only an explicit list entry can establish `listed`. The
+other supported state, `not_documented`, leaves the list empty. The plan
+retains supported disposition and restart information in separate slots.
+The grammar rejects unsupported status forms and conflicting item groups.
 
-**Limits.** Unsupported prose, conflicts and populated auxiliary channels
+The offline coordinator removes the fixture-only `instructions` array
+from a copy before calling step 3. These rows bypass ordinary step 3.
+Step 03a checks each against the independent source inventory using the
+same citation verifier plus exact quote, line, coverage and value checks.
+Only source-derived slots survive. Step 3 may report a line covered only
+by this channel as uncited. The normal extraction prompt and schema are
+unchanged. A production representation for these instructions remains
+undecided and requires separate review.
+
+**Plan handoff.** The registered step and its receiving coordinator both
+check the job identifier, exact source digest, dispatch digest, guard
+digest, rule version and plan integrity. A separate digest binds the job
+to the reproducible content hash. These hashes detect mismatches. They
+provide no authentication. Each positive control pins its expected content
+hash for version 3, including subject, evidence, typed roles and null tasks.
+Review any change to those expectations before updating a hash.
+
+**Timely evidence.** The [offline checker](../../evals/check_protected_facts.py)
+allocates a fresh job identifier and requires four acknowledged writes.
+It checks the callback, return value, ordered step traces and final metadata
+against the case, job, expected counts, versions, outcomes and zero model
+requests. It brackets the run with wall-clock readings and allows one
+millisecond for timestamp precision. The monotonic five-second offline
+budget is strict, including the final write and evidence check. Recorded
+completion alone cannot establish success. The D5 worker limits are unchanged.
+
+**Regression coverage.** The [source tests](../../tests/test_pipeline_protected.py)
+exercise 19 positive and 31 rejection controls. They challenge each of
+72 required claims with omission, substitution, duplication and an invalid
+citation. Additional tests inject crossed plans, stale jobs, shifted
+timestamps, unacknowledged writes and exact-deadline completion. The
+[worker tests](../../tests/test_worker.py) inject all 31 expected rejections
+and a replayed plan to check that no result is stored or exposed. These
+controls remain synthetic engineering evidence pending independent review.
+
+**Limits.** Unsupported prose, conflicts and other populated auxiliary channels
 are rejected in this slice. Faithful paraphrases may fail. This grammar
 does not establish general source understanding. Safe conflict rendering,
 wider recognition, independent clinical validation, protected downstream

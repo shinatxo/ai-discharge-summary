@@ -151,6 +151,30 @@ evidence earns no credit. Wider synthetic coverage needs independent
 review of positive and negative cases. Passing the engineering checks
 alone cannot authorise progression.
 
+### CSO verification review of step 03a
+
+On 16 December 2026 Shina Oguntoye, CSO, approved all six verification
+rulings below after reviewing [revision 3887b25][review-v2]. The
+[36 original controls][controls-v2] passed at that revision. Additional
+in-memory synthetic challenges exposed defects beyond those controls.
+The earlier results remain evidence for the exact cases exercised.
+
+| ID | Decision |
+|---|---|
+| 03A-V1 | Accept the demonstrated offline engineering controls only within the tested scope. No general clinical effectiveness or incident resolution follows. |
+| 03A-V2 | Require positive identification of every protected subject. Preserve supported polarity and uncertainty. Block unsupported subjects before assigning actions or creating confirmation tasks. |
+| 03A-V3 | Separate historical use, inpatient interruption, discharge disposition, restart authority and discharge-list evidence. Preserve unresolved continuation independently. Require source support for list status. Keep source inputs fixed and version extraction changes. |
+| 03A-V4 | Verify the returned plan against this job, source, dispatch and guard digests and rule version before accepting the handoff. Stop the whole check on a crossed or stale plan even where counts and internal hashes are valid. |
+| 03A-V5 | Keep existing budgets. Require completion strictly before the deadline and evidence from the current execution window. Withhold success for stale, future, replayed or contradictory evidence. |
+| 03A-V6 | Withhold approval for downstream progression. Continue corrective engineering and offline verification of 03a only. Return to the CSO for further evidence review before connecting composition or implementing 06a. |
+
+The V2–V3 findings concerned source interpretation and the representation
+of plan evidence. For V4–V5 the review deliberately injected crossed plans
+and shifted timestamps and simulated the deadline boundary. No draft was
+generated. These are development verification defects. Any wider incident
+or risk decision remains with the CSO. The ADR remains proposed and both
+incidents remain open.
+
 ## Consequences
 
 ### Implemented offline on 16 December
@@ -241,6 +265,8 @@ clinical score, acceptance credit or safety claim follows from these tests.
   validation, incident-specific regressions, hazard reassessment and
   separate CSO release review under the [existing criteria][actions].
 
+[review-v2]: https://github.com/shinatxo/ai-discharge-summary/commit/3887b254d30d70912a4366783342b2f2d77a9de4
+[controls-v2]: https://github.com/shinatxo/ai-discharge-summary/blob/3887b254d30d70912a4366783342b2f2d77a9de4/evals/scenarios/adr014-controls.json
 [first]: https://github.com/shinatxo/ai-discharge-summary/commit/fd11f94257400d35f44ba2960183e0f508199392
 [decisions]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/evals/ADR-009-INTEGRATION-DESIGN.md#cso-decision-record
 [reviewed]: https://github.com/shinatxo/ai-discharge-summary/blob/22b26424ad54f82ae71c19ea2da7d01a7d669a09/evals/ADR-009-INTEGRATION-DESIGN.md

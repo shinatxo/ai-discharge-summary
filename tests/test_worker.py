@@ -24,6 +24,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 from conftest import ROOT, http_api_event
 
 sys.path.insert(0, str(ROOT / "evals"))
+import check_protected_facts as controls  # noqa: E402
 import run_pipeline_eval as R  # noqa: E402
 
 USER_SUB = "1682f284-bf41-7032-aa6b-cognito00sub"
@@ -254,11 +255,9 @@ def test_an_uncertain_claim_stops_model_calls_and_takes_nothing_over(worker, fak
 
 # --- fail-closed and the release contract (HAZ-19) -------------------------------------
 
-@pytest.mark.parametrize("case_id", ["Substitution", "Omitted"])
+@pytest.mark.parametrize("case_id", sorted(controls.REJECTIONS))
 def test_offline_03a_failure_cannot_reach_review(worker, fake_ddb, load_status, monkeypatch, caplog, case_id):
     """Inject only the offline fixture at the serial phase, never via an event switch."""
-    import check_protected_facts as controls
-
     case = controls.read_controls()[case_id]
     event = _event(case["notes"])
     assert event["input_sha256"] == case["input_sha256"]

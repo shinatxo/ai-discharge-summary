@@ -82,11 +82,165 @@ def test_prior_reuse_requires_explicit_link_even_when_numbers_agree():
     assert linked["role"] == "resume_prior"
 
 
-@pytest.mark.parametrize("name,gaps", [("Gaps", ["continuation", "arrange"]),
-                                      ("F2", ["arrange", "review"]), ("F1", [])])
+@pytest.mark.parametrize("name,gaps", [
+    ("Gaps", [("item:Vega", "continuation"), ("task:Nightwind", "arrange")]),
+    ("F2", [("task:Echoform", "arrange"), ("task:Echoform", "review")]),
+    ("F1", []),
+])
 def test_confirm_only_missing_tasks(name, gaps):
     plan = run_step(STEP, payload(name))
-    assert [c["role"] for c in plan["confirmations"]] == gaps
+    assert plan["confirmations"] == [
+        {"subject": subject, "role": role, "value": None} for subject, role in gaps]
+
+
+@pytest.mark.parametrize("keep", [(10,), (11,), (12,), (10, 11), (10, 12), (11, 12)])
+def test_partial_details_cannot_be_assigned_by_proximity(keep):
+    case = deepcopy(CASES["Mixed"])
+    rows = case["claims"]
+    lines = case["notes"].splitlines()
+    for i in (10, 11, 12):
+        if i not in keep:
+            lines[rows[i][1] - 1] = ""
+    case["claims"] = [row for i, row in enumerate(rows) if i not in (10, 11, 12) or i in keep]
+    case["notes"] = "\n".join(lines)
+    case["input_sha256"] = hashlib.sha256(case["notes"].encode()).hexdigest()
+    rejected(payload(None, case=case), "ambiguous_source")
+
+
+@pytest.mark.parametrize("name", sorted(controls.POSITIVE))
+def test_only_supported_owners_are_assigned_to_the_correct_subject(name):
+    plan = run_step(STEP, payload(name))
+    expected = []
+    if name == "Mixed":
+        expected.append(("item:Lyric", "prescriber", "Delta"))
+    if name in ("F1", "Mixed"):
+        expected.extend([("task:Echoform", "arrange", "Opal"),
+                         ("task:Echoform", "review", "Cedar")])
+    if name == "Gaps":
+        expected.append(("task:Nightwind", "review", "Delta"))
+    assert [(s["subject"], s["role"], s["details"]["team"]) for s in plan["slots"]
+            if s["role"] in {"prescriber", "arrange", "review"}] == expected
+
+
+def test_known_team_codes_are_bound_by_their_source_roles():
+    case = deepcopy(CASES["F1"])
+    for old, new in [("Opal", "Delta"), ("Cedar", "Opal")]:
+        case["notes"] = case["notes"].replace(old, new)
+        for claim in case["claims"]:
+            claim[2] = claim[2].replace(old, new)
+    case["input_sha256"] = hashlib.sha256(case["notes"].encode()).hexdigest()
+    plan = run_step(STEP, payload(None, case=case))
+    task, arrange, review = plan["slots"]
+    assert task["subject"] == arrange["subject"] == review["subject"]
+    assert (arrange["role"], arrange["details"]["team"]) == ("arrange", "Delta")
+    assert (review["role"], review["details"]["team"]) == ("review", "Opal")
+    assert plan["confirmations"] == []
+
+
+def test_silence_and_explicit_background_statements_stay_distinct():
+    silent = run_step(STEP, payload("Silent"))
+    field = silent["facts"]["fields"]["diagnosis_background"]
+    assert field["status"] == "not_documented" and not field["items"]
+    assert [s["role"] for s in silent["slots"]] == ["admission", "gp_action"]
+    assert not silent["confirmations"]
+    for name in ("H1", "H2", "H3", "H4"):
+        plan = run_step(STEP, payload(name))
+        assert plan["facts"]["fields"]["diagnosis_background"]["status"] == "documented"
+        assert len(plan["facts"]["fields"]["diagnosis_background"]["items"]) == 1
+
+
+@pytest.mark.parametrize("name,gaps", [("Held", []), ("InpatientHold", ["continuation"])])
+def test_hold_alone_never_authorises_an_instruction(name, gaps):
+    plan = run_step(STEP, payload(name))
+    prior, hold = plan["slots"]
+    assert (prior["role"], hold["role"]) == ("prior", "hold")
+    assert prior["subject"] == hold["subject"]
+    assert plan["confirmations"] == [
+        {"subject": hold["subject"], "role": role, "value": None} for role in gaps]
+
+
+@pytest.mark.parametrize("name,anchor,roles", [
+    ("TwoGaps", "follow_up", ["arrange", "review"]),
+    ("TwoRestarts", "prior", ["dose", "frequency", "prescriber"]),
+])
+def test_gaps_are_separate_for_each_subject(name, anchor, roles):
+    plan = run_step(STEP, payload(name))
+    subjects = [s["subject"] for s in plan["slots"] if s["role"] == anchor]
+    assert len(set(subjects)) == 2
+    assert plan["confirmations"] == [
+        {"subject": subject, "role": role, "value": None}
+        for subject in subjects for role in roles]
+
+
+@pytest.mark.parametrize("name", ["M1", "M2", "M3", "M4", "Unseen"])
+def test_authorised_restart_requests_only_its_own_missing_details(name):
+    plan = run_step(STEP, payload(name))
+    roles = ["frequency", "prescriber"]
+    if name in ("M1", "Unseen"):
+        roles.insert(0, "dose")
+    assert plan["confirmations"] == [
+        {"subject": plan["slots"][0]["subject"], "role": role, "value": None} for role in roles]
+
+
+@pytest.mark.parametrize("name", sorted(controls.POSITIVE))
+def test_each_required_claim_is_independently_bound(name):
+    case = CASES[name]
+    claims = case["claims"]
+
+    def proposal(rows):
+        return payload(None, case={**case, "claims": rows})
+
+    for i, claim in enumerate(claims):
+        rejected(proposal(claims[:i] + claims[i + 1:]), "missing_role")
+        rejected(proposal(claims + [claim]), "unmapped")
+        different = claims[i - 1][2]
+        assert different != claim[2]
+        swapped = [*claims]
+        swapped[i] = [*claim, different]
+        rejected(proposal(swapped), "unsupported_value")
+        # Exercise step 3 as well as 03a for a partially valid citation.
+        inp = payload(name)
+        wire = controls.wire(claims)
+        wire["facts"][i]["cites"][0]["lines"].append("L999")
+        inp["validated"] = run_step("validate_facts", {"facts": wire, "lines": inp["guard"]["lines"]})
+        rejected(inp, "unverified")
+
+
+@pytest.mark.parametrize("name", sorted(controls.POSITIVE))
+def test_formatting_and_order_always_return_the_exact_source_plan(name):
+    case = CASES[name]
+    expected = run_step(STEP, payload(name))
+    for transform in (lambda q: q.removesuffix("."), lambda q: " \t" + q + "\r\n",
+                      lambda q: q.replace(" ", "  \t "), lambda q: q.replace(" ", "\n")):
+        rows = [[*row, transform(row[2])] for row in reversed(case["claims"])]
+        inp = payload(None, case={**case, "claims": rows})
+        assert run_step(STEP, inp) == expected
+
+
+@pytest.mark.parametrize("name,index,old,new", [
+    ("Unseen", 2, "<=", "<"), ("M1", 2, "12", "21"), ("Mixed", 11, "6", "8"),
+    ("M1", 0, ":", ""), ("M1", 0, "tokens", "units"), ("M1", 2, "only ", ""),
+    ("H4", 1, "excluded", "documented"), ("H1", 1, "documented", "not documented"),
+    ("H3", 1, "uncertain", "certain"), ("F1", 1, "Opal", "Cedar"), ("F1", 0, " ", ""),
+    ("F1", 0, " ", "\u00a0"), ("F1", 0, ".", ".."), ("F1", 0, ".", "?"),
+])
+def test_material_changes_are_never_formatting(name, index, old, new):
+    case = deepcopy(CASES[name])
+    row = case["claims"][index]
+    assert old in row[2]
+    row.append(row[2].replace(old, new))
+    rejected(payload(None, case=case), "unsupported_value")
+
+
+@pytest.mark.parametrize("replacement", ["", "  "])
+def test_value_formatting_does_not_relax_quoted_evidence(replacement):
+    case = deepcopy(CASES["F1"])
+    row = case["claims"][0]
+    row.append(row[2])
+    row[2] = row[2].removesuffix(".") if not replacement else row[2].replace(" ", replacement)
+    inp = payload(None, case=case)
+    assert inp["validated"]["counts"]["items_unverified"] == 0
+    rejected(inp, "unmapped")
 
 
 def test_independent_of_fixture_names_values_and_line_endings():
@@ -268,6 +422,8 @@ def test_incomplete_plan_cannot_fall_back_to_an_ordinary_trace(missing):
 
 @pytest.mark.parametrize("name,old,unknown", [
     ("F1", "Opal", "Tbd"), ("F1", "Cedar", "Unassigned"), ("Mixed", "Delta", "Unidentified"),
+    ("F1", "Opal", "Undetermined"), ("F1", "Cedar", "Uncertain"), ("Mixed", "Delta", "Unrecorded"),
+    ("F1", "Opal", "Quartz"), ("F1", "Cedar", "Quartz"), ("Mixed", "Delta", "Quartz"),
 ])
 def test_owner_placeholders_do_not_establish_assignment(name, old, unknown):
     case = deepcopy(CASES[name])
@@ -373,3 +529,105 @@ def test_offline_check_is_registered_in_order_without_changing_generation_trace(
     assert len({s.seq for s in steps}) == len(steps)
     assert tuple(s for s in steps if s.name != STEP) == registry._ALL_STEPS
     assert registry._OFFLINE_CHECKS == (registry.STEPS[STEP],)
+
+
+@pytest.mark.parametrize("name", ["F1", "Omitted"])
+@pytest.mark.parametrize("mutate", [
+    lambda items: items.pop(),
+    lambda items: items.append(items[-1]),
+    lambda items: items.reverse(),
+    lambda items: items[1].update(PK="GEN#offline-" + "1" * 32),
+    lambda items: items[0]["input"].update(notes_sha256="0" * 64),
+    lambda items: items[2].update(status="cancelled"),
+    lambda items: items[0].update(latency_ms=4900),
+    lambda items: items[2].update(latency_ms=4900),
+    lambda items: items[2].update(output={"private": "sensitive"}),
+    lambda items: items[-1].update(model_calls=False),
+    lambda items: items[-1].update(error_code="private"),
+    lambda items: items[-1].update(outcome_of="pipeline"),
+    lambda items: items[-1].update(notes_sha256="0" * 64),
+    lambda items: items[-1].update(completed_at=""),
+    lambda items: items[-1].update(status="incomplete"),
+    lambda items: items[-1].update(extra="private"),
+])
+def test_offline_cli_rejects_inconsistent_evidence(name, mutate, monkeypatch, capsys):
+    original = orchestrate.check_source
+
+    def inconsistent(*args, **kwargs):
+        result = original(*args, **kwargs)
+        mutate(kwargs["trace"].items)
+        return result
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(orchestrate, "check_source", inconsistent)
+    assert controls.main() == 1
+    output = capsys.readouterr().out
+    assert "invalid_evidence" in output and "private" not in output and "sensitive" not in output
+
+
+@pytest.mark.parametrize("name", ["F1", "Omitted"])
+@pytest.mark.parametrize("mode", ["late", "failed"])
+def test_offline_cli_requires_timely_meta_even_on_expected_rejection(name, mode, monkeypatch, capsys):
+    clock = [0.0]
+    statuses = []
+
+    class Writer(controls.MemoryTrace):
+        def put(self, item):
+            if item["SK"] == "META":
+                statuses.append(item["status"])
+                if mode == "failed":
+                    raise RuntimeError("private")
+                clock[0] = controls.CHECK_SECONDS + 1
+            super().put(item)
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(controls, "MemoryTrace", Writer)
+    assert controls.main(now=lambda: clock[0]) == 1
+    assert ("complete" if name == "F1" else "failed") in statuses
+    output = capsys.readouterr().out
+    assert "invalid_evidence" in output and "private" not in output
+
+
+def test_offline_cli_checks_returned_summary_and_failure_callback(monkeypatch, capsys):
+    original = orchestrate.check_source
+
+    def inconsistent(*args, **kwargs):
+        kwargs["on_failure"] = lambda failure: None
+        result = original(*args, **kwargs)
+        if result:
+            result["plan_sha256"] = "private"
+        return result
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {k: CASES[k] for k in ("F1", "Omitted")})
+    monkeypatch.setattr(orchestrate, "check_source", inconsistent)
+    assert controls.main() == 1
+    output = capsys.readouterr().out
+    assert output.count("invalid_evidence") == 2 and "private" not in output
+
+
+@pytest.mark.parametrize("name", ["F1", "Gaps", "TwoRestarts"])
+def test_offline_cli_requires_the_expected_confirmation_count(name, monkeypatch, capsys):
+    original = orchestrate.check_source
+
+    def inconsistent(*args, **kwargs):
+        result = original(*args, **kwargs)
+        result["confirmation_count"] += 1
+        kwargs["trace"].items[2]["output"] = dict(result)
+        return result
+
+    monkeypatch.setattr(controls, "read_controls", lambda: {name: CASES[name]})
+    monkeypatch.setattr(orchestrate, "check_source", inconsistent)
+    assert controls.main() == 1
+    assert "invalid_evidence" in capsys.readouterr().out
+
+
+def test_offline_cli_requires_distinct_jobs(monkeypatch, capsys):
+    monkeypatch.setattr(controls, "read_controls", lambda: {k: CASES[k] for k in ("F1", "Omitted")})
+    same_id = orchestrate.uuid.uuid4()
+    monkeypatch.setattr(orchestrate.uuid, "uuid4", lambda: same_id)
+    assert controls.main() == 1
+    assert capsys.readouterr().out.count("invalid_evidence") == 1
+
+
+def test_offline_cli_accepts_complete_successes_and_expected_rejections():
+    assert controls.main() == 0

@@ -171,16 +171,42 @@ bounded synthetic sentence grammar. Every nonblank sentence after the
 synthetic marker must match a supported group. It derives roles, offsets,
 values, qualifiers and confirmation tasks from the original lines before
 comparing the entire annotated extraction, including unused channels.
-Within-section order can vary. Each item requires one exact, single-line
-citation. The grammar supports a single background context, prior use,
-conditional and immediate restart groups and separate follow-up ownership.
-Team names are synthetic symbols. There is no real-world identity check.
+Rule set `synthetic-03a-v2` allows one exact, single-line citation per
+item. Within-section row order can vary after positional IDs have been
+checked. The comparison permits spaces, tabs, CR and LF in extracted
+values at the boundaries and between existing tokens. Source punctuation,
+quotes, physical positions and digests are preserved in the returned plan.
 
-The controls include context changes, equal and different values, explicit
-reuse, a multi-line case with two interruptions, and independent owners.
-The negative controls exercise incorrect attribution, conflict, unknown
-language, omission and a wrong value with a genuine quote. Tests also
-inject failures into the worker to check delivery with no result.
+- A silent background has no slot. A statement about missing information
+  has its own evidence and typed role. Neither supports a positive finding.
+- The only invented team codes are `Cedar`, `Delta` and `Opal`. Silence or
+  an explicitly supported gap leaves the relevant responsibility unassigned.
+  Once two follow-ups are in scope, any unqualified owner clause, including
+  an explicit gap, stops the check. Individually named links across multiple
+  follow-ups remain unsupported. There is no real-world identity check.
+- Each interruption must name the same item as its prior record. An
+  explicit hold at discharge supplies a disposition. A hold limited to the
+  admission leaves continuation unresolved. Neither authorises a restart.
+  A bare restart requires a unique matching timing context. Where two
+  timings differ, each can have its own missing details. A second block
+  with details must give a complete new set after a complete first set
+  or a first block ending with an explicit unspecified dose. Partial
+  second sets and competing timing contexts stop validation.
+
+The [offline checker](../../evals/check_protected_facts.py) requires
+consistent and timely evidence for both positive and rejection controls.
+It compares the return value, failure callback, three serial step records
+and final metadata. Checks include unique job keys, hashes, rule and
+pipeline versions, expected counts, outcomes, timings and zero model
+requests. A completion record alone cannot establish success. A required
+write can finish late even if the recorded status says complete. The
+five-second offline control budget is separate from D5.
+
+The [source tests](../../tests/test_pipeline_protected.py) exercise all
+36 controls, including the original 18, and challenge each of the 70
+required claims with omission, substitution, duplication and an invalid
+citation. The [worker tests](../../tests/test_worker.py) inject every
+expected rejection to check that no result is stored or exposed.
 
 **Limits.** Unsupported prose, conflicts and populated auxiliary channels
 are rejected in this slice. Faithful paraphrases may fail. This grammar

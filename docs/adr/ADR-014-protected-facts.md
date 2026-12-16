@@ -359,7 +359,7 @@ include swaps that leave rejection codes unchanged.
 All 50 proposals retain their original pairing with the 44 distinct
 sources. For the 19 positive expectations, only the rule name
 changed in the previously verified plan before hashing. Record the exact
-commit and manifest digest for review. Use the [coordinator checklist](../../evals/scenarios/adr014-review.md)
+commit and manifest digest for review. Use the [coordinator checklist](../../evals/scenarios/adr014-review/README.md)
 to prepare the blind assessment. Version 4 requires further CSO review.
 
 ### Before activation

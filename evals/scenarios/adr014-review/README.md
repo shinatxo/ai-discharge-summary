@@ -2,7 +2,7 @@
 
 **Coordinator checklist and blank forms. Synthetic cases only.** This
 file refers to the expected outcomes. Keep it, repository links and
-the [manifest](adr014-manifest.json) out of blind handouts. No clinical
+the [manifest](../adr014-manifest.json) out of blind handouts. No clinical
 review, recruitment or consent is evidenced by these forms.
 
 ## Before issuing material
@@ -19,7 +19,7 @@ review, recruitment or consent is evidenced by these forms.
    in the restricted competency record, separate from findings.
 3. Freeze the revision. Run `python evals/check_protected_facts.py` and
    require a zero exit. Record the commit, rule version and reported
-   manifest SHA-256. Use [the fixtures](adr014-controls.json) only at the
+   manifest SHA-256. Use [the fixtures](../adr014-controls.json) only at the
    recorded revision. Keep a private mapping of random source and proposal
    codes to the exact digests. Group proposals by source digest.
 4. Arrange additional unseen positive and negative cases independently.
@@ -67,4 +67,4 @@ progression. The S19 and S3 reference reviews remain separate.
 | | | | | |
 
 [appointment]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/docs/WS4-CSO-APPOINTMENT.md#53-what-should-change-and-when
-[review]: ../../docs/adr/ADR-014-protected-facts.md#cso-review-of-step-03a-version-3
+[review]: ../../../docs/adr/ADR-014-protected-facts.md#cso-review-of-step-03a-version-3

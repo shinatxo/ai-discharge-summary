@@ -21,6 +21,17 @@ def test_report_identifies_the_checked_manifest(capsys):
     assert capsys.readouterr().out.splitlines()[0] == "manifest_sha256 " + hashlib.sha256(frozen).hexdigest()
 
 
+def test_coordinator_materials_and_offline_report_exclude_case_text(capsys):
+    scenarios = controls.CONTROLS.parent
+    guide = (scenarios / "adr014-review" / "README.md").read_text(encoding="utf-8")
+    assert controls.main() == 0
+    evidence = [guide, controls.MANIFEST.read_text(encoding="utf-8"), capsys.readouterr().out]
+    for case in controls.read_controls().values():
+        fragments = {case["notes"], *(value for claim in case["claims"] for value in claim[2:])}
+        for document in evidence:
+            assert not any(fragment in document for fragment in fragments)
+
+
 @pytest.mark.parametrize("change", [
     "same_error_swap", "rehash", "override", "instructions", "status", "wire",
     "expected_plan", "expected_count", "expected_error", "rules", "manifest", "missing",

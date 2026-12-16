@@ -364,3 +364,12 @@ def test_synthetic_marker_required(tail):
     case["notes"] = case["notes"].removeprefix("SYNTHETIC.") + tail
     case["input_sha256"] = hashlib.sha256(case["notes"].encode()).hexdigest()
     rejected(payload(None, case=case), "unsupported_source")
+
+
+def test_offline_check_is_registered_in_order_without_changing_generation_trace():
+    steps = list(registry.STEPS.values())
+    assert [s.name for s in steps if s.seq.startswith("03")] == [
+        "validate_facts", STEP, "retrieve_evidence"]
+    assert len({s.seq for s in steps}) == len(steps)
+    assert tuple(s for s in steps if s.name != STEP) == registry._ALL_STEPS
+    assert registry._OFFLINE_CHECKS == (registry.STEPS[STEP],)

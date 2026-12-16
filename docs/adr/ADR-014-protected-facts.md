@@ -9,11 +9,11 @@ Shina Oguntoye, CSO, approved [design decisions D1–D5][decisions] on
 integration at [c042fc9][base]. The decision numbers here refer to this design
 and are independent of the evaluation rubric.
 
-Implementation requires separate authorisation. Keep this proposed ADR and
-its index entry with the future implementation PR into `feat/agentic-pipeline`.
-This proposal changes no runtime, prompt, scorer, pipeline version, hazard
-rating or release status. INC-2026-001 and INC-2026-002 remain open under
-the [synthetic demonstration restrictions][notice].
+On 16 December the CSO separately authorised implementation starting with
+03a and offline failure tests. This PR implements that bounded step and
+changes `pipeline_version`. The worker generation path, prompts, scoring
+and release status remain unchanged. INC-2026-001 and INC-2026-002 remain
+open under the [synthetic demonstration restrictions][notice].
 
 ## Context
 
@@ -121,11 +121,48 @@ work. Never skip a check to finish sooner.
 
 ## Consequences
 
-- **Evidence still needed.** The [offline exercise][tests] uses ten invented,
-  hand-annotated controls and simulated workers. It tests ordering. It does
-  not establish independent interpretation of free text, omission detection
-  on unrestricted input, rendered fidelity or runtime performance. Validate
-  source recognition independently and retain supported positive cases.
+### Implemented offline on 16 December
+
+Run `python evals/check_protected_facts.py` from the repository root. It
+loads the [invented controls](../../evals/scenarios/adr014-controls.json).
+Each carries a digest and an independently supplied step 2 extraction.
+The [offline entry](../../src/generate/pipeline/orchestrate.py) uses the
+real coordinator, guard, step 3 and registered code step 03a. It has no
+model clients. It bypasses extraction and stops before retrieval even on
+success. The worker and scheduled evaluator cannot enable this path.
+Successful checks provide counts, rule version and plan digest only.
+The full plan stays in memory. The separate offline trace schema records
+no source or extracted text and identifies its outcome as `source_check`.
+
+[The validator](../../src/generate/pipeline/protected.py) recognises a
+bounded synthetic sentence grammar. Every nonblank sentence after the
+synthetic marker must match a supported group. It derives roles, offsets,
+values, qualifiers and confirmation tasks from the original lines before
+comparing the entire annotated extraction, including unused channels.
+Within-section order can vary. Each item requires one exact, single-line
+citation. The grammar supports a single background context, prior use,
+conditional and immediate restart groups and separate follow-up ownership.
+Team names are synthetic symbols. There is no real-world identity check.
+
+The controls include context changes, equal and different values, explicit
+reuse, a multi-line case with two interruptions, and independent owners.
+The negative controls exercise incorrect attribution, conflict, unknown
+language, omission and a wrong value with a genuine quote. Tests also
+inject failures into the worker to check delivery with no result.
+
+**Limits.** Unsupported prose, conflicts and populated auxiliary channels
+are rejected in this slice. Faithful paraphrases may fail. This grammar
+does not establish general source understanding. Safe conflict rendering,
+wider recognition, independent clinical validation, protected downstream
+composition, 06a and changes to final review are outstanding. The ordinary
+worker and evaluation runner still have their previous behaviour. No
+clinical score, acceptance credit or safety claim follows from these tests.
+
+### Before activation
+
+- **Evidence still needed.** The [earlier offline exercise][tests] tested
+  submission order with simulated workers. Validate source recognition
+  independently, retain supported positive cases and test rendered fidelity.
 - **Runtime and review tests.** Use synthetic wire fixtures with stubbed
   models on the actual coordinator. Prove zero downstream submissions on
   03a rejection, both completion orders, late failure, cancellation, trace
@@ -152,8 +189,8 @@ work. Never skip a check to finish sooner.
 [notice]: https://github.com/shinatxo/ai-discharge-summary/issues/28
 [actions]: https://github.com/shinatxo/ai-discharge-summary/blob/0326904d48f6dd3938b9a466fd94e8b66832cd9a/docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification
 [verify]: ../../src/generate/pipeline/validate.py#L1-L23
-[order]: ../../src/generate/pipeline/orchestrate.py#L433-L494
+[order]: https://github.com/shinatxo/ai-discharge-summary/blob/c042fc9464b256981a43e9e861e09aca6b7bbdbb/src/generate/pipeline/orchestrate.py#L433-L494
 [deadline]: ../../src/generate/app.py#L152-L160
-[limits]: ../../src/generate/pipeline/orchestrate.py#L89-L97
+[limits]: https://github.com/shinatxo/ai-discharge-summary/blob/c042fc9464b256981a43e9e861e09aca6b7bbdbb/src/generate/pipeline/orchestrate.py#L89-L97
 [tests]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/tests/test_adr009_preflight.py
 [harness]: ../../evals/run_pipeline_eval.py#L190-L242

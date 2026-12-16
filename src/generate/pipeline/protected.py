@@ -19,7 +19,10 @@ from .schemas import FIELD_NAMES
 from .validate import validate_facts
 
 STEP = "validate_protected_facts"
-RULES = "synthetic-03a-v1"
+RULES = "synthetic-03a-v2"
+# Only these invented identifiers establish a responsible party. Subject
+# names use a separate grammar and convey no authority to act.
+_TEAMS = frozenset({"Cedar", "Delta", "Opal"})
 _NAME = (r"(?!(?:Unknown|None|Unassigned|Unspecified|Missing|Not|Pending|Unclear|Unconfirmed|"
          r"Unallocated|Nobody|Unavailable|Unidentified|Undecided|Unresolved|Tbd|Tbc|Nil|Null|Other)\b)"
          r"[A-Z][a-z]{1,31}")
@@ -89,6 +92,73 @@ def _inventory(lines):
             return match
         return None
 
+    def team(pattern):
+        match = take(pattern)
+        if match is None:
+            return None
+        if match[1] not in _TEAMS:
+            raise StepError("unsupported_source")
+        return match[1]
+
+    # Bare restart instructions in this grammar have distinct timing
+    # contexts. Two holds in the same context make a bare restart unsafe.
+    hold_timings = set()
+    previous_restart_closed = None
+
+    def interruption(item, amount):
+        nonlocal previous_restart_closed
+        hold = take(fr"Item ({_NAME}) withheld (at discharge|during admission)")
+        if not hold:
+            confirm("continuation")
+            return
+        if hold[1] != item:
+            raise StepError("ambiguous_source")
+        timing = hold[2]
+        bind(spans[i - 1], "discharge", "hold", timing=timing)
+        competing = timing in hold_timings
+        hold_timings.add(timing)
+        if timing == "during admission":
+            if not take("Restart at discharge"):
+                confirm("continuation")
+                return
+            bind(spans[i - 1], "discharge", "restart")
+        else:
+            condition = take(fr"Restart only after repeat Index ([A-Z]) (>=|<=|>|<) ({_N}) is confirmed")
+            if not condition:
+                return  # Explicit disposition. No authority for a restart.
+            bind(spans[i - 1], "discharge", "conditional", index=condition[1],
+                 comparator=condition[2], threshold=int(condition[3]))
+        if competing:
+            raise StepError("ambiguous_source")
+
+        first_detail = len(slots)
+        if dose := take(fr"Restart dose: ({_N}) tokens"):
+            bind(spans[i - 1], "discharge", "restart_dose", amount=int(dose[1]))
+        elif take("Restart dose: resume the previous dose"):
+            bind(spans[i - 1], "discharge", "resume_prior", amount=amount, linked_role="prior")
+        else:
+            if take("Restart dose: unspecified"):
+                bind(spans[i - 1], "discharge", "unspecified")
+            confirm("dose")
+        if freq := take(fr"Restart frequency: every ({_N}) hours"):
+            bind(spans[i - 1], "discharge", "frequency", hours=int(freq[1]))
+        else:
+            confirm("frequency")
+        if owner := team(r"Responsible prescriber: Team (.+)"):
+            bind(spans[i - 1], "discharge", "prescriber", team=owner)
+        else:
+            confirm("prescriber")
+
+        # With two distinct timings allow independent gaps, or a complete
+        # new detail block after a closed one. Never attach loose details
+        # to whichever item happened to come last.
+        roles = [s["role"] for s in slots[first_detail:]]
+        complete = roles == ["restart_dose", "frequency", "prescriber"]
+        if previous_restart_closed is not None and roles:
+            if not previous_restart_closed or not complete:
+                raise StepError("ambiguous_source")
+        previous_restart_closed = complete or roles == ["unspecified"]
+
     i = 0
     while i < len(spans):
         if match := take(fr"Admission for an? ({_NAME}) episode"):
@@ -104,8 +174,7 @@ def _inventory(lines):
                     bind(spans[i - 1], "diagnosis_background", role,
                          target=history[1] if history.groups() else None)
                     break
-            else:
-                raise StepError("unsupported_source")
+            # Silence leaves the status not_documented and creates no slot.
             # One history context per note. Multiple possibly conflicting
             # background statements need the future controlled conflict block.
             if any(s.startswith("event:") for s in seen):
@@ -118,51 +187,24 @@ def _inventory(lines):
         elif match := take(fr"Before admission: Item ({_NAME}) ({_N}) tokens"):
             subject = "item:" + match[1]
             bind(spans[i - 1], "pre_admission", "prior", amount=int(match[2]))
-            if hold := take(fr"Item ({_NAME}) withheld (at discharge|during admission)"):
-                if hold[1] != match[1]:
-                    raise StepError("ambiguous_source")
-                bind(spans[i - 1], "discharge", "hold", timing=hold[2])
-                if hold[2] == "during admission":
-                    if not take("Restart at discharge"):
-                        raise StepError("unsupported_source")
-                    bind(spans[i - 1], "discharge", "restart")
-                else:
-                    condition = take(fr"Restart only after repeat Index ([A-Z]) (>=|<=|>|<) ({_N}) is confirmed")
-                    if not condition:
-                        raise StepError("unsupported_source")
-                    bind(spans[i - 1], "discharge", "conditional", index=condition[1],
-                         comparator=condition[2], threshold=int(condition[3]))
-                if dose := take(fr"Restart dose: ({_N}) tokens"):
-                    bind(spans[i - 1], "discharge", "restart_dose", amount=int(dose[1]))
-                elif take("Restart dose: resume the previous dose"):
-                    bind(spans[i - 1], "discharge", "resume_prior", amount=int(match[2]),
-                         linked_role="prior")
-                else:
-                    if take("Restart dose: unspecified"):
-                        bind(spans[i - 1], "discharge", "unspecified")
-                    confirm("dose")
-                if freq := take(fr"Restart frequency: every ({_N}) hours"):
-                    bind(spans[i - 1], "discharge", "frequency", hours=int(freq[1]))
-                else:
-                    confirm("frequency")
-                if owner := take(fr"Responsible prescriber: Team ({_NAME})"):
-                    bind(spans[i - 1], "discharge", "prescriber", team=owner[1])
-                else:
-                    confirm("prescriber")
-            else:
-                confirm("continuation")
+            interruption(match[1], int(match[2]))
 
         elif match := take(fr"({_NAME}) check in ({_N}) weeks?"):
+            prior_task = any(s.startswith("task:") for s in seen)
             subject = "task:" + match[1]
             bind(spans[i - 1], "follow_up", "follow_up", weeks=int(match[2]))
             for role, action, missing in (
                 ("arrange", "arrange the check", "Arranging owner unspecified"),
                 ("review", "review the result", "Result review owner unspecified"),
             ):
-                if owner := take(fr"Team ({_NAME}) to {action}"):
-                    bind(spans[i - 1], "follow_up", role, team=owner[1])
+                owner = team(fr"Team (.+) to {action}")
+                unknown = not owner and take(missing)
+                if (owner or unknown) and prior_task:
+                    raise StepError("ambiguous_source")
+                if owner:
+                    bind(spans[i - 1], "follow_up", role, team=owner)
                 else:
-                    if take(missing):
+                    if unknown:
                         bind(spans[i - 1], "follow_up", "unknown_" + role)
                     confirm(role)
         else:
@@ -193,6 +235,14 @@ def _projection(lines, slots):
     if result["counts"]["items_unverified"]:
         raise StepError("unsupported_source")
     return result
+
+
+def _same_statement(value, source):
+    """Compare only the extracted value. The recognised source ends in one stop."""
+    if type(value) is not str:
+        return False
+    value = re.sub(r"[ \t\r\n]+", " ", value.strip(" \t\r\n"))
+    return value == source or value == source.removesuffix(".")
 
 
 def _compare(expected, actual):
@@ -227,9 +277,10 @@ def _compare(expected, actual):
             position = by_cite.pop(_encoded(row["cites"]), None)
             if position is None:
                 raise StepError("unmapped")
-            if row["value"] != required[position]["value"]:
+            canonical = required[position]
+            if not _same_statement(row["value"], canonical["value"]):
                 raise StepError("unsupported_value")
-            ordered[position] = dict(row, fact_id=required[position]["fact_id"])
+            ordered[position] = dict(row, fact_id=canonical["fact_id"], value=canonical["value"])
         rows[:] = ordered
     if _encoded(aligned) != _encoded(expected):
         raise StepError("protected_mismatch")

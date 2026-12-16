@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from .errors import StepError
@@ -19,7 +20,7 @@ from .schemas import FIELD_NAMES
 from .validate import validate_facts, verify_cite
 
 STEP = "validate_protected_facts"
-RULES = "synthetic-03a-v3"
+RULES = "synthetic-03a-v4"
 # Closed invented vocabularies by role. A team code cannot identify a
 # subject. Unsupported polarity, placeholders and free names fail closed.
 _TEAMS = frozenset({"Cedar", "Delta", "Opal"})
@@ -104,7 +105,8 @@ def _inventory(lines):
 
     # Bare restart instructions in this grammar have distinct timing
     # contexts. Two holds in the same context make a bare restart unsafe.
-    hold_timings = set()
+    hold_timings = Counter()
+    restart_timings = set()
     previous_restart_closed = None
 
     def interruption(item, amount):
@@ -118,8 +120,7 @@ def _inventory(lines):
         timing = hold[2]
         section = "treatment" if timing == "during admission" else "instructions"
         bind(spans[i - 1], section, "hold", timing=timing)
-        competing = timing in hold_timings
-        hold_timings.add(timing)
+        hold_timings[timing] += 1
         if timing == "during admission":
             if not take("Restart at discharge"):
                 confirm("continuation")
@@ -131,8 +132,7 @@ def _inventory(lines):
                 return  # Explicit disposition. No authority for a restart.
             bind(spans[i - 1], "instructions", "conditional", index=condition[1],
                  comparator=condition[2], threshold=int(condition[3]))
-        if competing:
-            raise StepError("ambiguous_source")
+        restart_timings.add(timing)
 
         first_detail = len(slots)
         if dose := take(fr"Restart dose: ({_N}) tokens"):
@@ -195,6 +195,9 @@ def _inventory(lines):
         elif match := take(fr"Discharge list: Item ({_ITEM}) ({_N}) tokens"):
             subject = "item:" + match[1]
             bind(spans[i - 1], "discharge", "listed_item", amount=int(match[2]))
+            # A list entry may corroborate a separate group for this item.
+            # _list_status checks duplicate entries and both source orders.
+            continue
 
         elif match := take(fr"({_TASK}) check in ({_N}) weeks?"):
             prior_task = any(s.startswith("task:") for s in seen)
@@ -220,22 +223,54 @@ def _inventory(lines):
         if subject in seen:
             raise StepError("ambiguous_source")
         seen.add(subject)
+    # A later group can supply a competing antecedent for an earlier instruction.
+    if any(hold_timings[timing] != 1 for timing in restart_timings):
+        raise StepError("ambiguous_source")
     if not slots:
         raise StepError("unsupported_source")
     return slots, tasks
+
+
+def _list_status(slots):
+    """Resolve item identities across whole groups, independent of source order."""
+    items = {}
+    for slot in slots:
+        subject = slot["subject"]
+        if subject.startswith("item:"):
+            roles = items.setdefault(subject, {})
+            if slot["role"] in roles:
+                raise StepError("ambiguous_source")
+            roles[slot["role"]] = slot["details"]
+
+    if not any("listed_item" in roles for roles in items.values()):
+        return "not_documented"
+
+    for roles in items.values():
+        entry = roles.get("listed_item")
+        if "restart" not in roles:
+            # A separate prior or hold cannot corroborate a list entry.
+            # In particular, a conditional restart is not immediate authority.
+            if entry and "prior" in roles:
+                raise StepError("ambiguous_source")
+            continue
+        # Never borrow a value from the list to complete a partial instruction.
+        dose = roles.get("restart_dose") or roles.get("resume_prior")
+        if (not entry or not dose or entry["amount"] != dose["amount"]
+                or "frequency" not in roles or "prescriber" not in roles):
+            raise StepError("ambiguous_source")
+    return "listed"
 
 
 def _projection(lines, slots):
     """Derive a fresh step-3 projection using its own schema and citation code."""
     facts = [s for s in slots if s["section"] != "instructions"]
     sections = {s["section"] for s in facts}
-    listed = any(s["role"] == "listed_item" for s in facts)
     wire = {
         "field_status": [{"field": name, "status": "documented" if name in sections
                           else "not_documented"} for name in FIELD_NAMES],
         "facts": [{"section": s["section"], "value": s["quote"],
                    "cites": [{"lines": [s["line"]], "quote": s["quote"]}]} for s in facts],
-        "discharge_status": "listed" if listed else "not_documented",
+        "discharge_status": _list_status(slots),
         "resus": {"form_or_discussion_documented": False, "status_documented": "not_documented",
                   "changed": "not_documented", "cites": []},
         "age_group": "not_documented", "suspicious_text": [],

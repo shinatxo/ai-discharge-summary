@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import hashlib
+from itertools import permutations
 import json
 from pathlib import Path
 import sys
@@ -100,6 +101,167 @@ def test_only_an_explicit_list_supplies_discharge_entries(name):
     # All non-marker lines have evidence even when step 3 sees only ordinary facts.
     assert set(inp["validated"]["uncited_lines"]) <= {
         "L001", *(s["line"] for s in plan["slots"] if s["section"] == "instructions")}
+
+
+def list_case(group, entries, *, list_first=False):
+    """Recombine the synthetic fixtures on fresh lines with exact citations."""
+    rows = entries + group if list_first else group + entries
+    claims = [[section, i, text] for i, (section, _, text) in enumerate(rows, 1)]
+    notes = "SYNTHETIC. " + "\n".join(row[2] for row in claims)
+    return {"notes": notes, "input_sha256": hashlib.sha256(notes.encode()).hexdigest(),
+            "claims": claims, "discharge_status": "listed"}
+
+
+def immediate():
+    # Complete second interruption in Mixed, with a different historical amount.
+    return CASES["Mixed"]["claims"][7:13]
+
+
+@pytest.mark.parametrize("list_first", [True, False])
+@pytest.mark.parametrize("item", ["Lyric", "Vega", "Vireo", "Lumina"])
+@pytest.mark.parametrize("listed", ["Lyric", "Vega", "Vireo", "Lumina"])
+def test_list_corroboration_is_item_specific(item, listed, list_first, monkeypatch):
+    def rename(rows, code):
+        return [[s, line, text.replace("Lyric", code)] for s, line, text in rows]
+
+    entries = rename(CASES["Listed"]["claims"][:1], listed)
+    case = list_case(rename(immediate(), item), entries, list_first=list_first)
+    result, failures, trace = check(None, monkeypatch, case=case)
+    assert trace[-1]["model_calls"] == 0
+    if item != listed:
+        failure, = failures
+        assert (result, failure.step, failure.code) == (None, STEP, "ambiguous_source")
+        assert trace[-2]["output"] is None and trace[-1]["status"] == "failed"
+        return
+    plan = run_step(STEP, payload(None, case=case))
+    assert not failures and result == protected.summary(plan)
+    assert not plan["confirmations"]
+    assert {slot["subject"] for slot in plan["slots"]} == {"item:" + item}
+    assert [s["role"] for s in plan["slots"] if s["role"] != "listed_item"] == [
+        "prior", "hold", "restart", "restart_dose", "frequency", "prescriber"]
+    meds = plan["facts"]["medications"]
+    assert meds["discharge_status"] == "listed"
+    assert [r["value"] for r in meds["discharge"]] == [entries[0][2]]
+
+
+@pytest.mark.parametrize("list_first", [True, False])
+@pytest.mark.parametrize("fault", [
+    "history_amount", "conflicting_amount", "duplicate", "conflicting_entry",
+    "no_dose", "unspecified", "no_frequency", "no_prescriber", "no_authority",
+    "prior_only", "conditional", "held", "duplicate_prior",
+])
+def test_mixed_list_cannot_supply_or_override_authority(fault, list_first):
+    group = immediate()
+    entries = deepcopy(CASES["Listed"]["claims"][:1])
+    if fault in {"history_amount", "conflicting_amount"}:
+        entries[0][2] = entries[0][2].replace("5", "13" if fault == "history_amount" else "9")
+    elif fault in {"duplicate", "conflicting_entry"}:
+        entries.append(entries[0].copy())
+        if fault == "conflicting_entry":
+            entries[1][2] = entries[1][2].replace("5", "9")
+    elif fault in {"no_dose", "no_frequency", "no_prescriber"}:
+        group.pop({"no_dose": 3, "no_frequency": 4, "no_prescriber": 5}[fault])
+    elif fault == "unspecified":
+        group[3] = CASES["M1"]["claims"][3]
+    elif fault == "no_authority":
+        group = CASES["InpatientHold"]["claims"]
+    elif fault == "prior_only":
+        group = group[:1]
+    elif fault == "duplicate_prior":
+        group = group[:1] + group
+    else:
+        group = CASES["M2" if fault == "conditional" else "Held"]["claims"]
+        entries = CASES["Listed"]["claims"][1:]
+    case = list_case(group, entries, list_first=list_first)
+    rejected(payload(None, case=case), "ambiguous_source")
+
+
+@pytest.mark.parametrize("list_first", [True, False])
+def test_explicit_prior_link_only_matches_its_own_amount(list_first):
+    group = immediate()
+    group[3] = CASES["M4"]["claims"][3]
+    entries = deepcopy(CASES["Listed"]["claims"])
+    conflict = list_case(group, entries, list_first=list_first)
+    rejected(payload(None, case=conflict), "ambiguous_source")
+    entries[0][2] = entries[0][2].replace("5", "13")
+    case = list_case(group, entries, list_first=list_first)
+    plan = run_step(STEP, payload(None, case=case))
+    link, = [s for s in plan["slots"] if s["role"] == "resume_prior"]
+    assert link["subject"] == "item:Lyric"
+    assert link["details"] == {"amount": 13, "linked_role": "prior"}
+    assert len(plan["facts"]["medications"]["discharge"]) == 2
+    assert not plan["confirmations"]
+
+
+@pytest.mark.parametrize("list_first", [True, False])
+@pytest.mark.parametrize("name,gaps", [
+    ("InpatientHold", ["continuation"]), ("Held", []),
+    ("M1", ["dose", "frequency", "prescriber"]),
+])
+def test_separate_item_does_not_change_disposition_or_tasks(name, gaps, list_first):
+    entries = CASES["Listed"]["claims"]
+    separate = entries[1:] if name == "InpatientHold" else entries[:1]
+    case = list_case(CASES[name]["claims"], separate, list_first=list_first)
+    plan = run_step(STEP, payload(None, case=case))
+    prior, = [s for s in plan["slots"] if s["role"] == "prior"]
+    listed, = [s for s in plan["slots"] if s["role"] == "listed_item"]
+    assert listed["subject"] != prior["subject"]
+    assert all(s["role"] != "restart" for s in plan["slots"])
+    assert plan["confirmations"] == [
+        {"subject": prior["subject"], "role": role, "value": None} for role in gaps]
+
+
+@pytest.mark.parametrize("name", ["immediate", "conditional"])
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_any_competing_hold_blocks_a_bare_restart_in_either_order(name, order):
+    if name == "immediate":
+        group, other = immediate(), CASES["InpatientHold"]["claims"]
+    else:
+        group, other = CASES["M2"]["claims"], CASES["Held"]["claims"]
+    second = [[s, line, text.replace("Lyric", "Lumina").replace("Vega", "Lumina")]
+              for s, line, text in other]
+    blocks = [group, second, CASES["Listed"]["claims"][:1]]
+    rows = [row for index in order for row in blocks[index]]
+    rejected(payload(None, case=list_case(rows, [])), "ambiguous_source")
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_independent_timings_and_list_keep_their_own_evidence(order):
+    conditional = CASES["M2"]["claims"] + immediate()[-2:]
+    blocks = [immediate(), conditional, CASES["Listed"]["claims"][:1]]
+    rows = [row for index in order for row in blocks[index]]
+    plan = run_step(STEP, payload(None, case=list_case(rows, [])))
+    assert not plan["confirmations"]
+    assert {s["role"]: s["subject"] for s in plan["slots"]
+            if s["role"] in {"restart", "conditional", "listed_item"}} == {
+                "restart": "item:Lyric", "conditional": "item:Vega", "listed_item": "item:Lyric"}
+    assert {s["subject"]: s["details"]["amount"] for s in plan["slots"]
+            if s["role"] == "restart_dose"} == {"item:Lyric": 5, "item:Vega": 8}
+
+
+@pytest.mark.parametrize("name,role", [("InpatientHold", "continuation"), ("Held", None)])
+def test_multiple_holds_without_restart_keep_their_separate_tasks(name, role):
+    first = CASES[name]["claims"]
+    second = [[s, line, text.replace("Lyric", "Vireo").replace("Vega", "Vireo")]
+              for s, line, text in first]
+    entries = CASES["Listed"]["claims"]
+    case = list_case(first + second, entries[1:] if role else entries[:1])
+    plan = run_step(STEP, payload(None, case=case))
+    assert plan["confirmations"] == [
+        {"subject": s["subject"], "role": role, "value": None}
+        for s in plan["slots"] if role and s["role"] == "hold"]
+
+
+@pytest.mark.parametrize("list_first", [True, False])
+def test_reconciled_items_still_require_each_extracted_claim(list_first):
+    case = list_case(immediate(), CASES["Listed"]["claims"], list_first=list_first)
+    assert run_step(STEP, payload(None, case=case))["facts"]["medications"]["discharge_status"] == "listed"
+    for i in range(len(case["claims"])):
+        partial = deepcopy(case)
+        partial["claims"].pop(i)
+        rejected(payload(None, case=partial), "missing_role")
+    for status in ("not_documented", "none_required", "referenced_not_listed"):
+        rejected(payload(None, case={**case, "discharge_status": status}), "protected_mismatch")
 
 
 @pytest.mark.parametrize("name", ["M1", "M2", "M3", "M4", "Mixed", "Unseen",
@@ -452,7 +614,7 @@ def test_stale_plan_cannot_be_summarised():
         trace_view(plan)
 
 
-def check(name, monkeypatch, *, writer=None, now=time.monotonic):
+def check(name, monkeypatch, *, case=None, writer=None, now=time.monotonic):
     """Spy on executor submission, not just whether a function happened to run."""
     trace = writer or controls.MemoryTrace()
     calls, failures = [], []
@@ -463,7 +625,7 @@ def check(name, monkeypatch, *, writer=None, now=time.monotonic):
             return super().submit(fn, *args, **kwargs)
 
     monkeypatch.setattr(orchestrate, "ThreadPoolExecutor", Spy)
-    case = CASES[name]
+    case = case or CASES[name]
     result = orchestrate.check_source(
         case["notes"], input_sha256=case["input_sha256"], wire=controls.case_wire(case),
         trace=trace, deadline=now() + 5, now=now, on_failure=failures.append)

@@ -19,6 +19,9 @@ from pipeline.schemas import FIELD_NAMES  # noqa: E402
 
 CHECK_SECONDS = 5
 CONTROLS = ROOT / "evals" / "scenarios" / "adr014-controls.json"
+MANIFEST = CONTROLS.with_name("adr014-manifest.json")
+# Review this file and its digest together. The checker never updates either.
+MANIFEST_SHA256 = "eee931b45cb33862ca5458952286ca23e12cfbeeea350aa2927c90e2642d8419"
 # Independently expected number of clinician-only null tasks per accepted control.
 POSITIVE = {
     "H1": 0, "H2": 0, "H3": 0, "H4": 0, "M1": 3, "M2": 2, "M3": 2, "M4": 2,
@@ -107,13 +110,39 @@ def _unique(pairs):
     return obj
 
 
+def _manifest_entry(name, case):
+    """Bind the proposed extraction and the expectation before running the validator."""
+    fields = {"notes", "input_sha256", "claims", "discharge_status"}
+    if name in POSITIVE:
+        fields.add("expected_plan_sha256")
+        if not re.fullmatch("[0-9a-f]{64}", case.get("expected_plan_sha256", "")):
+            raise ValueError("missing_plan_digest")
+        expected = {"plan_sha256": case["expected_plan_sha256"], "slot_count": len(case["claims"]),
+                    "confirmation_count": POSITIVE[name]}
+    else:
+        expected = {"error_code": REJECTIONS[name]}
+    if case.keys() != fields or hashlib.sha256(case["notes"].encode()).hexdigest() != case["input_sha256"]:
+        raise ValueError("invalid_control")
+    # Retain the original row order and overrides as well as the exact step input.
+    proposal = json.dumps({"claims": case["claims"], "wire": case_wire(case)},
+                          sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return {"input_sha256": case["input_sha256"], "proposal_sha256": hashlib.sha256(proposal.encode()).hexdigest(),
+            "expected": expected}
+
+
 def read_controls():
     cases = json.loads(CONTROLS.read_text(encoding="utf-8"), object_pairs_hook=_unique)
-    if POSITIVE.keys() & REJECTIONS.keys() or cases.keys() != POSITIVE.keys() | REJECTIONS.keys():
+    if (type(cases) is not dict or POSITIVE.keys() & REJECTIONS.keys()
+            or cases.keys() != POSITIVE.keys() | REJECTIONS.keys()):
         raise ValueError("control_set_changed")
-    for name, case in cases.items():
-        if name in POSITIVE and not re.fullmatch("[0-9a-f]{64}", case.get("expected_plan_sha256", "")):
-            raise ValueError("missing_plan_digest")
+    raw = MANIFEST.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != MANIFEST_SHA256:
+        raise ValueError("manifest_changed")
+    frozen = json.loads(raw, object_pairs_hook=_unique)
+    actual = {"schema": 1, "rules": protected.RULES,
+              "controls": {name: _manifest_entry(name, case) for name, case in cases.items()}}
+    if not _same(frozen, actual):
+        raise ValueError("manifest_mismatch")
     return cases
 
 
@@ -201,7 +230,12 @@ def _matches(name, case, result, failures, items, *, job_id, before, after):
 
 
 def main(*, now=time.monotonic, wall=time.time):
-    controls = read_controls()
+    try:
+        controls = read_controls()
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        print("invalid_manifest")
+        return 1
+    print("manifest_sha256", MANIFEST_SHA256)
     correct = True
     seen = set()
     for name, case in controls.items():

@@ -243,7 +243,7 @@ bounded synthetic sentence grammar. Every nonblank sentence after the
 synthetic marker must match a supported group. It derives roles, offsets,
 values, qualifiers and confirmation tasks from the original lines before
 comparing the entire annotated extraction, including unused channels.
-Rule set `synthetic-03a-v3` allows one exact, single-line citation per
+Rule set `synthetic-03a-v4` allows one exact, single-line citation per
 item. Within-section row order can vary after positional IDs have been
 checked. The comparison permits spaces, tabs, CR and LF in extracted
 values at the boundaries and between existing tokens. Source punctuation,
@@ -322,6 +322,45 @@ wider recognition, independent clinical validation, protected downstream
 composition, 06a and changes to final review are outstanding. The ordinary
 worker and evaluation runner still have their previous behaviour. No
 clinical score, acceptance credit or safety claim follows from these tests.
+
+### Version 4 candidate for offline review
+
+**Item reconciliation (W2).** Without a list the existing instructions
+and allowed null tasks remain separate from list status. With a list,
+each immediate restart requires its own unique matching entry, an
+independently supported amount, frequency and prescriber. An explicit
+link to the prior amount may supply the amount where unambiguous.
+The list cannot fill a gap. Reject a different amount, duplicate,
+unmatched immediate restart or an entry conflicting with a disposition.
+A prior record or an inpatient interruption alone cannot corroborate
+an entry for the same item. A conditional restart remains distinct.
+Unrelated items retain their own tasks.
+
+The validator examines the whole source for competing holds in the same
+timing context. Before this revision a later hold could escape that check.
+With a bare restart, either order now stops. Without restart authority
+separate holds can still retain separate tasks. Complex groups can still
+fail conservatively, including a second detail block with an indirect
+amount. The [regression tests](../../tests/test_pipeline_protected.py)
+recombine existing fixtures. They cover all 24 mismatches and eight
+corroborating pairs, omissions, contradictions, and permutations of three
+groups. These are development tests, outside the 50 review proposals.
+
+**Review evidence (W3).** The [manifest](../../evals/scenarios/adr014-manifest.json)
+binds the rule version and each proposal ID to its source hash, extraction
+hash and expected outcome. The extraction hash covers the ordered claims
+and the complete proposed step input including instructions and status,
+encoded as UTF-8 JSON with sorted keys and compact separators. Expectations
+include the rejection code or the plan hash and both counts. The checker
+verifies the manifest digest and all entries before dispatch, prints the
+digest on success and never refreshes it. The [manifest tests](../../tests/test_adr014_manifest.py)
+include swaps that leave rejection codes unchanged.
+
+All 50 proposals retain their original pairing with the 44 distinct
+sources. For the 19 positive expectations, only the rule name
+changed in the previously verified plan before hashing. Record the exact
+commit and manifest digest for review. Use the [coordinator checklist](../../evals/scenarios/adr014-review.md)
+to prepare the blind assessment. Version 4 requires further CSO review.
 
 ### Before activation
 

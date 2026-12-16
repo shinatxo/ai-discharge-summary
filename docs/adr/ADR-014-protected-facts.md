@@ -119,6 +119,38 @@ the 30-second reserve within the 300-second Lambda timeout. Keep the
 remaining. Recheck cancellation and the deadline before scheduling dependent
 work. Never skip a check to finish sooner.
 
+### CSO review of step 03a
+
+On 16 December 2026 Shina Oguntoye, CSO, approved the following six
+rulings after reviewing [the first offline implementation][first].
+They govern continued offline synthetic engineering. ADR-014 remains
+proposed. Downstream composition, clinical validation, risk acceptance
+and release require separate decisions.
+
+| ID | Approved boundary |
+|---|---|
+| 03A-01 | Keep recognition bounded. Use the evidence role and subject to distinguish established history, explicit lack of documentation, uncertainty and exclusion. A field status records whether a statement exists. It cannot establish a positive finding. |
+| 03A-02 | Require positive identification of each responsible entity from a closed set of invented team identifiers. For an allowed gap create a separate clinician-only null task. Reject unknown, ambiguous or conflicting designations. |
+| 03A-03 | Require a single plausible antecedent or a tested explicit individual link. Never choose among tasks, items or conditional instructions by proximity. Keep independently scoped interruptions separate. |
+| 03A-04 | In extracted values only, permit outer and repeated ordinary whitespace preserving token boundaries and omission of one terminal full stop on a complete statement. Allow independently bound rows to move within a section. Preserve exact evidence, offsets and ID checks. Rebuild canonical facts from the source. No further punctuation or meaning changes are permitted. |
+| 03A-05 | Extend recognition conservatively to explicit withholding without a restart and genuinely undocumented information. Preserve silence without inferring a negative or adding an instruction. Use only D2 confirmations. Reject extraction omissions and unrepresentable conflicts. |
+| 03A-06 | Keep the current deadlines and apply the verification criteria below. Require separate CSO review before enabling downstream composition. |
+
+The original review found unsupported assignments from unknown labels and
+from reversing two candidate tasks. Removing only final punctuation also
+caused false rejections. A late final trace write could record completion
+even when the coordinator returned failure. These are regression cases.
+
+**Verification criteria.** Retain all 13 original positive controls and
+five expected rejections. In the expanded challenges require zero unsupported
+assignments, accepted substitutions, omissions or duplicates. Check the
+specific null tasks for every permitted gap. Accept each permitted format
+and reject tested material changes. Require zero downstream submissions
+or released outputs on failure. Missing, late or contradictory final
+evidence earns no credit. Wider synthetic coverage needs independent
+review of positive and negative cases. Passing the engineering checks
+alone cannot authorise progression.
+
 ## Consequences
 
 ### Implemented offline on 16 December
@@ -183,6 +215,7 @@ clinical score, acceptance credit or safety claim follows from these tests.
   validation, incident-specific regressions, hazard reassessment and
   separate CSO release review under the [existing criteria][actions].
 
+[first]: https://github.com/shinatxo/ai-discharge-summary/commit/fd11f94257400d35f44ba2960183e0f508199392
 [decisions]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/evals/ADR-009-INTEGRATION-DESIGN.md#cso-decision-record
 [reviewed]: https://github.com/shinatxo/ai-discharge-summary/blob/22b26424ad54f82ae71c19ea2da7d01a7d669a09/evals/ADR-009-INTEGRATION-DESIGN.md
 [base]: https://github.com/shinatxo/ai-discharge-summary/commit/c042fc9464b256981a43e9e861e09aca6b7bbdbb

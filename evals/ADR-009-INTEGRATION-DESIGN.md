@@ -1,14 +1,89 @@
 # ADR-009 integration proposal · validate before parallel composition
 
-**15 December 2026 · Design for engineering and CSO review · Synthetic only**
+**16 December 2026 · CSO design approval · Synthetic only**
 
 ## Status
 
-Proposed against [development revision c042fc9][revision]. This is a review
-artifact on draft PR #30. It changes no runtime, prompt, accepted ADR, safety
-record, review decision or pipeline version. The [executable example](adr009_preflight.py)
+The CSO approved the design requirements below. Implementation requires
+separate authorisation. ADR-014 is proposed. The [executable example](adr009_preflight.py)
 tests scheduling with ten invented controls. It cannot adjudicate free text.
-Both incidents remain open under the [existing restrictions][notice].
+Independent validation, risk reassessment and release approval remain
+outstanding. Both incidents stay open under the [existing restrictions][notice].
+
+## CSO decision record
+
+Shina Oguntoye, author and CSO, approved the following five design decisions
+on **16 December 2026** for synthetic development and testing. The review on
+15 December covered [the original proposal at 22b2642][reviewed] against
+[development revision c042fc9][revision]. D1–D5 here identify design decisions.
+The evaluation rubric and its scores are unchanged.
+
+### D1 · Protect supported meaning and detect omissions
+
+Check each protected claim against the original source independently of the
+extraction. Check for omissions as well as additions in A, B and C. Cover
+diagnoses, history and uncertainty, investigations, medication changes,
+conditional instructions, follow-up, GP actions and their rationales.
+Preserve contradictions, resuscitation and safety-net controls. Require
+support for the subject, timing and intended use of a value. Keep established,
+uncertain, excluded and undocumented states distinct. Check intervals, doses,
+frequencies, conditions and qualifiers wherever they appear. Block input
+classes that the validator cannot interpret reliably.
+
+### D2 · Limit requests for confirmation
+
+Allow a clinician-facing review task only for the following gaps in an
+otherwise supported plan.
+
+| Gap | Review task |
+|---|---|
+| Historical use with unclear continuation | Reconcile continuation. |
+| Restart authorised with an unspecified dose or frequency | Request prescriber confirmation for each missing detail, for every interruption. |
+| Responsible prescriber unidentified | Request confirmation without assigning a person. |
+| Follow-up documented with incomplete ownership | Confirm who arranges it and who reviews the result separately. |
+
+Store each missing value as null. Supply no speculative answer or patient
+instruction. Keep undocumented history undocumented. Failure to extract a
+required documented fact stops the job. Require explicit resolution of every
+relevant safety-critical task before an affected document can be finalised for release.
+
+### D3 · Stop unsafe generation before it can propagate
+
+Require 03a before retrieval or submission of either parallel worker. Require
+06a after both 5a and 6 succeed, before 7 or 8a. Unsupported claims, incorrect
+attribution, ambiguous evidence, missing required information, stale inputs,
+check failures, cancellation and deadline expiry fail the whole generation.
+Preserve both independently supported sides of a genuine conflict in a
+controlled block when safe. Never choose a side or issue an action that
+depends on resolving it. Stop if the conflict cannot be represented safely.
+No automatic repair, bypass or partial output is allowed.
+
+### D4 · Preserve clinician authority and recheck dependent documents
+
+Retain the five ADR-013 decisions for 5a, 5b, A, B and C. A general acceptance
+cannot clear a safety-critical confirmation. Administrative placeholders
+retain their existing treatment. Keep clinician-authored amendments distinct
+from source-verified content. Use an authorised editing route, or require a
+new generation or manual completion where safe correction is unavailable.
+
+A protected change invalidates all affected review decisions, even when
+dependent text is unchanged. Recheck and require fresh decisions for those
+documents, including B and C after relevant A edits. Check for contradictions
+outside intact protected blocks. Withhold any edit path that cannot enforce
+these checks. A failed generation never enters review.
+
+### D5 · Keep existing time limits
+
+Allow the extra wait within the existing [worker budget][budget] and
+[request admission rules][admission]. Retain the 270-second maximum internal
+deadline, 300-second worker timeout, 30-second Lambda reserve and 10-second
+start margin. A 60-second patient request requires at least 70 seconds left.
+Never skip a check to meet a deadline. Add no model calls for validation.
+
+Before rollout, measure median, 95th and 99th percentile generation times,
+the additional wait for reconciliation, timeouts, cancellations, false
+rejections and inputs the validator cannot interpret. Review availability
+and latency with the CSO before setting any new target.
 
 ## Context
 
@@ -23,7 +98,7 @@ The [coordinator][order] currently submits 5a and 6 together. Its structural
 Placing validation inside 5a leaves 6 exposed. Waiting until assembly leaves
 both composition calls exposed.
 
-## Decision proposed
+## Proposed implementation
 
 Retain [ADR-009 parallelism][parallel] for independent work only. Add a
 synchronous code step **03a** and a second check when the workers join.
@@ -44,7 +119,7 @@ flowchart TD
     P --> F{"08b verify C and all final bindings"}
     A --> F
     F -->|reject| X
-    F -->|pass| W["Existing trace, storage and ADR-013 review requirements"]
+    F -->|pass| W["Trace and store, then apply ADR-013 review with D2 and D4 safeguards"]
 ```
 
 ### 1. Make admission a prerequisite for submission
@@ -74,7 +149,7 @@ The minimum proposed rule set follows the [corrective actions][actions].
   an unassigned task into an assigned one.
 - **Missing information.** An explicitly permitted unknown becomes a typed
   confirmation with a null value. A required fact missing from extraction,
-  ambiguous binding, unsupported assertion, inconsistency or unclassified
+  ambiguous binding, unsupported assertion, unsafe conflict or unclassified
   protected content stops the job. An empty field cannot establish absence.
   Keep existing contradiction, resuscitation and advice controls intact.
 
@@ -155,11 +230,14 @@ rendering, Bedrock, S19 generation, scoring or acceptance credit.
 
 | Required before a development trial | Evidence to obtain |
 |---|---|
-| Independent plan review | Agree protected coverage, permitted confirmations, hard stops, review edits and latency budget. After authorisation, use a separate `task/` branch targeting `feat/agentic-pipeline` and the [next available ADR][index]. |
+| Plan and implementation | The CSO approved D1–D5 on 16 December. Independent review remains outstanding. Keep proposed ADR-014 with the future implementation on a separate `task/` branch targeting `feat/agentic-pipeline` under the [ADR rules][index]. Obtain separate implementation authorisation. |
 | Runtime contract tests | Use actual guard, validator, registry, coordinator and worker with synthetic wire fixtures and stubbed models. Assert zero downstream submissions on rejection, including trace failure, deadline and cancellation. Force both completion orders, late failure and stale edits. Check no leaked content or partial result. |
 | Evaluation parity | [The harness][harness] has its own order. Update `STEP_ORDER`, failure keys, path metadata and the shared early block before either optional worker. Require the same join for 7. Label partial diagnostics separately. Keep intentional rejection tests out of WS7 because [one failed generation stops scoring][ws7]. |
 | Provenance and release | Runtime changes alter [pipeline_version][version]. Bind any external rules to the version, obtain a matching [WS7 manifest and baseline][baseline], and retain old evidence separately. Leave frozen scoring and patient components untouched. Apply the [existing independent validation and post-fix requirements][actions] before release. |
 
+[reviewed]: https://github.com/shinatxo/ai-discharge-summary/blob/22b26424ad54f82ae71c19ea2da7d01a7d669a09/evals/ADR-009-INTEGRATION-DESIGN.md
+[budget]: https://github.com/shinatxo/ai-discharge-summary/blob/c042fc9464b256981a43e9e861e09aca6b7bbdbb/src/generate/app.py#L152-L160
+[admission]: https://github.com/shinatxo/ai-discharge-summary/blob/c042fc9464b256981a43e9e861e09aca6b7bbdbb/src/generate/pipeline/orchestrate.py#L282-L290
 [revision]: https://github.com/shinatxo/ai-discharge-summary/commit/c042fc9464b256981a43e9e861e09aca6b7bbdbb
 [notice]: https://github.com/shinatxo/ai-discharge-summary/issues/28
 [actions]: ../docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification

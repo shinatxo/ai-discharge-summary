@@ -1,6 +1,6 @@
 # HAZ-06 · engineering evaluation and independent review
 
-**Draft for synthetic evaluation only · 15 December 2026**
+**Draft for synthetic evaluation only · Updated 16 December 2026**
 
 The [single S19 exploration](runs/haz06-S19-20261215T145146167806Z/README.md)
 reproduced the PART A failure. It stopped before a second call. No complete
@@ -108,9 +108,12 @@ checks occurrence. Steps [5a and 6 start together](https://github.com/shinatxo/a
 and 7 can start before 5a finishes. A check confined to 5a cannot prevent
 composition from using an unsupported assertion.
 
-The [integration design](ADR-009-INTEGRATION-DESIGN.md) proposes a code
-check at 03a before either worker is submitted. Step 6 reserves protected
-slots. Step 7 waits for both 5a and 6 and a successful check of their outputs.
+On **16 December 2026** the CSO approved the
+[five integration design decisions](ADR-009-INTEGRATION-DESIGN.md#cso-decision-record)
+for synthetic development and testing. The design requires 03a before either
+worker is submitted. Step 6 reserves protected slots. Both 7 and 8a must wait
+for 5a and 6 to succeed and 06a to check their outputs. Implementation needs
+separate authorisation. The design approval gives no acceptance credit.
 The [offline contract tests](../tests/test_adr009_preflight.py) exercise
 grouped step 3 fixtures for H1–H4, M1–M4 and F1–F2. Run them with
 `python -m pytest tests/test_adr009_preflight.py -q`.

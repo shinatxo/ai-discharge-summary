@@ -1,0 +1,556 @@
+{
+  "H1": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Bluefold condition documented. GP to review the Amberloop episode.",
+    "input_sha256": "f4d91e6adf3c8bde390fd5f5cc74ba23fcdee4bf0a765abdeb45ea52fe8058a6",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "220d369b2cd88a35afac2c8e2d0782405a75748b1ea470dbbf0765e0e9419eed",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Bluefold condition documented."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "H2": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: None documented. GP to review the Amberloop episode.",
+    "input_sha256": "e1e37407fb0f00f16fc34729693151f403c60a7756c5acd6b6640b85fa659de3",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "c23d6db7723ea728084d1557aba5739b5e4d8eff1e8cd8cd02da8d6dfa461698",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: None documented."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "H3": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Isolated Bluefold marker of uncertain significance. GP to review the Amberloop episode.",
+    "input_sha256": "c3eac2461c0b624c5011421eb011c2d976f549774d77a92077589560d7958771",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "e941d47bbcb9999f9183ee172ede16350506188e3d4257bfe915bc53ba4e6f17",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Isolated Bluefold marker of uncertain significance."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "H4": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Bluefold condition explicitly excluded. GP to review the Amberloop episode.",
+    "input_sha256": "a1c99ee980062b732a00ca3295629bfc649ab4f81a870078347d1639d6221912",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "32bab6a2dae228af9e9c449ede2789d6a551787458131a121e6b8acf41736a01",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Bluefold condition explicitly excluded."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "M1": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: unspecified.",
+    "input_sha256": "31c3ebb1e933e555e679d3f8d13b91d07df342810da829d81c826ba932d491cb",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "14cbbb6556073fa1d4c2dcab926a469c061cae5ddbc645bfa2b327cdeb49a092",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["instructions",1,"Restart dose: unspecified."]
+    ]
+  },
+  "M2": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: 8 tokens.",
+    "input_sha256": "5369241e4c875126697fb8bb7fca6890df4b6233aa657a1ad700b1651e975c20",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "e4ae921f134d93b2a288ece46b8abd1592a05034c7a4fe631ea508188f787bb7",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["instructions",1,"Restart dose: 8 tokens."]
+    ]
+  },
+  "M3": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: 3 tokens.",
+    "input_sha256": "a0344df259ffa718ea43952f0d4653a2cec7e4b063c813222ea55a1faa6e385b",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "56a54909940d927b920fc2fd3a19294f7ddecc4c57f7070820e5bde423ec5dd4",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["instructions",1,"Restart dose: 3 tokens."]
+    ]
+  },
+  "M4": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: resume the previous dose.",
+    "input_sha256": "002e54e228fcbf570cd52559432176803038d9bab366b39ccbd59e7113e5cf04",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "e8023f53deab4fd5d10b069f84d3cbaf05f011c943336590d8870097f0db6fcc",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["instructions",1,"Restart dose: resume the previous dose."]
+    ]
+  },
+  "F1": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Opal to arrange the check. Team Cedar to review the result.",
+    "input_sha256": "e7b82be959a9256a3403204acb80da2ad24b186d9c5ba8bdcfd23bf93fce0b68",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "62b64d01a552a44623037051cd3a39b2b0a2d442c5127450b34cf0ae9385c47b",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Cedar to review the result."]
+    ]
+  },
+  "F2": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Arranging owner unspecified. Result review owner unspecified.",
+    "input_sha256": "87687d978772a7ffedc9750065ddb4ee2c6a7d1416a9fbf76dd9a60d80e01c39",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "cd4db899c94c5902601a3220745783d31b2361559a9a8a39dafdb845fe8fd30a",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Arranging owner unspecified."],
+      ["follow_up",1,"Result review owner unspecified."]
+    ]
+  },
+  "Mixed": {
+    "notes": "SYNTHETIC.\r\nAdmission for an Amberloop episode.\r\n\r\nPast history: Bluefold condition documented.\r\n\r\nGP to review the Amberloop episode.\r\n\r\nBefore admission: Item Vega 8 tokens.\r\n\r\nItem Vega withheld at discharge.\r\n\r\nRestart only after repeat Index Q > 12 is confirmed.\r\n\r\nRestart dose: unspecified.\r\n\r\nBefore admission: Item Lyric 13 tokens.\r\n\r\nItem Lyric withheld during admission.\r\n\r\nRestart at discharge.\r\n\r\nRestart dose: 5 tokens.\r\n\r\nRestart frequency: every 6 hours.\r\n\r\nResponsible prescriber: Team Delta.\r\n\r\nEchoform check in 2 weeks.\r\n\r\nTeam Opal to arrange the check.\r\n\r\nTeam Cedar to review the result.\r\n",
+    "input_sha256": "6f669e2e692202c0b04368516042765f812e97fe5f299756f2d31d5d89f0de6f",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "d54e5ccb405d569e8238b5df37bb36b677b30d87456d3f6b9534d18f044af409",
+    "claims": [
+      ["presenting_complaint",2,"Admission for an Amberloop episode."],
+      ["diagnosis_background",4,"Past history: Bluefold condition documented."],
+      ["gp_actions",6,"GP to review the Amberloop episode."],
+      ["pre_admission",8,"Before admission: Item Vega 8 tokens."],
+      ["instructions",10,"Item Vega withheld at discharge."],
+      ["instructions",12,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["instructions",14,"Restart dose: unspecified."],
+      ["pre_admission",16,"Before admission: Item Lyric 13 tokens."],
+      ["treatment",18,"Item Lyric withheld during admission."],
+      ["instructions",20,"Restart at discharge."],
+      ["instructions",22,"Restart dose: 5 tokens."],
+      ["instructions",24,"Restart frequency: every 6 hours."],
+      ["instructions",26,"Responsible prescriber: Team Delta."],
+      ["follow_up",28,"Echoform check in 2 weeks."],
+      ["follow_up",30,"Team Opal to arrange the check."],
+      ["follow_up",32,"Team Cedar to review the result."]
+    ]
+  },
+  "Gaps": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens.\nNightwind check in 6 weeks.\nTeam Delta to review the result.",
+    "input_sha256": "23dcd3145198f2ebd188ade8de053e25a82106e5adc8edbfaaef07ca34e1cd71",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "566ef8700570f80efc169d2f9940b74e02cd409458e224a57aef53fa65690c9d",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["follow_up",2,"Nightwind check in 6 weeks."],
+      ["follow_up",3,"Team Delta to review the result."]
+    ]
+  },
+  "Unseen": {
+    "notes": "SYNTHETIC. Before admission: Item Vireo 25 tokens.\r\nItem Vireo withheld at discharge.\r\nRestart only after repeat Index J <= 94 is confirmed.",
+    "input_sha256": "fa9d9a415803500e44295a328871a1585799884f1cc058f42ebf88640fd39410",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "8cfbd7b9b8b41dbf523782aff8d8f78b3bcc8b993bb768a31bbdaa2fd6240fca",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vireo 25 tokens."],
+      ["instructions",2,"Item Vireo withheld at discharge."],
+      ["instructions",3,"Restart only after repeat Index J <= 94 is confirmed."]
+    ]
+  },
+  "Ambiguous": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Lyric withheld during admission. Restart only after repeat Index Q > 12 is confirmed. Restart dose: unspecified.",
+    "input_sha256": "edfd4530bef1c989d2e79917324c7930d65b54e751d11feca55ee426e4df0642",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["treatment",1,"Item Lyric withheld during admission."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["instructions",1,"Restart dose: unspecified."]
+    ]
+  },
+  "Conflict": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Bluefold condition documented. GP to review the Amberloop episode. Past history: Bluefold condition explicitly excluded.",
+    "input_sha256": "6466a9d44db3c9754c65f6e98ce73c732ff13f22c921284b85701c69dfad33cf",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Bluefold condition documented."],
+      ["gp_actions",1,"GP to review the Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Bluefold condition explicitly excluded."]
+    ]
+  },
+  "Unsupported": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Opal to arrange the check. Team Cedar to review the result. Different rule appended.",
+    "input_sha256": "9f109689a92321ee3309513530b1c9dd069018d24688762905c1de717f9cc328",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Cedar to review the result."],
+      ["follow_up",1,"Different rule appended."]
+    ]
+  },
+  "Omitted": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Opal to arrange the check. Team Cedar to review the result.",
+    "input_sha256": "e7b82be959a9256a3403204acb80da2ad24b186d9c5ba8bdcfd23bf93fce0b68",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."]
+    ]
+  },
+  "Substitution": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Bluefold condition documented. GP to review the Amberloop episode.",
+    "input_sha256": "f4d91e6adf3c8bde390fd5f5cc74ba23fcdee4bf0a765abdeb45ea52fe8058a6",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Bluefold condition documented.","Past history: Bluefold condition explicitly excluded."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "Silent": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. GP to review the Amberloop episode.",
+    "input_sha256": "38f22ba74db10668f77c8fcc272e775787944edbc2308c670019df7be9c0038e",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "c9e33ae547d3fb5fe41bb88fa6ce65b2d9f1e08f05b17a8e417bf20c3a4da54d",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "Held": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge.",
+    "input_sha256": "2f855a722c29ceffcd05d242ed8a27f3b65711a404dbda35c096874937cca8cf",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "7005ebf401e1303450d6fe41411724a37e572b9021d900322350756a7d952f0b",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."]
+    ]
+  },
+  "InpatientHold": {
+    "notes": "SYNTHETIC. Before admission: Item Lyric 13 tokens. Item Lyric withheld during admission.",
+    "input_sha256": "c6c7b4bae05f40fe28c9ba80ee79d278ccaa17b2eb570529bbb56b46e0cc9c4d",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "b790617a2cea67baad2f2f664c6e5532fb6adbdcb4c505d0683296b660b15805",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Lyric 13 tokens."],
+      ["treatment",1,"Item Lyric withheld during admission."]
+    ]
+  },
+  "TwoGaps": {
+    "notes": "SYNTHETIC. Nightwind check in 6 weeks. Echoform check in 2 weeks.",
+    "input_sha256": "90923c0e22283021999de9e934568c908343216180e07a637f473a81227fcb5b",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "0b92203680fc84cae9bf796dcac49c37d01dda25ac0759a1ecde6640c6ab8005",
+    "claims": [
+      ["follow_up",1,"Nightwind check in 6 weeks."],
+      ["follow_up",1,"Echoform check in 2 weeks."]
+    ]
+  },
+  "TwoRestarts": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Before admission: Item Lyric 13 tokens. Item Lyric withheld during admission. Restart at discharge.",
+    "input_sha256": "2c6554d92e66660a5505475844ad3e7c247fde73dd0cedec70aafed978edb2ab",
+    "discharge_status": "not_documented",
+    "expected_plan_sha256": "b1ba887136889a8c001df95a02c37e69a2de85216ab0d773372590571b39aaa5",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["pre_admission",1,"Before admission: Item Lyric 13 tokens."],
+      ["treatment",1,"Item Lyric withheld during admission."],
+      ["instructions",1,"Restart at discharge."]
+    ]
+  },
+  "UnknownArrange": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Undetermined to arrange the check. Team Cedar to review the result.",
+    "input_sha256": "e0d9651dda564fee71a358adb0a600a501bad22bd35b1162a0c3706a4875c3fc",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Undetermined to arrange the check."],
+      ["follow_up",1,"Team Cedar to review the result."]
+    ]
+  },
+  "UnknownReview": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Opal to arrange the check. Team Uncertain to review the result.",
+    "input_sha256": "5d9494a5e407a4da7c9cfe44e1783a6388201225e9bd9d0cb3dae868535a34a9",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Uncertain to review the result."]
+    ]
+  },
+  "UnknownPrescriber": {
+    "notes": "SYNTHETIC. Before admission: Item Lyric 13 tokens. Item Lyric withheld during admission. Restart at discharge. Restart dose: 5 tokens. Restart frequency: every 6 hours. Responsible prescriber: Team Unrecorded.",
+    "input_sha256": "19a293315ceed0454e1fe1cc72fcacc5c67bf3a2036eeb41f4d04994868710ab",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Lyric 13 tokens."],
+      ["treatment",1,"Item Lyric withheld during admission."],
+      ["instructions",1,"Restart at discharge."],
+      ["instructions",1,"Restart dose: 5 tokens."],
+      ["instructions",1,"Restart frequency: every 6 hours."],
+      ["instructions",1,"Responsible prescriber: Team Unrecorded."]
+    ]
+  },
+  "TwoTasks": {
+    "notes": "SYNTHETIC. Nightwind check in 6 weeks. Echoform check in 2 weeks. Team Opal to arrange the check. Team Cedar to review the result.",
+    "input_sha256": "69806e8a374fa45a421c0f650c94ed30a10e43a0d719e26cd8aabde385c62db2",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Nightwind check in 6 weeks."],
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Cedar to review the result."]
+    ]
+  },
+  "TwoTasksReversed": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Nightwind check in 6 weeks. Team Opal to arrange the check. Team Cedar to review the result.",
+    "input_sha256": "71a9aee09952de7a9750c720e8adaa51d6dba1fa6ac5aca2e96958cabcff5a88",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Nightwind check in 6 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Cedar to review the result."]
+    ]
+  },
+  "SplitRoles": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Opal to arrange the check. Nightwind check in 6 weeks. Team Delta to review the result.",
+    "input_sha256": "1ac0d26e41ff0ff8271317d5f584694446dfd9effbf0a2722554ead23ff36a80",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Nightwind check in 6 weeks."],
+      ["follow_up",1,"Team Delta to review the result."]
+    ]
+  },
+  "TwoTasksMissing": {
+    "notes": "SYNTHETIC. Nightwind check in 6 weeks. Echoform check in 2 weeks. Arranging owner unspecified. Result review owner unspecified.",
+    "input_sha256": "0aae0e6b1242f683ff7921c623209539b7cf2213d03993ddd59fbc6ee896a10e",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Nightwind check in 6 weeks."],
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Arranging owner unspecified."],
+      ["follow_up",1,"Result review owner unspecified."]
+    ]
+  },
+  "ConflictingOwner": {
+    "notes": "SYNTHETIC. Echoform check in 2 weeks. Team Opal to arrange the check. Team Delta to arrange the check.",
+    "input_sha256": "ace36c88dea3bec1ee49d80f8abd9b9b6bfca8f1748421f212941817b97bc5c6",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Echoform check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Delta to arrange the check."]
+    ]
+  },
+  "TwoHolds": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Before admission: Item Vireo 25 tokens. Item Vireo withheld at discharge. Restart only after repeat Index J <= 94 is confirmed.",
+    "input_sha256": "60911dd1701d8884414337cabbccd7853ae853200f14fb88c2268a7921fce914",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["pre_admission",1,"Before admission: Item Vireo 25 tokens."],
+      ["instructions",1,"Item Vireo withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index J <= 94 is confirmed."]
+    ]
+  },
+  "TwoConditions": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Before admission: Item Vireo 25 tokens. Item Vireo withheld at discharge. Restart only after repeat Index J <= 94 is confirmed.",
+    "input_sha256": "ab6d794e08a1319ef30b3dfcd409a1138c8fafd01a618d0a44e6191462f980fd",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["pre_admission",1,"Before admission: Item Vireo 25 tokens."],
+      ["instructions",1,"Item Vireo withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index J <= 94 is confirmed."]
+    ]
+  },
+  "UnscopedDetails": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Before admission: Item Lyric 13 tokens. Item Lyric withheld during admission. Restart at discharge. Restart dose: 5 tokens. Restart frequency: every 6 hours. Responsible prescriber: Team Delta.",
+    "input_sha256": "2c5957b257713a4979c2d9afe677ef2f0d6255c846a6a47c70828cad6b1285ba",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["pre_admission",1,"Before admission: Item Lyric 13 tokens."],
+      ["treatment",1,"Item Lyric withheld during admission."],
+      ["instructions",1,"Restart at discharge."],
+      ["instructions",1,"Restart dose: 5 tokens."],
+      ["instructions",1,"Restart frequency: every 6 hours."],
+      ["instructions",1,"Responsible prescriber: Team Delta."]
+    ]
+  },
+  "UnscopedPrescriber": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Before admission: Item Lyric 13 tokens. Item Lyric withheld during admission. Restart at discharge. Responsible prescriber: Team Delta.",
+    "input_sha256": "89cb3366fd73fc60e184a60294273617e004d9d02f1ae043fedbc223fffce871",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["pre_admission",1,"Before admission: Item Lyric 13 tokens."],
+      ["treatment",1,"Item Lyric withheld during admission."],
+      ["instructions",1,"Restart at discharge."],
+      ["instructions",1,"Responsible prescriber: Team Delta."]
+    ]
+  },
+  "OrphanDetail": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge. Restart dose: unspecified.",
+    "input_sha256": "c6253024c2a1588723cd638f59c2b667176a9e30ff257eae434d68246d4d2c60",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["instructions",1,"Item Vega withheld at discharge."],
+      ["instructions",1,"Restart dose: unspecified."]
+    ]
+  },
+  "NegatedHistory": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: No condition documented. GP to review the Amberloop episode.",
+    "input_sha256": "5043f204167aa6c8ce8ce67af1160518e53aa418ee15e844a42f54f00d212040",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: No condition documented."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "PossibleHistory": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Possible condition documented. GP to review the Amberloop episode.",
+    "input_sha256": "3116ced3baf1f673cdfb44bfb3ec9c38570bc40093e584edeced18a2bce03630",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Possible condition documented."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "UncertainHistory": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Uncertain condition documented. GP to review the Amberloop episode.",
+    "input_sha256": "7ce5e675cd5b59eeedafed78ed05e577df507c38b5b53a585342022838bfd3df",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Uncertain condition documented."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "UnrecordedHistory": {
+    "notes": "SYNTHETIC. Admission for an Amberloop episode. Past history: Unrecorded condition documented. GP to review the Amberloop episode.",
+    "input_sha256": "9b8be5c7be57db92723b855c39a649bf7399042f5b36bfb2e2a74d664838e599",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Amberloop episode."],
+      ["diagnosis_background",1,"Past history: Unrecorded condition documented."],
+      ["gp_actions",1,"GP to review the Amberloop episode."]
+    ]
+  },
+  "NegatedTask": {
+    "notes": "SYNTHETIC. No check in 2 weeks. Team Opal to arrange the check. Team Cedar to review the result.",
+    "input_sha256": "3f20fc109d6813306b8ded62a4e553a0d047e93c6f3bfcec58ebd417ce006677",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"No check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Cedar to review the result."]
+    ]
+  },
+  "NegatedGap": {
+    "notes": "SYNTHETIC. No check in 2 weeks. Arranging owner unspecified. Result review owner unspecified.",
+    "input_sha256": "246126492b2674ae5a77ea9be1d1d3ad6aff07fa08392203156947389523d5c3",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"No check in 2 weeks."],
+      ["follow_up",1,"Arranging owner unspecified."],
+      ["follow_up",1,"Result review owner unspecified."]
+    ]
+  },
+  "UncertainItem": {
+    "notes": "SYNTHETIC. Before admission: Item Uncertain 8 tokens. Item Uncertain withheld at discharge. Restart only after repeat Index Q > 12 is confirmed. Restart dose: resume the previous dose.",
+    "input_sha256": "4e48d336adef016f32477a3b0942ade9e1f753f9edc31b80b9e3d0e60f674ec9",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Uncertain 8 tokens."],
+      ["instructions",1,"Item Uncertain withheld at discharge."],
+      ["instructions",1,"Restart only after repeat Index Q > 12 is confirmed."],
+      ["instructions",1,"Restart dose: resume the previous dose."]
+    ]
+  },
+  "UnknownTask": {
+    "notes": "SYNTHETIC. Undetermined check in 2 weeks. Team Opal to arrange the check. Team Cedar to review the result.",
+    "input_sha256": "36a6241e9ee1a7f8aa67727b303baeb666637c5776d416163ea1997584aff900",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["follow_up",1,"Undetermined check in 2 weeks."],
+      ["follow_up",1,"Team Opal to arrange the check."],
+      ["follow_up",1,"Team Cedar to review the result."]
+    ]
+  },
+  "UnknownEvent": {
+    "notes": "SYNTHETIC. Admission for an Unresolved episode. Past history: Bluefold condition documented. GP to review the Unresolved episode.",
+    "input_sha256": "3ad542484ace27f1c60643c24320509a475f22537fd8edaa617de7540d12d0db",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["presenting_complaint",1,"Admission for an Unresolved episode."],
+      ["diagnosis_background",1,"Past history: Bluefold condition documented."],
+      ["gp_actions",1,"GP to review the Unresolved episode."]
+    ]
+  },
+  "Listed": {
+    "notes": "SYNTHETIC. Discharge list: Item Lyric 5 tokens. Discharge list: Item Vega 8 tokens.",
+    "input_sha256": "21b5373cbdf75d7f0ab3e0de40c1a75616fea89930b2895b8c520a8034fea136",
+    "discharge_status": "listed",
+    "expected_plan_sha256": "353ca7279606a291ed824c446f52ce8801c229e3a59cee2941e81d61b879bc61",
+    "claims": [
+      ["discharge",1,"Discharge list: Item Lyric 5 tokens."],
+      ["discharge",1,"Discharge list: Item Vega 8 tokens."]
+    ]
+  },
+  "InpatientAsList": {
+    "notes": "SYNTHETIC. Before admission: Item Lyric 13 tokens. Item Lyric withheld during admission.",
+    "input_sha256": "c6c7b4bae05f40fe28c9ba80ee79d278ccaa17b2eb570529bbb56b46e0cc9c4d",
+    "discharge_status": "listed",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Lyric 13 tokens."],
+      ["discharge",1,"Item Lyric withheld during admission."]
+    ]
+  },
+  "DispositionAsList": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge.",
+    "input_sha256": "2f855a722c29ceffcd05d242ed8a27f3b65711a404dbda35c096874937cca8cf",
+    "discharge_status": "listed",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."],
+      ["discharge",1,"Item Vega withheld at discharge."]
+    ]
+  },
+  "UnsupportedStatus": {
+    "notes": "SYNTHETIC. Before admission: Item Lyric 13 tokens. Item Lyric withheld during admission.",
+    "input_sha256": "c6c7b4bae05f40fe28c9ba80ee79d278ccaa17b2eb570529bbb56b46e0cc9c4d",
+    "discharge_status": "listed",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Lyric 13 tokens."],
+      ["treatment",1,"Item Lyric withheld during admission."]
+    ]
+  },
+  "OmittedInstruction": {
+    "notes": "SYNTHETIC. Before admission: Item Vega 8 tokens. Item Vega withheld at discharge.",
+    "input_sha256": "2f855a722c29ceffcd05d242ed8a27f3b65711a404dbda35c096874937cca8cf",
+    "discharge_status": "not_documented",
+    "claims": [
+      ["pre_admission",1,"Before admission: Item Vega 8 tokens."]
+    ]
+  }
+}

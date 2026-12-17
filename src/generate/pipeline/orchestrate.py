@@ -12,6 +12,8 @@ ORDER
     6 done  -> PRE-FLIGHT (8a's own step-6 structure rule) -> 7 compose_patient
     5a + 6 done -> 8a assemble_clinical  (beside step 7: 7 reads only step 6's prose)
     7 + 8a done -> 8b assemble_patient   (the release check)
+The separate offline check_source entry runs 1 -> supplied 2 -> 3 -> 03a and
+stops before 3b even on success. The worker cannot select it via request data.
 Step 7v (ADR-010) is not run: the verifier stopped at its dev gate (5 Nov 2026).
 PART C stays a DRAFT FOR CLINICIAN REVIEW; checklist item 3 is NOT MET.
 
@@ -70,6 +72,7 @@ import random
 import re
 import threading
 import time
+import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -78,7 +81,7 @@ from typing import Any, Callable, Protocol
 
 from botocore.exceptions import ClientError, ReadTimeoutError
 
-from . import compose, compose_patient, extract, reconcile
+from . import compose, compose_patient, extract, protected, reconcile
 from .assemble import check_step6_structure
 from .context import StepContext
 from .errors import StepError
@@ -261,9 +264,16 @@ class _GuardedClient:
         return resp
 
 
+@dataclass(frozen=True)
+class _SourceCheck:
+    input_sha256: str
+    wire: dict
+
+
 class _Run:
     def __init__(self, *, generation_id, notes_sha256, clients, model_id, prompt_caching, trace,
-                 deadline, now, wall, sleep, jitter, on_failure, step_runner):
+                 deadline, now, wall, sleep, jitter, on_failure, step_runner, source_check=None):
+        self.source_check = source_check
         self.generation_id = generation_id
         self.notes_sha256 = notes_sha256
         self.clients, self.model_id, self.prompt_caching = clients, model_id, prompt_caching
@@ -350,6 +360,11 @@ class _Run:
 
     def _step_item(self, name, status, code, inp, out, started, latency_ms) -> dict:
         spec = STEPS[name]
+        if self.source_check is not None or name == protected.STEP:
+            # Even an invalid input can contain text in any field. Avoid
+            # serialising the source, guard, wire, annotated facts or plan.
+            inp = {"notes_sha256": self.notes_sha256, "rules": protected.RULES}
+            out = protected.summary(out) if name == protected.STEP and status == "ok" else None
         item = {
             "PK": f"GEN#{self.generation_id}", "SK": f"STEP#{spec.seq}#{name}#A{ATTEMPT}",
             "step_name": name, "seq": spec.seq, "kind": spec.kind, "status": status,
@@ -370,8 +385,10 @@ class _Run:
             reqs = [dict(r) for r in self.requests]
         f = self.failure
         return {
-            "PK": f"GEN#{self.generation_id}", "SK": "META", "outcome_of": "pipeline",
-            "trace_schema_version": TRACE_SCHEMA_VERSION, "pipeline_version": pipeline_version(),
+            "PK": f"GEN#{self.generation_id}", "SK": "META",
+            "outcome_of": "source_check" if self.source_check is not None else "pipeline",
+            "trace_schema_version": 2 if self.source_check is not None else TRACE_SCHEMA_VERSION,
+            "pipeline_version": pipeline_version(),
             "status": "complete" if ok else "failed",
             "failed_step": f.step if f else None, "error_code": f.code if f else None,
             "started_at": _iso(self.started_wall), "completed_at": _iso(self.wall()),
@@ -382,6 +399,16 @@ class _Run:
         }
 
     # steps ----------------------------------------------------------------------------
+    def checked_summary(self, plan, guard):
+        """Check at step completion and again on receipt by the coordinator."""
+        if (self.source_check is None or type(plan) is not dict
+                or plan.get("job_id") != self.generation_id
+                or plan.get("notes_sha256") != self.notes_sha256
+                or self.source_check.input_sha256 != self.notes_sha256
+                or guard["notes_sha256"] != self.notes_sha256):
+            raise StepError("stale_plan")
+        return protected.summary(plan)
+
     def step(self, name: str, inp: dict) -> dict:
         if self.cancel.is_set():
             raise _Failed(name, "cancelled")          # never started: no item
@@ -397,6 +424,8 @@ class _Run:
         started, t0 = self.wall(), self.now()
         try:
             out, status, code = self.step_runner(name, inp, ctx=ctx), "ok", None
+            if name == protected.STEP:
+                self.checked_summary(out, inp["guard"])
         except StepError as exc:
             out, code = None, exc.code
             status = "cancelled" if code == "cancelled" else "failed"
@@ -434,8 +463,22 @@ def _phase_a(r: _Run, notes: str) -> dict:
     g = r.step("guard_input", {"notes": notes})
     r.line_count = g["line_count"]
     lines = g["lines"]
-    x = r.step("extract_facts", {"lines": lines})
-    v = r.step("validate_facts", {"facts": x["facts"], "lines": lines})
+    check = r.source_check
+    wire = check.wire if check is not None else r.step("extract_facts", {"lines": lines})["facts"]
+    # The synthetic instruction channel belongs to 03a alone. Keep the step 3
+    # wire schema and the caller's fixture intact.
+    extra = {}
+    if check is not None and isinstance(wire, dict) and "instructions" in wire:
+        wire = wire.copy()
+        extra["instructions"] = wire.pop("instructions")
+    v = r.step("validate_facts", {"facts": wire, "lines": lines})
+    if check is not None:
+        plan = r.step(protected.STEP, {"notes": notes, "input_sha256": check.input_sha256,
+                                       "guard": g, "validated": v, "job_id": r.generation_id, **extra})
+        try:
+            return r.checked_summary(plan, g)
+        except StepError as exc:
+            raise _Failed(protected.STEP, exc.code) from None
     facts = v["facts"]
     ev = r.step("retrieve_evidence", {"facts": facts, "lines": lines, "flags": g["flags"]})
     rr = r.step("route_resus", {"facts": facts, "evidence": ev, "lines": lines})
@@ -463,6 +506,11 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
     while running:
         for name in r.next_done(running):
             a = running.pop(name).result()
+    if r.source_check is not None:
+        # Terminal until protected rendering and the 06a join exist.
+        if r.cancel.is_set() or r.now() >= r.deadline:
+            raise _Failed(protected.STEP, "cancelled" if r.cancel.is_set() else "deadline_reached")
+        return a
     g, facts, ev = a["guard"], a["facts"], a["evidence"]
     lines = g["lines"]
 
@@ -531,6 +579,50 @@ def run(notes: str, *, generation_id: str, clients: dict, model_id: str, trace: 
              model_id=model_id, prompt_caching=prompt_caching, trace=trace, deadline=deadline,
              now=now, wall=wall, sleep=sleep, jitter=jitter, on_failure=on_failure,
              step_runner=step_runner)
+    result = _execute(r, notes, generated_on)
+    ok = result is not None
+    n, it, ot = r.accounting()
+    if not ok:
+        return Outcome(False, r.failure, None, None, n, it, ot, pipeline_version(), generated_on,
+                       r.started_wall)
+    return Outcome(True, None, result["bundle"], result["stored"], n, it, ot,
+                   pipeline_version(), generated_on, r.started_wall)
+
+
+def check_source(notes: str, *, input_sha256: str, wire: dict, trace: TraceWriter,
+                 deadline: float, on_failure: Callable[[Failure], None],
+                 now: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
+                 job_id: str | None = None) -> dict | None:
+    """Run only the offline ADR-014 prefix. No model clients or releasable Outcome.
+
+    The caller supplies an independent dispatch digest and a synthetic step-2
+    tool response. A success returns metadata only. Failure uses the normal
+    callback, deadline, cancellation and required trace-write machinery.
+    The checker can allocate a fresh job ID before starting the run.
+    """
+    if job_id is None:
+        job_id = "offline-" + uuid.uuid4().hex
+    if type(job_id) is not str or not re.fullmatch(r"offline-[0-9a-f]{32}", job_id):
+        raise ValueError("invalid_offline_job_id")
+    try:
+        digest = hashlib.sha256(notes.encode("utf-8")).hexdigest() if isinstance(notes, str) else ""
+    except UnicodeEncodeError:
+        digest = ""  # guard_input will fail inside the traced step
+    r = _Run(generation_id=job_id, notes_sha256=digest, clients={},
+             model_id="offline", prompt_caching=False, trace=trace, deadline=deadline,
+             now=now, wall=wall, sleep=None, jitter=random.uniform,
+             on_failure=on_failure, step_runner=run_step,
+             source_check=_SourceCheck(input_sha256, wire))
+    result = _execute(r, notes, "offline")
+    # Include pool shutdown in the offline budget. A completed META cannot
+    # authorise a return at the deadline, even if the write succeeded.
+    if result is not None and now() >= deadline:
+        r.fail(META_RUNNING_KEY, "deadline_reached")
+        return None
+    return result
+
+
+def _execute(r: _Run, notes: str, generated_on: str) -> dict | None:
     result, meta_written = None, False
     ex = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipeline")
     try:
@@ -555,9 +647,4 @@ def run(notes: str, *, generation_id: str, clients: dict, model_id: str, trace: 
     ok = r.failure is None and result is not None and meta_written
     if not ok and not meta_written:
         r.write(r.meta_item(False, generated_on), required=False)   # best effort after a failure
-    n, it, ot = r.accounting()
-    if not ok:
-        return Outcome(False, r.failure, None, None, n, it, ot, pipeline_version(), generated_on,
-                       r.started_wall)
-    return Outcome(True, None, result["bundle"], result["stored"], n, it, ot,
-                   pipeline_version(), generated_on, r.started_wall)
+    return result if ok else None

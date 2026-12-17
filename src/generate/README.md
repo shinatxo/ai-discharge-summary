@@ -52,6 +52,25 @@
   but never the raw notes or the line index (`orchestrate.scrub`); it is never served to
   the SPA (ADR-009 (b)).
 
+## Offline source validation (ADR-014)
+
+Run `python evals/check_protected_facts.py` from the repository root to
+exercise 03a with synthetic inputs and fixture extractions. A zero exit
+requires all 19 supported cases and all 31 expected rejections to match
+their expected results and four timely, acknowledged trace records.
+Version 4 keeps instruction evidence separate from ordinary facts. With
+an explicit list, it checks each immediate restart against its own entry
+and stops on incomplete or conflicting support in either source order.
+The [frozen manifest](../../evals/scenarios/adr014-manifest.json) binds
+the rule version, all 50 proposals, their 44 distinct sources and the
+expected outcomes. The checker prints the manifest SHA-256. An
+`invalid_manifest` result stops the entire check before dispatch.
+An `invalid_evidence` result fails the check. The offline coordinator
+stops before retrieval, composition or review. No model clients are supplied. The worker's normal
+step order above is unchanged. See [ADR-014](../../docs/adr/ADR-014-protected-facts.md)
+for the supported grammar, intentionally rejected inputs, trace behaviour
+and outstanding controls. The new package code changes `pipeline_version`.
+
 ## On this branch: the review function (W10, ADR-013)
 
 A second Lambda is packaged from this folder: `review_app.lambda_handler`, behind

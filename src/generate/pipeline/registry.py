@@ -1,9 +1,8 @@
 """Step registry and run_step (ADR-009: "every step is a function with JSON in
 and JSON out — run_step(name, input) -> output").
 
-The explicit tuple below is the ADR's step table in code: one place lists every
-step, its trace sequence number and whether it is code or a model call. Only the
-orchestrator knows the order; the W4–W5 harness calls run_step on a fixture.
+The ADR-009 generation steps and the offline-only checks share run_step and
+the trace sequence namespace. The orchestrator defines their execution order.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ import json
 from dataclasses import dataclass
 from typing import Callable
 
+from . import protected
 from .assemble import assemble_clinical, assemble_patient
 from .context import StepContext
 from .compose import compose_clinical
@@ -39,6 +39,8 @@ class Step:
     fn: Callable[..., dict]   # code: fn(input); model: fn(input, ctx)
 
 
+# The generation step table (including optional 7v). Trace compatibility
+# checks compare this table to the producer of the frozen worked example.
 _ALL_STEPS = (
     Step("guard_input", "01", "code", guard_input),
     Step("extract_facts", "02", "model", extract_facts),
@@ -54,7 +56,13 @@ _ALL_STEPS = (
     Step("assemble_patient", "08b", "code", assemble_patient),     # piece 4: the release check
 )
 
-STEPS: dict[str, Step] = {s.name: s for s in _ALL_STEPS}
+# ADR-014 has its own source_check outcome and never emits a generation.
+# Move 03a into the generation table only when that path actually runs it.
+_OFFLINE_CHECKS = (Step(protected.STEP, "03a", "code", protected.validate_protected_facts),)
+
+STEPS: dict[str, Step] = {
+    s.name: s for s in sorted((*_ALL_STEPS, *_OFFLINE_CHECKS), key=lambda s: s.seq)
+}
 
 
 def _json_round_trip(value, code: str):
@@ -91,4 +99,6 @@ def run_step(name: str, input: dict, *, ctx: StepContext | None = None) -> dict:
 
 def trace_view(output: dict) -> dict:
     """The part of a step output that may be written to a trace: everything but the notes."""
+    if {"plan_sha256", "slots", "confirmations"} & output.keys():
+        return protected.summary(output)
     return {k: v for k, v in output.items() if k != NOTES_KEY}

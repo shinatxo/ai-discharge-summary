@@ -17,6 +17,7 @@
 | ADR-011 | WS7: scheduled re-evaluation and drift alarms (Proposed, 16 Nov 2026) | [`ADR-011-ws7-scheduled-eval.md`](ADR-011-ws7-scheduled-eval.md) |
 | ADR-012 | Step 5a fail-safe: an unsupported change tag or "documented" basis is marked unverified (Accepted, 3 Dec 2026) | [`ADR-012-5a-failsafe.md`](ADR-012-5a-failsafe.md) |
 | ADR-013 | The clinician review gate: five gated units, a write-once `REV#` record per decision, hand edits re-rendered by code (Accepted, 4 Dec 2026) | [`ADR-013-review-gate.md`](ADR-013-review-gate.md) |
+| ADR-014 | Validate protected facts before parallel composition and recheck the outputs before patient composition (Proposed, 16 Dec 2026) | [`ADR-014-protected-facts.md`](ADR-014-protected-facts.md) |
 
 ADR-001 to ADR-009 stay where they are in `docs/ADR-phase1.md`. They are not moved or copied
 into this folder.
@@ -36,11 +37,12 @@ built. Of slice 3, the stack's template (`infra/eval-template.yaml`), the hand-d
 (`docs/WS7-RUNBOOK.md`) and the guarded push script are written and tested offline. No image has
 been pushed to a registry; nothing is deployed or run.
 
+**CSO rulings are not ADRs.** Each is a row in [`docs/WS4-CSO-DECISION-LOG.md`](../WS4-CSO-DECISION-LOG.md).
+
 ## Adding a new ADR
 
-- ADR-012 (the step 5a fail-safe) and ADR-013 (the clinician review gate) are taken. Any other
-  new decision takes **ADR-014 onward**.
-- One decision per file, in this folder: `docs/adr/ADR-014-<short-name>.md`.
+- ADR-012 through ADR-014 are taken. New decisions take **ADR-015 onward**.
+- One decision per file, in this folder: `docs/adr/ADR-015-<short-name>.md`.
 - Each file has four sections: **Status**, **Context**, **Decision**, **Consequences**.
 - Add a row to the table above in the same PR.
 - The ADR goes in the same PR as the code it describes.

@@ -239,6 +239,39 @@ def test_independent_timings_and_list_keep_their_own_evidence(order):
             if s["role"] == "restart_dose"} == {"item:Lyric": 5, "item:Vega": 8}
 
 
+def unlisted(rows):
+    return {**list_case(rows, []), "discharge_status": "not_documented"}
+
+
+@pytest.mark.parametrize("list_first", [True, False])
+def test_prior_without_a_hold_stops_a_list_entry_of_equal_amount(list_first):
+    """03A-X1 class 1. Each statement passes alone. Together they stop."""
+    prior, entry = CASES["M2"]["claims"][:1], CASES["Listed"]["claims"][1:]
+    assert prior[0][2].split(": ")[1] == entry[0][2].split(": ")[1]  # same item and amount
+    alone = run_step(STEP, payload(None, case=unlisted(prior)))
+    assert [c["role"] for c in alone["confirmations"]] == ["continuation"]
+    assert not run_step(STEP, payload(None, case=list_case([], entry)))["confirmations"]
+    rejected(payload(None, case=list_case(prior, entry, list_first=list_first)), "ambiguous_source")
+
+
+@pytest.mark.parametrize("indirect_first", [True, False])
+@pytest.mark.parametrize("name", ["immediate", "conditional"])
+def test_indirect_amount_beside_a_second_detail_block_stops(name, indirect_first):
+    """03A-X1 class 3. Only the indirect amount separates the stop from a pass."""
+    blocks = {"immediate": immediate(), "conditional": CASES["M2"]["claims"] + immediate()[-2:]}
+    direct = blocks.pop(name)
+    other, = blocks.values()
+    indirect = direct[:3] + CASES["M4"]["claims"][3:] + direct[4:]
+
+    def ordered(group):
+        return unlisted(group + other if indirect_first else other + group)
+
+    assert not run_step(STEP, payload(None, case=ordered(direct)))["confirmations"]
+    alone = run_step(STEP, payload(None, case=unlisted(indirect)))
+    assert "resume_prior" in {s["role"] for s in alone["slots"]} and not alone["confirmations"]
+    rejected(payload(None, case=ordered(indirect)), "ambiguous_source")
+
+
 @pytest.mark.parametrize("name,role", [("InpatientHold", "continuation"), ("Held", None)])
 def test_multiple_holds_without_restart_keep_their_separate_tasks(name, role):
     first = CASES[name]["claims"]

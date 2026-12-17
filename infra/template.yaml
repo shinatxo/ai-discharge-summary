@@ -1606,14 +1606,59 @@ Resources:
   # catch deviation from normal. Lives in eu-west-2 because alarms must sit where
   # the metrics are published (the canary's PutMetricData is here).
   # ===========================================================================
+  # As in the eval stack (ADR-011), CloudWatch needs explicit permissions
+  # on the topic and its key. Keep alarms independent of the audit data key.
+  AlertsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "CloudWatch alarm notifications for ${AWS::StackName}"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableIAMUserPermissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: CloudWatchAlarmsUseTheKeyForTheTopic
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: ['kms:Decrypt', 'kms:GenerateDataKey*']
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AWS::StackName}-*'
+
   AlertsTopic:
     Type: AWS::SNS::Topic
     Properties:
       TopicName: !Sub "${AWS::StackName}-alerts"
       DisplayName: Discharge Assistant alerts
-      # Encrypt at rest with the SNS-managed key (no PHI in alarm payloads, but
-      # encryption-by-default is good hygiene and free with the managed key).
-      KmsMasterKeyId: alias/aws/sns
+      KmsMasterKeyId: !GetAtt AlertsKey.Arn
+
+  AlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertsTopic]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CloudWatchAlarmsPublish
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: 'sns:Publish'
+            Resource: !Ref AlertsTopic
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AWS::StackName}-*'
 
   AlertsEmailSubscription:
     Type: AWS::SNS::Subscription

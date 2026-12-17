@@ -37,6 +37,8 @@ built. Of slice 3, the stack's template (`infra/eval-template.yaml`), the hand-d
 (`docs/WS7-RUNBOOK.md`) and the guarded push script are written and tested offline. No image has
 been pushed to a registry; nothing is deployed or run.
 
+**CSO rulings are not ADRs.** Each is a row in [`docs/WS4-CSO-DECISION-LOG.md`](../WS4-CSO-DECISION-LOG.md).
+
 ## Adding a new ADR
 
 - ADR-012 through ADR-014 are taken. New decisions take **ADR-015 onward**.

@@ -7,10 +7,13 @@ review, recruitment or consent is evidenced by these forms.
 
 ## Before issuing material
 
-1. The CSO confirms the [Run 4 record and recruitment process][appointment].
-   If consent or verification is outstanding, stop and return the gap to
-   the CSO. Record the actual date and evidence of competence at the time
-   of the earlier task.
+1. Meet the gate in [03A-X5][review] before issuing anything to a reviewer:
+   (a) the CSO formally confirms the written recruitment process; (b) each
+   new reviewer's competency record is created before their task and kept
+   private. It covers competence, independence, prior exposure, conflicts,
+   and consent for credentials and coded feedback. If either is outstanding,
+   stop and return the gap to the CSO. The Run 4 record is not part of
+   this gate.
 2. Recruit privately. Check relevant clinical scope, grade, experience,
    registration, independence, conflicts and previous exposure before the
    task. Seek another clinician if independence is compromised. Agree
@@ -25,9 +28,14 @@ review, recruitment or consent is evidenced by these forms.
 4. Arrange additional unseen positive and negative cases independently.
    Keep them separate from the 44 development sources. Include mixed
    items, uncertainty, conditional information, competing responsibilities,
-   alternative wording, omissions and conflicts. Freeze their inputs,
-   proposals and independent expectations before evaluating them. Preserve
-   the original version and use fresh unseen cases after tuning.
+   alternative wording, omissions and conflicts. [03A-X3][review] also
+   requires list match and mismatch in both source orders, plain
+   continuation, a listed immediate restart with a gap, a second detail
+   block that refers back to the earlier amount, and competing holds.
+   Someone other than the author fixes the expected outcomes before the
+   cases are run. Freeze their inputs, proposals and independent
+   expectations before evaluating them. Preserve the original version and
+   use fresh unseen cases after tuning.
 
 ## First return · source only
 
@@ -66,5 +74,4 @@ progression. The S19 and S3 reference reviews remain separate.
 |---|---|---|---|---|
 | | | | | |
 
-[appointment]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/docs/WS4-CSO-APPOINTMENT.md#53-what-should-change-and-when
-[review]: ../../../docs/adr/ADR-014-protected-facts.md#cso-review-of-step-03a-version-3
+[review]: ../../../docs/WS4-CSO-DECISION-LOG.md#rulings

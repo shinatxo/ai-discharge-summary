@@ -15,6 +15,8 @@ changes `pipeline_version`. The worker generation path, prompts, scoring
 and release status remain unchanged. INC-2026-001 and INC-2026-002 remain
 open under the [synthetic demonstration restrictions][notice].
 
+Reviewed 17 Dec 2026; rulings in the [decision log][log].
+
 ## Context
 
 The [incident evidence and corrective actions][actions] identify failures of
@@ -119,27 +121,15 @@ the 30-second reserve within the 300-second Lambda timeout. Keep the
 remaining. Recheck cancellation and the deadline before scheduling dependent
 work. Never skip a check to finish sooner.
 
-### CSO review of step 03a
+### CSO rulings
 
-On 16 December 2026 Shina Oguntoye, CSO, approved the following six
-rulings after reviewing [the first offline implementation][first].
-They govern continued offline synthetic engineering. ADR-014 remains
-proposed. Downstream composition, clinical validation, risk acceptance
-and release require separate decisions.
+The [CSO decision log][log] holds every ruling on step 03a, worded as approved.
+ADR-014 remains proposed, with progression to composition and 06a withheld
+under 03A-X4 and 03A-W6. Independent review is gated by 03A-X5.
 
-| ID | Approved boundary |
-|---|---|
-| 03A-01 | Keep recognition bounded. Use the evidence role and subject to distinguish established history, explicit lack of documentation, uncertainty and exclusion. A field status records whether a statement exists. It cannot establish a positive finding. |
-| 03A-02 | Require positive identification of each responsible entity from a closed set of invented team identifiers. For an allowed gap create a separate clinician-only null task. Reject unknown, ambiguous or conflicting designations. |
-| 03A-03 | Require a single plausible antecedent or a tested explicit individual link. Never choose among tasks, items or conditional instructions by proximity. Keep independently scoped interruptions separate. |
-| 03A-04 | In extracted values only, permit outer and repeated ordinary whitespace preserving token boundaries and omission of one terminal full stop on a complete statement. Allow independently bound rows to move within a section. Preserve exact evidence, offsets and ID checks. Rebuild canonical facts from the source. No further punctuation or meaning changes are permitted. |
-| 03A-05 | Extend recognition conservatively to explicit withholding without a restart and genuinely undocumented information. Preserve silence without inferring a negative or adding an instruction. Use only D2 confirmations. Reject extraction omissions and unrepresentable conflicts. |
-| 03A-06 | Keep the current deadlines and apply the verification criteria below. Require separate CSO review before enabling downstream composition. |
-
-The original review found unsupported assignments from unknown labels and
-from reversing two candidate tasks. Removing only final punctuation also
-caused false rejections. A late final trace write could record completion
-even when the coordinator returned failure. These are regression cases.
+Two texts remain in force, word for word: the verification criteria,
+approved under 03A-06, and the independent review protocol, approved
+under 03A-W5.
 
 **Verification criteria.** Retain all 13 original positive controls and
 five expected rejections. In the expanded challenges require zero unsupported
@@ -150,56 +140,6 @@ or released outputs on failure. Missing, late or contradictory final
 evidence earns no credit. Wider synthetic coverage needs independent
 review of positive and negative cases. Passing the engineering checks
 alone cannot authorise progression.
-
-### CSO verification review of step 03a
-
-On 16 December 2026 Shina Oguntoye, CSO, approved all six verification
-rulings below after reviewing [revision 3887b25][review-v2]. The
-[36 original controls][controls-v2] passed at that revision. Additional
-in-memory synthetic challenges exposed defects beyond those controls.
-The earlier results remain evidence for the exact cases exercised.
-
-| ID | Decision |
-|---|---|
-| 03A-V1 | Accept the demonstrated offline engineering controls only within the tested scope. No general clinical effectiveness or incident resolution follows. |
-| 03A-V2 | Require positive identification of every protected subject. Preserve supported polarity and uncertainty. Block unsupported subjects before assigning actions or creating confirmation tasks. |
-| 03A-V3 | Separate historical use, inpatient interruption, discharge disposition, restart authority and discharge-list evidence. Preserve unresolved continuation independently. Require source support for list status. Keep source inputs fixed and version extraction changes. |
-| 03A-V4 | Verify the returned plan against this job, source, dispatch and guard digests and rule version before accepting the handoff. Stop the whole check on a crossed or stale plan even where counts and internal hashes are valid. |
-| 03A-V5 | Keep existing budgets. Require completion strictly before the deadline and evidence from the current execution window. Withhold success for stale, future, replayed or contradictory evidence. |
-| 03A-V6 | Withhold approval for downstream progression. Continue corrective engineering and offline verification of 03a only. Return to the CSO for further evidence review before connecting composition or implementing 06a. |
-
-The V2–V3 findings concerned source interpretation and the representation
-of plan evidence. For V4–V5 the review deliberately injected crossed plans
-and shifted timestamps and simulated the deadline boundary. No draft was
-generated. These are development verification defects. Any wider incident
-or risk decision remains with the CSO. The ADR remains proposed and both
-incidents remain open.
-
-### CSO review of step 03a version 3
-
-On 16 December 2026 Shina Oguntoye, CSO, approved **03A-W1 through
-03A-W6** for [revision 3341358][review-v3]. This is partial engineering
-acceptance. ADR-014 remains proposed. Independent clinical validation,
-acceptance testing and release review remain outstanding.
-
-| ID | Decision |
-|---|---|
-| 03A-W1 | Accept the demonstrated recognition and evidence preservation only within the tested synthetic grammar. Require wider recognition and independent review. |
-| 03A-W2 | Reconcile each item before asserting list completeness. Stop on unresolved mixed cases. Keep timing contexts separate. Test corroboration, missing evidence and contradictions in both source orders. |
-| 03A-W3 | Accept the demonstrated handoff and timing corrections. Retain the budgets. Before independent validation, freeze a versioned manifest identifying each source, extraction, expected outcome and rule version, including rejections. |
-| 03A-W4 | Complete the [Run 4 competency record and recruitment process][competence] before another clinical round. Verify competence, independence, prior exposure and conflicts at recruitment. Obtain consent for credentials and coded feedback. Keep identity, credentials and permissions private. Bring any unresolved gap back to the CSO. |
-| 03A-W5 | Approve the blind, source-first clinical review protocol below. Require independent adjudication evidence for both positive and negative cases. Resolve safety-critical discrepancies before progression. |
-| 03A-W6 | Permit offline corrections, regression tests and review preparation only. Return to the CSO before connecting composition or implementing 06a. Both incidents remain open. No risk acceptance or release is authorised. |
-
-**Evidence at the decision.** All [50 proposals][controls-v3] produced
-the expected offline outcomes across five runs. They cover **44 distinct
-sources**. Additional in-memory challenges combined an immediate restart
-with a list entry across four identifiers and both source orders. Version
-3 accepted all 24 different-item combinations as `listed` and rejected
-all eight corroborating combinations. An entry for one item could mask a
-gap for another. No draft was generated. Another in-memory check exchanged
-two negative fixtures with the same expected rejection without changing
-the printed report. These findings prompted W2 and W3.
 
 **Independent review protocol.** A suitable clinician uninvolved in the
 source, reference, controls or grading reviews the 44 sources once each
@@ -323,9 +263,9 @@ composition, 06a and changes to final review are outstanding. The ordinary
 worker and evaluation runner still have their previous behaviour. No
 clinical score, acceptance credit or safety claim follows from these tests.
 
-### Version 4 candidate for offline review
+### Version 4 (reviewed 17 Dec 2026)
 
-**Item reconciliation (W2).** Without a list the existing instructions
+**Item reconciliation (03A-W2).** Without a list the existing instructions
 and allowed null tasks remain separate from list status. With a list,
 each immediate restart requires its own unique matching entry, an
 independently supported amount, frequency and prescriber. An explicit
@@ -346,7 +286,19 @@ recombine existing fixtures. They cover all 24 mismatches and eight
 corroborating pairs, omissions, contradictions, and permutations of three
 groups. These are development tests, outside the 50 review proposals.
 
-**Review evidence (W3).** The [manifest](../../evals/scenarios/adr014-manifest.json)
+**Known limitations (03A-X1).** Four classes stop conservatively:
+
+1. a prior record with a same-amount list entry and no hold;
+2. a listed immediate restart with any gap, which stops instead of
+   creating a D2 confirmation;
+3. an indirect amount in a second detail block, in either order;
+4. a bare restart with any other hold in the same timing anywhere in
+   the note.
+
+Classes 1 and 2 need measurement and a CSO decision before activation.
+No clinical claim follows. Committed tests cover all four classes.
+
+**Review evidence (03A-W3).** The [manifest](../../evals/scenarios/adr014-manifest.json)
 binds the rule version and each proposal ID to its source hash, extraction
 hash and expected outcome. The extraction hash covers the ordered claims
 and the complete proposed step input including instructions and status,
@@ -358,9 +310,15 @@ include swaps that leave rejection codes unchanged.
 
 All 50 proposals retain their original pairing with the 44 distinct
 sources. For the 19 positive expectations, only the rule name
-changed in the previously verified plan before hashing. Record the exact
-commit and manifest digest for review. Use the [coordinator checklist](../../evals/scenarios/adr014-review/README.md)
-to prepare the blind assessment. Version 4 requires further CSO review.
+changed in the previously verified plan before hashing. Use the
+[coordinator checklist](../../evals/scenarios/adr014-review/README.md)
+to prepare the blind assessment.
+
+**Frozen revision (03A-X2).** Independent review uses commit
+`56bfe45d885014e696aee918aec2c800fb7072d5`, manifest SHA-256
+`eee931b45cb33862ca5458952286ca23e12cfbeeea350aa2927c90e2642d8419` and
+rule set `synthetic-03a-v4`. The frozen set has no case combining a
+discharge list with a restart, so it does not exercise the version 4 change.
 
 ### Before activation
 
@@ -387,14 +345,10 @@ to prepare the blind assessment. Version 4 requires further CSO review.
   validation, incident-specific regressions, hazard reassessment and
   separate CSO release review under the [existing criteria][actions].
 
-[review-v3]: https://github.com/shinatxo/ai-discharge-summary/commit/334135838f7126357266a67178a308d3db23b837
-[controls-v3]: https://github.com/shinatxo/ai-discharge-summary/blob/334135838f7126357266a67178a308d3db23b837/evals/scenarios/adr014-controls.json
-[competence]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/docs/WS4-CSO-APPOINTMENT.md#53-what-should-change-and-when
+[log]: ../WS4-CSO-DECISION-LOG.md
 [s19-review]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/evals/scenarios/s19-review/README.md#issue-the-forms-in-sequence
 [s3-review]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/evals/HAZ06-CORRECTIVE-ACTIONS.md#L22-L25
-[review-v2]: https://github.com/shinatxo/ai-discharge-summary/commit/3887b254d30d70912a4366783342b2f2d77a9de4
 [controls-v2]: https://github.com/shinatxo/ai-discharge-summary/blob/3887b254d30d70912a4366783342b2f2d77a9de4/evals/scenarios/adr014-controls.json
-[first]: https://github.com/shinatxo/ai-discharge-summary/commit/fd11f94257400d35f44ba2960183e0f508199392
 [decisions]: https://github.com/shinatxo/ai-discharge-summary/blob/a1171de4debcb95158cb5e78de0f34612688de5b/evals/ADR-009-INTEGRATION-DESIGN.md#cso-decision-record
 [reviewed]: https://github.com/shinatxo/ai-discharge-summary/blob/22b26424ad54f82ae71c19ea2da7d01a7d669a09/evals/ADR-009-INTEGRATION-DESIGN.md
 [base]: https://github.com/shinatxo/ai-discharge-summary/commit/c042fc9464b256981a43e9e861e09aca6b7bbdbb

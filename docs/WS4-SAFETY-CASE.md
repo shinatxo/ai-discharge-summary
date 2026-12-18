@@ -975,6 +975,8 @@ the Bedrock on-demand quota. Seven CloudWatch alarms, three watching non-canary 
 **Known issue (recorded 30 Nov 2026):** the alarms evaluate, but their SNS email notifications are not
 delivered (AWS-managed key on the topic; confirmed 17 Nov 2026). Fix planned for the W11 cut-over —
 see `WS4-HAZARD-LOG.md` HAZ-14.
+**Resolved 17 Dec 2026:** the fix went live (`50ea301`, `WS4-RELEASE-LOG.md` row 13) and a forced test
+alarm sent an email at 15:50 UTC. The 30 Nov text above is kept as recorded; v1.4 is not re-scored.
 
 ### 9.5 HAZ-01's measured likelihood — independently reproduced
 

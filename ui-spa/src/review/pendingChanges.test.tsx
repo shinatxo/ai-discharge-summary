@@ -360,3 +360,23 @@ describe('a final decision cannot silently discard another change', () => {
     expect(tick('part_a').disabled).toBe(false);
   });
 });
+
+// Codex round 1 on PR #34, finding 7. CLASS: the screen asks "is this a change?" of typed text by comparing
+// it to the letter with what its editor opened, while the server releases a document as it would print it:
+// PART C without its draft banner, and the end cut to one line break. So the old letter with space or
+// line breaks added counted here as a replacement of a displaced correction, and the server kept the old
+// text. Each such tail is no change here, as there. A real change still replaces (the 5b test above).
+describe('Codex round 1 on PR #34, finding 7: what the server would release is what is compared', () => {
+  it.each([['a final line break', '\n'], ['spaces and a line break', '  \n'], ['two line breaks', '\n\n'], ['a tab', '\t']])(
+    'a GP correction displaced by 5a is not replaced by the old letter with %s added', async (_name, tail) => {
+      const { api } = await displaceLetterEdit(UNIT_5A);
+      await openTab(TITLES.part_b);
+      click(controls('part_b'), M.buttons.edit_document);
+      const box = screen.getByRole('textbox', { name: TITLES.part_b }) as HTMLTextAreaElement;
+      change(box, box.value + tail);
+      expectHeld('part_b');
+      await openTab(TITLES.part_c);
+      expectHeld('part_c');
+      expect(api.posts()).toHaveLength(2);
+    });
+});

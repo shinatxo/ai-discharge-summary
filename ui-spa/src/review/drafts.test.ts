@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import formSource from '../components/GenerateForm.tsx?raw';
 import { fixtures, viewOf } from '../test/harness';
 import type { ViewName } from '../test/harness';
-import { baseOf, lostEdits, normalAdvice, reconcile, unitBaseOf } from './drafts';
+import { baseOf, lostEdits, needsResolution, normalAdvice, reconcile, unitBaseOf } from './drafts';
 import { M } from './text';
 import { DOCS, UNIT_5A, UNIT_5B, emptyDrafts } from './types';
 import type { DocumentUnit, ReviewView } from './types';
@@ -156,5 +156,25 @@ describe('the Idempotency-Key reference (finding 10)', () => {
     const literals = Array.from(formSource.matchAll(/key\.current = (\{[^}]*\})/g), (m: RegExpMatchArray) => m[1]);
     expect(literals).toEqual(['{ value: newIdempotencyKey(), notesSha, label: sentLabel, firstPressedAt: pressedAt }']);
     expect(formSource).toMatch(/interface KeyFor \{ value: string; notesSha: string; label: string; firstPressedAt: number \}/);
+  });
+});
+
+// Codex round 1 on PR #34, finding 7: PART C is compared as the server releases it, without its draft
+// banner and the blank lines after it, and with its end cut to one line break.
+describe('a displaced correction to PART C (finding 7)', () => {
+  const banner = viewOf('fresh').units.part_c.banner as string;
+  const body = 'Your discharge information\nYou came in with a cough.\n';
+  const held = (text: string) => {
+    const drafts = emptyDrafts();
+    drafts.unsent.part_c = { text: 'SYNTHETIC-CORRECTION', needsReview: 'displaced' };
+    drafts.documents.part_c = { text, opened: body, banner, base: { doc: '', s5a: '', s5b: '', decision: '' } } as never;
+    return needsResolution(drafts, 'part_c');
+  };
+  it.each([['with the banner put back', `${banner}\n\n${body}`], ['with the banner and spaces', `${banner}\n${body}  \n`],
+    ['with a line break added', `${body}\n`]])('the old leaflet %s still needs resolving', (_name, text) => {
+    expect(held(text)).toBe(true);
+  });
+  it('a real change does not', () => {
+    expect(held(body.replace('cough', 'chest infection'))).toBe(false);
   });
 });

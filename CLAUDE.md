@@ -154,10 +154,12 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 
 ### The git rule
 
-From 17 Nov 2026; `-q` added 19 Nov 2026. In a locked session git sees the protected folders as
-deleted, so:
+From 17 Nov 2026; `-q` added 19 Nov 2026; the start folder and error output added 18 Dec 2026. In a
+locked session git sees the protected folders as deleted, so:
 
-- use `-q` on every branch switch;
+- Claude Code is started from `~/Projects/ai-discharge-summary` (decision 40, 18 Dec 2026);
+- any git command that can change the working tree (switch, merge, checkout) runs with `-q` and keeps
+  its error output out of the session (decision 40, 18 Dec 2026);
 - compare commit to commit, never against the working tree;
 - pathspec-limit every git command that lists files;
 - stage named paths only (never `git add -A`, `git add .` or `git commit -a`);

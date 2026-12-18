@@ -34,7 +34,7 @@ from .schemas import FIELD_NAMES, shape_errors
 QUOTE_MAX_CHARS = 200     # DPIA / ADR-009 (b): trace quotes <= 200 characters, enforced in code
 CITE_MAX_LINES = 3        # a quote may cross a wrap; three lines is a wrap, more is a paragraph
 
-_LINE_ID = re.compile(r"^L\d{3}$")
+_LINE_ID = re.compile(r"^L[0-9]{3}$")
 _QUOTES = str.maketrans({"‘": "'", "’": "'", "‚": "'", "‛": "'",
                          "“": '"', "”": '"', "„": '"', "‟": '"'})
 _WS = re.compile(r"\s+")
@@ -54,6 +54,25 @@ def normalise(text: str) -> str:
     return _WS.sub(" ", t).strip()
 
 
+def line_id(value) -> bool:
+    """Step 1 numbers at most 999 lines, in ASCII. A trailing newline is not part of an ID."""
+    return isinstance(value, str) and _LINE_ID.fullmatch(value) is not None
+
+
+def quote_too_long(quote: str) -> bool:
+    """Enforce the bound before and after NFC, before whitespace can be collapsed.
+    A single code point such as U+0344 can expand into two during normalisation."""
+    return len(quote) > QUOTE_MAX_CHARS or len(unicodedata.normalize("NFC", quote)) > QUOTE_MAX_CHARS
+
+
+def may_quote(cite: dict, flagged: set[str] | frozenset[str]) -> bool:
+    """What can survive both rendering and storage. This does not verify the citation."""
+    ids, quote = cite.get("lines"), cite.get("quote")
+    return (isinstance(ids, list) and bool(ids)
+            and all(line_id(i) and i not in flagged for i in ids)
+            and isinstance(quote, str) and not quote_too_long(quote))
+
+
 def verify_cite(cite: dict, lines: dict) -> dict:
     """Return a copy of `cite` with `verified` and `reason` added. Public because
     step 5a's citations are re-verified with this same function (ADR-009)."""
@@ -63,13 +82,13 @@ def verify_cite(cite: dict, lines: dict) -> dict:
     # structural checks, so a cite that fails for another reason (e.g. cite_too_many_lines)
     # can no longer carry more than QUOTE_MAX_CHARS of note text out of step 3. The reason
     # reported is unchanged: the first structural failure still wins.
-    too_long = isinstance(quote, str) and len(quote) > QUOTE_MAX_CHARS
+    too_long = isinstance(quote, str) and quote_too_long(quote)
     out = {"lines": list(ids), "quote": "" if too_long else quote, "verified": False, "reason": None}
 
     if not ids:
         out["reason"] = "missing_lines"
         return out
-    if any(not isinstance(i, str) or not _LINE_ID.match(i) for i in ids):
+    if not all(line_id(i) for i in ids):
         out["reason"] = "malformed_line_id"
         return out
     if any(i not in lines for i in ids):

@@ -1,4 +1,5 @@
 import { apiBase } from './amplify-config';
+import { before } from './deadline';
 import type { Session } from './session';
 import type { ReviewView, UnitKey } from './review/types';
 import { isOtherJob, isUlid, readView, token } from './review/validate';
@@ -44,9 +45,8 @@ export type Answer<T> =
 
 export type JobState = 'pending' | 'complete' | 'failed' | 'expired';
 
-/** What the SPA keeps of the status endpoint's answer. Its `outputs` are the generated
- *  drafts, never reviewed text (ADR-013 decision 16): they are not copied into this
- *  object, so no component can render them. Documents come from the review view only. */
+/** Only status metadata. Ignore even a legacy response containing generated
+ *  drafts (ADR-013 decision 16). Documents come from the review view only. */
 export interface StatusBody {
   status: JobState;
   input_sha256: string | null;
@@ -102,28 +102,43 @@ async function request(
   const grant = await session.authorize();
   if (!grant?.current()) return denied;
   if (canStart && !canStart()) return { kind: 'network' };
+  // Share one HTTP budget between response headers and body. A timeout
+  // leaves a decision's outcome unknown, even if the server sent a 2xx.
+  const deadline = Date.now() + 35_000;
+  const controller = new AbortController();
   let res: Response;
+  let raw: string;
   try {
-    res = await fetch(`${apiBase}${path}`, {
+    res = await before(deadline, () => fetch(`${apiBase}${path}`, {
       method,
       redirect: 'error',
+      signal: controller.signal,
       headers: {
         authorization: grant.authorization,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         ...extraHeaders,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    }));
+    if (res.status === 401) {
+      controller.abort();
+      session.signedOut();
+      return denied;
+    }
+    // Expiry is terminal by status alone, even with a missing or stalled body.
+    if (res.status === 410) {
+      controller.abort();
+      raw = '';
+    } else {
+      raw = await before(deadline, () => res.text());
+    }
   } catch {
+    controller.abort();
     return (await session.authorize())?.current() ? { kind: 'network' } : denied;
-  }
-  if (res.status === 401) {
-    session.signedOut();
-    return denied;
   }
   let parsed: unknown = null;
   try {
-    parsed = JSON.parse(await res.text());
+    parsed = JSON.parse(raw);
   } catch {
     parsed = null;            // an HTML error page, an empty body: an answer nobody can read
   }
@@ -156,8 +171,8 @@ export async function postGenerate(session: Session, notes: string, idempotencyK
 
 const JOB_STATES: readonly string[] = ['pending', 'complete', 'failed', 'expired'];
 
-export async function getStatus(session: Session, jobId: string): Promise<Answer<StatusBody>> {
-  const answer = await request(session, 'GET', `/generations/${encodeURIComponent(jobId)}`);
+export async function getStatus(session: Session, jobId: string, canStart: () => boolean): Promise<Answer<StatusBody>> {
+  const answer = await request(session, 'GET', `/generations/${encodeURIComponent(jobId)}`, undefined, {}, canStart);
   if (answer.kind !== 'ok') return answer;
   const state = text(answer.body.status);
   if (answer.body.job_id !== jobId || !state || !JOB_STATES.includes(state)) {
@@ -185,8 +200,8 @@ function asView(answer: Answer<Record<string, unknown>>, jobId: string): Answer<
   return isOtherJob(answer.body, jobId) ? refused : { ...refused, local: 'version' as const };
 }
 
-export async function getReview(session: Session, jobId: string): Promise<Answer<ReviewView>> {
-  return asView(await request(session, 'GET', `/generations/${encodeURIComponent(jobId)}/review`), jobId);
+export async function getReview(session: Session, jobId: string, canStart: () => boolean): Promise<Answer<ReviewView>> {
+  return asView(await request(session, 'GET', `/generations/${encodeURIComponent(jobId)}/review`, undefined, {}, canStart), jobId);
 }
 
 /** ONE decision on ONE unit. The body is exactly what the server accepts: an extra key

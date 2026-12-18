@@ -326,15 +326,29 @@ export interface LostLine { kind: 'removed' | 'added'; line: string }
  * edited document's decision and all of these with it. Blank lines are not listed. Display
  * only: nothing is rendered from it.
  */
-export function lostEdits(d: DocumentUnit): LostLine[] {
+export function lostEdits(d: DocumentUnit): LostLine[] | null {
   if (d.final_text === null) return [];
-  const a = bodyOf(d).split('\n');
-  const b = d.final_text.split('\n');
-  // Longest common subsequence, by lines.
-  const lcs: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  const before = bodyOf(d).split('\n');
+  const after = d.final_text.split('\n');
+  let start = 0;
+  let endA = before.length;
+  let endB = after.length;
+  while (start < endA && start < endB && before[start] === after[start]) start++;
+  while (endA > start && endB > start && before[endA - 1] === after[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const a = before.slice(start, endA);
+  const b = after.slice(start, endB);
+  // Bound both the LCS storage (4 MiB) and the number of elements the dialog
+  // mounts. A partial list could misrepresent what will be lost.
+  if ((a.length + 1) * (b.length + 1) > 1_048_576) return null;
+  const table = new Uint32Array((a.length + 1) * (b.length + 1));
+  const offset = (i: number, j: number) => i * (b.length + 1) + j;
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
-      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      table[offset(i, j)] = a[i] === b[j] ? table[offset(i + 1, j + 1)] + 1
+        : Math.max(table[offset(i + 1, j)], table[offset(i, j + 1)]);
     }
   }
   const out: LostLine[] = [];
@@ -344,7 +358,7 @@ export function lostEdits(d: DocumentUnit): LostLine[] {
     if (i < a.length && j < b.length && a[i] === b[j]) {
       i += 1;
       j += 1;
-    } else if (i < a.length && (j === b.length || lcs[i + 1][j] >= lcs[i][j + 1])) {
+    } else if (i < a.length && (j === b.length || table[offset(i + 1, j)] >= table[offset(i, j + 1)])) {
       out.push({ kind: 'removed', line: a[i] });
       i += 1;
     } else {
@@ -352,5 +366,6 @@ export function lostEdits(d: DocumentUnit): LostLine[] {
       j += 1;
     }
   }
-  return out.filter((l) => l.line.trim() !== '');
+  const visible = out.filter((l) => l.line.trim() !== '');
+  return visible.length > 500 ? null : visible;
 }

@@ -121,10 +121,13 @@ def _fail_8b(monkeypatch, code):
     monkeypatch.setitem(registry.STEPS, "assemble_patient", registry.Step(s.name, s.seq, s.kind, raiser))
 
 
-def _status(load_status):
+def _status(load_status, *, include=False):
     status_app = load_status()
     evt = http_api_event(USER_SUB, method="GET", path=f"/generations/{JOB_ID}",
                          path_params={"id": JOB_ID})
+    if include:
+        evt.update(rawQueryString="include=unreviewed_generated_draft",
+                   queryStringParameters={"include": "unreviewed_generated_draft"})
     return json.loads(status_app.lambda_handler(evt, None)["body"])
 
 
@@ -193,7 +196,8 @@ def test_status_endpoint_serves_the_released_documents(worker, fake_ddb, load_st
     _seed_pending(fake_ddb)
     app, _, _ = worker()
     app.lambda_handler(_event(), Ctx())
-    body = _status(load_status)
+    assert "outputs" not in _status(load_status)
+    body = _status(load_status, include=True)
     assert body["status"] == "complete"
     assert set(body["outputs"]) == {"summary", "gp_letter", "patient"}
     assert "units_json" not in json.dumps(body)                    # W10 units are not served

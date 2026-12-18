@@ -13,6 +13,10 @@ vi.mock('../amplify-config', () => ({
 vi.mock('aws-amplify/auth', () => ({ fetchAuthSession: vi.fn() }));
 
 beforeEach(() => {
+  // Run inside the invented views' validity window whatever today's date.
+  // Keep time moving for ordering tests. Boundary tests control their own clock.
+  const origin = Date.parse('2026-12-04T10:15:00Z') - performance.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => Math.floor(origin + performance.now()));
   vi.mocked(fetchAuthSession).mockReset().mockImplementation(async () => authSession());
   FakeBroadcastChannel.reset();
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);

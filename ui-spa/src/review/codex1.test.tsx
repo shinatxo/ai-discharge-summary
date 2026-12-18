@@ -47,8 +47,8 @@ const DISPATCH_FALLBACK = 'The generation could not be started. Press Generate d
 const FAILED = {
   unknown: 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.',
 };
-const UNREADABLE = 'The answer could not be read. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
-const NO_ANSWER = 'No answer came back. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
+const UNREADABLE = 'The answer could not be read. Press Generate drafts again. Keep the same notes and label. If a generation started, retrying within 24 hours opens it. After 24 hours a retry may start another generation.';
+const NO_ANSWER = 'No answer came back. Press Generate drafts again. Keep the same notes and label. If a generation started, retrying within 24 hours opens it. After 24 hours a retry may start another generation.';
 const SIGNED_OUT = 'You are signed out. Sign in again.';
 const SERVER_FAILED_LOAD = 'The drafts could not be loaded because the server failed. Press Try again. If it keeps happening, start a new generation.';
 
@@ -859,10 +859,10 @@ describe('B7.7 (finding 7): a generation\'s place in time is when Generate was p
       api.onGenerate = () => slow.promise;
       await generate('LABEL-ONE-AA');                                       // pressed at 10:05
       await waitFor(() => expect(api.posts('/generate')).toHaveLength(1));
-      clock += 60_000;
-      new FakeBroadcastChannel('discharge-generations').postMessage({ job_id: ULID_A, started_at: clock });   // another tab, 10:06
-      clock += 60_000;
-      slow.resolve({ status: 202, body: { ok: true, job_id: view.job_id, status: 'pending' } });               // answered at 10:07
+      clock += 10_000;
+      new FakeBroadcastChannel('discharge-generations').postMessage({ job_id: ULID_A, started_at: clock });   // another tab, 10:05:10
+      clock += 10_000;
+      slow.resolve({ status: 202, body: { ok: true, job_id: view.job_id, status: 'pending' } });               // answered at 10:05:20
       await screen.findByRole('tablist');
       expect(alerts().some((t) => t.startsWith('A newer generation was started in this browser at'))).toBe(true);
       const mine = FakeBroadcastChannel.sent.find((m) => (m.data as { job_id: string }).job_id === view.job_id);
@@ -1303,6 +1303,8 @@ describe('C9 (finding 9): a server string the SPA does not know is never shown',
     ['block ranges that are not numbers', (v) => { v.units.part_a.blocks[UNIT_5A].start_line = INVENTED; }],
     ['documents_open as a string', (v) => { v.documents_open = 'yes'; }],
     ['expires_at as a string', (v) => { v.expires_at = INVENTED; }],
+    ['expires_at as fractional seconds', (v) => { v.expires_at += 0.5; }],
+    ['expires_at outside the Date range', (v) => { v.expires_at = Number.MAX_VALUE; }],
   ];
   it.each(UNREADABLE_VIEWS)('C9.4 a view with %s cannot be read: there is no review screen', async (_name, change) => {
     const view = viewOf('steps_decided');

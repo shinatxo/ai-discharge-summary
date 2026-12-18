@@ -160,6 +160,8 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     ("render.NOTE_STATUS_DISAGREES", RN.NOTE_STATUS_DISAGREES),
     ("render.STATUS_LINES.not_documented", RN.STATUS_LINES["not_documented"]),
     ("render.STATUS_LINES.referenced_not_listed", RN.STATUS_LINES["referenced_not_listed"]),
+    ("render.REVIEW_STATUS_LINES.not_documented", RN.REVIEW_STATUS_LINES["not_documented"]),
+    ("render.REVIEW_STATUS_LINES.referenced_not_listed", RN.REVIEW_STATUS_LINES["referenced_not_listed"]),
     # PART A's and PART B's marks and notes (assemble.py)
     ("assemble.INFERRED_MARK", AS.INFERRED_MARK),
     ("assemble.STATUS_INCONSISTENT", AS.STATUS_INCONSISTENT),
@@ -175,6 +177,8 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     # the twins of PART C's two above, and two notes assemble.py prints from another module.
     ("assemble.MED_STATUS.not_documented", AS.MED_STATUS["not_documented"]),
     ("assemble.MED_STATUS.referenced_not_listed", AS.MED_STATUS["referenced_not_listed"]),
+    ("assemble.REVIEW_MED_STATUS.not_documented", AS.REVIEW_MED_STATUS["not_documented"]),
+    ("assemble.REVIEW_MED_STATUS.referenced_not_listed", AS.REVIEW_MED_STATUS["referenced_not_listed"]),
     ("route.FLAGGED_NOT_QUOTED", AS.FLAGGED_NOT_QUOTED),
     ("compose.HELD_MARK", AS.HELD_MARK),
 ))
@@ -243,6 +247,10 @@ FLAG_WORDING_EXCLUDED = {
         "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
         "none_required:key": "none_required",
         "none_required": "The notes say no medicines are needed on discharge.",
+    }),
+    "render.REVIEW_STATUS_LINES": (_PATIENT, {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines are needed on discharge.",
     }),
     "render.FREQUENCY": (_PATIENT, {
         "od:key": "od", "od": "once a day", "bd:key": "bd", "bd": "twice a day", "tds:key": "tds",
@@ -333,6 +341,10 @@ FLAG_WORDING_EXCLUDED = {
     "assemble.MED_STATUS": ("the statuses' keys, and the statement for the GP under none_required; the other two lines are on the list", {
         "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
         "none_required:key": "none_required", "none_required": "No medicines required on discharge (as documented)",
+    }),
+    "assemble.REVIEW_MED_STATUS": ("the status keys and the clinician's statement for the GP under none_required", {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines required on discharge.",
     }),
     "assemble.MED_STATUSES": (_KEY, {
         "0": "listed", "1": "not_documented", "2": "referenced_not_listed", "3": "none_required",
@@ -788,7 +800,11 @@ def recon_for_render(stored: dict, content: dict) -> dict:
                         "dose": e["dose"], "route": e["route"], "frequency": e["frequency"],
                         "previous": prev if (prev["dose"] or prev["frequency"]) else None,
                         "conflict": False, "basis": "clinician", "citation_status": "verified"})
-    return dict(stored, discharge_status=content["discharge_status"], reconciliation=entries)
+    # Compare with the original, even after a second edit or a reload. The flag is
+    # derived for rendering only. An entry edit alone leaves the status as generated.
+    status = content["discharge_status"]
+    return dict(stored, discharge_status=status, reconciliation=entries,
+                status_overridden=status != stored["discharge_status"])
 
 
 def changed_5a(generated: dict, final: dict) -> dict:
@@ -1592,19 +1608,86 @@ def _section_labels() -> dict[str, str]:
     return labels
 
 
-def changed_document(doc: str, generated_text: str, final_text: str) -> dict:
+def _prefix_lengths(a: list[str], b: list[str]) -> list[int]:
+    """LCS lengths against every prefix of b, with one bit per column.
+
+    A set bit marks where the length rises by one. For each row, match a
+    column as early as possible between consecutive rises. Subtraction
+    borrows up to the first available bit in each such interval. This is the
+    bit-vector LCS recurrence of Allison and Dix. Never build a line matrix.
+    """
+    positions = {}
+    for j, line in enumerate(b):
+        positions[line] = positions.get(line, 0) | (1 << j)
+    rises = 0
+    for line in a:
+        available = rises | positions.get(line, 0)
+        rises = available & ~(available - ((rises << 1) | 1))
+    packed = rises.to_bytes((len(b) + 7) // 8, "little")
+    lengths = [0]
+    for j in range(len(b)):
+        lengths.append(lengths[-1] + ((packed[j // 8] >> (j % 8)) & 1))
+    return lengths
+
+
+def _dense_matches(a: list[str], b: list[str], i: int = 0, j: int = 0):
+    """Yield ordered matching line pairs by Hirschberg's divide and conquer."""
+    if not a or not b:
+        return
+    if len(a) == 1:
+        if a[0] in b:
+            yield i, j + b.index(a[0])
+        return
+    mid = len(a) // 2
+    left = _prefix_lengths(a[:mid], b)
+    right = _prefix_lengths(a[mid:][::-1], b[::-1])
+    split = max(range(len(b) + 1), key=lambda k: left[k] + right[len(b) - k])
+    del left, right
+    yield from _dense_matches(a[:mid], b[:split], i, j)
+    yield from _dense_matches(a[mid:], b[split:], i + mid, j + split)
+
+
+def _changes(before: list[str], after: list[str]):
+    """Changed half-open ranges. Preserve ordinary audit summaries. Repeated
+    lines on both sides make an unbounded SequenceMatcher too slow for Lambda."""
+    if before == after:
+        return
+    if len(before) * len(after) <= 250_000:
+        for op, i, end_i, j, end_j in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+            if op != "equal":
+                yield i, end_i, j, end_j
+        return
+    i = j = 0
+    end_a, end_b = len(before), len(after)
+    while i < end_a and j < end_b and before[i] == after[j]:
+        i += 1
+        j += 1
+    while end_a > i and end_b > j and before[end_a - 1] == after[end_b - 1]:
+        end_a -= 1
+        end_b -= 1
+    for x, y in _dense_matches(before[i:end_a], after[j:end_b], i, j):
+        if i != x or j != y:
+            yield i, x, j, y
+        i, j = x + 1, y + 1
+    if i != end_a or j != end_b:
+        yield i, end_a, j, end_b
+
+
+def changed_document(doc: str, generated_text: str, final_text: str, *, required=()) -> dict:
     """Counts and fixed section keys — never a line of text."""
     labels = _section_labels()
     before, after = generated_text.split("\n"), final_text.split("\n")
     keys, key = [], SECTION_HEADER
-    for line in before:
-        key = labels.get(line.strip(), key)
+    # The heading of a required block can name a section. Its contents cannot,
+    # even when a line of advice or a medicine name happens to equal a heading.
+    inside = {i for block in required for i in range(block["start"] + 1, block["start"] + len(block["lines"]))}
+    for i, line in enumerate(before):
+        if i not in inside:
+            key = labels.get(line.strip(), key)
         keys.append(key)
     added = removed = 0
     sections = set()
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-        if op == "equal":
-            continue
+    for i1, i2, j1, j2 in _changes(before, after):
         removed += i2 - i1
         added += j2 - j1
         sections.update(keys[i1:i2] or [keys[max(i1 - 1, 0)]])

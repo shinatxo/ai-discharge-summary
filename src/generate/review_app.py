@@ -59,7 +59,8 @@ explicit known code, the wrong number of reasons and every other combination is
 review_write_failed, never `stale`.
 
 EXPIRY. The RES# item is read with its `ttl`: missing, not an integer or past -> 410, on
-GET and POST alike (unlike the status endpoint, a row with no ttl is refused). The RES#
+GET and POST alike. The deadline is checked again after serialising a successful view,
+including after a transaction. An expired response never carries the documents. The RES#
 update is conditioned on attribute_exists(PK) — UpdateItem is an upsert, and without it
 a write to a deleted row would create an item with no ttl. No write names `ttl`, in an
 update or a condition, so it can stay off the role's whitelist and IAM stops this role
@@ -152,6 +153,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 import review_record as REC
 import review_render as RR
 from pipeline.reconcile import reconciliation_check
+from pipeline.validate import line_id, may_quote
 
 REGION = os.environ.get("AWS_REGION", "eu-west-2")
 AUDIT_TABLE_NAME = os.environ["AUDIT_TABLE_NAME"]
@@ -189,6 +191,29 @@ def _http(status: int, body: dict) -> dict:
     return {"statusCode": status,
             "headers": {"content-type": "application/json", "cache-control": "no-store"},
             "body": json.dumps(body, ensure_ascii=False)}
+
+
+def _view_response(status: int, state) -> dict:
+    response = _http(status, state.view())
+    if state.ttl <= int(time.time()):
+        raise Refuse(410, "outputs_unavailable")
+    return response
+
+
+def _visible_cites(entry: dict, flagged: frozenset[str]) -> list[dict]:
+    """Never transport a quote the UI cannot place beside a source line."""
+    out = []
+    for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites")):
+        for cite in entry.get(key) or []:
+            lines = cite.get("lines")
+            if not isinstance(lines, list):
+                continue
+            ids = [s for s in lines if line_id(s)]
+            if ids:
+                # A partly withheld citation cannot substantiate the whole quote.
+                quote = cite.get("quote") if may_quote(cite, flagged) else None
+                out.append({"role": role, "lines": ids, "quote": quote})
+    return out
 
 
 def _not_found() -> dict:
@@ -639,6 +664,7 @@ class State:
             return {"action": d["action"], "seq": d["seq"]} if d else None
 
         by_id = {e["entry_id"]: e for e in self.units["reconciliation"]["reconciliation"]}
+        flagged = frozenset(f["line"] for f in self.units["flags"])
         entries = []
         for e in self.cur_5a["entries"]:
             src = by_id.get(e["entry_id"]) or {}
@@ -648,9 +674,7 @@ class State:
                 # Only an entry still as the draft wrote it has any.
                 not_typable_fields=(RR.not_typable_fields(src)
                                     if e["clinician"] is None and RR.MARK_NOT_TYPABLE in e["marks"] else []),
-                cites=[{"role": role, "lines": c.get("lines"), "quote": c.get("quote")}
-                       for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites"))
-                       for c in src.get(key) or []],
+                cites=_visible_cites(src, flagged),
                 failsafe_reasons=(src.get("failsafe") or {}).get("reasons") or [],
                 checks=src.get("checks") or []))
         sn = self.units["safety_net"]
@@ -752,7 +776,14 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
         # edited or rejected. (409: nothing is wrong with the request; the editor stays.)
         raise RR.ReviewError("advice_not_typable")
     if action == "edit":
-        st.set_edits(recon, advice)                     # re-render; raises on an unusable edit
+        try:
+            st.set_edits(recon, advice)
+        except RR.ReviewError as exc:
+            # A medicine name can look like a second safety-net heading in A.
+            # The clinician did not edit the advice and cannot fix this there.
+            if unit == RR.UNIT_5A and exc.code == "advice_not_readable":
+                raise RR.ReviewError("render_failed") from None
+            raise
         st.review["recon"], st.review["advice"] = recon, advice
     if action == "reject":
         recorded, final, changed = REC.REJECTED, None, {"kind": _kind(unit), "rejected": True}
@@ -790,7 +821,8 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
     st.review["finals"][doc] = final
     return {"action": REC.ACCEPTED if final == body else REC.EDITED,
             "generated_sha256": generated_sha, "final_sha256": RR.sha256_text(final),
-            "changed": RR.changed_document(doc, body, final), "bound": generated_sha}
+            "changed": RR.changed_document(doc, body, final, required=st.render["required"][doc]),
+            "bound": generated_sha}
 
 
 def _post(sub: str, job_id: str, event, seen: dict) -> dict:
@@ -840,7 +872,7 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
         st.draft = False
     logger.info(json.dumps({"event": "review_recorded", "job_id": job_id, "unit": unit,
                             "action": decision["action"], "seq": seq, "finalised": flip}))
-    return _http(201, st.view())
+    return _view_response(201, st)
 
 
 def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_rev: int,
@@ -967,7 +999,7 @@ def lambda_handler(event, context):
         if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
             raise Refuse(404, "not_found")
         if method == "GET":
-            response = _http(200, _load(sub, job_id, seen).view())
+            response = _view_response(200, _load(sub, job_id, seen))
         elif method == "POST":
             response = _post(sub, job_id, event, seen)
         else:

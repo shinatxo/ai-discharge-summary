@@ -95,6 +95,8 @@ WORDING = {
     "render.NOTE_STATUS_DISAGREES": RN.NOTE_STATUS_DISAGREES,
     "render.STATUS_LINES.not_documented": RN.STATUS_LINES["not_documented"],
     "render.STATUS_LINES.referenced_not_listed": RN.STATUS_LINES["referenced_not_listed"],
+    "render.REVIEW_STATUS_LINES.not_documented": RN.REVIEW_STATUS_LINES["not_documented"],
+    "render.REVIEW_STATUS_LINES.referenced_not_listed": RN.REVIEW_STATUS_LINES["referenced_not_listed"],
     "assemble.INFERRED_MARK": AS.INFERRED_MARK,
     "assemble.STATUS_INCONSISTENT": AS.STATUS_INCONSISTENT,
     "assemble.UNVERIFIED_MARK": AS.UNVERIFIED_MARK,
@@ -107,6 +109,8 @@ WORDING = {
     "assemble.C_BANNER": AS.C_BANNER.split("{", 1)[0],          # the banner's opening: before its first placeholder
     "assemble.MED_STATUS.not_documented": AS.MED_STATUS["not_documented"],
     "assemble.MED_STATUS.referenced_not_listed": AS.MED_STATUS["referenced_not_listed"],
+    "assemble.REVIEW_MED_STATUS.not_documented": AS.REVIEW_MED_STATUS["not_documented"],
+    "assemble.REVIEW_MED_STATUS.referenced_not_listed": AS.REVIEW_MED_STATUS["referenced_not_listed"],
     "route.FLAGGED_NOT_QUOTED": RT.FLAGGED_NOT_QUOTED,
     "compose.HELD_MARK": CP.HELD_MARK,
 }
@@ -140,15 +144,15 @@ def letters_and_digits(text: str) -> str:
 
 
 def test_the_flag_wording_list_is_the_ruled_constants_each_without_its_outer_brackets():
-    assert len(WORDING) == 21
+    assert len(WORDING) == 25
     assert dict(RR.FLAG_WORDING) == {name: bare(text) for name, text in WORDING.items()}
-    assert len(RR.FLAG_WORDING) == 21 and len({text for _name, text in RR.FLAG_WORDING}) == 21
+    assert len(RR.FLAG_WORDING) == 25 and len({text for _name, text in RR.FLAG_WORDING}) == 25
     for _name, text in RR.FLAG_WORDING:
         assert text == text.strip() and text[0] not in "[(" and text[-1] not in "])"
     # none is short enough to be met in ordinary words: the shortest is "notes disagree — confirm",
     # twenty letters in the form the match reads; and no two entries have the same form
     forms = [letters_and_digits(text) for _name, text in RR.FLAG_WORDING]
-    assert min(forms, key=len) == "notesdisagreeconfirm" and len(set(forms)) == 21
+    assert min(forms, key=len) == "notesdisagreeconfirm" and len(set(forms)) == 25
     assert all(form.isascii() and form.isalnum() and form == form.lower() for form in forms)
 
 
@@ -428,7 +432,7 @@ def test_s7_a_square_bracket_in_another_width_in_part_cs_final_text(c):
 def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
     """Ruling 4: the list holds no text that a released PART C must keep. It is checked against
     values and against PART C's final text only, never against PART A or PART B."""
-    fixed = [SN.ADULT_LINE, SN.PAEDIATRIC_LINE, RN.STATUS_LINES["none_required"]]
+    fixed = [SN.ADULT_LINE, SN.PAEDIATRIC_LINE, RN.STATUS_LINES["none_required"], RN.REVIEW_STATUS_LINES["none_required"]]
     for audience in RN.AUDIENCES:
         fixed += [RN.TRANSLATION_HEADER[audience], RN.TITLES[audience]] + list(RN.HEADINGS[audience].values())
     fixed += list(RN.TAG_TEXT.values()) + list(RN.FREQUENCY.values()) + list(RN.ROUTE.values())
@@ -768,8 +772,8 @@ def test_every_exclusion_names_a_string_that_exists_to_the_letter_has_a_reason_a
         found.update(strings_of(label, module_level_names(path), vars(module)))
         assert written_in_definitions(label, path) == {}       # (the two files' definitions are run with no string)
     excluded = RR.excluded_strings()
-    assert len(found) == 252 and sum(on_the_list(text) for text in found.values()) == 21
-    assert len(excluded) == 252 - 21
+    assert len(found) == 264 and sum(on_the_list(text) for text in found.values()) == 25
+    assert len(excluded) == 264 - 25
     for place, (value, reason) in excluded.items():
         assert isinstance(reason, str) and len(reason) >= 20, place
         assert found.get(place) == value, f"an exclusion for no string, or not to the letter: {place}"
@@ -819,7 +823,7 @@ def field_triggers() -> dict:
 
 
 TRIGGERS = field_triggers()
-assert len(TRIGGERS) == 6 + 9 + 21
+assert len(TRIGGERS) == 6 + 9 + 25
 
 
 @pytest.mark.parametrize("name", sorted(TRIGGERS))

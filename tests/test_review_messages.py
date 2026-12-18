@@ -261,7 +261,10 @@ def test_every_warning_kind_the_code_can_emit_has_a_sentence_and_none_is_spare(m
 
 def test_the_warning_headings_are_the_labels_the_documents_print(messages):
     heads = messages["warnings"]["headings"]
-    assert heads["ab"] == {h: AS.label(h) for h in dict.fromkeys(A_HEADINGS + B_HEADINGS)}
+    # PART B opens in free text. 8a never prints an OPENING: heading.
+    expected = {h: AS.label(h) for h in dict.fromkeys(A_HEADINGS + B_HEADINGS)}
+    expected["opening"] = "Opening paragraph of the GP letter"
+    assert heads["ab"] == expected
     assert heads["c"] == {key: list(dict.fromkeys(RN.HEADINGS[a][key] for a in RN.AUDIENCES))
                           for key in RN.ORDER}
 
@@ -428,6 +431,7 @@ def test_the_limits_in_the_messages_are_the_servers_constants(messages):
     assert limits["field_chars"] == RR.MAX_FIELD_CHARS
     assert limits["advice_chars"] == RR.MAX_ADVICE_CHARS
     assert limits["document_chars"] == RR.MAX_DOCUMENT_CHARS
+    assert limits["medicine_entries"] == RR.MAX_ENTRIES
 
 
 def test_the_character_rules_in_the_messages_are_the_servers_patterns(messages):
@@ -504,7 +508,7 @@ def test_every_refusal_the_status_endpoint_can_send_has_a_message(messages):
 def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
     known = {"label", "time", "state", "age", "documents", "id", "n", "error_code", "names", "field",
              "block", "found", "role", "lines", "quote", "heading", "text", "line",
-             "field_chars", "advice_chars", "document_chars", "notes_chars",
+             "field_chars", "advice_chars", "document_chars", "notes_chars", "medicine_entries",
              "fields", "held", "them",          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
              "name",                            # Codex round 1 on PR #25: "{name} (entry {n})"
              "before", "after"}                 # W10 PR B2: S9's two neighbours

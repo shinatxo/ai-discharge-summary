@@ -730,8 +730,7 @@ Resources:
   # The audit table is already write-once + no-DeleteItem (slices 1-2). This
   # slice adds INDEPENDENT, immutable evidence: every change event is copied to
   # an S3 Object Lock bucket where it cannot be altered or deleted for its
-  # retention period. That is what upgrades the THREAT_MODEL claim from "we log
-  # usage" to "we can prove the log was not tampered with".
+  # retention period. ADR-014 describes how to detect and reconcile delivery gaps.
   # ===========================================================================
 
   # ---------------------------------------------------------------------------
@@ -783,6 +782,38 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
+  # Lambda writes the original failed stream batch here. Keep recovery separate
+  # from the WORM destination so an error on that bucket need not lose evidence.
+  # This transient copy contains the same hash-only audit records (ADR-014).
+  LedgerFailureBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt AuditKey.Arn
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireRecoveryBatches
+            Status: Enabled
+            ExpirationInDays: 30
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+
   # ---------------------------------------------------------------------------
   # 7) The ledger function's own log group (same rationale as the generate one):
   #    declared explicitly so we can cap retention and scope the role to it.
@@ -799,7 +830,8 @@ Resources:
   #       stream ARN; ListStreams cannot be resource-scoped so it stays minimal),
   #    b) s3:PutObject to the ledger    (NO Get/Delete, NO PutObjectRetention,
   #       NO BypassGovernanceRetention - the writer cannot weaken a lock),
-  #    c) use the CMK, but ONLY via S3  (kms:ViaService guard), to write SSE-KMS,
+  #       plus list the recovery bucket and write its Lambda failure prefix,
+  #    c) use the audit key via DynamoDB and S3 (kms:ViaService),
   #    d) write to its OWN log group    (no logs:* wildcard).
   # ---------------------------------------------------------------------------
   LedgerFunctionRole:
@@ -837,18 +869,35 @@ Resources:
         #     absence of DeleteObject / PutObjectRetention / PutObjectLegalHold /
         #     BypassGovernanceRetention is the point: even this writer cannot
         #     shorten, lift, or bypass a lock it just created.
-        - PolicyName: ledger-put-only
+        - PolicyName: ledger-and-failure-destination
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
               - Sid: AppendToLedgerOnly
                 Effect: Allow
                 Action: s3:PutObject
-                Resource: !Sub "${LedgerBucket.Arn}/*"
+                Resource: !Sub "${LedgerBucket.Arn}/ledger/*"
+                Condition:
+                  StringEquals:
+                    s3:ResourceAccount: !Ref AWS::AccountId
+              - Sid: WriteFailedAuditBatches
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${LedgerFailureBucket.Arn}/aws/lambda/*"
+                Condition:
+                  StringEquals:
+                    s3:ResourceAccount: !Ref AWS::AccountId
+              - Sid: ListFailureDestinationOnly
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt LedgerFailureBucket.Arn
+                Condition:
+                  StringEquals:
+                    s3:ResourceAccount: !Ref AWS::AccountId
         # (c) CMK - used in TWO scoped contexts, never as a standalone KMS call:
         #     (i)  via DynamoDB, to DECRYPT the stream records we read - the
         #          audit table is CMK-encrypted, so its stream is encrypted too;
-        #     (ii) via S3, to write SSE-KMS objects into the ledger bucket.
+        #     (ii) via S3, to write the ledger and the recovery batches.
         #     Each statement pins kms:ViaService to one service, so this role can
         #     only ever use the key as part of a DynamoDB or S3 request in-region.
         - PolicyName: cmk-via-dynamodb-and-s3-only
@@ -872,6 +921,11 @@ Resources:
                 Condition:
                   StringEquals:
                     kms:ViaService: !Sub "s3.${AWS::Region}.amazonaws.com"
+                    # Both buckets use Bucket Keys, so the KMS context names
+                    # the bucket ARN rather than the individual object.
+                    'kms:EncryptionContext:aws:s3:arn':
+                      - !GetAtt LedgerBucket.Arn
+                      - !GetAtt LedgerFailureBucket.Arn
         # (d) Logs - this function's own group only.
         - PolicyName: own-log-group-only
           PolicyDocument:
@@ -910,6 +964,7 @@ Resources:
         Variables:
           LEDGER_BUCKET_NAME: !Ref LedgerBucket
           LEDGER_SCHEMA_VERSION: '1'
+          AUDIT_STREAM_ARN: !GetAtt AuditTable.StreamArn
 
   # ---------------------------------------------------------------------------
   # 10) Wire the table's stream to the ledger function. The EventSourceMapping is
@@ -928,13 +983,19 @@ Resources:
       StartingPosition: TRIM_HORIZON
       BatchSize: 10
       MaximumBatchingWindowInSeconds: 5
-      # Report only the records that failed so Lambda redrives just those, not
-      # the whole batch (the handler returns {"batchItemFailures": [...]}).
+      # Lambda retries from the first failed sequence. A later success can recur.
       FunctionResponseTypes:
         - ReportBatchItemFailures
-      # Don't let one poison record wedge the shard forever.
       MaximumRetryAttempts: 5
+      # Leave time to rescue records before DynamoDB's 24-hour stream expiry
+      # even when Lambda cannot invoke the consumer (no function retry count).
+      MaximumRecordAgeInSeconds: 43200
       BisectBatchOnFunctionError: true
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt LedgerFailureBucket.Arn
+      MetricsConfig:
+        Metrics: [EventCount]
 
   # ===========================================================================
   # SLICE 4b - dispatcher + status Lambdas for the async 202+poll pattern.
@@ -1887,14 +1948,59 @@ Resources:
   # catch deviation from normal. Lives in eu-west-2 because alarms must sit where
   # the metrics are published (the canary's PutMetricData is here).
   # ===========================================================================
+  # As in the eval stack (ADR-011), CloudWatch needs explicit permissions
+  # on the topic and its key. Keep alarms independent of the audit data key.
+  AlertsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "CloudWatch alarm notifications for ${AWS::StackName}"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableIAMUserPermissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: CloudWatchAlarmsUseTheKeyForTheTopic
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: ['kms:Decrypt', 'kms:GenerateDataKey*']
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AWS::StackName}-*'
+
   AlertsTopic:
     Type: AWS::SNS::Topic
     Properties:
       TopicName: !Sub "${AWS::StackName}-alerts"
       DisplayName: Discharge Assistant alerts
-      # Encrypt at rest with the SNS-managed key (no PHI in alarm payloads, but
-      # encryption-by-default is good hygiene and free with the managed key).
-      KmsMasterKeyId: alias/aws/sns
+      KmsMasterKeyId: !GetAtt AlertsKey.Arn
+
+  AlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertsTopic]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CloudWatchAlarmsPublish
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: 'sns:Publish'
+            Resource: !Ref AlertsTopic
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AWS::StackName}-*'
 
   AlertsEmailSubscription:
     Type: AWS::SNS::Subscription
@@ -1903,6 +2009,84 @@ Resources:
       TopicArn: !Ref AlertsTopic
       Protocol: email
       Endpoint: !Ref AlertEmail
+
+  # Partial batch failures are successful Lambda invocations. The mapping's
+  # event counters cover them, including exhaustion and delivery to recovery.
+  LedgerRetryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: AlertsTopicPolicy
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-ledger-retry"
+      AlarmDescription: Audit stream invocation or record failed. Check ledger writes and retry progress (ADR-014).
+      Namespace: AWS/Lambda
+      MetricName: FailedInvokeEventCount
+      Dimensions:
+        - Name: EventSourceMappingUUID
+          Value: !Ref LedgerStreamMapping
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  LedgerRecoveryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: AlertsTopicPolicy
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-ledger-recovery-required"
+      AlarmDescription: Failed audit records reached recovery storage. Reconcile and replay missing events (ADR-014).
+      Namespace: AWS/Lambda
+      MetricName: OnFailureDestinationDeliveredEventCount
+      Dimensions:
+        - Name: EventSourceMappingUUID
+          Value: !Ref LedgerStreamMapping
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  LedgerDestinationFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: AlertsTopicPolicy
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-ledger-recovery-delivery-failed"
+      AlarmDescription: Recovery delivery failed. Rescue records from the audit stream immediately (ADR-014).
+      Namespace: AWS/Lambda
+      MetricName: DestinationDeliveryFailures
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref LedgerFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  LedgerBacklogAlarm:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: AlertsTopicPolicy
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-ledger-stream-behind"
+      AlarmDescription: Audit stream consumption is at least five minutes behind. Check the mapping and permissions (ADR-014).
+      Namespace: AWS/Lambda
+      MetricName: IteratorAge
+      Dimensions:
+        - Name: EventSourceMappingUUID
+          Value: !Ref LedgerStreamMapping
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 300000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
 
   # --- Synthetic (canary) alarms --------------------------------------------
   # Heartbeat: CanaryRunOk missing OR < 1 means the canary didn't run (or failed
@@ -2062,7 +2246,7 @@ Outputs:
     Description: Audit table ARN (scope the Lambda's IAM policy to this)
     Value: !GetAtt AuditTable.Arn
   AuditTableStreamArn:
-    Description: Stream ARN - feeds the future tamper-evidence (WORM) consumer
+    Description: Stream ARN for the WORM ledger and recovery checks
     Value: !GetAtt AuditTable.StreamArn
   AuditKeyArn:
     Description: CMK ARN used for table encryption
@@ -2085,6 +2269,12 @@ Outputs:
   LedgerBucketArn:
     Description: Ledger bucket ARN (scope the ledger Lambda's PutObject to this)
     Value: !GetAtt LedgerBucket.Arn
+  LedgerFailureBucketName:
+    Description: Failed audit stream batches for reconciliation (ADR-014)
+    Value: !Ref LedgerFailureBucket
+  LedgerStreamMappingId:
+    Description: Lambda mapping UUID for recovery keys and stream metrics
+    Value: !Ref LedgerStreamMapping
   LedgerFunctionName:
     Description: Name of the DynamoDB-stream -> WORM ledger consumer Lambda
     Value: !Ref LedgerFunction

@@ -116,7 +116,17 @@ describe('the line diff of the lost-edits dialog (finding 14)', () => {
     sha256: 'a'.repeat(64), state: { action: 'edited', seq: 1 }, text, text_label: '', required_blocks: [],
     final_text: final, can_release: false,
   });
-  const diff = (a: string[], b: string[]) => lostEdits(unit(a.join('\n'), b.join('\n'))).map((l) => `${l.kind === 'removed' ? '-' : '+'}${l.line}`);
+  const diff = (a: string[], b: string[]) => lostEdits(unit(a.join('\n'), b.join('\n')))?.map((l) => `${l.kind === 'removed' ? '-' : '+'}${l.line}`);
+
+  it('compares a long common block with 50,000 appended blank lines without a giant table', () => {
+    const before = 'x\n'.repeat(1900);
+    expect(lostEdits(unit(before, before + '\n'.repeat(50_000) + 'end\n'))).toEqual([{ kind: 'added', line: 'end' }]);
+  });
+
+  it('returns an explicit fallback for a dense comparison or a very long list of edits', () => {
+    expect(lostEdits(unit('x\n'.repeat(1900), 'y\n'.repeat(25000)))).toBeNull();
+    expect(lostEdits(unit('original', 'new\n'.repeat(501)))).toBeNull();
+  });
 
   it.each([
     ['removed', ['a', 'b', 'c'], ['a', 'c'], ['-b']],

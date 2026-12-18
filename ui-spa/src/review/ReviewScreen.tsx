@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { getReview, postReview } from '../api';
+import type { Answer } from '../api';
 import { useSession } from '../session';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
@@ -22,7 +23,8 @@ interface Props {
   drafts: JobDrafts;
   /** When a newer generation was started in this browser, or null. */
   newerAt: number | null;
-  onFinalised: () => void;
+  expiresAt?: number;
+  onReviewState: (state: 'ready' | 'complete' | 'not_shown' | 'expired', expiresAt?: number) => void;
 }
 
 /** A refusal that stays on its unit. `ofList`: its sentence describes the medicines list as it
@@ -34,6 +36,19 @@ interface Notice { unit: UnitKey; text: string; ofList: boolean; ofText: boolean
 // underline (CSO ruling 4 of 5 Dec 2026). The line itself goes in the <del> or <ins>.
 const [REMOVED] = M.screen.lost_removed.split('{line}');
 const [ADDED] = M.screen.lost_added.split('{line}');
+
+// A clock tick on the parent screen does not change either version of this document.
+const LostLines = memo(function LostLines({ unit }: { unit: ReviewView['units'][DocKey] }) {
+  const lines = lostEdits(unit);
+  if (lines === null) return <p className="warn">{M.screen.lost_too_large}</p>;
+  return (
+    <ul className="lost-lines">
+      {lines.map((l, i) => (l.kind === 'removed'
+        ? <li key={i}>{REMOVED}<del>{visibleDirection(l.line)}</del></li>
+        : <li key={i}>{ADDED}<ins>{visibleDirection(l.line)}</ins></li>))}
+    </ul>
+  );
+});
 /** No review screen. `retry`: the read failed in a way reading again could mend (no answer
  *  came back, or the server failed), so the screen offers ONE control that reads again. */
 interface Closed { text: string; retry: boolean }
@@ -53,10 +68,11 @@ type ResetKind = 'confirmed' | 'rejected';
  *
  * Codex round 1 (CSO rulings of 5 Dec 2026):
  *
- *  - A SUPERSEDED ANSWER CHANGES NOTHING (finding 7). Every request notes the mount it
+ *  - A SUPERSEDED ANSWER CANNOT DISPLAY OR RESTORE CONTENT (finding 7). Every request notes the mount it
  *    was made in and its own number. An answer is used only if both are still current:
  *    after a switch to another generation, a StrictMode re-run or a newer request, it
- *    touches no state and no draft. A view never replaces one with a higher `review_rev`.
+ *    cannot update an editor. The only exception is clearing an expired job on a verified
+ *    410 after a switch. A view never replaces one with a higher `review_rev`.
  *  - AFTER A LOST OR FAILED ANSWER THE SCREEN MAKES NO CLAIM (finding 8; re-check 1
  *    findings 3 and 4; re-check 2 findings 2 and 4; the CSO's ruling 2 of 6 Dec 2026). It
  *    shows what is recorded, says that it cannot tell whether the decision is part of it,
@@ -74,7 +90,7 @@ type ResetKind = 'confirmed' | 'rejected';
  *    gets through, and any new view, cancels the waiting decision; and it is sent only if
  *    the view is still the one it was built on.
  */
-export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Props) {
+export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onReviewState }: Props) {
   const session = useSession();
   const [view, setView] = useState<ReviewView | null>(null);
   const [closed, setClosed] = useState<Closed | null>(null);
@@ -98,8 +114,31 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   /** The newest request made by this component. */
   const req = useRef(0);
   // Held in a ref so that a parent re-render can never make this component read the view again.
-  const finalisedRef = useRef(onFinalised);
-  finalisedRef.current = onFinalised;
+  const report = useRef(onReviewState);
+  report.current = onReviewState;
+  const expiry = useRef(expiresAt ?? Infinity);
+
+  // No timer need have fired for a review to be expired. Check on both
+  // sides of asynchronous work and invalidate any answer still on its way.
+  const checkOpen = useCallback(() => {
+    if (Date.now() < expiry.current) return true;
+    req.current += 1;
+    viewRef.current = null;
+    report.current('expired');
+    return false;
+  }, []);
+
+  // A newer request (including the StrictMode re-run) supersedes this one
+  // completely. Leaving the panel alone must not hide a definitive expiry
+  // from its original workspace. api.ts already rechecked the session.
+  const discard = useCallback((answer: Answer<ReviewView>, mine: number, number: number) => {
+    if (req.current !== number) return true;
+    if (answer.kind === 'refused' && answer.status === 410) {
+      report.current('expired');
+      return true;
+    }
+    return life.current !== mine || !checkOpen();
+  }, [checkOpen]);
 
   const setPending = useCallback((next: Pending | null) => {
     pendingRef.current = next;
@@ -113,6 +152,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
   const take = useCallback((next: ReviewView): boolean => {
     const before = viewRef.current;
     if (before && next.review_rev < before.review_rev) return false;
+    expiry.current = Math.min(expiry.current, next.expires_at * 1000);
+    if (!checkOpen()) return false;
     // Only one write can win at this revision. Once the revision has advanced
     // the outstanding decision can no longer change the view we are taking.
     if (drafts.finishing && next.review_rev > drafts.finishing.revision) delete drafts.finishing;
@@ -133,20 +174,22 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     setPending(null);
     setView(next);
     setViewNo((n) => n + 1);
-    if (next.finalised) finalisedRef.current();
+    report.current(next.finalised ? 'complete' : 'ready', expiry.current);
     return true;
-  }, [drafts, setPending]);
+  }, [drafts, setPending, checkOpen]);
 
   const close = useCallback((text: string, retry = false) => {
     viewRef.current = null;
     setPending(null);
     setView(null);
     setClosed({ text, retry });
+    report.current('not_shown');
   }, [setPending]);
 
   /** Read the view once. A refusal here means there is no review screen. A view older than
    *  the one on screen is `ignored`: it settles nothing, and is never counted as a success. */
   const read = useCallback(async (): Promise<'ok' | 'ignored' | 'failed' | 'superseded'> => {
+    if (!checkOpen()) return 'superseded';
     const mine = life.current;
     req.current += 1;
     const number = req.current;
@@ -154,8 +197,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       await drafts.finishing.waiting;
       if (life.current !== mine || req.current !== number) return 'superseded';
     }
-    const answer = await getReview(session, jobId);
-    if (life.current !== mine || req.current !== number) return 'superseded';
+    const answer = await getReview(session, jobId, checkOpen);
+    if (discard(answer, mine, number)) return 'superseded';
     if (answer.kind === 'ok') {
       if (take(answer.body)) return 'ok';
       setViewNo((n) => n + 1);          // nothing newer came: the editors still start again
@@ -175,7 +218,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       else close(message.text);
     }
     return 'failed';
-  }, [jobId, take, close, session, drafts]);
+  }, [jobId, take, close, session, drafts, checkOpen, discard]);
 
   // End the old dispatch permission synchronously when navigating away.
   useLayoutEffect(() => {
@@ -207,7 +250,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
 
   const send = async (out: Outgoing) => {
     const before = viewRef.current;
-    if (!before || sending.current) return;
+    if (!before || sending.current || !checkOpen()) return;
     const decision = () => {
       if (drafts.finishing) return 'hold';
       if (drafts.unsent[out.unit]?.needsReview === 'displaced' && (!out.typed || out.typed.text === out.typed.opened)) return 'hold';
@@ -221,7 +264,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     const atEdit = edits.current;
     req.current += 1;
     const number = req.current;
-    const current = () => life.current === mine && req.current === number;
+    const current = () => life.current === mine && req.current === number && checkOpen();
     sending.current = true;
     setBusy(true);
     setNotice(null);
@@ -253,13 +296,15 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     }, canStart);
     // The lock lives with the generation, even if the screen that sent the
     // decision is gone. Never use a departed screen's answer as the new view.
+    // Release it before any early return below, or a returning screen waits for ever.
     if (release) {
       if (drafts.finishing) delete drafts.finishing.waiting;
       // A local session failure after dispatch (401) cannot settle the write.
       if (answer.kind === 'refused' && answer.status !== 401 && isRefusal(answer.status, answer.code)) delete drafts.finishing;
       release();
     }
-    if (!current()) return;          // superseded: no state, no draft, no read; the record above stays
+    // Superseded or expired: no state, no draft, no read; the record above stays.
+    if (discard(answer, mine, number)) return;
     const done = () => {
       sending.current = false;
       setBusy(false);
@@ -286,7 +331,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
     if (message && message.after === 'closed') {
       close(message.text);
     } else if (message && message.after === 'stay') {
-      setNotice({ unit: out.unit, text: message.text, ofList, ofText });
+      if (answer.kind === 'refused' && answer.status === 409 && answer.code === 'marks_unresolved') {
+        out.onMarks?.(answer.detail);
+      }
+      setNotice({ unit: out.unit, text: message.text, ofList, ofText: ofText || out.unit === UNIT_5B });
     } else {
       // Never sent again. A refusal this app knows (`stale`, `finalised`, a record that exists,
       // a block this view does not have at that place) wrote nothing: that is known, and its
@@ -318,7 +366,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
    *  (ADR-013 decision 6). Say which edits will be lost before it is sent (carried 5). */
   const decide = (out: Outgoing) => {
     const current = viewRef.current;
-    if (!current || pendingRef.current) return;
+    if (!current || pendingRef.current || !checkOpen()) return;
     const isStepEdit = (out.unit === UNIT_5A || out.unit === UNIT_5B) && out.action === 'edit';
     if (isStepEdit && DOCS.some((d) => current.units[d].state?.action === 'edited')) {
       setPending({ out, rev: current.review_rev, sha: current.units[out.unit].sha256 });
@@ -341,7 +389,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
    *  fresh one. It stays through anything done in another unit, until another decision is sent: that clears
    *  every message (`send`), and must clear this one, because a step decision changes what may be said of the
    *  same text (ruling D: S9 and S10 are for a review in which neither step unit was ever changed). */
-  const textChanged = (doc: DocKey) => setNotice((n) => (n && n.unit === doc && n.ofText ? null : n));
+  const textChanged = (unit: DocKey | typeof UNIT_5B) => setNotice((n) => (n && n.unit === unit && n.ofText ? null : n));
 
   /** Something on screen changed while a decision was waiting: it is no longer what the
    *  clinician is looking at, so it is cancelled. */
@@ -403,7 +451,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       onDecide={decide} />
   ) : (
     <AdviceUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
-      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} onTouch={onStepTouch} onDecide={decide} />
+      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} onTouch={onStepTouch}
+      onTextChanged={() => textChanged(UNIT_5B)} onDecide={decide} />
   ));
 
   return (
@@ -415,7 +464,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       {newerAt !== null && (
         <p className="flag" role="alert">{fmt(M.screen.newer_flag, { time: localTime(newerAt) })}</p>
       )}
-      <p className="muted">{fmt(M.screen.expiry, { time: localDateTime(view.expires_at) })}</p>
+      <p className="muted">{fmt(M.screen.expiry, { time: localDateTime(expiry.current / 1000) })}</p>
 
       {drafts.finishing && !busy && (
         <div className="warn" role="alert">
@@ -445,11 +494,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
           {handEdited.map((d) => (
             <div key={d}>
               <p><strong>{docTitle(d)}</strong></p>
-              <ul className="lost-lines">
-                {lostEdits(view.units[d]).map((l, i) => (l.kind === 'removed'
-                  ? <li key={i}>{REMOVED}<del>{visibleDirection(l.line)}</del></li>
-                  : <li key={i}>{ADDED}<ins>{visibleDirection(l.line)}</ins></li>))}
-              </ul>
+              <LostLines unit={view.units[d]} />
             </div>
           ))}
           <p>{M.screen.lost_edits_tail}</p>
@@ -462,7 +507,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
 
       <div className="tabs" role="tablist">
         {DOCS.map((d) => (
-          <button key={d} type="button" role="tab" aria-selected={tab === d} disabled={pending !== null}
+          <button key={d} type="button" role="tab" aria-selected={tab === d} disabled={frozen}
             className={`tab ${tab === d ? 'tab-active' : ''}`} onClick={() => setTab(d)}>
             {docTitle(d)}
           </button>
@@ -471,6 +516,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, onFinalised }: Pro
       <DocumentPanel
         key={`${tab}:${viewNo}`}
         doc={tab} view={view} drafts={drafts} busy={frozen} notice={noticeFor(tab)}
+        checkOpen={checkOpen}
         wasReset={wasReset[tab] ?? null}
         renderUnit={tab === 'part_a' ? renderUnit : undefined}
         onTouch={touch}

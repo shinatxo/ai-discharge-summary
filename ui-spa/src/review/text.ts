@@ -31,6 +31,7 @@ const count = (n: number) => n.toLocaleString('en-GB');
 /** The limits the messages quote: the server's own constants (pinned by pytest). */
 export const LIMIT_VARS: Vars = {
   field_chars: count(M.limits.field_chars),
+  medicine_entries: count(M.limits.medicine_entries),
   advice_chars: count(M.limits.advice_chars),
   document_chars: count(M.limits.document_chars),
   notes_chars: count(M.limits.notes_chars),

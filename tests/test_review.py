@@ -294,6 +294,59 @@ def test_a_row_deleted_between_the_read_and_the_write_is_not_recreated(gate, fak
     assert key not in fake_ddb.items and not F.rev_rows(fake_ddb)
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_the_view_never_leaves_after_the_read_deadline(gate, fake_ddb, monkeypatch, method):
+    app, _ = gate()
+    v = view(app)
+    now = [v["expires_at"] - 1]
+    monkeypatch.setattr(app.time, "time", lambda: now[0])
+    real = app.State.view
+
+    def delayed(state):
+        out = real(state)
+        now[0] += 1
+        return out
+
+    monkeypatch.setattr(app.State, "view", delayed)
+    answer = call(app, "GET")[:2] if method == "GET" else post(app, v, U5B, "accept")
+    assert answer == (410, {"ok": False, "error": "outputs_unavailable"})
+    assert len(F.rev_rows(fake_ddb)) == int(method == "POST")
+    assert F.res_row(fake_ddb)["ttl"] == {"N": str(v["expires_at"])}
+
+
+def test_a_quote_without_a_displayable_source_does_not_leave_the_service(gate, fake_ddb):
+    app, _ = gate()
+    res = F.res_row(fake_ddb)
+    units = json.loads(res["units_json"]["S"])
+    entry = units["reconciliation"]["reconciliation"][0]
+    units["flags"].append({"line": "L014"})
+    entry["dh_cites"] = [{"lines": lines, "quote": "INVISIBLE_QUOTE"} for lines in
+                         ([], None, ["[withheld]"], ["L01"], ["L００３"], ["L001\n"])]
+    entry["discharge_cites"] = [{"lines": ["L012", "[withheld]"], "quote": "INVISIBLE_QUOTE"},
+                                {"lines": ["L013"], "quote": "VISIBLE_QUOTE"},
+                                {"lines": ["L014"], "quote": "INVISIBLE_QUOTE"}]
+    res["units_json"] = {"S": json.dumps(units)}
+    v = view(app)
+    status, after = post(app, v, U5B, "accept")
+    assert status == 201
+    for body in (v, after):
+        assert "INVISIBLE_QUOTE" not in json.dumps(body)
+        assert body["units"][U5A]["entries"][0]["cites"] == [
+            {"role": "discharge", "lines": ["L012"], "quote": None},
+            {"role": "discharge", "lines": ["L013"], "quote": "VISIBLE_QUOTE"},
+            {"role": "discharge", "lines": ["L014"], "quote": None}]
+
+
+def test_a_medicine_that_looks_like_a_heading_does_not_blame_the_advice(gate):
+    app, _ = gate()
+    v = view(app)
+    edit = confirm_all(v)
+    edit["entries"][0]["drug"] = "Safety net"
+    status, body = post(app, v, U5A, "edit", edit)
+    assert status == 422 and body["error"] == "render_failed"
+    assert view(app) == v
+
+
 def test_a_write_on_a_row_expired_since_the_read_leaves_ttl_alone_and_the_row_stays_refused(
         gate, fake_ddb, monkeypatch, load_status):
     """The cost ruling 1 accepts: no write names ttl, so a decision can land on a row that
@@ -421,7 +474,7 @@ def test_a_changed_discharge_status_is_recorded_and_rendered(gate, fake_ddb):
     edit["discharge_status"] = "referenced_not_listed"
     status, v = post(app, v, U5A, "edit", edit)
     assert status == 201 and changed(fake_ddb, U5A, 1)["status_changed"] is True
-    assert AS.MED_STATUS["referenced_not_listed"] in v["units"]["part_a"]["text"]
+    assert AS.REVIEW_MED_STATUS["referenced_not_listed"] in v["units"]["part_a"]["text"]
     assert v["units"][U5A]["discharge_status"] == "referenced_not_listed"
     # recorded by the fixed name only: neither the old nor the new status is in the audit item
     raw = json.dumps(rev(fake_ddb, U5A, 1))
@@ -1087,9 +1140,8 @@ def test_the_unedited_re_render_is_the_released_documents_byte_for_byte(kw):
 
 
 SCRUBBED = {
-    # orchestrate.scrub clears a quote over 200 characters; 8a printed it in the contradictions block
+    # Older drafts printed a quote over 200 characters or a malformed line ID before scrub.
     "long_quote": [F._cite("L004", "ramipril 5mg OD"), F._cite("L005", "r" * 201)],
-    # ... and replaces a malformed line id; 8a printed that too
     "malformed_line_id": [F._cite("L004", "ramipril 5mg OD"),
                           dict(F._cite("L005", "ramipril 2.5mg OD"), lines=["L5"])],
 }
@@ -1099,8 +1151,20 @@ SCRUBBED = {
 def test_when_the_stored_units_cannot_reproduce_the_documents_the_gate_fails_closed(gate, fake_ddb, name):
     app, outcome = gate(contradiction=SCRUBBED[name])
     printed = "r" * 201 if name == "long_quote" else "[L5]"
-    assert printed in outcome.bundle["part_a"]                        # 8a released it ...
-    assert printed not in json.dumps(outcome.stored["units"])         # ... and scrub removed it
+    assert printed not in json.dumps(outcome.stored["units"])
+    assert printed not in view(app)["units"]["part_a"]["text"]
+    # Recreate the earlier release with matching document hashes. Only a fresh render
+    # from the stored units can detect the mismatch. New generations agree with scrub.
+    row = F.res_row(fake_ddb)
+    hashes = json.loads(row["output_sha256_json"]["S"])
+    old = "- " + " / ".join(f'[{c["lines"][0]}] "{c["quote"]}"' for c in SCRUBBED[name])
+    current = AS.contradictions(outcome.stored["units"]["facts"], [])[0]["line"]
+    for doc in ("part_a", "part_b"):
+        text = outcome.bundle[doc].replace(current, old)
+        assert printed in text
+        row[RR.DOC_ATTRIBUTE[doc]] = {"S": text}
+        hashes[doc] = RR.sha256_text(text)
+    row["output_sha256_json"] = {"S": json.dumps(hashes)}
     before = snapshot(fake_ddb)
     assert call(app, "GET")[:2] == (409, {"ok": False, "error": "rerender_mismatch"})
     body = {"unit": U5B, "action": "accept", "review_rev": 0, "base_sha256": "0" * 64}
@@ -1648,7 +1712,7 @@ def test_part_c_cannot_be_final_while_5a_says_the_medicines_are_not_listed(gate,
     status, v = post(app, v, U5A, "edit", {"discharge_status": "none_required", "entries": []})
     assert status == 201
     status, v = post(app, v, "part_c", "accept")
-    assert status == 201 and RN.STATUS_LINES["none_required"] in v["units"]["part_c"]["final_text"]
+    assert status == 201 and RN.REVIEW_STATUS_LINES["none_required"] in v["units"]["part_c"]["final_text"]
 
 
 @pytest.mark.parametrize("doc", RR.DOCS)
@@ -1699,7 +1763,12 @@ def test_after_a_flip_with_a_rejected_and_an_edited_document_the_status_endpoint
     status, v = post(app, v, "part_c", "accept")
     assert status == 201 and v["finalised"] is True
     evt = http_api_event(F.USER, method="GET", path="/generations/{id}", path_params={"id": F.JOB})
-    resp = load_status().lambda_handler(evt, None)
+    status_app = load_status()
+    metadata = json.loads(status_app.lambda_handler(evt, None)["body"])
+    assert metadata["draft"] is False and "outputs" not in metadata and "outputs_label" not in metadata
+    evt.update(rawQueryString="include=unreviewed_generated_draft",
+               queryStringParameters={"include": "unreviewed_generated_draft"})
+    resp = status_app.lambda_handler(evt, None)
     body = json.loads(resp["body"])
     assert body["draft"] is False                                    # the row says reviewed ...
     assert body["outputs_label"] == "unreviewed_generated_draft"     # ... and the text says what it is
@@ -1789,7 +1858,7 @@ def test_a_generated_contradiction_cannot_be_accepted_as_it_stands(gate, fake_dd
     if entries:
         assert RN.STATUS_LINES[status_word] not in v2["units"]["part_c"]["text"]
     else:
-        assert RN.STATUS_LINES["none_required"] in v2["units"]["part_c"]["text"]
+        assert RN.REVIEW_STATUS_LINES["none_required"] in v2["units"]["part_c"]["text"]
 
 
 def test_referenced_not_listed_with_entries_is_allowed_by_accept_too(gate, fake_ddb):

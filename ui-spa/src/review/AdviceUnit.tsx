@@ -16,6 +16,7 @@ interface Props {
   busy: boolean;
   notice: string | null;
   onTouch: (changed: boolean) => void;
+  onTextChanged: () => void;
   onDecide: (out: Outgoing) => void;
 }
 
@@ -36,7 +37,7 @@ interface Props {
  * hidden character other than a line break is drawn as its control picture (hidden.ts), so
  * that it can be seen and taken out.
  */
-export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onDecide }: Props) {
+export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onTextChanged, onDecide }: Props) {
   const unit = view.units[UNIT_5B];
   const [text, setTextState] = useState<string | null>(() => drafts.advice?.text ?? null);
   const [attested, setAttested] = useState(false);
@@ -64,6 +65,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
     setTextState(null);
     redraw((n) => n + 1);
     touched(text !== unit.advice_text);
+    onTextChanged();
   };
 
   const confirm = () => {
@@ -87,7 +89,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
       <pre className="doc-text">{visibleDirection(blockLines.join('\n'))}</pre>
       {unit.advice_text && !unit.state && <p className="warn">{M.screen.advice_recheck}</p>}
 
-      {unit.advice_text === '' && <p>{M.advice.empty}</p>}
+      {unit.advice_text === '' && <p>{unit.edited ? M.advice.cleared : M.advice.empty}</p>}
 
       {!unit.can_confirm && notice !== cannotConfirm && <p className="warn">{cannotConfirm}</p>}
 
@@ -95,7 +97,7 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
         <div>
           <label htmlFor="advice-box" className="label">{M.advice.box_label}</label>
           <textarea id="advice-box" className="notes" rows={6} value={shown(text, { keepLineBreaks: true })}
-            disabled={locked || busy} onChange={(e) => setText(typed(e.target.value))} />
+            disabled={locked || busy} onChange={(e) => { setText(typed(e.target.value)); onTextChanged(); }} />
           <p className="muted">{fmt(M.advice.hint, LIMIT_VARS)}</p>
           <p className="warn">{M.advice.unchecked}</p>
         </div>

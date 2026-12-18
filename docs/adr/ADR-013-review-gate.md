@@ -191,6 +191,17 @@ decision.
 
 ### 7. Hand edits, and where the re-render runs
 
+**Edit accounting, 15 Dec 2026.** The audit summary needs counts and fixed section
+names. At most 250,000 line pairs use the original comparison for continuity. Larger
+comparisons strip identical ends and calculate a longest common subsequence by
+Hirschberg's algorithm with bit vectors. This avoids a quadratic table and repeated
+searches through thousands of identical lines. Where several alignments are possible
+the counts or sections can differ from the old heuristic. The final text and its hash
+are independent of this summary. Only a block's first line can introduce a section.
+The renderer supplies the protected ranges in the document body, below C's banner.
+This addresses the deferred timeout and decision 3 recorded below. Repeat the timing
+check in the deployed runtime before cut-over.
+
 - **5a.** The clinician sends the final list: each generated entry kept (confirmed or with new
   values), left out (removed), plus any added entry, and the discharge status. An entry the
   clinician confirmed, edited or added is rendered without a mark. The stored state keeps what
@@ -284,7 +295,9 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
 ### 10. Expiry (correction B, as amended by ruling 1)
 
 - The `RES#` item is read with its `ttl`. Missing, not an integer or past: refused with 410, on
-  GET and POST. Unlike the status endpoint, a row with no `ttl` is refused.
+  GET and POST. Status also withholds the documents in these cases. Check again after
+  serialising the review response. A 410 at that boundary can follow a successful write.
+  It contains no clinical text and does not establish whether the decision was recorded.
 - Every `ResultsTable` update is conditioned on `attribute_exists(PK)` and on the review
   revision that was read. `UpdateItem` creates an item when the key does not exist; without
   `attribute_exists(PK)` a write to a deleted row would leave edited clinical text with no
@@ -297,7 +310,8 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
   outlive the 24-hour bound. With `ttl` off the list, IAM stops this role extending retention.
 - **The cost, accepted.** A write can land on a row that expired between the read and the
   write. That row keeps its `ttl`, is refused on every later read (here and at the status
-  endpoint) and is deleted by DynamoDB TTL. A test shows all three.
+  endpoint) and is eligible for later DynamoDB TTL deletion. The local tests cover access
+  and the unchanged deadline. They do not exercise the service's background deletion.
 - **Size** (Codex round 1, finding 6). The review state has its own limit, and the whole `RES#`
   item is checked against DynamoDB's 400 KB before the write, by the worker's estimate. If
   DynamoDB still cancels the transaction because the item would be too large, the answer is 413
@@ -476,12 +490,21 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
 
 ### 16. The status endpoint never presents generated text as reviewed (Codex round 1, finding 4)
 
-`GET /generations/{id}` serves the worker's generated documents, before and after a review. After
-the flip its `draft` is false, and a consumer could read a rejected or since-edited document
-beside it as signed off. `draft` is kept as it is. Every response that carries `outputs` also
-carries `outputs_label` = `unreviewed_generated_draft` and `review_path`. Final texts and
-whether a document may be released are the review endpoint's to say. The review view labels
-each document's `text` with the same word.
+As amended on 15 Dec 2026, the default `GET /generations/{id}` returns status metadata.
+This stops a cached v1 client displaying originals to an operator after cut-over. It cannot
+withdraw a document already loaded in an older tab. Close old tabs as part of cut-over.
+
+The canary explicitly requests `?include=unreviewed_generated_draft` and checks the job,
+label and review path. An authenticated owner can still request those originals before or
+after review. The query expresses intent and grants no permission. `outputs_label` stays
+`unreviewed_generated_draft` even after `draft` becomes false. Only review supplies finals
+and `can_release`. The SPA never requests this opt-in.
+
+**Provenance (15 Dec).** A clinician's change of discharge status uses neutral wording in
+all three documents. It must not attribute an override to the notes. The pipeline checks
+both raw and NFC quote lengths, handles untrusted line identifiers before rendering and
+withholds affected quotes at storage. Review omits an unlocatable citation and never
+returns a whole quote for a partly withheld source. The original notes remain outside review.
 
 ### The four §7.4 hazards
 
@@ -508,6 +531,19 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
 - **Items 11 and 12** (the "notes disagree" note where no discharge medicines are documented,
   and the wording of "source not verified") are PR 3. They change the pipeline. **Built**
   (10 Dec 2026): "PR 3: the medicines wording".
+
+### Screen changes for review on 15 December 2026
+
+The [screen guide](../../ui-spa/README.md) records the deadline checks, bounded comparison,
+retry times, corrections to the medicines editor and release controls. The service's expiry
+ends access even if physical deletion is later. An open tab removes expired content using
+its local clock and treats a definitive expiry reply as terminal for the originating job.
+The limits on waiting apply to the client. A timed-out decision can still be recorded.
+
+These are local implementation changes. Shina approved the §6 reset policy. The revised
+wording and clinical changes still need CSO review and a hazard-log reassessment before W11.
+Revisit the safety case if clinical risk has changed. Earlier dated entries below describe
+the decisions as they stood at the time.
 
 ## Consequences
 
@@ -591,7 +627,9 @@ and only a released document's final text carries the marker that shows it.
 **The gate covers the app's own controls, and says so.** Text on the screen can still be
 selected and copied by hand, before review as after it (decision 14: blocking selection would
 push a clinician to click through). And **Reject needs no attestation tick**: the tick attests
-what is confirmed, and a rejection releases nothing.
+what is confirmed. Rejecting a document withholds that document only. If another document
+is approved, the final rejection releases the approved subset. The screen warns when a GP
+letter could be issued without the summary containing the full list of medicines.
 
 **What cannot be edited** (ruling a2). The view gives the names of a document's required
 blocks, not their lines, so the editor lists them, each by the label or heading the document

@@ -1095,8 +1095,9 @@ def test_a_drafts_quote_must_be_followed_by_5bs_own_citation_and_nothing_else(su
 
 def test_the_citation_pattern_is_the_pipelines_line_id_and_what_5b_prints():
     from pipeline import validate as VL
-    assert VL._LINE_ID.pattern == r"^L\d{3}$"                    # the id step 3 verifies a citation against
-    assert RR._CITED.pattern == r'- "(.*)" \[L\d{3}(?:–L\d{3})?\]'
+    assert VL._LINE_ID.pattern == r"^L[0-9]{3}$"
+    assert RR._CITED.pattern == r'- "(.*)" \[L[0-9]{3}(?:–L[0-9]{3})?\]'
+    assert not RR._CITED.fullmatch('- "Example" [L００７]')
     for lines in (["L007"], ["L007", "L008"], ["L007", "L008", "L009"]):
         facts = F.facts(advice=True)
         facts["documented_advice"][0]["cites"][0]["lines"] = lines

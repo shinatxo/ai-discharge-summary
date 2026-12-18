@@ -67,6 +67,7 @@ from .reconcile import active_where_none_documented, failsafe_marked
 from .route import FLAGGED_NOT_QUOTED
 from .safety_net_gate import _ADVICE_HEADING, advice_block, check as gate_check
 from .schemas import FIELD_NAMES
+from .validate import line_id, may_quote
 
 # --- fixed wording (CSO, 5 Nov 2026) ----------------------------------------------
 TITLE_A = "PART A — CLINICAL SUMMARY"
@@ -107,6 +108,9 @@ NOTE_INFERRED = "[inferred from drug history — confirm]"
 MED_STATUS = {"not_documented": "Discharge medicines: not documented in these notes",
               "referenced_not_listed": "Discharge medicines: the notes refer to a separate list — attach it",
               "none_required": "No medicines required on discharge (as documented)"}
+REVIEW_MED_STATUS = {"not_documented": "Discharge medicines list not documented",
+                     "referenced_not_listed": "Discharge medicines: see separate list — attach it",
+                     "none_required": "No medicines required on discharge."}
 MED_STATUSES = ("listed",) + tuple(MED_STATUS)
 # Directly under the status line where it says there is nothing to list and the list holds
 # an active entry (reconcile.active_where_none_documented). Wording: Shina (author/CSO),
@@ -220,8 +224,11 @@ def contradictions(facts: dict, flags: list) -> list[dict]:
     out = []
     for c in facts["contradictions"]:
         cites = c.get("cites") or []
-        texts = [c["value"]] + [ci.get("quote") or "" for ci in cites]
-        ids = [lid for ci in cites for lid in ci.get("lines") or []]
+        # Scrub can withhold a quote or a malformed ID. Never render it or use it
+        # to choose a different block than review will derive from the stored facts.
+        quotes = [ci["quote"] if may_quote(ci, flagged) else "" for ci in cites]
+        texts = [c["value"], *quotes]
+        ids = [lid for ci in cites for lid in ci.get("lines") or [] if line_id(lid)]
         if any(is_resus(t) for t in texts):
             kind, line = "resus_pointer", f"- {RESUS_CONFLICT_TEXT}"
         elif any(lid in flagged for lid in ids) or _instruction_like(texts):
@@ -230,9 +237,9 @@ def contradictions(facts: dict, flags: list) -> list[dict]:
             # step 2's wording and every quote too (CSO, 5 Nov 2026 14:40).
             kind = "flagged"
             line = f"- [{', '.join(ids)}] {FLAGGED_NOT_QUOTED}" if ids else f"- {FLAGGED_NOT_QUOTED}"
-        elif c.get("citation_status") == "verified" and cites and all(ci.get("quote") for ci in cites):
+        elif c.get("citation_status") == "verified" and quotes and all(quotes):
             kind = "quotes"
-            line = "- " + " / ".join(f'[{", ".join(ci["lines"])}] "{_ws(ci["quote"])}"' for ci in cites)
+            line = "- " + " / ".join(f'[{", ".join(ci["lines"])}] "{_ws(q)}"' for ci, q in zip(cites, quotes))
         else:
             kind, line = "value_unverified", f"- {_ws(c['value'])} {UNVERIFIED_MARK}"
         out.append({"fact_id": c["fact_id"], "kind": kind, "line": line})
@@ -311,9 +318,10 @@ def med_line(e: dict) -> str:
 
 def _status_line(recon: dict) -> str | None:
     status, entries = recon["discharge_status"], recon["reconciliation"]
+    wording = REVIEW_MED_STATUS if recon.get("status_overridden") is True else MED_STATUS
     if status == "listed" and not entries:
-        return MED_STATUS["not_documented"]
-    return MED_STATUS.get(status)
+        return wording["not_documented"]
+    return wording.get(status)
 
 
 def _status_lines(recon: dict) -> list[str]:

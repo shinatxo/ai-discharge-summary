@@ -2,8 +2,8 @@
 AI Discharge Summary Assistant - status Lambda (Phase 2, slice 4b).
 
 Backs `GET /generations/{job_id}` on the HTTP API. The client polls this after
-receiving 202 from the dispatcher, until status flips to `complete` (returns
-the outputs) or `failed` (returns an error_code; never PHI).
+receiving 202 from the dispatcher. Polling returns metadata only. The synthetic
+canary explicitly requests labelled generated drafts for its structural checks.
 
 Anti-spoof is enforced by the schema, not by a separate check: every row's
 PK embeds `user_sub`, so a GetItem against
@@ -19,7 +19,9 @@ W10 (ADR-013; feature branch only), two changes to what this endpoint answers:
     been read under the caller's own key, that id is only text the caller typed. The
     review endpoint answers the same body, so malformed, unknown and another user's are
     indistinguishable across both.
-  - `outputs` are the GENERATED drafts, always. After a review the row's `draft` is
+  - Only the exact query ?include=unreviewed_generated_draft returns `outputs`.
+    A cached pre-gate client that polls without it cannot display original drafts.
+    After a review the row's `draft` is
     false, but this endpoint never serves reviewed text: an edited document's final text
     and whether a document may be released are the review endpoint's to say. So every
     response that carries `outputs` also carries `outputs_label` =
@@ -36,8 +38,7 @@ W10 follow-ups (ADR-013, "The review follow-ups, PR A"; feature branch only):
 
   - A FAILED READ IS NEVER "EXPIRED". Either read (the GEN# row, the RES# item) failing
     for either reason (a ClientError, a BotoCoreError) answers 500 `lookup_failed`. Only
-    a RES# item that is missing, past its ttl, or whose ttl is present but is not an
-    integer (fail closed) is `expired`.
+    a RES# item that is missing or lacks a valid future integer ttl is `expired`.
   - A LOG LINE NEVER CARRIES AN AWS ERROR'S TEXT. A failed read logs one line: the event,
     API Gateway's request id and the error's code. The error's `Message` is free text
     that AWS writes; nothing has shown it to be free of the caller's input.
@@ -69,6 +70,8 @@ _ddb = boto3.client("dynamodb", region_name=REGION)
 # (DynamoDB would reject them anyway, but failing fast is friendlier).
 # Used with fullmatch only: `$` alone also matches before a final newline.
 _ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+_TTL_RE = re.compile(r"[0-9]{1,38}")
+_OUTPUT_FIELDS = ("summary", "gp_letter", "patient")
 # API Gateway's own request id. Logged only in this shape; the same pattern as the
 # dispatcher's and the review function's (tests/test_handler_source.py holds the three).
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_=-]{1,64}")
@@ -94,12 +97,16 @@ def _aws_code(exc) -> str:
     return type(exc).__name__
 
 
-def _read(table: str, user_sub: str, sk: str, event: str, request_id: str):
+def _read(table: str, user_sub: str, sk: str, event: str, request_id: str, *, fields=()):
     """One consistent GetItem under the caller's own key. Returns the item or None; raises
     _LookupFailed after logging the event, the request id and the error's code - only."""
+    projection = {}
+    if fields:
+        names = {f"#{field}": field for field in fields}
+        projection = {"ProjectionExpression": ", ".join(names), "ExpressionAttributeNames": names}
     try:
         return _ddb.get_item(TableName=table, Key={"PK": {"S": f"USER#{user_sub}"}, "SK": {"S": sk}},
-                             ConsistentRead=True).get("Item")
+                             ConsistentRead=True, **projection).get("Item")
     except (ClientError, BotoCoreError) as exc:
         logger.error(json.dumps({"event": event, "request_id": request_id, "aws_code": _aws_code(exc)}))
         raise _LookupFailed(_aws_code(exc)) from None
@@ -171,22 +178,23 @@ def lambda_handler(event, context):
     }
 
     if status == "complete":
-        # Pull outputs from the transient ResultsTable. The outputs are NOT in
-        # the audit table by design (ADR-002 keeps audit hash-only); they live
-        # in a TTL'd delivery buffer.
+        # HTTP API payload 2.0 supplies both forms. Accept exactly one literal
+        # opt-in, never a duplicate, an extra switch or a header from an old tab.
+        include_drafts = (event.get("rawQueryString") == f"include={OUTPUTS_LABEL}"
+                          and event.get("queryStringParameters") == {"include": OUTPUTS_LABEL})
         try:
-            outputs = _read_outputs(user_sub, job_id, request_id)
+            result = _read_result(user_sub, job_id, request_id, include_drafts=include_drafts)
         except _LookupFailed as failed:
             # The read failed: that is not "the drafts have expired" (addition B, 11 Dec 2026).
             return _lookup_failed_response(failed)
-        if outputs is None:
+        if result is None:
             # The audit row says complete but the results row is gone (TTL
             # expired) or never written. Surface this as a distinct state so
             # the UI can render "this draft has expired - please regenerate".
             response["status"] = "expired"
             response["error"] = "outputs_unavailable"
-        else:
-            response["outputs"] = outputs
+        elif include_drafts:
+            response["outputs"] = {field: (result.get(field) or {}).get("S", "") for field in _OUTPUT_FIELDS}
             # Never reviewed text, even when draft is false: say so beside it.
             response["outputs_label"] = OUTPUTS_LABEL
         response["review_path"] = f"/generations/{job_id}/review"
@@ -210,14 +218,15 @@ def lambda_handler(event, context):
     return _http_response(200, response)
 
 
-def _read_outputs(user_sub: str, job_id: str, request_id: str):
-    """Fetch the three outputs from the transient ResultsTable.
+def _read_result(user_sub: str, job_id: str, request_id: str, *, include_drafts: bool):
+    """Check availability under the caller's key. A normal poll fetches only ttl.
 
-    Returns the {summary, gp_letter, patient} dict, or None if the row is
-    missing (e.g. TTL has cleaned it up after 24h). A read that FAILS raises
-    _LookupFailed: None means the row is gone, never that it could not be read.
+    Neither projection includes review_json, templates or step data. Failed reads
+    raise _LookupFailed, distinct from an absent or expired result.
     """
-    item = _read(RESULTS_TABLE_NAME, user_sub, f"RES#{job_id}", "status_results_get_failed", request_id)
+    fields = ("ttl", *_OUTPUT_FIELDS) if include_drafts else ("ttl",)
+    item = _read(RESULTS_TABLE_NAME, user_sub, f"RES#{job_id}", "status_results_get_failed", request_id,
+                 fields=fields)
     if not item:
         return None
     # An expired row is treated as gone. DynamoDB TTL deletion is best-effort -
@@ -225,21 +234,11 @@ def _read_outputs(user_sub: str, job_id: str, request_id: str):
     # time" - so without this check a draft stayed retrievable for days after
     # its 24-hour window. That window is a stated control (HAZ-19, the privacy
     # notice), so it is enforced here rather than left to the platform.
-    # Fails closed: a ttl that is present but not an integer is treated as
-    # expired. A row with no ttl at all is served - the worker always writes
-    # one as type N (src/generate/app.py), so that case is legacy data only.
-    ttl_raw = (item.get("ttl") or {}).get("N")
-    if ttl_raw is not None:
-        try:
-            if int(ttl_raw) <= int(time.time()):
-                return None
-        except ValueError:
-            return None
-    return {
-        "summary":   (item.get("summary")   or {}).get("S", ""),
-        "gp_letter": (item.get("gp_letter") or {}).get("S", ""),
-        "patient":   (item.get("patient")   or {}).get("S", ""),
-    }
+    ttl = item.get("ttl")
+    raw = ttl.get("N") if isinstance(ttl, dict) else None
+    if not isinstance(raw, str) or not _TTL_RE.fullmatch(raw) or int(raw) <= int(time.time()):
+        return None
+    return item
 
 
 def _output_hashes(job_item: dict):

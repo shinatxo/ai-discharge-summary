@@ -4,6 +4,7 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from 're
 import type { ReactNode } from 'react';
 
 import { authUserStorageKey } from './amplify-config';
+import { before } from './deadline';
 import { M } from './review/text';
 
 interface Grant {
@@ -46,12 +47,13 @@ function makeGuard(subject: string, close: (message: string) => void) {
   const signedOut = () => stop(M.review.by_status['401'].unauthenticated.text);
 
   const authorize = async (): Promise<Grant | null> => {
+    const deadline = Date.now() + 15_000;
     // A focus/storage event can overtake an auth read. Re-read only the session,
     // never a clinical request, if the earlier check has been superseded.
     while (active()) {
       const at = revision;
       try {
-        const token = (await fetchAuthSession()).tokens?.idToken;
+        const token = (await before(deadline, () => fetchAuthSession())).tokens?.idToken;
         if (!active()) return null;
         if (at !== revision) continue;
         const expires = token?.payload.exp;

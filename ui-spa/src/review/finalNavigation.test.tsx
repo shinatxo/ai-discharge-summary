@@ -112,12 +112,17 @@ describe('a final decision belongs to its generation across navigation', () => {
     // The single recovery read may race a late commit. The original revision proves nothing.
     await act(async () => slow.resolve('network'));
     await waitFor(() => expect(api.gets()).toHaveLength(2));
-    await openTab(TITLES.part_a);
+    // Decision 36 (CSO, 18 Dec 2026): the tabs stay disabled while the outcome is unknown,
+    // so the tab on screen is the only one, and nothing on it can be decided. A return
+    // remounts the screen on the discharge summary; staying keeps the patient version.
+    await screen.findByText(M.screen.finish_unknown);
+    for (const tab of screen.getAllByRole('tab')) expect((tab as HTMLButtonElement).disabled).toBe(true);
+    screen.getByRole('region', { name: remount ? TITLES.part_a : TITLES.part_c });
     const edit = screen.queryByRole('button', { name: M.buttons.edit_medicines }) as HTMLButtonElement | null;
     expect(edit === null || edit.disabled).toBe(true);
-    await openTab(TITLES.part_c);
-    const reject = screen.queryByRole('button', { name: M.buttons.reject }) as HTMLButtonElement | null;
-    expect(reject === null || reject.disabled).toBe(true);
+    for (const reject of screen.queryAllByRole('button', { name: M.buttons.reject })) {
+      expect((reject as HTMLButtonElement).disabled).toBe(true);
+    }
     api.views[view.job_id] = { ...viewOf('finalised_mixed'), job_id: view.job_id };
     click(M.buttons.try_again);
     await screen.findByText(M.screen.complete);

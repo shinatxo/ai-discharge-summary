@@ -194,8 +194,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     req.current += 1;
     const number = req.current;
     if (drafts.finishing?.waiting) {
-      await drafts.finishing.waiting;
-      if (life.current !== mine || req.current !== number) return 'superseded';
+      const ended = await drafts.finishing.waiting;
+      if (ended || life.current !== mine || req.current !== number) return 'superseded';
     }
     const answer = await getReview(session, jobId, checkOpen);
     if (discard(answer, mine, number)) return 'superseded';
@@ -269,7 +269,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     setBusy(true);
     setNotice(null);
     let dispatched = false;
-    let release: (() => void) | undefined;
+    let release: ((ended: boolean) => void) | undefined;
     // Runs after authorisation, synchronously with fetch. A cancelled request
     // never became an in-flight decision and must not clear an editor on return.
     const canStart = () => {
@@ -279,7 +279,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       if (kind === 'final') {
         drafts.finishing = {
           revision: before.review_rev,
-          waiting: new Promise<void>((resolve) => { release = resolve; }),
+          waiting: new Promise<boolean>((resolve) => { release = resolve; }),
         };
       }
       delete drafts.recovery[out.unit];
@@ -301,7 +301,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       if (drafts.finishing) delete drafts.finishing.waiting;
       // A local session failure after dispatch (401) cannot settle the write.
       if (answer.kind === 'refused' && answer.status !== 401 && isRefusal(answer.status, answer.code)) delete drafts.finishing;
-      release();
+      // A 410 ends the review, even after a committed write (ADR-013 §10). A screen
+      // waiting to read this generation is told not to read it again.
+      release(answer.kind === 'refused' && answer.status === 410);
     }
     // Superseded or expired: no state, no draft, no read; the record above stays.
     if (discard(answer, mine, number)) return;

@@ -207,8 +207,10 @@ export interface JobDrafts {
   recovery: Partial<Record<UnitKey, Recovery>>;
   inFlight: Partial<Record<UnitKey, InFlight>>;
   /** A decision that could release documents. Wait for the request on return.
-   *  If its outcome is uncertain, keep the original revision read-only. */
-  finishing?: { revision: number; waiting?: Promise<void> };
+   *  If its outcome is uncertain, keep the original revision read-only.
+   *  `waiting` resolves true when the answer was a 410: the review has ended,
+   *  and a screen waiting for the answer does not read it again. */
+  finishing?: { revision: number; waiting?: Promise<boolean> };
 }
 
 export function emptyDrafts(): JobDrafts {

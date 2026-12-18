@@ -19,10 +19,14 @@ note lines for each. Code then:
      and never drops an entry;
   5. copies discharge_status from step 3 — 5a does not decide it.
 
-run_step("reconcile_medications", {"lines", "facts", "evidence"}, ctx=StepContext(...)):
+run_step("reconcile_medications", {"lines", "facts", "evidence", "flags"}, ctx=StepContext(...)):
   in:  lines    — step 1's line index
        facts    — step 3's output facts (grouped form)
        evidence — step 3b's output (its "medication" block is used)
+       flags    — step 1's flags, required (an empty list when nothing was flagged): a
+                  citation that names a flagged line is never verified (`flagged_line`),
+                  so its entry is unverified and marked (Codex round 1 on PR #34, finding 3).
+                  The model is never sent them.
   out: {"reconciliation": [entry, ...], "discharge_status", "reconciliation_check",
         "dh_lines_unreconciled": [line IDs], "counts": {...}, "call": {...}}
        counts: entries, cites_total, cites_verified, entries_unverified,
@@ -124,8 +128,11 @@ def system_prompt() -> tuple[str, str]:
 
 # --- input ----------------------------------------------------------------------
 
-def _check_input(inp) -> tuple[dict, dict, list]:
+def _check_input(inp) -> tuple[dict, dict, list, frozenset]:
     if not isinstance(inp, dict):
+        raise StepError("bad_input")
+    flags = inp.get("flags")
+    if not isinstance(flags, list) or not all(isinstance(f, dict) and isinstance(f.get("line"), str) for f in flags):
         raise StepError("bad_input")
     lines, facts, evidence = inp.get("lines"), inp.get("facts"), inp.get("evidence")
     if (not isinstance(lines, dict) or not lines
@@ -143,7 +150,7 @@ def _check_input(inp) -> tuple[dict, dict, list]:
             raise StepError("bad_input")
     except (KeyError, TypeError):
         raise StepError("bad_input") from None
-    return lines, facts, med_rows
+    return lines, facts, med_rows, frozenset(f["line"] for f in flags)
 
 
 def _is_verified(item: dict) -> bool:
@@ -188,8 +195,12 @@ def _none_if_blank(v: str):
     return v if v.strip() else None
 
 
-def group_reconciliation(wire: dict, lines: dict) -> tuple[list[dict], dict]:
-    """Wire form -> entries (module docstring). Returns (entries, counts)."""
+FLAGGED_LINE = "flagged_line"     # a citation's reason: it names a line step 1 flagged
+
+
+def group_reconciliation(wire: dict, lines: dict, flagged: frozenset[str]) -> tuple[list[dict], dict]:
+    """Wire form -> entries (module docstring). Returns (entries, counts). A citation that
+    verifies and names a line in `flagged` is not verified: FLAGGED_LINE."""
     counts = {"entries": 0, "cites_total": 0, "cites_verified": 0,
               "entries_unverified": 0, "entries_flagged": 0}
     entries, seen = [], set()
@@ -197,6 +208,8 @@ def group_reconciliation(wire: dict, lines: dict) -> tuple[list[dict], dict]:
         cites = []
         for c in d["cites"]:
             checked = verify_cite({"lines": c["lines"], "quote": c["quote"]}, lines)
+            if checked["verified"] and any(lid in flagged for lid in checked["lines"]):
+                checked.update(verified=False, reason=FLAGGED_LINE)
             checked["role"] = c["role"]
             cites.append(checked)
         dh = [c for c in cites if c["role"] == "dh"]
@@ -329,7 +342,7 @@ def dh_lines_unreconciled(facts: dict, entries: list[dict]) -> list[str]:
 
 
 def reconcile_medications(inp: dict, ctx: StepContext) -> dict:
-    lines, facts, med_rows = _check_input(inp)
+    lines, facts, med_rows, flagged = _check_input(inp)
     prompt, prompt_sha256 = system_prompt()
 
     system = [{"text": prompt}]
@@ -360,7 +373,7 @@ def reconcile_medications(inp: dict, ctx: StepContext) -> dict:
         # Constrained decoding makes this impossible short of truncation; fail closed.
         raise StepError("reconciliation_shape_invalid")
 
-    entries, counts = group_reconciliation(wire, lines)
+    entries, counts = group_reconciliation(wire, lines, flagged)
     # ADR-012: after grouping, so the trace, 8a / 8b and the stored units all read one result.
     # counts' entries_unverified and entries_flagged stay the model's (before the fail-safe).
     entries, failsafe_counts = apply_failsafe(entries)

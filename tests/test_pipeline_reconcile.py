@@ -74,7 +74,7 @@ def _inputs(**kw):
     g = run_step("guard_input", {"notes": NOTES})
     v = run_step("validate_facts", {"facts": _wire_facts(**kw), "lines": g["lines"]})
     ev = run_step("retrieve_evidence", {"facts": v["facts"], "lines": g["lines"], "flags": g["flags"]})
-    return {"lines": g["lines"], "facts": v["facts"], "evidence": ev}
+    return {"lines": g["lines"], "facts": v["facts"], "evidence": ev, "flags": g["flags"]}
 
 
 def _drug(drug, tag, cites, basis="documented", dose="", route="", frequency="OD",
@@ -824,7 +824,7 @@ def _step_inputs(notes: str, pre=(), discharge=(), status="listed"):
     v = run_step("validate_facts", {"facts": dict(_wire_facts(status), facts=facts), "lines": g["lines"]})
     assert v["counts"]["items_unverified"] == 0
     ev = run_step("retrieve_evidence", {"facts": v["facts"], "lines": g["lines"], "flags": g["flags"]})
-    return {"lines": g["lines"], "facts": v["facts"], "evidence": ev}
+    return {"lines": g["lines"], "facts": v["facts"], "evidence": ev, "flags": g["flags"]}
 
 
 def _one(out, drug):

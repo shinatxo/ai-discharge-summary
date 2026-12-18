@@ -471,7 +471,7 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
 
     running = {
         "reconcile_medications": ex.submit(r.step, "reconcile_medications",
-                                           {"lines": lines, "facts": facts, "evidence": ev}),
+                                           {"lines": lines, "facts": facts, "evidence": ev, "flags": g["flags"]}),
         "compose_clinical": ex.submit(r.step, "compose_clinical", {"facts": facts}),  # never the notes
     }
     outs: dict = {}

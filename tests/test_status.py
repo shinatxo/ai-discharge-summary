@@ -401,3 +401,39 @@ def test_an_id_with_a_newline_is_the_fixed_404_before_any_read(load_status, fake
     resp = app.lambda_handler(_get(job_id=job_id), None)
     assert resp["statusCode"] == 404 and json.loads(resp["body"]) == NOT_FOUND
     assert fake_ddb.get_calls == []
+
+
+# Codex round 1 on PR #34, finding 4. CLASS: a response built across the results item's expiry.
+# The ttl is checked when the item is read; building the response takes time, and the review
+# endpoint checks again once its response exists (review_app._view_response). Here the clock
+# is controlled: it stands one second before the ttl at the read and reaches the ttl while the
+# response is built. Both kinds of request, the poll and the explicit opt-in, are in the class.
+@pytest.mark.parametrize("include", [False, True])
+@pytest.mark.parametrize("crosses", [False, True])
+def test_a_response_built_across_the_expiry_is_expired_and_carries_no_outputs(
+        load_status, fake_ddb, monkeypatch, include, crosses):
+    _seed_complete(fake_ddb, with_outputs=True)
+    ttl = 4102444800
+    key = ("discharge-audit-results", f"USER#{JWT_SUB}", f"RES#{JOB_ID}")
+    fake_ddb.items[key]["ttl"] = {"N": str(ttl)}
+    app = load_status()
+    now = [ttl - 1]
+    monkeypatch.setattr(app.time, "time", lambda: now[0])
+    real = app._output_hashes
+
+    def building(job_item):
+        out = real(job_item)
+        now[0] += int(crosses)       # the expiry passes while the response is being built
+        return out
+
+    monkeypatch.setattr(app, "_output_hashes", building)
+    resp = app.lambda_handler(_get(include=include), None)
+    assert resp["statusCode"] == 200
+    body = json.loads(resp["body"])
+    if crosses:
+        assert body["status"] == "expired" and body["error"] == "outputs_unavailable"
+        assert "outputs" not in body and "outputs_label" not in body
+        assert "DISCHARGE SUMMARY" not in resp["body"] and "Dear GP" not in resp["body"]
+    else:
+        assert body["status"] == "complete" and "error" not in body
+        assert ("outputs" in body) == include

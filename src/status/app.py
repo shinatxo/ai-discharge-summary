@@ -177,6 +177,7 @@ def lambda_handler(event, context):
         "parse_ok": (job_item.get("parse_ok") or {}).get("BOOL"),
     }
 
+    result = None
     if status == "complete":
         # HTTP API payload 2.0 supplies both forms. Accept exactly one literal
         # opt-in, never a duplicate, an extra switch or a header from an old tab.
@@ -208,6 +209,17 @@ def lambda_handler(event, context):
         response["error_message"] = (job_item.get("error_message") or {}).get("S")
         response["failed_at"] = (job_item.get("failed_at") or {}).get("S")
 
+    resp = _http_response(200, response)
+    # Checked again once the response is built, as the review endpoint does
+    # (review_app._view_response): a response built across the expiry is
+    # `expired` and carries no outputs (Codex round 1 on PR #34, finding 4).
+    if result is not None and _expired(result):
+        response.pop("outputs", None)
+        response.pop("outputs_label", None)
+        response["status"] = "expired"
+        response["error"] = "outputs_unavailable"
+        resp = _http_response(200, response)
+
     logger.info(json.dumps({
         "event": "status_check",
         "job_id": job_id,
@@ -215,7 +227,7 @@ def lambda_handler(event, context):
         "status": status,
         "latency_ms": int((time.time() - started) * 1000),
     }))
-    return _http_response(200, response)
+    return resp
 
 
 def _read_result(user_sub: str, job_id: str, request_id: str, *, include_drafts: bool):
@@ -233,12 +245,16 @@ def _read_result(user_sub: str, job_id: str, request_id: str, *, include_drafts:
     # AWS: expired items are deleted "within a few days of their expiration
     # time" - so without this check a draft stayed retrievable for days after
     # its 24-hour window. That window is a stated control (HAZ-19, the privacy
-    # notice), so it is enforced here rather than left to the platform.
+    # notice), so it is enforced here rather than left to the platform. The
+    # handler checks again once its response is built.
+    return None if _expired(item) else item
+
+
+def _expired(item: dict) -> bool:
+    """No ttl, a ttl that is not a non-negative integer of type N, or a ttl that has passed."""
     ttl = item.get("ttl")
     raw = ttl.get("N") if isinstance(ttl, dict) else None
-    if not isinstance(raw, str) or not _TTL_RE.fullmatch(raw) or int(raw) <= int(time.time()):
-        return None
-    return item
+    return not isinstance(raw, str) or not _TTL_RE.fullmatch(raw) or int(raw) <= int(time.time())
 
 
 def _output_hashes(job_item: dict):

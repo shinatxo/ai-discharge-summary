@@ -105,6 +105,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   // and each editor starts again from the view and the drafts still held to it, whether or
   // not the view differs from the one before (Codex re-check 1, finding 2).
   const [viewNo, setViewNo] = useState(0);
+  // Drawn again when a copy fails or works (finding 8): the state is the generation's (drafts).
+  const [, setCopyNo] = useState(0);
   const viewRef = useRef<ReviewView | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const sending = useRef(false);
@@ -524,6 +526,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
         onTouch={touch}
         onTextChanged={() => textChanged(tab)}
         onDecide={decide}
+        onCopyState={() => setCopyNo((n) => n + 1)}
       />
     </div>
   );

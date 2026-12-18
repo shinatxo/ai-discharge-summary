@@ -17,6 +17,8 @@ interface Props {
   view: ReviewView;
   checkOpen: () => boolean;
   drafts: JobDrafts;
+  /** A copy failed, or worked after one failed: the screen shows the generation's state again. */
+  onCopyState: () => void;
   busy: boolean;
   notice: string | null;
   /** A step change removed this document's decision (ADR-013 decision 6): which kind. */
@@ -72,7 +74,9 @@ function segmentsOf(shown: string, d: DocumentUnit): Segment[] {
 
 /** The session can change after the last server answer. A later check also has
  * to belong to this exact document panel, still open on the same generation. */
-function ReleasedDocument({ doc, text, checkOpen }: { doc: DocKey; text: string; checkOpen: () => boolean }) {
+function ReleasedDocument({ doc, text, checkOpen, drafts, onCopyState }: {
+  doc: DocKey; text: string; checkOpen: () => boolean; drafts: JobDrafts; onCopyState: () => void;
+}) {
   const session = useSession();
   const output = useRef<HTMLPreElement>(null);
   const [busy, setBusy] = useState(false);
@@ -86,11 +90,22 @@ function ReleasedDocument({ doc, text, checkOpen }: { doc: DocKey; text: string;
       const grant = await session.authorize();
       if (!grant?.current() || output.current !== element || !element.isConnected ||
           element.closest('[hidden]') || document.hidden || element.textContent !== text || !checkOpen()) return;
-      if (action === 'copy') await copyText(text);
-      else if (action === 'download') downloadText(text, M.documents[doc].file);
+      if (action === 'copy') {
+        await copyText(text);
+        // This document is on the clipboard now: an earlier failure no longer describes it.
+        if (drafts.copyFailed) {
+          delete drafts.copyFailed;
+          onCopyState();
+        }
+      } else if (action === 'download') downloadText(text, M.documents[doc].file);
       else printText(element);
     } catch {
-      setError(action === 'copy' ? M.screen.copy_failed : M.screen.release_failed);
+      // A failed copy is kept with the generation, so the warning outlives this panel: the answer
+      // can come after another document is shown or the review is left (finding 8).
+      if (action === 'copy') {
+        drafts.copyFailed = true;
+        onCopyState();
+      } else setError(M.screen.release_failed);
     } finally {
       setBusy(false);
     }
@@ -104,6 +119,7 @@ function ReleasedDocument({ doc, text, checkOpen }: { doc: DocKey; text: string;
             onClick={() => void release(action)}>{M.buttons[action]}</button>
         ))}
       </div>
+      {drafts.copyFailed && <p className="error" role="alert">{M.screen.copy_failed}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <pre className="doc-text" ref={output}>{text}</pre>
     </>
@@ -129,7 +145,7 @@ function ReleasedDocument({ doc, text, checkOpen }: { doc: DocKey; text: string;
  *    editor is drawn BELOW the two step units, never in their place.
  *  - Any change to what is shown clears the attestation tick.
  */
-export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, renderUnit, onTouch, onTextChanged, onDecide, checkOpen }: Props) {
+export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, renderUnit, onTouch, onTextChanged, onDecide, checkOpen, onCopyState }: Props) {
   const d = view.units[doc];
   const base = bodyOf(d);
   const editable = canEditDocument(view, doc);
@@ -150,7 +166,8 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
         {typeof finalText === 'string' ? (
           <>
             {doc === 'part_b' && summaryRejected && <p className="warn">{M.screen.gp_only}</p>}
-          <ReleasedDocument key={`${view.job_id}:${view.review_rev}:${doc}`} doc={doc} text={finalText} checkOpen={checkOpen} />
+          <ReleasedDocument key={`${view.job_id}:${view.review_rev}:${doc}`} doc={doc} text={finalText} checkOpen={checkOpen}
+            drafts={drafts} onCopyState={onCopyState} />
           </>
         ) : (
           <p className="error" role="alert">{M.screen.release_missing}</p>

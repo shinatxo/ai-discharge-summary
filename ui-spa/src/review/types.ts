@@ -220,6 +220,9 @@ export interface JobDrafts {
    *  `waiting` resolves true when the answer was a 410: the review has ended,
    *  and a screen waiting for the answer does not read it again. */
   finishing?: { revision: number; waiting?: Promise<boolean> };
+  /** A copy to the clipboard failed and none has worked since (Codex round 1 on PR #34, finding 8).
+   *  Kept with the generation, not the panel: the clipboard is one for every document. */
+  copyFailed?: true;
 }
 
 export function emptyDrafts(): JobDrafts {

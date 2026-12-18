@@ -277,7 +277,7 @@ describe('each local release belongs to the clinician and document still on scre
   it('a copy refused after a switch to another document still warns, there, on return and after leaving', async () => {
     await openReview(viewOf('finalised_all'));
     let refuse!: (error: Error) => void;
-    spies.writeText.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { refuse = reject; }));
+    spies.writeText.mockImplementationOnce(() => new Promise<undefined>((_resolve, reject) => { refuse = reject; }));
     fireEvent.click(screen.getByRole('button', { name: M.buttons.copy }));
     await waitFor(() => expect(spies.writeText).toHaveBeenCalledTimes(1));
     await openTab(TITLES.part_b);

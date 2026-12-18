@@ -683,10 +683,18 @@ describe('B5 (finding 5): a job id from the server is a new ULID or the answer i
 });
 
 describe('B7 (finding 7): a superseded answer changes nothing', () => {
-  it('B7.1 two reads in flight (StrictMode), answered out of order: the newer view stays', async () => {
+  // B7.1 and B7.2 changed for Codex round 1 on PR #34, finding 9: a read superseded before it is sent is no
+  // longer sent, so StrictMode's first read no longer leaves the screen. The superseded read here is one
+  // already sent when the screen was left, and the screen returned to reads again.
+  function leaveAndReturn(label: string) {
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: new RegExp(label) }));
+  }
+
+  it('B7.1 two reads in flight, answered out of order: the newer view stays', async () => {
     const view = viewOf('steps_decided');
     const older = deferred();
-    const api = startApp({ strict: true });
+    const api = startApp();
     api.jobs.push(view.job_id);
     let reads = 0;
     api.onGetReview = () => {
@@ -694,9 +702,11 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
       return reads === 1 ? older.promise : { status: 200, body: later(view, 'one_document_decided') };
     };
     await generate('LABEL-A');
+    await waitFor(() => expect(reads).toBe(1));                             // sent, and waiting
+    leaveAndReturn('LABEL-A');
     await screen.findByRole('tablist');
     await waitFor(() => expect(panel('part_a').textContent).toContain(M.screen.held));
-    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(reads).toBe(2);
     older.resolve({ status: 200, body: view });                             // the first read, answered last
     await settle(60);
     expect(panel('part_a').textContent).toContain(M.screen.held);
@@ -706,12 +716,14 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
   it('B7.2 a read begun before a decision, answered after it, does not put the undecided view back', async () => {
     const view = viewOf('steps_decided');
     const older = deferred();
-    const api = startApp({ strict: true });
+    const api = startApp();
     api.jobs.push(view.job_id);
     let reads = 0;
     api.onGetReview = () => { reads += 1; return reads === 1 ? older.promise : { status: 200, body: view }; };
     api.onPostReview = () => ({ status: 201, body: later(view, 'one_document_decided') });
     await generate('LABEL-A');
+    await waitFor(() => expect(reads).toBe(1));                             // sent, and waiting
+    leaveAndReturn('LABEL-A');
     await screen.findByRole('tablist');
     fireEvent.click(tick(own('part_a'), M.screen.attest_document));
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));

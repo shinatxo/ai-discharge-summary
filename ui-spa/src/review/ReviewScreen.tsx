@@ -199,7 +199,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       const ended = await drafts.finishing.waiting;
       if (ended || life.current !== mine || req.current !== number) return 'superseded';
     }
-    const answer = await getReview(session, jobId, checkOpen);
+    // Checked just before it is sent, after its authorisation: this mount and this request are still
+    // the current ones, and the review is open (Codex round 1 on PR #34, finding 9).
+    const answer = await getReview(session, jobId, () => life.current === mine && req.current === number && checkOpen());
     if (discard(answer, mine, number)) return 'superseded';
     if (answer.kind === 'ok') {
       if (take(answer.body)) return 'ok';

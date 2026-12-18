@@ -172,15 +172,13 @@ describe('review expiry is terminal for each generation', () => {
     expect(screen.getByRole('navigation').textContent).not.toContain(M.screen.state_expired);
   });
 
+  // Changed for Codex round 1 on PR #34, finding 9: StrictMode's superseded first read is no longer sent,
+  // so no answer to it (a 410 included) can reach the screen: one read is sent, and the review opens.
   it('a superseded StrictMode read cannot expire the current read', async () => {
     const api = startApp({ strict: true });
     api.queue(viewOf('steps_decided'));
-    const late = deferred();
-    const get = api.onGetReview;
-    api.onGetReview = (id) => api.gets().length === 1 ? late.promise : get(id);
     await begin();
-    expect(api.gets()).toHaveLength(2);
-    await act(async () => late.resolve({ status: 410 }));
+    expect(api.gets()).toHaveLength(1);
     expect(screen.getByRole('navigation').textContent).toContain(M.screen.state_ready);
     expect(screen.getByRole('tablist')).toBeTruthy();
   });

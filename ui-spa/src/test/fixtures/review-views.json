@@ -6641,7 +6641,9 @@
        "tag": "new"
       },
       {
-       "checks": [],
+       "checks": [
+        "duplicate_drug"
+       ],
        "cites": [
         {
          "lines": [
@@ -6671,7 +6673,9 @@
        "tag": "new"
       },
       {
-       "checks": [],
+       "checks": [
+        "duplicate_drug"
+       ],
        "cites": [
         {
          "lines": [

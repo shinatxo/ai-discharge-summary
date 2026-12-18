@@ -200,6 +200,20 @@ def _view_response(status: int, state) -> dict:
     return response
 
 
+# 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`).
+DUPLICATE_DRUG = "duplicate_drug"
+
+
+def _named_twice(entries: list[dict]) -> set[int]:
+    """The places of the entries whose name another entry in the list as it NOW stands shares,
+    compared as 5a compares names (stripped, lower-cased). Entries added or changed by hand count,
+    and so does the first of two: "This medicine is in the list more than once." is true of each
+    (Codex round 1 on PR #34, finding 10; decision 44)."""
+    keys = [e["drug"].strip().lower() if isinstance(e.get("drug"), str) else "" for e in entries]
+    seen = {k: keys.count(k) for k in keys if k}
+    return {i for i, k in enumerate(keys) if k and seen[k] > 1}
+
+
 # A citation the notes cannot place: no lines, a malformed id, or a line beyond the notes (the
 # reasons validate.verify_cite gives them).
 _UNPLACEABLE = frozenset({"missing_lines", "malformed_line_id", "line_out_of_range"})
@@ -682,8 +696,9 @@ class State:
 
         by_id = {e["entry_id"]: e for e in self.units["reconciliation"]["reconciliation"]}
         flagged = frozenset(f["line"] for f in self.units["flags"])
+        twice = _named_twice(self.cur_5a["entries"])
         entries = []
-        for e in self.cur_5a["entries"]:
+        for i, e in enumerate(self.cur_5a["entries"]):
             src = by_id.get(e["entry_id"]) or {}
             cites, omitted = _visible_cites(src, flagged)
             entries.append(dict(
@@ -695,7 +710,8 @@ class State:
                 cites=cites,
                 cites_omitted=omitted,
                 failsafe_reasons=(src.get("failsafe") or {}).get("reasons") or [],
-                checks=src.get("checks") or []))
+                checks=[c for c in src.get("checks") or [] if c != DUPLICATE_DRUG]
+                + ([DUPLICATE_DRUG] if i in twice else [])))
         sn = self.units["safety_net"]
         released = self.finalised
         documents = {}

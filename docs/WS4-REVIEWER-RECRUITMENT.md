@@ -1,6 +1,6 @@
 # Reviewer recruitment and record-capture process
 
-**Confirmed by Shina (author/CSO) on 17 Dec 2026 as GOV-02, and amended the same day by GOV-03 and GOV-04** ([decision log](WS4-CSO-DECISION-LOG.md)). Written by Claude in Cowork. Synthetic data only.
+**Confirmed by Shina (author/CSO) on 17 Dec 2026 as GOV-02, amended the same day by GOV-03 and GOV-04, and on 18 Dec 2026 by GOV-05** ([decision log](WS4-CSO-DECISION-LOG.md)). Written by Claude in Cowork. Synthetic data only.
 
 **What this is for.** One recruitment drive finds clinicians for three tasks. Each person agrees to each task separately:
 
@@ -20,8 +20,8 @@ It meets three requirements:
 |---|---|---|---|
 | V1 · 03a reviewer | Blind, source-first review of the 44 sources, then the proposals and unseen cases | 1 | Anyone who has seen a study draft, the seeded-error catalogue, W10 exercise material, the repository's ADR-014 files or any expected outcome |
 | V2 · unseen-case expectations | Fixes the expected outcomes for the 03a unseen cases before they are run (03A-X3) | 1 | V1 |
-| P · study participant | Reviews 3 synthetic drafts (study protocol) | 6–8 (minimum 5) | The study's second scorer |
-| Q · study second scorer | Scores every seeded-error call, independently of the author, who scores first (GOV-03) | 1 | A study participant |
+| P · study participant | Reviews 3 synthetic drafts (study protocol); the first completed session is the internal pilot (GOV-05) | 6–8 (minimum 5) | A study scorer |
+| Q · study scorer (optional) | Scores every seeded-error call as a third scorer, beside the author and the AI scorer (GOV-05) | 0–1 | A study participant |
 | E · W10 exercise participant | Set by each exercise's own protocol | To be set | Set by each exercise protocol |
 
 One person may take more than one role, within the "cannot also be" column and the order rule in step 4.
@@ -43,7 +43,7 @@ One person may take more than one role, within the "cannot also be" column and t
    - that feedback appears in public records under a code only;
    - the private return route.
 
-   The T2 version is the study protocol's consent and privacy text with GOV-04's three sentences.
+   The T2 version is the study protocol's consent and privacy text with GOV-04's three sentences and GOV-05's two.
 4. **Order and independence.**
    - V1 completes the source-first return before seeing anything else in the drive.
    - Every exposure is recorded.

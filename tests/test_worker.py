@@ -155,7 +155,8 @@ def test_pipeline_run_releases_documents_and_flips_the_row(worker, fake_ddb):
     assert res["summary"]["S"].startswith("PART A") and res["gp_letter"]["S"].startswith("PART B")
     assert "DRAFT FOR CLINICIAN REVIEW" in res["patient"]["S"]      # PART C stays a flagged draft
     assert set(json.loads(res["units_json"]["S"])) == {"facts", "evidence", "flags", "resus",
-                                                        "safety_net", "reconciliation"}
+                                                        "safety_net", "reconciliation",
+                                                        "contradiction_kinds"}    # PR #34, finding 2
     assert set(json.loads(res["templates_json"]["S"])) == {"composition", "patient"}
     # generated_on = the London date of the dispatch (the event's started_at). Piece 6, 6 Nov
     # 2026: was hard-coded "2026-11-05", so this test passed only on the day it was written.

@@ -330,9 +330,12 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
         assert isinstance(view["units"]["part_c"]["banner"], str)
         meds = view["units"][RR.UNIT_5A]
         for entry in meds["entries"]:
-            assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks",
+            assert {"entry_id", "tag", "marks", "clinician", "cites", "cites_omitted", "failsafe_reasons", "checks",
                     "not_typable_fields"} <= set(entry)
-            assert all(set(c) == {"role", "lines", "quote"} for c in entry["cites"])
+            assert all(set(c) == {"role", "lines", "quote", "quote_state"} for c in entry["cites"])
+            assert all(c["quote_state"] in ("shown", "did_not_match", "not_kept") for c in entry["cites"])
+            assert all((c["quote_state"] == "shown") is isinstance(c["quote"], str) for c in entry["cites"])
+            assert type(entry["cites_omitted"]) is int and entry["cites_omitted"] >= 0
             # W10 PR B: field names only, the server's own; and there exactly with the mark.
             assert set(entry["not_typable_fields"]) <= set(RR.TEXT_FIELDS)
             assert bool(entry["not_typable_fields"]) is (RR.MARK_NOT_TYPABLE in entry["marks"])

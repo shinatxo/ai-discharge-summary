@@ -44,6 +44,7 @@ const own = (table: object, key: unknown) => isStr(key) && Object.prototype.hasO
 
 const ACTIONS: readonly string[] = raw.rules.recorded_actions;
 const CLINICIAN: readonly string[] = raw.rules.clinician_states;
+const QUOTE_STATES: readonly string[] = ['shown', 'did_not_match', 'not_kept'];
 
 function stateOk(v: unknown): boolean {
   return v === null || (isObj(v) && isStr(v.action) && ACTIONS.includes(v.action) && isInt(v.seq) && v.seq >= 1);
@@ -66,9 +67,12 @@ function entryOk(v: unknown): boolean {
   const held = v.not_typable_fields;
   if (!strings(held) || !held.every((f) => (TEXT_FIELDS as readonly string[]).includes(f))) return false;
   if ((held.length > 0) !== v.marks.includes(MARK_NOT_TYPABLE)) return false;
-  if (!Array.isArray(v.cites)) return false;
+  if (!Array.isArray(v.cites) || !isInt(v.cites_omitted) || v.cites_omitted < 0) return false;
+  // A quote comes only with a citation that verified (Codex round 1 on PR #34, finding 6).
   return v.cites.every((c) => isObj(c) && own(raw.medicines.cite_roles, c.role)
-    && (c.lines === null || strings(c.lines)) && strOrNull(c.quote));
+    && (c.lines === null || strings(c.lines)) && strOrNull(c.quote)
+    && isStr(c.quote_state) && QUOTE_STATES.includes(c.quote_state)
+    && (c.quote_state === 'shown') === isStr(c.quote));
 }
 
 /** PART A's blocks are the two step units and nothing else (Codex re-check 1, finding 5):

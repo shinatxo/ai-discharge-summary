@@ -19,7 +19,11 @@ export type TextField = (typeof TEXT_FIELDS)[number];
  *  could have typed into the same box. It is never confirmed: the entry is changed or removed. */
 export const MARK_NOT_TYPABLE = 'not_typable';
 
-export interface Cite { role: string; lines: string[] | null; quote: string | null }
+/** One citation the server lets the screen show (Codex round 1 on PR #34, finding 6). `quote` is a
+ *  string exactly when `quote_state` is "shown": the citation verified. "did_not_match": its lines
+ *  exist but its quote is not in them. "not_kept": any other citation shown by its lines alone. */
+export type QuoteState = 'shown' | 'did_not_match' | 'not_kept';
+export interface Cite { role: string; lines: string[] | null; quote: string | null; quote_state: QuoteState }
 
 export interface Entry {
   entry_id: string | null;
@@ -36,6 +40,9 @@ export interface Entry {
   not_typable_fields: string[];
   clinician: null | 'confirmed' | 'edited' | 'added';
   cites: Cite[];
+  /** How many of the draft's citations for this entry the server left out: none of their lines
+   *  is a line of the notes (finding 6). */
+  cites_omitted: number;
   failsafe_reasons: string[];
   checks: string[];
 }

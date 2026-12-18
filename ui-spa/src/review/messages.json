@@ -196,7 +196,9 @@
     "cite_roles": { "dh": "Drug history", "discharge": "Discharge medicines" },
     "cite": "{role}, notes line {lines}: \"{quote}\"",
     "cite_no_quote": "{role}, notes line {lines} (no quote kept)",
+    "cite_not_matched": "{role}, notes line {lines} (the draft's quote did not match, so it is not shown)",
     "cites_none": "The draft cited no line of the notes for this entry.",
+    "cites_not_in_notes": "None of the lines the draft cited for this entry is in the notes. Check the entry against the notes.",
     "cites_note": "These are the draft's own citations. The notes are not shown here: check the entry against the notes in the patient record."
   },
   "advice": {

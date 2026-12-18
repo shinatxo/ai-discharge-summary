@@ -500,8 +500,9 @@ describe('the medicines list', () => {
 
   it('a citation with no quote kept, and an entry with none', async () => {
     const view = viewOf('fresh');
-    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['L005'], quote: '' }];
+    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['L005'], quote: null, quote_state: 'not_kept' }];
     view.units[UNIT_5A].entries[1].cites = [];
+    view.units[UNIT_5A].entries[1].cites_omitted = 0;
     await openReview(view);
     expect(medicines().querySelectorAll('.entry')[0].textContent).toContain('Discharge medicines, notes line L005 (no quote kept)');
     expect(medicines().querySelectorAll('.entry')[1].textContent).toContain(M.medicines.cites_none);

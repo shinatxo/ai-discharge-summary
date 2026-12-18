@@ -1321,13 +1321,17 @@ describe('C9 (finding 9): a server string the SPA does not know is never shown',
     absent();
   });
 
-  it('C9.5 a line id that is not well formed is not shown; with none left the entry says no line was cited', async () => {
+  // Changed for Codex round 1 on PR #34, finding 6 (decision 44): a citation with a line id that is not
+  // well formed is left out whole, and an entry whose citations are all left out says that none of the
+  // lines the draft cited is in the notes ("cited no line" is for an entry with no citation at all).
+  it('C9.5 a line id that is not well formed is not shown; with none left the entry says none of the cited lines is in the notes', async () => {
     const view = viewOf('fresh');
-    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['[withheld]', INVENTED], quote: 'amoxicillin 500mg' }];
-    view.units[UNIT_5A].entries[1].cites = [{ role: 'dh', lines: ['L004', INVENTED], quote: 'ramipril 5mg OD' }];
+    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['[withheld]', INVENTED], quote: 'amoxicillin 500mg', quote_state: 'shown' }];
+    view.units[UNIT_5A].entries[1].cites = [{ role: 'dh', lines: ['L004', INVENTED], quote: 'ramipril 5mg OD', quote_state: 'shown' }];
     await openReview(view);
-    expect(medicines().querySelectorAll('.entry')[0].textContent).toContain(M.medicines.cites_none);
-    expect(medicines().querySelectorAll('.entry')[1].textContent).toContain('Drug history, notes line L004: "ramipril 5mg OD"');
+    expect(medicines().querySelectorAll('.entry')[0].textContent).toContain(M.medicines.cites_not_in_notes);
+    expect(medicines().querySelectorAll('.entry')[1].textContent).toContain(M.medicines.cites_not_in_notes);
+    expect(medicines().querySelectorAll('.entry')[1].textContent).not.toContain('notes line L004');
     expect(document.body.innerHTML).not.toContain('[withheld]');
     absent();
   });

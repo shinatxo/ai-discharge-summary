@@ -323,18 +323,20 @@ def test_a_quote_without_a_displayable_source_does_not_leave_the_service(gate, f
     entry["dh_cites"] = [{"lines": lines, "quote": "INVISIBLE_QUOTE"} for lines in
                          ([], None, ["[withheld]"], ["L01"], ["L００３"], ["L001\n"])]
     entry["discharge_cites"] = [{"lines": ["L012", "[withheld]"], "quote": "INVISIBLE_QUOTE"},
-                                {"lines": ["L013"], "quote": "VISIBLE_QUOTE"},
-                                {"lines": ["L014"], "quote": "INVISIBLE_QUOTE"}]
+                                {"lines": ["L013"], "quote": "VISIBLE_QUOTE", "verified": True, "reason": None},
+                                {"lines": ["L014"], "quote": "INVISIBLE_QUOTE", "verified": True, "reason": None}]
     res["units_json"] = {"S": json.dumps(units)}
     v = view(app)
     status, after = post(app, v, U5B, "accept")
     assert status == 201
     for body in (v, after):
         assert "INVISIBLE_QUOTE" not in json.dumps(body)
+        # Codex round 1 on PR #34, finding 6: a partly withheld citation is left out whole, and
+        # counted with the six that have no line id the notes could have.
         assert body["units"][U5A]["entries"][0]["cites"] == [
-            {"role": "discharge", "lines": ["L012"], "quote": None},
-            {"role": "discharge", "lines": ["L013"], "quote": "VISIBLE_QUOTE"},
-            {"role": "discharge", "lines": ["L014"], "quote": None}]
+            {"role": "discharge", "lines": ["L013"], "quote": "VISIBLE_QUOTE", "quote_state": "shown"},
+            {"role": "discharge", "lines": ["L014"], "quote": None, "quote_state": "not_kept"}]
+        assert body["units"][U5A]["entries"][0]["cites_omitted"] == 7
 
 
 def test_a_medicine_that_looks_like_a_heading_does_not_blame_the_advice(gate):

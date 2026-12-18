@@ -5,7 +5,7 @@ import { shown, typed, visibleDirection } from './hidden';
 import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
-import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
+import type { Cite, Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
 import { LINE_ID } from './validate';
 
 export interface Outgoing {
@@ -214,10 +214,15 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           const restored = row.restoredFor === snapshotOf(row);
           const marked = !!entry && (entry.marks.length > 0 || restored);
           const held = !!entry && cannotBeConfirmed(entry);
-          // A citation is shown only with a well-formed line id; any other id is not shown.
+          // A citation is shown only when every one of its line ids is well formed: a partly
+          // withheld citation is not shown in part, as the server leaves it out whole. A citation
+          // left out here, or by the server, is counted: with none shown, the entry says that none
+          // of the lines the draft cited is in the notes (Codex round 1 on PR #34, finding 6).
           const cites = entry && entry.clinician !== 'added'
-            ? entry.cites.map((c) => ({ ...c, lines: (c.lines ?? []).filter((l) => LINE_ID.test(l)) })).filter((c) => c.lines.length > 0)
+            ? entry.cites.filter((c): c is Cite & { lines: string[] } =>
+              Array.isArray(c.lines) && c.lines.length > 0 && c.lines.every((l) => LINE_ID.test(l)))
             : null;
+          const omitted = entry && cites ? entry.cites_omitted + entry.cites.length - cites.length : 0;
           if (cites) anyCites = true;
           const unknown = !!entry && hasUnknownReason(entry);
           const reasons = entry ? [...confirmedReasonSentences(entry), ...checkSentences(entry)] : [];
@@ -272,11 +277,12 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
               {cites && (
                 <div className="cites">
                   <p className="muted">{M.medicines.cites_heading}</p>
-                  {cites.length === 0 ? <p>{M.medicines.cites_none}</p> : (
+                  {cites.length === 0 ? <p>{omitted > 0 ? M.medicines.cites_not_in_notes : M.medicines.cites_none}</p> : (
                     <ul>
                       {cites.map((c, i) => (
                         <li key={i}>
-                          {fmt(c.quote ? M.medicines.cite : M.medicines.cite_no_quote, {
+                          {fmt(c.quote_state === 'shown' && c.quote !== null ? M.medicines.cite
+                            : c.quote_state === 'did_not_match' ? M.medicines.cite_not_matched : M.medicines.cite_no_quote, {
                             role: roleWords[c.role], lines: c.lines.join(', '), quote: visibleDirection(c.quote ?? ''),
                           })}
                         </li>

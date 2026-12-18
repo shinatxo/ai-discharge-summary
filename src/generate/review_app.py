@@ -200,20 +200,37 @@ def _view_response(status: int, state) -> dict:
     return response
 
 
-def _visible_cites(entry: dict, flagged: frozenset[str]) -> list[dict]:
-    """Never transport a quote the UI cannot place beside a source line."""
-    out = []
+# A citation the notes cannot place: no lines, a malformed id, or a line beyond the notes (the
+# reasons validate.verify_cite gives them).
+_UNPLACEABLE = frozenset({"missing_lines", "malformed_line_id", "line_out_of_range"})
+
+
+def _visible_cites(entry: dict, flagged: frozenset[str]) -> tuple[list[dict], int]:
+    """What the screen may show as the draft's evidence for one entry, and how many of its
+    citations are left out (Codex round 1 on PR #34, finding 6).
+
+    - A quote is shown only when ITS OWN citation verified, and only one that may leave the
+      service (validate.may_quote): `quote_state` "shown".
+    - A citation whose lines exist but whose quote is not in them (`quote_not_found`) is shown by
+      its lines alone: "did_not_match". Any other citation that can be placed but did not verify,
+      or whose quote may not leave, is shown by its lines alone: "not_kept".
+    - A citation the notes cannot place, or with any id that is not a line id (one the scrub
+      withheld included), is left out and counted. A partly withheld citation is not shown in part.
+    """
+    out, omitted = [], 0
     for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites")):
         for cite in entry.get(key) or []:
-            lines = cite.get("lines")
-            if not isinstance(lines, list):
+            lines = cite.get("lines") if isinstance(cite, dict) else None
+            if (not isinstance(lines, list) or not lines or not all(line_id(s) for s in lines)
+                    or cite.get("reason") in _UNPLACEABLE):
+                omitted += 1
                 continue
-            ids = [s for s in lines if line_id(s)]
-            if ids:
-                # A partly withheld citation cannot substantiate the whole quote.
-                quote = cite.get("quote") if may_quote(cite, flagged) else None
-                out.append({"role": role, "lines": ids, "quote": quote})
-    return out
+            if cite.get("verified") is True and may_quote(cite, flagged):
+                out.append({"role": role, "lines": list(lines), "quote": cite["quote"], "quote_state": "shown"})
+            else:
+                state = "did_not_match" if cite.get("reason") == "quote_not_found" else "not_kept"
+                out.append({"role": role, "lines": list(lines), "quote": None, "quote_state": state})
+    return out, omitted
 
 
 def _not_found() -> dict:
@@ -668,13 +685,15 @@ class State:
         entries = []
         for e in self.cur_5a["entries"]:
             src = by_id.get(e["entry_id"]) or {}
+            cites, omitted = _visible_cites(src, flagged)
             entries.append(dict(
                 e,
                 # The fields that hold the review's mark, by name (for the screen's sentence).
                 # Only an entry still as the draft wrote it has any.
                 not_typable_fields=(RR.not_typable_fields(src)
                                     if e["clinician"] is None and RR.MARK_NOT_TYPABLE in e["marks"] else []),
-                cites=_visible_cites(src, flagged),
+                cites=cites,
+                cites_omitted=omitted,
                 failsafe_reasons=(src.get("failsafe") or {}).get("reasons") or [],
                 checks=src.get("checks") or []))
         sn = self.units["safety_net"]

@@ -65,6 +65,8 @@ Generate → poll status → verify notes hash → read review and expiry
 - Budget 15 seconds for each identity or notes hash check and 35 seconds for the HTTP
   response including the body. Polling has an independent five-minute deadline.
   A decision timeout starts one recovery read. The original request can still commit.
+  So a final decision that times out keeps the review read-only, tabs included, until a
+  newer revision is seen (see "A decision in flight" below).
 - Restoring a marked value can bring its checkbox back on the server's refusal.
   It applies only to the submitted row and values. Non-confirmable rows stay untickable.
   Added and restored rows count toward the same 60 active entries. Reconfirming an
@@ -120,8 +122,9 @@ In short:
   comes, what was typed is set aside on return. Leaving before dispatch cancels the send.
   Reopening a generation with a final request in flight waits for that request and reads
   the latest review. If the outcome is uncertain and the revision has not advanced, the
-  review stays read-only. **Try again** checks the view once. It never resends a decision.
-  Other generations remain available.
+  review stays read-only, and the tabs are disabled (CSO decision 36). **Try again** checks
+  the view once. It never resends a decision. Other generations remain available. A 410 to
+  the final request ends the review: nothing more is read for it.
 - **A step control shows its own step.** A view is read only if each of PART A's two block
   ranges holds the block the server renders for that unit: its heading, and for the advice the
   pinned line under its label. A view that repeats a medicine's id is not read either.

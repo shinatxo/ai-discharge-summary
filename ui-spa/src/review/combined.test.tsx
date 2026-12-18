@@ -140,6 +140,8 @@ describe('P2 deadlines and expiry meet the blocker line holds', () => {
     expect(screen.getByText(M.screen.finishing)).toBeTruthy();
     await act(async () => late.resolve({ status: 410 }));
     await advance(0);
+    // The only sentence is the expiry one, which says nothing about the decision.
+    expect(screen.getByRole('alert').textContent).toBe(M.review.by_status['410'].outputs_unavailable.text);
     expect(screen.getByRole('navigation').textContent).toContain(M.screen.state_expired);
     expect(document.body.textContent).not.toContain(label);
     expect(screen.queryByText(M.screen.finishing)).toBeNull();

@@ -426,6 +426,15 @@ revision can then no longer succeed. **Try again** sends one GET. If the revisio
 advances, a correction requires a new generation. The hold lives in this tab's workspace
 and does not affect other generations.
 
+**Combined with the 15 Dec screen changes (W10 integration, 18 Dec 2026).** The SPA's
+35-second HTTP budget ends the wait for a final decision: a decision with no answer by then
+has an uncertain outcome and is held as above, because the server can still commit it.
+While the outcome is uncertain the tabs are disabled too, so only the document on screen
+can be read (CSO decision 36, 18 Dec 2026). A 410 is the one known refusal that settles
+nothing: it ends the review (§10) and can follow a committed write. A screen waiting for
+that answer reads nothing more for the generation, and the app says nothing about whether
+the decision was recorded.
+
 The gate closes the paths the app provides. PR 2 renders copy and download controls only where
 `can_release` is true. Selecting text is not blocked: HAZ-04 counts manual copy-across as
 friction, and blocking it would push a clinician to click through. The residual: selection, a
@@ -539,6 +548,8 @@ retry times, corrections to the medicines editor and release controls. The servi
 ends access even if physical deletion is later. An open tab removes expired content using
 its local clock and treats a definitive expiry reply as terminal for the originating job.
 The limits on waiting apply to the client. A timed-out decision can still be recorded.
+A timed-out final decision therefore leaves the review read-only until a newer revision is
+seen (§14).
 
 These are local implementation changes. Shina approved the §6 reset policy. The revised
 wording and clinical changes still need CSO review and a hazard-log reassessment before W11.

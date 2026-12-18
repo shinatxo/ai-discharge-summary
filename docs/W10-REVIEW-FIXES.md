@@ -7,6 +7,12 @@ order below. Review each increment against its predecessor. The last branch
 contains all five increments. The target for eventual PRs remains
 `feat/agentic-pipeline`. There has been no push, merge or deployment.
 
+**18 December 2026.** Later on 15 December, `task/w10-release-blockers` gained three
+commits (`c0e023a`, `5f9eda2`, `e59fd94`) that the branches below do not contain. The
+integration candidate `task/w10-integration` combines both lines without rewriting
+either: a fast-forward to `e59fd94`, then a merge of `task/w10-delivery-controls`
+(CSO decision 35). It goes to `feat/agentic-pipeline` as one PR.
+
 | Order | Local branch | Last code or documentation commit in the increment | Scope |
 | --- | --- | --- | --- |
 | 1 | `task/w10-release-blockers` | `9a069ae` | All five blockers and clipboard failure handling |
@@ -42,6 +48,10 @@ reruns. The production build passed with a warning about a JavaScript chunk
 over 500 kB. The 18 bundled canary scenarios matched their synthetic inputs.
 No complete Python suite, saved batch, scorer, cloud request or browser run
 was used for this verification.
+
+These counts were taken on the five increments above, before the three later
+blocker commits were combined with them. They are not counts for
+`task/w10-integration`. That PR's description gives its own focused runs.
 
 Reproduce from the development checkout with Python 3.13, the existing SPA
 dependencies and a local CloudFormation linter. The brace expansions below

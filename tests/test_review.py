@@ -4747,3 +4747,32 @@ def test_every_invariant_holds_on_the_way_to_the_99th_decision_and_past_it(gate,
         assert status == 201, v
         v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)
     assert v["finalised"] is True and v["review_rev"] == 103 and _review(fake_ddb)["seqs"][U5B] == 99
+
+
+# Codex round 1 on PR #34, finding 10. CLASS: the duplicate-medicine check describes the list as the
+# draft wrote it, not as it now stands. "This medicine is in the list more than once." must be true of
+# the list on the screen: after a removal, after an entry added or renamed by hand (those count, as
+# ruled in decision 44), and as generated. It is shown on every entry whose name another entry in the
+# list shares (stripped and lower-cased, as 5a compares names). No other check changes.
+def _dupes(v):
+    return [("duplicate_drug" in e["checks"]) for e in v["units"][U5A]["entries"]]
+
+
+def test_the_duplicate_check_describes_the_list_as_it_now_stands(gate):
+    entries = _clean_entries("ramipril", "Ramipril ", "amoxicillin")
+    entries[1]["checks"] = ["duplicate_drug"]                   # as 5a writes it: on the later of the two
+    app, _ = gate(recon=_recon("listed", entries))
+    v = view(app)
+    assert _dupes(v) == [True, True, False]
+    rows = rows_of(v)
+    del rows[0]                                                 # remove the first of the two
+    status, after = post(app, v, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _dupes(after) == [False, False]
+    rows = rows_of(after)
+    rows.append({"entry_id": None, "drug": "AMOXICILLIN", "tag": "new", "dose": "250mg", "frequency": "TDS"})
+    status, again = post(app, after, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _dupes(again) == [False, True, True]
+    rows = rows_of(again)
+    rows[2]["drug"] = "clarithromycin"                          # renamed by hand: nothing is there twice
+    status, last = post(app, again, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _dupes(last) == [False, False, False]

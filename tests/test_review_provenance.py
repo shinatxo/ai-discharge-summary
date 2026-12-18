@@ -147,3 +147,35 @@ def test_an_uncited_source_line_does_not_bypass_the_raw_quote_limit():
     assert len(normalise(quote)) < 200 < len(quote)
     outcome, _notes, _trace = _generation(dict(F.LINES, L007=quote), [])
     assert "[L007]" in outcome.bundle["part_a"] and "SENTINEL" not in outcome.bundle["part_a"]
+
+
+# Codex round 1 on PR #34, finding 6. CLASS: what the review screen shows as the draft's evidence for a
+# medicine, against what its own citation showed. A quote is shown only when ITS citation verified. A
+# citation whose lines exist but whose quote is not in them is shown by its lines alone, saying so. A
+# citation the notes cannot place (no lines, a malformed id, a line out of range) is left out and
+# counted, so the screen can say that none of the lines the draft cited is in the notes. The three
+# entries cover the three sentences: some shown, all left out, and no citation at all.
+def test_a_quote_is_evidence_only_if_its_own_citation_verified(gate):
+    good = verify_cite({"lines": ["L005"], "quote": "amoxicillin 500mg TDS 5/7"}, F.LINES)
+    fabricated = verify_cite({"lines": ["L005"], "quote": "FABRICATED_QUOTE amoxicillin 2g"}, F.LINES)
+    beyond = verify_cite({"lines": ["L999"], "quote": "OUT_OF_RANGE_QUOTE"}, F.LINES)
+    empty = verify_cite({"lines": [], "quote": "NO_LINES_QUOTE"}, F.LINES)
+    assert good["verified"] and (fabricated["reason"], beyond["reason"], empty["reason"]) == (
+        "quote_not_found", "line_out_of_range", "missing_lines")
+    entries = _clean_entries("amoxicillin", "ramipril", "paracetamol")
+    entries[0]["discharge_cites"] = [good, fabricated, beyond]
+    entries[1]["discharge_cites"], entries[1]["dh_cites"] = [beyond, empty], []
+    entries[2]["discharge_cites"], entries[2]["dh_cites"] = [], []
+    for e, reason in zip(entries, ("quote_not_found", "line_out_of_range", "missing_cites")):
+        e["citation_status"], e["reason"] = "citation_unverified", reason
+    app, _ = gate(recon=_recon("listed", entries))
+    v = view(app)
+    got = v["units"][U5A]["entries"]
+    assert got[0]["cites"] == [
+        {"role": "discharge", "lines": ["L005"], "quote": "amoxicillin 500mg TDS 5/7", "quote_state": "shown"},
+        {"role": "discharge", "lines": ["L005"], "quote": None, "quote_state": "did_not_match"}]
+    assert [g["cites_omitted"] for g in got] == [1, 2, 0]
+    assert got[1]["cites"] == [] and got[2]["cites"] == []
+    shown = json.dumps(v, ensure_ascii=False)
+    for absent in ("FABRICATED_QUOTE", "OUT_OF_RANGE_QUOTE", "NO_LINES_QUOTE", "L999"):
+        assert absent not in shown

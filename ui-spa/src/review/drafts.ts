@@ -178,16 +178,28 @@ export function medicinesChanged(view: ReviewView, draft: MedicinesDraft): boole
   });
 }
 
-/** An unchanged confirmation (including resending a previously edited letter)
- *  must not clear a correction displaced by another action. */
+/** A document's text as the review function releases it (review_render.final_document): PART C's
+ *  draft banner, where the text starts with it, and the line breaks after it are not part of it,
+ *  and the end is cut to one line break (Python's rstrip, then "\n"). */
+export function releaseText(text: string, banner?: string): string {
+  const body = banner && text.startsWith(banner) ? text.slice(banner.length).replace(/^\n+/, '') : text;
+  return `${pyRstrip(body)}\n`;
+}
+
+/** IS WHAT WAS TYPED A CHANGE? Asked the way the server would see it (Codex round 1 on PR #34,
+ *  finding 7): a document as it would be released, advice as the server cleans it. Every place
+ *  that asks this of typed text asks it here. */
+export function typedChanged(unit: UnitKey, typed: Typed): boolean {
+  if (unit === UNIT_5B) return adviceChanged(typed.text, typed.opened);
+  return releaseText(typed.text, typed.banner) !== releaseText(typed.opened, typed.banner);
+}
+
+/** An unchanged confirmation (including resending a previously edited letter, or the same text
+ *  with space at its end) must not clear a correction displaced by another action. */
 export function needsResolution(drafts: JobDrafts, unit: DocKey | typeof UNIT_5B): boolean {
   if (drafts.unsent[unit]?.needsReview !== 'displaced') return false;
-  if (unit === UNIT_5B) {
-    const draft = drafts.advice;
-    return !draft || !adviceChanged(draft.text, draft.opened);
-  }
-  const draft = drafts.documents[unit];
-  return !draft || draft.text === draft.opened;
+  const draft = unit === UNIT_5B ? drafts.advice : drafts.documents[unit];
+  return !draft || !typedChanged(unit, draft);
 }
 
 /** ADR-013 decision 5. Once the other documents are decided, Confirm finishes review.
@@ -202,7 +214,7 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
     && adviceChanged(drafts.advice.text, view.units[UNIT_5B].advice_text);
   const documents = last ? others.filter((key) => {
     const draft = drafts.documents[key];
-    return draft && draft.text !== draft.opened;
+    return draft && typedChanged(key, draft);
   }) : [];
   const displaced = last ? others.filter((key) => {
     const reason = drafts.unsent[key]?.needsReview;
@@ -233,7 +245,7 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
  */
 export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, reason?: Unsent['needsReview']): void {
   if (!typed || typed.text === typed.opened) return;
-  const correction = unit !== UNIT_5B || adviceChanged(typed.text, typed.opened);
+  const correction = typedChanged(unit, typed);
   // A failed replacement or a later Close editor must not weaken an existing hold.
   let needsReview = drafts.unsent[unit]?.needsReview;
   if (correction && (!needsReview || reason === 'displaced')) needsReview = reason;

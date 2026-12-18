@@ -191,10 +191,12 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
   };
   const setText = (next: string) => {
     // Kept for THIS generation only (ruling a5), with what the editor opened with.
-    drafts.documents[doc] = { text: next, opened: drafts.documents[doc]?.opened ?? next, base: baseOf(view, doc) };
+    drafts.documents[doc] = { text: next, opened: drafts.documents[doc]?.opened ?? next, base: baseOf(view, doc), ...banner };
     setTextState(next);
     touched();
   };
+  /** PART C's banner, which the server takes off the front of its text (finding 7). */
+  const banner = doc === 'part_c' && d.banner ? { banner: d.banner } : {};
   /** What an edit starts from: the text on screen, without PART C's banner. */
   const startText = handEdited ? (d.final_text as string) : base;
   const toggleEditor = () => {
@@ -220,7 +222,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
         && Array.from(sentText).length === M.limits.document_chars + 1;
       onDecide({
         unit: doc, action: 'edit', edit: { text: canonical ? sentText.slice(0, -1) : sentText },
-        ctx, typed: { text: sentText, opened },
+        ctx, typed: { text: sentText, opened, ...banner },
       });
     };
     if (editing) sendEdit(text as string, drafts.documents[doc]?.opened ?? startText);

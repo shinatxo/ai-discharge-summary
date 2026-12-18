@@ -5,7 +5,7 @@ import type { Answer } from '../api';
 import { useSession } from '../session';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { answersNotHeard, clearUnit, documentDecision, lostEdits, reconcile, setAside, setAsideAll } from './drafts';
+import { answersNotHeard, clearUnit, documentDecision, lostEdits, reconcile, setAside, setAsideAll, typedChanged } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import {
@@ -253,7 +253,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     if (!before || sending.current || !checkOpen()) return;
     const decision = () => {
       if (drafts.finishing) return 'hold';
-      if (drafts.unsent[out.unit]?.needsReview === 'displaced' && (!out.typed || out.typed.text === out.typed.opened)) return 'hold';
+      if (drafts.unsent[out.unit]?.needsReview === 'displaced' && (!out.typed || !typedChanged(out.unit, out.typed))) return 'hold';
       if (out.unit === UNIT_5A || out.unit === UNIT_5B) return 'ordinary';
       const d = documentDecision(before, drafts, out.unit);
       if (out.action === 'reject' ? d.holdReject : d.holdConfirm) return 'hold';

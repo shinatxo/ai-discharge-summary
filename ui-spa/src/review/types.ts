@@ -149,7 +149,9 @@ export interface UnitBase { sha: string; decision: string; medicines?: string }
 
 /** What is in an editor, and what the editor opened with. Only a difference between the two
  *  is something the clinician typed (Codex re-check 3, findings 3 and 5). */
-export interface Typed { text: string; opened: string }
+/** `banner`: PART C's draft banner, which the server takes off the front of a PART C text before it
+ *  releases it (review_render.final_document); absent for any other unit. */
+export interface Typed { text: string; opened: string; banner?: string }
 
 /** Advice being typed in an OPEN editor, what the editor opened with, and what it was typed
  *  against. */

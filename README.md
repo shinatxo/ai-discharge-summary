@@ -15,7 +15,7 @@ Turn a doctor's messy ward-round notes into a structured discharge summary, a GP
 The [W10 review fixes and test evidence](docs/W10-REVIEW-FIXES.md) describe the
 local v2 branches. The W11 cut-over is on hold. The proposed audit recovery
 bucket, notification key, mapping metrics and alarms would add deployment cost.
-See [ADR-014](docs/adr/ADR-014-ledger-recovery.md) for the recovery procedure
+See [ADR-015](docs/adr/ADR-015-ledger-recovery.md) for the recovery procedure
 and outstanding checks.
 
 ## Demo

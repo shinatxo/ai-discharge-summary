@@ -30,7 +30,7 @@ contains all five increments. The target for eventual PRs remains
 | 11–13 | A failed copy warns about old clipboard contents. A new 202 uses the latest press time. A restored marked dose can be checked on the correct row. | `gate.test.tsx`, `recheck1.test.tsx`, `corrections.test.tsx` |
 | 14 | A dense comparison cannot create an unbounded browser table. The audit summary handles repeated lines and ignores headings inside protected content. | `drafts.test.ts`, `test_review_accounting.py` |
 | 15–17 | Warnings describe the draft. Refusals clear when the relevant advice changes. The 60-entry and 60,000-character boundaries work. Stalled requests time out without resending decisions. | `corrections.test.tsx`, `deadlines.test.tsx`, [screen guide](../ui-spa/README.md) |
-| 18–19 | Exhausted batches have a recovery destination and alarms. The same security policy applies to HTML and the API. | `test_ledger_recovery.py`, [ADR-014 and runbook](adr/ADR-014-ledger-recovery.md) |
+| 18–19 | Exhausted batches have a recovery destination and alarms. The same security policy applies to HTML and the API. | `test_ledger_recovery.py`, [ADR-015 and runbook](adr/ADR-015-ledger-recovery.md) |
 | 20 | A rejection withholds that document. Warn when the GP letter could be released without the summary and its list. | `corrections.test.tsx` |
 
 ## Local evidence

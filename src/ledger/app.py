@@ -13,7 +13,7 @@ Every INSERT / MODIFY / REMOVE on the audit table emits a stream record. We copy
 each record verbatim into an S3 bucket that has Object Lock enabled, so each
 written object is immutable for its retention period - it cannot be overwritten
 or deleted, not even by an admin (Compliance mode) or by normal principals
-(Governance mode). A gap still requires reconciliation (ADR-014).
+(Governance mode). A gap still requires reconciliation (ADR-015).
 
 The writers enforce the hash-only audit contract (ADR-002). Ledger and recovery
 copies preserve the original stream images. A hash checks integrity and cannot
@@ -22,7 +22,7 @@ establish whether an unexpected writer put sensitive text into a record.
 The execution role (see infra/template.yaml) can do exactly:
   - read THIS table's stream            (GetRecords/GetShardIterator/DescribeStream)
   - s3:PutObject to the ledger bucket   (no Get, no Delete, no retention-bypass)
-  - list the recovery bucket and write Lambda's failed-batch prefix (ADR-014)
+  - list the recovery bucket and write Lambda's failed-batch prefix (ADR-015)
   - use the audit key via DynamoDB for the stream, via S3 for encrypted writes
   - write to this function's own log group.
 Note the deliberate absence of s3:DeleteObject, s3:PutObjectRetention and
@@ -98,7 +98,7 @@ def lambda_handler(event, context):
     """Consume a batch of DynamoDB stream records and append each to the WORM
     ledger. Lambda retries from the earliest failed sequence, so a later
     success can appear more than once. Reconcile by source ARN and event ID.
-    After exhaustion Lambda saves the original payload for recovery (ADR-014).
+    After exhaustion Lambda saves the original payload for recovery (ADR-015).
     """
     records = event.get("Records")
     # A manual replay must supply the decoded payload from this audit stream.

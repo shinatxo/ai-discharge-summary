@@ -17,7 +17,7 @@
 | ADR-011 | WS7: scheduled re-evaluation and drift alarms (Proposed, 16 Nov 2026) | [`ADR-011-ws7-scheduled-eval.md`](ADR-011-ws7-scheduled-eval.md) |
 | ADR-012 | Step 5a fail-safe: an unsupported change tag or "documented" basis is marked unverified (Accepted, 3 Dec 2026) | [`ADR-012-5a-failsafe.md`](ADR-012-5a-failsafe.md) |
 | ADR-013 | The clinician review gate: five gated units, a write-once `REV#` record per decision, hand edits re-rendered by code (Accepted, 4 Dec 2026) | [`ADR-013-review-gate.md`](ADR-013-review-gate.md) |
-| ADR-014 | Recovering failed audit ledger writes (Proposed, 15 Dec 2026) | [`ADR-014-ledger-recovery.md`](ADR-014-ledger-recovery.md) |
+| ADR-015 | Recovering failed audit ledger writes (Proposed, 15 Dec 2026; renumbered from ADR-014 on 18 Dec 2026) | [`ADR-015-ledger-recovery.md`](ADR-015-ledger-recovery.md) |
 
 ADR-001 to ADR-009 stay where they are in `docs/ADR-phase1.md`. They are not moved or copied
 into this folder.
@@ -39,8 +39,9 @@ been pushed to a registry; nothing is deployed or run.
 
 ## Adding a new ADR
 
-- ADR-014 covers ledger recovery. New decisions take **ADR-015 onward**.
-- Keep one decision per file in this folder, such as `docs/adr/ADR-015-<short-name>.md`.
+- ADR-014 is the protected-facts decision of PR #31. ADR-015 covers ledger recovery. New
+  decisions take **ADR-016 onward**.
+- Keep one decision per file in this folder, such as `docs/adr/ADR-016-<short-name>.md`.
 - Each file has four sections: **Status**, **Context**, **Decision**, **Consequences**.
 - Add a row to the table above in the same PR.
 - The ADR goes in the same PR as the code it describes.

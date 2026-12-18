@@ -730,7 +730,7 @@ Resources:
   # The audit table is already write-once + no-DeleteItem (slices 1-2). This
   # slice adds INDEPENDENT, immutable evidence: every change event is copied to
   # an S3 Object Lock bucket where it cannot be altered or deleted for its
-  # retention period. ADR-014 describes how to detect and reconcile delivery gaps.
+  # retention period. ADR-015 describes how to detect and reconcile delivery gaps.
   # ===========================================================================
 
   # ---------------------------------------------------------------------------
@@ -784,7 +784,7 @@ Resources:
 
   # Lambda writes the original failed stream batch here. Keep recovery separate
   # from the WORM destination so an error on that bucket need not lose evidence.
-  # This transient copy contains the same hash-only audit records (ADR-014).
+  # This transient copy contains the same hash-only audit records (ADR-015).
   LedgerFailureBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -2017,7 +2017,7 @@ Resources:
     DependsOn: AlertsTopicPolicy
     Properties:
       AlarmName: !Sub "${AWS::StackName}-ledger-retry"
-      AlarmDescription: Audit stream invocation or record failed. Check ledger writes and retry progress (ADR-014).
+      AlarmDescription: Audit stream invocation or record failed. Check ledger writes and retry progress (ADR-015).
       Namespace: AWS/Lambda
       MetricName: FailedInvokeEventCount
       Dimensions:
@@ -2036,7 +2036,7 @@ Resources:
     DependsOn: AlertsTopicPolicy
     Properties:
       AlarmName: !Sub "${AWS::StackName}-ledger-recovery-required"
-      AlarmDescription: Failed audit records reached recovery storage. Reconcile and replay missing events (ADR-014).
+      AlarmDescription: Failed audit records reached recovery storage. Reconcile and replay missing events (ADR-015).
       Namespace: AWS/Lambda
       MetricName: OnFailureDestinationDeliveredEventCount
       Dimensions:
@@ -2055,7 +2055,7 @@ Resources:
     DependsOn: AlertsTopicPolicy
     Properties:
       AlarmName: !Sub "${AWS::StackName}-ledger-recovery-delivery-failed"
-      AlarmDescription: Recovery delivery failed. Rescue records from the audit stream immediately (ADR-014).
+      AlarmDescription: Recovery delivery failed. Rescue records from the audit stream immediately (ADR-015).
       Namespace: AWS/Lambda
       MetricName: DestinationDeliveryFailures
       Dimensions:
@@ -2074,7 +2074,7 @@ Resources:
     DependsOn: AlertsTopicPolicy
     Properties:
       AlarmName: !Sub "${AWS::StackName}-ledger-stream-behind"
-      AlarmDescription: Audit stream consumption is at least five minutes behind. Check the mapping and permissions (ADR-014).
+      AlarmDescription: Audit stream consumption is at least five minutes behind. Check the mapping and permissions (ADR-015).
       Namespace: AWS/Lambda
       MetricName: IteratorAge
       Dimensions:
@@ -2270,7 +2270,7 @@ Outputs:
     Description: Ledger bucket ARN (scope the ledger Lambda's PutObject to this)
     Value: !GetAtt LedgerBucket.Arn
   LedgerFailureBucketName:
-    Description: Failed audit stream batches for reconciliation (ADR-014)
+    Description: Failed audit stream batches for reconciliation (ADR-015)
     Value: !Ref LedgerFailureBucket
   LedgerStreamMappingId:
     Description: Lambda mapping UUID for recovery keys and stream metrics

@@ -1,9 +1,12 @@
-# ADR-014 — Recovering failed audit ledger writes
+# ADR-015 — Recovering failed audit ledger writes
 
 ## Status
 
 Proposed on 15 December 2026. Implemented on the v2 branch for review. Deployment
 and an end-to-end alert and recovery exercise remain outstanding.
+
+Renumbered from ADR-014 on 18 December 2026 (CSO decision 35): PR #31 had already
+published ADR-014 for protected facts.
 
 ## Context
 

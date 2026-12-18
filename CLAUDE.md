@@ -115,7 +115,8 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 - In-repo docs are updated in the same PR as the code they describe.
 - New architecture decisions get one file each in `docs/adr/` with Status, Context, Decision
   and Consequences. ADR-011 is reserved for the WS7 design; ADR-012 (the 5a fail-safe) and
-  ADR-013 (the review gate) are taken; any other new decision takes ADR-014 onward.
+  ADR-013 (the review gate) are taken; ADR-014 protected facts (PR #31), ADR-015 ledger
+  recovery; new decisions ADR-016 onward.
 - ADR-001 to ADR-009 stay in `docs/ADR-phase1.md`. See `docs/adr/README.md`.
 
 ## g) Data rule

@@ -430,10 +430,10 @@ and does not affect other generations.
 35-second HTTP budget ends the wait for a final decision: a decision with no answer by then
 has an uncertain outcome and is held as above, because the server can still commit it.
 While the outcome is uncertain the tabs are disabled too, so only the document on screen
-can be read (CSO decision 36, 18 Dec 2026). A 410 is the one known refusal that settles
-nothing: it ends the review (§10) and can follow a committed write. A screen waiting for
-that answer reads nothing more for the generation, and the app says nothing about whether
-the decision was recorded.
+can be read (CSO decision 36, 18 Dec 2026). A 410 is the one known refusal that does not
+show the write failed: it ends the review (§10) and can follow a committed write. The
+generation is then expired in this tab, a screen waiting for that answer reads nothing more
+for it, and the only sentence shown is the expiry one, which says nothing about the decision.
 
 The gate closes the paths the app provides. PR 2 renders copy and download controls only where
 `can_release` is true. Selecting text is not blocked: HAZ-04 counts manual copy-across as

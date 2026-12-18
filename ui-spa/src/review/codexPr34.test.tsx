@@ -1,7 +1,9 @@
-import { screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fetchAuthSession } from 'aws-amplify/auth';
+import { describe, expect, it, vi } from 'vitest';
 
 import { generate, openReview, startApp, viewOf } from '../test/harness';
+import { authSession, pendingSession } from '../test/session';
 import { M } from './text';
 import { UNIT_5A } from './types';
 import type { ReviewView } from './types';
@@ -64,5 +66,53 @@ describe('finding 6: a quote is the draft\u2019s evidence only if its own citati
     await generate('BED-4-ZZ');
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(M.screen.view_version));
     expect(document.body.innerHTML).not.toContain('INVENTED-QUOTE-QQ');
+  });
+});
+
+// Codex round 1 on PR #34, finding 9. CLASS: a request sent after the screen that asked for it has gone or
+// been superseded. Each request checks, just before it is sent and after its authorisation, that the screen
+// and the request are still the current ones. The review's read checked only the expiry.
+describe('finding 9: a screen that has gone sends nothing', () => {
+  /** Open a generation with the review's first read held in its authorisation: the status answer's own
+   *  session check passes, and the next authorisation (the review's read) waits for `held`. */
+  async function readHeld() {
+    const view = viewOf('fresh');
+    const api = startApp();
+    api.queue(view);
+    const held = pendingSession();
+    let armed = 0;
+    vi.mocked(fetchAuthSession).mockImplementation((() => {
+      if (armed === 0) return Promise.resolve(authSession());
+      armed += 1;
+      return armed === 3 ? held.promise : Promise.resolve(authSession());
+    }) as never);
+    const status = api.onStatus;
+    api.onStatus = (jobId) => {
+      armed = 1;
+      api.onStatus = status;
+      return status(jobId);
+    };
+    await generate('BED-4-ZZ');
+    await waitFor(() => expect(armed).toBe(3));
+    expect(api.gets('/review')).toHaveLength(0);
+    return { api, held };
+  }
+
+  it('9.0 control: the held authorisation is the review read\'s, which is sent once it ends', async () => {
+    const { api, held } = await readHeld();
+    await act(async () => held.resolve(authSession()));
+    await screen.findByRole('tablist');
+    expect(api.gets('/review')).toHaveLength(1);
+  });
+
+  it('9.1 a review read whose authorisation ends after the screen was left is never sent', async () => {
+    const { api, held } = await readHeld();
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: /BED-4-ZZ/ }));
+    await screen.findByRole('tablist');            // the screen returned to reads the review itself
+    const sent = api.gets('/review').length;
+    await act(async () => held.resolve(authSession()));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(api.gets('/review')).toHaveLength(sent);  // the screen that was left sent nothing
   });
 });

@@ -639,16 +639,11 @@ class State:
         else:
             inputs = dict(self.inputs, safety_net=sn,
                           reconciliation=RR.recon_for_render(self.units["reconciliation"], self.cur_5a))
-            self.render = RR.render(inputs, self.step7)
-            # The prose comes from the original templates. A removed drug can
-            # still be named in it. Keep its original A/B checks as well as
-            # those for the current list. C has its own banner count.
-            if recon is not None:
-                warnings = self.render["warnings"]
-                for warning in self.gen_render["warnings"]:
-                    if (warning["part"] in ("A", "B") and warning["kind"] in
-                            ("dose_outside_box", "drug_not_in_cited_facts") and warning not in warnings):
-                        warnings.append(warning)
+            # The prose comes from the original templates, so a removed drug can still be
+            # named in it: the original medication warnings of A, B and C are kept beside
+            # those for the current list, and C's banner counts them (Codex round 1 on
+            # PR #34, finding 5; review_render.MEDICATION_WARNINGS).
+            self.render = RR.render(inputs, self.step7, keep=RR.medication_warnings(self.gen_render))
             # The same rule for a render made from an edit. It holds by construction (the
             # block is built from the typed advice); if it ever did not, the change could not
             # be built into the documents, which is what `render_failed` says. Not

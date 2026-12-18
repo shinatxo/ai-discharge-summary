@@ -1354,7 +1354,18 @@ def _two_blocks(required: dict):
             yield doc, two[name], (two[other]["start"], two[other]["start"] + len(two[other]["lines"]))
 
 
-def render(inputs: dict, step7: dict) -> dict:
+# The warnings about medicines named in prose. The prose is the original templates', but these are
+# worked out from the 5a list, so a change to the list can drop one while its sentence stays. A
+# render made after an edit keeps the original ones (Codex round 1 on PR #34, finding 5).
+MEDICATION_WARNINGS = ("dose_outside_box", "drug_not_in_cited_facts")
+
+
+def medication_warnings(rendered: dict) -> list[dict]:
+    """The medication warnings of every part of an earlier render, in its order."""
+    return [w for w in rendered["warnings"] if w["kind"] in MEDICATION_WARNINGS]
+
+
+def render(inputs: dict, step7: dict, *, keep: list[dict] = ()) -> dict:
     """8a, then PART C as 8b assembles it, then the 8b checks that need no notes. Returns
     {part_a, part_b, part_c, banner, c_body, warnings, blocks, required}. `blocks` are the
     line ranges (0-based, end exclusive) of the two step units inside PART A. `required`
@@ -1363,8 +1374,10 @@ def render(inputs: dict, step7: dict) -> dict:
     start (the index of its first line in the document; PART C's without the banner)}.
     Each stands where the layout code reports it (`_anchored`); none is searched for.
     And the medicines box and the safety-net block each stand once in every document
-    (`_stands_once`, R6): a draft whose model prose copies one is closed."""
-    out, doc_lines = _laid_out(inputs, step7)
+    (`_stands_once`, R6): a draft whose model prose copies one is closed. `keep`: warnings of
+    an earlier render that stay, each once, after this render's own, and are counted in C's
+    banner before PART C (and so its hash) is made."""
+    out, doc_lines = _laid_out(inputs, step7, keep)
     for doc, block, other in _two_blocks(out["required"]):      # refuses a second copy; chooses no place
         _stands_once(doc_lines[doc], block["lines"], other)
     return out
@@ -1393,7 +1406,7 @@ def draft_controls(inputs: dict, step7: dict) -> dict[str, list[int]]:
     return {doc: sorted(ord(c) for c in other_controls(generated_body(doc, out))) for doc in DOCS}
 
 
-def _laid_out(inputs: dict, step7: dict) -> tuple[dict, dict]:
+def _laid_out(inputs: dict, step7: dict, keep: list[dict] = ()) -> tuple[dict, dict]:
     """`render`'s result and each document's lines, with every check but the count of copies
     (`_stands_once`), so that `block_copies` can count where `render` refuses."""
     try:
@@ -1409,6 +1422,9 @@ def _laid_out(inputs: dict, step7: dict) -> tuple[dict, dict]:
             for s in step7["sections"]]
         c_body, spans_c = RN.part_c_with_spans(marked, recon, sn, inputs["language"])
         warnings = clinical["warnings"] + AS.warnings_c(comp, step7, recon)
+        for w in keep:
+            if w not in warnings:
+                warnings.append(w)
         n_c = sum(1 for w in warnings if w["part"] == "C")
         banner = AS.C_BANNER.format(n=n_c, s="" if n_c == 1 else "s")
         part_c = banner + "\n\n" + c_body

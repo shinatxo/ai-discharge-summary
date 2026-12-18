@@ -2,7 +2,7 @@ import { holdsControl } from './hidden';
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitBase, UnitKey, UnitState, Unsent } from './types';
+import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, Unanswered, UnitBase, UnitKey, UnitState, Unsent } from './types';
 
 /**
  * What the clinician has typed, and what happens to it (Codex round 1, class A; re-check 1).
@@ -221,10 +221,28 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
     return reason === 'displaced' || (reason === 'submitted' && view.units[key].state?.action !== 'rejected');
   }) : [];
   const displacedAdvice = last && !!drafts.unsent[UNIT_5B]?.needsReview;
-  const heldElsewhere = medicines || advice || documents.length > 0 || displaced.length > 0 || displacedAdvice;
+  // Codex round 1 on PR #34, finding 1: any decision sent and not heard answered, and any unit whose last
+  // decision must be decided again or dismissed (not this document: deciding it is how that ends).
+  const unanswered = last && Object.values(drafts.unanswered).some(Boolean);
+  const redecided = last ? (Object.keys(drafts.redecide) as UnitKey[]).filter((u) => drafts.redecide[u] && u !== doc) : [];
+  const heldElsewhere = medicines || advice || documents.length > 0 || displaced.length > 0 || displacedAdvice
+    || unanswered || redecided.length > 0;
   const holdConfirm = heldElsewhere || needsResolution(drafts, doc);
   const holdReject = (finalOnReject && heldElsewhere) || drafts.unsent[doc]?.needsReview === 'displaced';
-  return { last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, heldElsewhere, holdConfirm, holdReject };
+  return {
+    last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, unanswered, redecided,
+    heldElsewhere, holdConfirm, holdReject,
+  };
+}
+
+/** Finding 1: a decision whose answer was a refusal, or whose outcome a newer view left unclear. One
+ *  that carried a typed change is set aside as typed (`unsent`, "submitted"); one that only confirms
+ *  changes nothing to check; any other (a rejection, a medicines change, an edit resent unchanged) is
+ *  decided again or dismissed before the review can finish. The advice has no sentence of its own for
+ *  this, so only its typed edits are held so (ADR-013, PR #34 round 1). */
+export function needsRedecide(drafts: JobDrafts, unit: UnitKey, sent: Unanswered): void {
+  if (sent.typedChange || sent.action === 'accept' || unit === UNIT_5B) return;
+  drafts.redecide[unit] = true;
 }
 
 /**

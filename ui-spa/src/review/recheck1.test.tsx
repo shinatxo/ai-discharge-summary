@@ -336,7 +336,11 @@ describe('T3 (finding 3): "recorded" is never said, whatever the view shows', ()
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    return within(medicines()).getByRole('alert').textContent;
+    // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
+    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said.
+    const alerts = within(medicines()).getAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent);
+    expect(alerts).toContain(M.medicines.redecide);
+    return alerts.find((text) => text !== M.medicines.redecide);
   }
 
   it('T3.5 a list with three entries confirmed, and the view shows those three confirmed: still cannot tell', async () => {

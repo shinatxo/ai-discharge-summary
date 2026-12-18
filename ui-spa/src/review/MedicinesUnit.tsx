@@ -78,6 +78,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unitBaseOf(view, UNIT_5A) });
   const [draft, setDraftState] = useState<MedicinesDraft>(() => drafts.medicines ?? pristine());
   const [attested, setAttested] = useState(false);
+  const [, redraw] = useState(0);
   const editing = draft.editing;
   const full = draft.rows.filter((r) => !r.removed).length >= M.limits.medicine_entries;
   /** The view's own ticks: each entry it records as confirmed, by what it was confirmed with. */
@@ -295,6 +296,17 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           );
         })}
       </ol>
+      {/* Codex round 1 on PR #34, finding 1: directly under the list, so "above" is the list. */}
+      {drafts.redecide[UNIT_5A] && !view.finalised && (
+        <div className="warn redecide" role="alert">
+          <p>{M.medicines.redecide}</p>
+          <button type="button" className="secondary" disabled={off} onClick={() => {
+            delete drafts.redecide[UNIT_5A];
+            redraw((n) => n + 1);
+            onTouch(false);
+          }}>{M.buttons.discard_aside}</button>
+        </div>
+      )}
       {anyCites && <p className="muted">{M.medicines.cites_note}</p>}
 
       {notice && <p className="error" role="alert">{notice}</p>}

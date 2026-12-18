@@ -304,7 +304,11 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
+    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said.
+    const alerts = within(medicines()).getAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent);
+    expect(alerts).toHaveLength(2);
+    expect(alerts).toEqual(expect.arrayContaining([LOST_UNKNOWN, M.medicines.redecide]));
     nothingSaysRecorded();
   });
 

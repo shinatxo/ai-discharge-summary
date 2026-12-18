@@ -208,6 +208,27 @@ export interface Unsent {
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
  *  job id, never shown or sent under another). There is no draft that is not on screen:
  *  a draft is in an open editor, or it has been set aside into `unsent`, or it is gone. */
+/**
+ * A DECISION THIS TAB SENT AND HAS NOT HEARD ANSWERED (Codex round 1 on PR #34, finding 1; the 8 Dec rule:
+ * the design, not the path). One per unit, made at dispatch for every decision that cannot itself finish
+ * the review (one that can is `finishing`). While one is open, no decision that could finish the review is
+ * sent, whatever happens to typed text, an editor, the document shown or the screen. It lives in JobDrafts,
+ * which the app keeps for the life of the tab: leaving the review and returning keeps it; a reload loses
+ * it (decision 19, Part 3c, open).
+ */
+export interface Unanswered {
+  /** The review_rev the decision was sent at: a view beyond it shows the write can no longer happen. */
+  revision: number;
+  action: string;
+  /** "waiting": no answer yet. "unknown": an answer that did not say whether it was recorded (none came,
+   *  the server failed, it could not be read, or a 401 after dispatch). */
+  outcome: 'waiting' | 'unknown';
+  /** The decision carried a typed change: that text is set aside for a fresh decision instead. */
+  typedChange: boolean;
+  /** Resolves when the answer comes, heard by whichever screen sent it. */
+  settled: Promise<void>;
+}
+
 export interface JobDrafts {
   medicines?: MedicinesDraft;
   advice?: AdviceDraft;
@@ -215,6 +236,11 @@ export interface JobDrafts {
   unsent: Partial<Record<UnitKey, Unsent>>;
   recovery: Partial<Record<UnitKey, Recovery>>;
   inFlight: Partial<Record<UnitKey, InFlight>>;
+  /** Finding 1: the decisions sent and not heard answered. */
+  unanswered: Partial<Record<UnitKey, Unanswered>>;
+  /** Finding 1: a unit whose last decision was refused, or whose outcome a newer view left unclear, and
+   *  which carried no typed change: decided again or dismissed before the review can finish. */
+  redecide: Partial<Record<UnitKey, true>>;
   /** A decision that could release documents. Wait for the request on return.
    *  If its outcome is uncertain, keep the original revision read-only.
    *  `waiting` resolves true when the answer was a 410: the review has ended,
@@ -226,5 +252,5 @@ export interface JobDrafts {
 }
 
 export function emptyDrafts(): JobDrafts {
-  return { documents: {}, unsent: {}, recovery: {}, inFlight: {} };
+  return { documents: {}, unsent: {}, recovery: {}, inFlight: {}, unanswered: {}, redecide: {} };
 }

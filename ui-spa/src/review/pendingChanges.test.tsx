@@ -199,8 +199,15 @@ describe('a final decision cannot silently discard another change', () => {
     await openTab(TITLES.part_a);
     expect(button(advice(), M.buttons.reject).disabled).toBe(true);
     click(advice(), M.buttons.discard_aside);
+    // Codex round 1 on PR #34, finding 1: the medicines decision itself has no answer, so finishing stays
+    // held until Try again shows a newer version of the review.
     await openTab(TITLES.part_c);
-    expect(tick('part_c').disabled).toBe(false);
+    expectHeld('part_c', M.screen.unanswered_waiting);
+    const newer = structuredClone(view);
+    newer.review_rev = 5;
+    api.views[view.job_id] = newer;
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.try_again }));
+    await waitFor(() => expect(tick('part_c').disabled).toBe(false));
     expect(api.posts()).toHaveLength(1);
   });
 

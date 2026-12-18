@@ -1057,7 +1057,10 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     recorded.documents_open = false;
     api.views[view.job_id] = recorded;
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
-    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
+    // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
+    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said.
+    await waitFor(() => expect(within(medicines()).getAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent))
+      .toEqual(expect.arrayContaining([LOST_UNKNOWN, M.medicines.redecide])));
   });
 
   it('C8.7 the refreshed view is finalised: the sentence and the typed text are still on screen', async () => {

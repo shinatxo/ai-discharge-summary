@@ -5,14 +5,14 @@ import type { Answer } from '../api';
 import { useSession } from '../session';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { answersNotHeard, clearUnit, documentDecision, lostEdits, reconcile, setAside, setAsideAll, typedChanged } from './drafts';
+import { answersNotHeard, clearUnit, documentDecision, lostEdits, needsRedecide, reconcile, setAside, setAsideAll, typedChanged } from './drafts';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import {
   M, ageText, describesTheList, describesTheText, docTitle, fmt, isRefusal, listOfDocs, localDateTime, localTime, reviewMessage,
 } from './text';
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, JobDrafts, Recovery, ReviewView, StepKey, UnitKey } from './types';
+import type { DocKey, JobDrafts, Recovery, ReviewView, StepKey, Unanswered, UnitKey } from './types';
 import { UnsentText } from './UnsentText';
 import { visibleDirection } from './hidden';
 
@@ -107,6 +107,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   const [viewNo, setViewNo] = useState(0);
   // Drawn again when a copy fails or works (finding 8): the state is the generation's (drafts).
   const [, setCopyNo] = useState(0);
+  // Drawn again when an unanswered decision is answered, in whichever screen sent it (finding 1).
+  const [, setHoldNo] = useState(0);
   const viewRef = useRef<ReviewView | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const sending = useRef(false);
@@ -159,6 +161,15 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     // Only one write can win at this revision. Once the revision has advanced
     // the outstanding decision can no longer change the view we are taking.
     if (drafts.finishing && next.review_rev > drafts.finishing.revision) delete drafts.finishing;
+    // Finding 1: a decision whose outcome is unknown can no longer take effect once the revision has
+    // moved past the one it was sent at. What it decided is then checked: decided again or dismissed.
+    for (const unit of Object.keys(drafts.unanswered) as UnitKey[]) {
+      const sent = drafts.unanswered[unit];
+      if (sent && sent.outcome === 'unknown' && next.review_rev > sent.revision) {
+        delete drafts.unanswered[unit];
+        needsRedecide(drafts, unit, sent);
+      }
+    }
     reconcile(drafts, next);
     if (before) {
       setWasReset((was) => {
@@ -242,6 +253,15 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     return () => clearInterval(timer);
   }, []);
 
+  // Finding 1: an answer heard by a screen that has gone still lifts this screen's hold.
+  useEffect(() => {
+    let on = true;
+    for (const sent of Object.values(drafts.unanswered)) {
+      if (sent?.outcome === 'waiting') void sent.settled.then(() => { if (on) setHoldNo((n) => n + 1); });
+    }
+    return () => { on = false; };
+  });
+
   /** "Try again": ONE read of the view and nothing else. A GET is safe to repeat; nothing
    *  is ever read again by itself, and nothing is sent (CSO ruling 8, 5 Dec 2026). The
    *  control leaves the page as soon as it is pressed, so a second press has nothing to
@@ -274,6 +294,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     setNotice(null);
     let dispatched = false;
     let release: ((ended: boolean) => void) | undefined;
+    let sent: Unanswered | undefined;
+    let answered: (() => void) | undefined;
     // Runs after authorisation, synchronously with fetch. A cancelled request
     // never became an in-flight decision and must not clear an editor on return.
     const canStart = () => {
@@ -288,6 +310,15 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       }
       delete drafts.recovery[out.unit];
       drafts.inFlight[out.unit] = { typed: out.typed };
+      if (kind === 'ordinary') {
+        // Kept with the generation until its own answer (finding 1).
+        sent = {
+          revision: before.review_rev, action: out.action, outcome: 'waiting',
+          typedChange: !!out.typed && typedChanged(out.unit, out.typed),
+          settled: new Promise<void>((resolve) => { answered = resolve; }),
+        };
+        drafts.unanswered[out.unit] = sent;
+      }
       dispatched = true;
       return true;
     };
@@ -309,6 +340,21 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       // waiting to read this generation is told not to read it again.
       release(answer.kind === 'refused' && answer.status === 410);
     }
+    // Finding 1: the answer settles this decision's record, whichever screen hears it. A 201 or a 410
+    // ends it. A known refusal ends it; heard by a screen that has gone, nobody saw its sentence, so the
+    // unit is decided again or dismissed before finishing (this screen shows the refusal itself). Any other
+    // answer leaves the outcome unknown until a view beyond the revision it was sent at.
+    if (sent && drafts.unanswered[out.unit] === sent) {
+      if (answer.kind === 'ok' || (answer.kind === 'refused' && answer.status === 410)) {
+        delete drafts.unanswered[out.unit];
+      } else if (answer.kind === 'refused' && answer.status !== 401 && isRefusal(answer.status, answer.code)) {
+        delete drafts.unanswered[out.unit];
+        if (life.current !== mine) needsRedecide(drafts, out.unit, sent);
+      } else {
+        sent.outcome = 'unknown';
+      }
+    }
+    answered?.();
     // Superseded or expired: no state, no draft, no read; the record above stays.
     if (discard(answer, mine, number)) return;
     const done = () => {
@@ -326,6 +372,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       clearUnit(drafts, out.unit);
       delete drafts.unsent[out.unit];
       delete drafts.recovery[out.unit];
+      delete drafts.redecide[out.unit];   // decided again here (finding 1)
       take(answer.body);
       done();
       return;
@@ -475,6 +522,14 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       {drafts.finishing && !busy && (
         <div className="warn" role="alert">
           <p>{M.screen.finish_unknown}</p>
+          <button type="button" className="secondary" onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
+        </div>
+      )}
+      {/* Finding 1: an earlier decision whose outcome is unknown; Try again is offered wherever this shows. */}
+      {!drafts.finishing && !busy && !view.finalised
+        && Object.values(drafts.unanswered).some((sent) => sent?.outcome === 'unknown') && (
+        <div className="warn" role="alert">
+          <p>{M.screen.unanswered_unknown}</p>
           <button type="button" className="secondary" onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
         </div>
       )}

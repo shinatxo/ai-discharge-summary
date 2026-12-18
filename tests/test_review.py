@@ -4776,3 +4776,40 @@ def test_the_duplicate_check_describes_the_list_as_it_now_stands(gate):
     rows[2]["drug"] = "clarithromycin"                          # renamed by hand: nothing is there twice
     status, last = post(app, again, U5A, "edit", {"discharge_status": "listed", "entries": rows})
     assert status == 201 and _dupes(last) == [False, False, False]
+
+
+# Codex round 1 on PR #34, finding 5. CLASS: a warning about prose that comes from the original
+# templates but is worked out from the CURRENT 5a list, so a change to the list drops it. Members: the
+# medication warnings (dose_outside_box, drug_not_in_cited_facts) of A, B and C. A and B kept theirs
+# (6aa1eea); C's went, and with it its count in C's banner and C's hash, so a fresh approval of C could
+# release the dosing sentence under a banner that no longer counts it.
+_MED_KINDS = ("dose_outside_box", "drug_not_in_cited_facts")
+
+
+def _med_warnings(v, part):
+    return {(w["heading"], w["kind"]) for w in v["warnings"] if w["part"] == part and w["kind"] in _MED_KINDS}
+
+
+def test_removing_a_medicine_keeps_the_medication_warnings_of_every_part(gate):
+    patient = F.patient_version()
+    nxt = next(s for s in patient["sections"] if s["heading"] == "next_steps")
+    nxt["text"] = "Keep taking zyxoprine 10mg at night. Your GP will check your blood test in 1 week."
+    comp = F.composition()
+    gp = next(s for s in comp["sections"] if s["part"] == "part_b" and s["heading"] == "gp_actions")
+    gp["text"] = "- Continue zyxoprine 10mg ON."
+    app, _ = gate(composition_=comp, patient=patient)
+    v0 = view(app)
+    before = {p: _med_warnings(v0, p) for p in "ABC"}
+    assert ("next_steps", "dose_outside_box") in before["C"] and before["B"]
+    change = confirm_all(v0)
+    assert change["entries"].pop(2)["drug"] == F.SENTINEL_DRUG            # remove zyxoprine
+    status, v = post(app, v0, U5A, "edit", change)
+    assert status == 201
+    for p in "ABC":
+        assert before[p] <= _med_warnings(v, p), p
+    n_c = sum(1 for w in v["warnings"] if w["part"] == "C")
+    assert n_c >= sum(1 for w in v0["warnings"] if w["part"] == "C")
+    c = v["units"]["part_c"]
+    assert c["text"].startswith(c["banner"]) and f" {n_c} review warning" in c["banner"]
+    assert "zyxoprine 10mg at night" in c["text"]
+    assert c["sha256"] == RR.sha256_text(c["text"])

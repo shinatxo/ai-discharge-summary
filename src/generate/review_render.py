@@ -363,6 +363,9 @@ FLAG_WORDING_EXCLUDED = {
         "0": "unit_added", "1": "dose_outside_box", "2": "drug_not_in_cited_facts", "3": "cause_added",
         "4": "certainty_added", "5": "qualifier_dropped", "6": "test_term_added", "7": "diagnosis_unreached",
     }),
+    "assemble.CONTRADICTION_KINDS": (_KEY, {
+        "0": "resus_pointer", "1": "flagged", "2": "quotes", "3": "value_unverified",
+    }),
     "assemble.INPUT_KEYS_8A": (_KEY, {
         "composition": "composition", "facts": "facts", "flags": "flags", "generated_on": "generated_on",
         "language": "language", "reconciliation": "reconciliation", "resus": "resus", "safety_net": "safety_net",
@@ -1365,7 +1368,7 @@ def medication_warnings(rendered: dict) -> list[dict]:
     return [w for w in rendered["warnings"] if w["kind"] in MEDICATION_WARNINGS]
 
 
-def render(inputs: dict, step7: dict, *, keep: list[dict] = ()) -> dict:
+def render(inputs: dict, step7: dict, *, keep: list[dict] = (), kinds: dict | None = None) -> dict:
     """8a, then PART C as 8b assembles it, then the 8b checks that need no notes. Returns
     {part_a, part_b, part_c, banner, c_body, warnings, blocks, required}. `blocks` are the
     line ranges (0-based, end exclusive) of the two step units inside PART A. `required`
@@ -1376,8 +1379,9 @@ def render(inputs: dict, step7: dict, *, keep: list[dict] = ()) -> dict:
     And the medicines box and the safety-net block each stand once in every document
     (`_stands_once`, R6): a draft whose model prose copies one is closed. `keep`: warnings of
     an earlier render that stay, each once, after this render's own, and are counted in C's
-    banner before PART C (and so its hash) is made."""
-    out, doc_lines = _laid_out(inputs, step7, keep)
+    banner before PART C (and so its hash) is made. `kinds`: the contradiction kinds the worker
+    stored (units["contradiction_kinds"]); the scrubbed facts cannot give them again."""
+    out, doc_lines = _laid_out(inputs, step7, keep, kinds)
     for doc, block, other in _two_blocks(out["required"]):      # refuses a second copy; chooses no place
         _stands_once(doc_lines[doc], block["lines"], other)
     return out
@@ -1406,11 +1410,11 @@ def draft_controls(inputs: dict, step7: dict) -> dict[str, list[int]]:
     return {doc: sorted(ord(c) for c in other_controls(generated_body(doc, out))) for doc in DOCS}
 
 
-def _laid_out(inputs: dict, step7: dict, keep: list[dict] = ()) -> tuple[dict, dict]:
+def _laid_out(inputs: dict, step7: dict, keep: list[dict] = (), kinds: dict | None = None) -> tuple[dict, dict]:
     """`render`'s result and each document's lines, with every check but the count of copies
     (`_stands_once`), so that `block_copies` can count where `render` refuses."""
     try:
-        clinical, spans = AS.clinical_with_spans(inputs)
+        clinical, spans = AS.clinical_with_spans(inputs, kinds=kinds)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
         comp, recon, sn = inputs["composition"], inputs["reconciliation"], inputs["safety_net"]
         # 8b step 4, repeated (see the module docstring).
@@ -1430,7 +1434,7 @@ def _laid_out(inputs: dict, step7: dict, keep: list[dict] = ()) -> tuple[dict, d
         part_c = banner + "\n\n" + c_body
         meds_block = [AS.label("medications")] + AS.meds_box_a(recon).split("\n")
         advice_lines = [AS.label("safety_net")] + sn["part_ab"].split("\n")
-        conflicts = AS.conflict_block(AS.contradictions(inputs["facts"], inputs["flags"]))
+        conflicts = AS.conflict_block(AS.contradictions(inputs["facts"], inputs["flags"], kinds))
         audience = step7["audience"]
         header = RN.translation_header(inputs["language"], audience)
         language = AS.language_line(inputs["language"])
@@ -1486,8 +1490,9 @@ def generated(item_docs: dict, item_hashes: dict, units: dict, templates: dict, 
     the documents were made from, so no edit may be propagated from them."""
     inputs, step7 = inputs_from(units, templates, generated_on)
     try:
-        out = render(inputs, step7)
-    except ReviewError:
+        # Without the kinds the worker decided, the contradiction rows cannot be built again.
+        out = render(inputs, step7, kinds=units["contradiction_kinds"])
+    except (ReviewError, KeyError, TypeError):
         raise ReviewError("rerender_mismatch") from None
     for doc in DOCS:
         if out[doc] != item_docs.get(doc) or sha256_text(out[doc]) != item_hashes.get(doc):

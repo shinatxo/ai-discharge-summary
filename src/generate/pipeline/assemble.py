@@ -214,34 +214,67 @@ def _check_step7_structure(step7: dict) -> None:
             raise StepError("box_structure")
 
 
-def contradictions(facts: dict, flags: list) -> list[dict]:
-    """Step 2's recorded contradictions -> one block line each (A1, A2), in order.
-    kind: quotes (verified: verbatim quotes with line IDs) | value_unverified (step 2's
-    wording + [A4] marker) | resus_pointer (the pre-ruled sentence, no quotes) |
-    flagged (a cited line step 1 flagged, or wording / a quote step 1's rules would flag:
-    never quoted — route.py's wording). Identity is kept: one row per contradiction."""
+CONTRADICTION_KINDS = ("resus_pointer", "flagged", "quotes", "value_unverified")
+
+
+def contradiction_kinds(facts: dict, flags: list) -> dict[str, str]:
+    """Each recorded contradiction's kind, decided ONCE, on everything step 2 wrote and BEFORE
+    anything is withheld (Codex round 1 on PR #34, finding 2). The scrub later clears a quote
+    whose citation may not leave the service (an empty, malformed or flagged line id, or too
+    long), so a rule run on the stored copy cannot see what it held: an instruction in it, or
+    resuscitation. The worker stores this map (fact id -> kind, no text) beside the scrubbed
+    facts, and the review's re-render uses it. Kinds, in this order:
+      resus_pointer — the wording or any quote names resuscitation: the pre-ruled sentence;
+      flagged — any line id step 1 flagged, or the wording or any quote step 1's rules would
+        flag: never quoted (decision 4, 2 Oct 2026; CSO, 5 Nov 2026 14:40);
+      quotes — verified, and every quote is there and may leave: verbatim quotes with ids;
+      value_unverified — step 2's wording with the [A4] marker."""
     flagged = {f["line"] for f in flags}
-    out = []
+    out = {}
     for c in facts["contradictions"]:
         cites = c.get("cites") or []
-        # Scrub can withhold a quote or a malformed ID. Never render it or use it
-        # to choose a different block than review will derive from the stored facts.
-        quotes = [ci["quote"] if may_quote(ci, flagged) else "" for ci in cites]
-        texts = [c["value"], *quotes]
-        ids = [lid for ci in cites for lid in ci.get("lines") or [] if line_id(lid)]
+        texts = [c["value"], *(ci["quote"] for ci in cites if isinstance(ci.get("quote"), str))]
+        raw_ids = [lid for ci in cites for lid in ci.get("lines") or [] if isinstance(lid, str)]
         if any(is_resus(t) for t in texts):
-            kind, line = "resus_pointer", f"- {RESUS_CONFLICT_TEXT}"
-        elif any(lid in flagged for lid in ids) or _instruction_like(texts):
-            # Flagged text is never copied (decision 4, 2 Oct 2026) — neither as a quote
-            # nor through the unverified-wording fallback: step 1's own rules are run on
-            # step 2's wording and every quote too (CSO, 5 Nov 2026 14:40).
+            kind = "resus_pointer"
+        elif any(lid in flagged for lid in raw_ids) or _instruction_like(texts):
             kind = "flagged"
-            line = f"- [{', '.join(ids)}] {FLAGGED_NOT_QUOTED}" if ids else f"- {FLAGGED_NOT_QUOTED}"
-        elif c.get("citation_status") == "verified" and quotes and all(quotes):
+        elif (c.get("citation_status") == "verified" and cites
+              and all(may_quote(ci, flagged) and ci["quote"] for ci in cites)):
             kind = "quotes"
-            line = "- " + " / ".join(f'[{", ".join(ci["lines"])}] "{_ws(q)}"' for ci, q in zip(cites, quotes))
         else:
-            kind, line = "value_unverified", f"- {_ws(c['value'])} {UNVERIFIED_MARK}"
+            kind = "value_unverified"
+        out[c["fact_id"]] = kind
+    return out
+
+
+def contradictions(facts: dict, flags: list, kinds: dict | None = None) -> list[dict]:
+    """Step 2's recorded contradictions -> one block line each (A1, A2), in order. Each row's
+    kind is `kinds`' (the map the worker stored), else `contradiction_kinds` of these facts:
+    8a and 8b have the facts as step 2 wrote them; the review function has only the scrubbed
+    copy, and so the stored map. A map that does not name exactly these contradictions, or
+    names a kind that is not known, is bad_input. Identity is kept: one row per contradiction.
+    Nothing the scrub can withhold is printed: only well-formed ids, and a quote only in a
+    "quotes" row, where each may leave."""
+    flagged = {f["line"] for f in flags}
+    if kinds is None:
+        kinds = contradiction_kinds(facts, flags)
+    _bad(not isinstance(kinds, dict)
+         or set(kinds) != {c["fact_id"] for c in facts["contradictions"]}
+         or any(k not in CONTRADICTION_KINDS for k in kinds.values()))
+    out = []
+    for c in facts["contradictions"]:
+        kind, cites = kinds[c["fact_id"]], c.get("cites") or []
+        ids = [lid for ci in cites for lid in ci.get("lines") or [] if line_id(lid)]
+        if kind == "resus_pointer":
+            line = f"- {RESUS_CONFLICT_TEXT}"
+        elif kind == "flagged":
+            line = f"- [{', '.join(ids)}] {FLAGGED_NOT_QUOTED}" if ids else f"- {FLAGGED_NOT_QUOTED}"
+        elif kind == "quotes":
+            _bad(not cites or not all(may_quote(ci, flagged) and ci["quote"] for ci in cites))
+            line = "- " + " / ".join(f'[{", ".join(ci["lines"])}] "{_ws(ci["quote"])}"' for ci in cites)
+        else:
+            line = f"- {_ws(c['value'])} {UNVERIFIED_MARK}"
         out.append({"fact_id": c["fact_id"], "kind": kind, "line": line})
     return out
 
@@ -514,7 +547,7 @@ def _render_sections(part: str, headings, comp: dict, held_headings: set, fill: 
     return out
 
 
-def _build(inp: dict) -> tuple[dict, dict]:
+def _build(inp: dict, kinds: dict | None = None) -> tuple[dict, dict]:
     """THE layout of PART A and PART B: 8a's output, and beside it where each protected
     block stands — {"part_a": [...], "part_b": [...]}, one {"block", "start", "end"} per
     block in the document's order (a "Held back" pointer also carries its "heading"), as
@@ -523,7 +556,7 @@ def _build(inp: dict) -> tuple[dict, dict]:
     no character of either document."""
     facts, comp, recon = inp["facts"], inp["composition"], inp["reconciliation"]
     _check_step6_structure(comp)
-    rows = contradictions(facts, inp["flags"])
+    rows = contradictions(facts, inp["flags"], kinds)
     g3_used = _scan_prose_6(comp, rows)              # D1, before any code block goes in
 
     held = set(held_back(facts))
@@ -598,14 +631,15 @@ def build_clinical(inp: dict) -> dict:
     return _build(inp)[0]
 
 
-def clinical_with_spans(inp: dict) -> tuple[dict, dict]:
+def clinical_with_spans(inp: dict, *, kinds: dict | None = None) -> tuple[dict, dict]:
     """8a's input -> (8a's output, where the protected blocks of PART A and PART B stand).
     The first is `assemble_clinical`'s output, key for key; the same input checks and the
     same codes. For the review function, which holds a clinician's edit to blocks that are
-    still where code put them (ADR-013); nothing else calls it."""
+    still where code put them (ADR-013); nothing else calls it. `kinds`: the contradiction
+    kinds the worker stored (`contradiction_kinds`), which the scrubbed facts cannot give."""
     _check_8a_input(inp)
     try:
-        return _build(inp)
+        return _build(inp, kinds)
     except StepError:
         raise
     except (KeyError, TypeError, AttributeError, ValueError):

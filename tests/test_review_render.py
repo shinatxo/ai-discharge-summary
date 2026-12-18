@@ -321,8 +321,8 @@ def test_a_block_that_is_not_where_the_layout_reports_it_closes_the_render(monke
         def damaged(spans, k):
             return spans[:k] + WRONG_SPANS[wrong](spans[k]) + spans[k + 1:]
 
-        def ab(inp, nth=nth):
-            clinical, spans = real_ab(inp)
+        def ab(inp, nth=nth, **kw):                 # **kw: the stored contradiction kinds (PR #34, finding 2)
+            clinical, spans = real_ab(inp, **kw)
             if nth < n_a:
                 spans = dict(spans, part_a=damaged(spans["part_a"], nth))
             elif nth < n_a + n_b:
@@ -348,7 +348,7 @@ def test_a_block_that_is_not_where_the_layout_reports_it_closes_the_render(monke
 def test_spans_that_are_not_spans_close_the_render(monkeypatch, spans):
     i, step7, _ = inputs()
     real = AS.clinical_with_spans
-    monkeypatch.setattr(AS, "clinical_with_spans", lambda inp: (real(inp)[0], spans))
+    monkeypatch.setattr(AS, "clinical_with_spans", lambda inp, **kw: (real(inp, **kw)[0], spans))
     assert code(RR.render, i, step7) == "block_not_found"
 
 
@@ -592,7 +592,7 @@ def test_codex_two_pointers_swapped_in_the_document_close_the_render_whatever_or
     by_place = sorted(true_places, key=lambda s: s["start"])
     for name, report in (("listed_in_the_derived_order", true_places), ("listed_in_the_documents_order", by_place)):
         monkeypatch.setattr(AS, "clinical_with_spans",
-                            lambda inp, report=report: (dict(clinical, part_a="\n".join(swapped)), dict(spans, part_a=report)))
+                            lambda inp, report=report, **kw: (dict(clinical, part_a="\n".join(swapped)), dict(spans, part_a=report)))
         assert code(RR.render, i, step7) == "block_not_found", name
 
 

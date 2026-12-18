@@ -596,7 +596,10 @@ def test_verify_cite_quote_too_long_path_unchanged():
 
 def test_stored_units_and_templates_are_what_a_w10_regeneration_needs():
     out, _, _, _ = go()
-    assert set(out.stored["units"]) == {"facts", "evidence", "flags", "resus", "safety_net", "reconciliation"}
+    assert set(out.stored["units"]) == {"facts", "evidence", "flags", "resus", "safety_net", "reconciliation",
+                                        "contradiction_kinds"}       # Codex round 1 on PR #34, finding 2
+    kinds = out.stored["units"]["contradiction_kinds"]
+    assert set(kinds) == {c["fact_id"] for c in out.stored["units"]["facts"]["contradictions"]}
     assert set(out.stored["templates"]) == {"composition", "patient"}
     assert out.stored["hashes"] == out.bundle["hashes"] and out.stored["generated_on"] == "2026-11-05"
 

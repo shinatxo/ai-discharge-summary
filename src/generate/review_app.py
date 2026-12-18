@@ -643,7 +643,8 @@ class State:
             # named in it: the original medication warnings of A, B and C are kept beside
             # those for the current list, and C's banner counts them (Codex round 1 on
             # PR #34, finding 5; review_render.MEDICATION_WARNINGS).
-            self.render = RR.render(inputs, self.step7, keep=RR.medication_warnings(self.gen_render))
+            self.render = RR.render(inputs, self.step7, keep=RR.medication_warnings(self.gen_render),
+                                    kinds=self.units["contradiction_kinds"])
             # The same rule for a render made from an edit. It holds by construction (the
             # block is built from the typed advice); if it ever did not, the change could not
             # be built into the documents, which is what `render_failed` says. Not

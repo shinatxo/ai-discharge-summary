@@ -79,7 +79,7 @@ from typing import Any, Callable, Protocol
 from botocore.exceptions import ClientError, ReadTimeoutError
 
 from . import compose, compose_patient, extract, reconcile
-from .assemble import check_step6_structure
+from .assemble import check_step6_structure, contradiction_kinds
 from .context import StepContext
 from .errors import StepError
 from .registry import STEPS, run_step
@@ -507,8 +507,12 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
     stored = {
         # What a W10 regeneration (5a -> 8a -> 8b, reusing step 7) and hand-edit
         # propagation need — never from TraceTable (ADR-009 (c)).
+        # `contradiction_kinds`: each contradiction's kind, decided on the facts as step 2 wrote
+        # them, before the scrub withholds anything (fact id -> kind, no text). The scrubbed
+        # facts cannot give it again (Codex round 1 on PR #34, finding 2).
         "units": scrub({"facts": facts, "evidence": ev, "flags": g["flags"], "resus": a["resus"],
-                        "safety_net": a["safety_net"], "reconciliation": outs["reconcile_medications"]},
+                        "safety_net": a["safety_net"], "reconciliation": outs["reconcile_medications"],
+                        "contradiction_kinds": contradiction_kinds(facts, g["flags"])},
                        r.notes_sha256, flagged=r.flagged),
         "templates": scrub({"composition": outs["compose_clinical"], "patient": outs["compose_patient"]},
                            r.notes_sha256, flagged=r.flagged),

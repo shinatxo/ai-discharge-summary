@@ -2540,6 +2540,82 @@ No pipeline change. `pipeline_version` stays
 Nothing new is stored. The refusal's detail gains fixed words and indices, and the view gains line
 numbers. Nothing new reaches the audit table, the trace or a log.
 
+## Codex round 1 on PR #34 (18 Dec 2026)
+
+Codex reviewed the W10 integration candidate at `eaadfa1` and said "Do not merge": four P1, seven P2 and
+one P3 finding. The rulings are Shina's (author/CSO), decision 44 of 18 Dec 2026. Each finding was first
+reproduced as a failing test.
+
+**An unanswered decision holds finishing (finding 1; the 8 Dec rule: the design changes).** This class
+came back for the fourth time: whole-gate finding 3, two blocker-3 findings (TI-W10-03, `c0e023a`), then
+`5f9eda2` and `e59fd94`. The hold had been made from text set aside, so a decision with nothing typed (a
+medicines change, a rejection), or with text emptied or made equal to the draft, left no hold once the
+screen was left and opened again. The rule now:
+
+- While any decision this tab sent for a review has no answer, the tab sends no decision that could
+  finish that review (Confirm on the last document; Reject where it would release). Typed text, an
+  editor, the document shown and the screen (leave and return) do not touch it.
+- The record (`JobDrafts.unanswered`) is made at dispatch, with the revision the decision was sent at,
+  and lives with the generation, which the app keeps for the life of the tab. A reload loses it: then
+  only the server's revision check guards (decision 19, Part 3c, open, not built here).
+- It clears only on that request's answer, heard by whichever screen sent it. A 201 or a 410 ends it. A
+  known refusal ends it; if the screen that sent it has gone, nobody saw the refusal's sentence, so the
+  unit is decided again or dismissed before finishing. Any other answer leaves the outcome unknown until
+  a view beyond the revision it was sent at (Try again, or any later read); the unit is then decided
+  again or dismissed. A decision that carried typed text is set aside as typed, as before (`c0e023a`); a
+  plain confirmation needs nothing further.
+- The server cannot refuse the race cheaply: both requests carry the same `review_rev`, and the
+  conditional write rightly lets one of them win. Only the tab knows that the first was sent. A server
+  guard would need a request id from the client, a stored record of it and a new refusal with its own
+  wording.
+
+The four sentences (decision 44), word for word:
+
+- beside a held final control: "An earlier decision on this review has not been answered yet. Nothing
+  that would finish the review can be sent until it is."
+- while an outcome is unknown, with Try again beside it: "An earlier decision may still take effect. You
+  can keep working, but nothing that would finish the review can be sent until Try again shows a newer
+  version of the review. If it stays unchanged, start a new generation."
+- directly under the medicines list: "Check the medicines list above to see whether your last change was
+  saved. Confirm the list again, or dismiss the correction, before finishing."
+- on a document: "Check this document to see whether your last decision was saved. Decide it again, or
+  dismiss the correction, before finishing."
+
+Not covered by a sentence: the advice's own decisions with nothing typed are held while unanswered, but
+no "decide again" mark follows them (no sentence was ruled for it); and a held document's controls say
+nothing of another unit that must be decided again (that unit's own panel says it).
+
+**Pipeline (findings 2 and 3).** A contradiction's kind is decided once, on everything step 2 wrote and
+before anything is withheld (`assemble.contradiction_kinds`), and the worker stores the decision (fact id
+to kind, no text) as `contradiction_kinds` in the units; the review's re-render uses it, because the
+scrubbed facts cannot give it again. 5a now requires step 1's flags: a citation that names a flagged line
+is never verified (`flagged_line`), so its entry is unverified and marked, and an unchanged acceptance of
+5a is refused until the entry is confirmed, changed or removed. Step 3's member of that class (a field
+value supported only by a flagged line prints unmarked) is TI-W10-28: changing step 3's verifier moves the
+resuscitation route (HAZ-02), so it has its own PR and review. `pipeline_version` becomes
+`9f3f35d7fe084424925677372c19f626d53a6d31f48b83c3235c559386195216`.
+
+**The review function and the status endpoint (findings 4, 5, 6, 10, 11).** The status endpoint checks
+the `ttl` again once its response is built. A render after a 5a change keeps the original medication
+warnings of every part, counted in C's banner before PART C and its hash are made. A quote is shown as the
+draft's evidence only when its own citation verified; a citation whose lines exist but whose quote did not
+match shows "{role}, notes line {lines} (the draft's quote did not match, so it is not shown)"; one the
+notes cannot place is left out and counted, and with every citation left out the entry says "None of the
+lines the draft cited for this entry is in the notes. Check the entry against the notes." "The draft cited
+no line of the notes for this entry." stays for an entry that cites nothing. The duplicate-medicine check
+is worked out for the list as it now stands, entries added by hand included.
+
+**The screen (findings 7, 8, 9).** Typed text is compared as the server would release it (PART C without
+its banner; the end cut to one line break). A clipboard failure is kept with the generation and shown with
+every released document until a copy works. A review read checks its mount and its own request just
+before it is sent.
+
+**Recorded, not fixed (finding 12, P3, pre-existing).** An edit to only the GP letter's unlabelled opening
+is recorded as `sections_changed=["header"]`; the generated opening's layout position should decide it.
+
+These change clinical behaviour (the pipeline and the review gate). Each needs a hazard-log entry in the
+v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case addendum.
+
 ## Considered and rejected
 
 - **One write-once item per unit** (ADR-009 (c)'s key), with documents decided only after the

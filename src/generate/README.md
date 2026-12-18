@@ -208,6 +208,12 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, has no `ttl`,
   has a `ttl` that is not a non-negative integer of type N, or whose `ttl` has passed. The `ttl` is
   checked when the item is read and again once the response is built.
+- **Codex round 1 on PR #34** (ADR-013): a contradiction's kind is the one the worker decided before the
+  scrub (`contradiction_kinds` in the units; units without it are a `rerender_mismatch`); a render after
+  a 5a change keeps the original medication warnings of A, B and C, counted in C's banner; a view's
+  citation carries `quote_state` and its entry `cites_omitted` (a quote only where its citation verified;
+  one the notes cannot place is left out); `duplicate_drug` is worked out for the list as it now stands.
+  The worker's 5a step needs step 1's flags: a citation to a flagged line is never verified.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

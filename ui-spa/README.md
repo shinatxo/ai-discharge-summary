@@ -77,6 +77,30 @@ Generate → poll status → verify notes hash → read review and expiry
   table is capped at 4 MiB. If it would exceed the limit or show over 500 changed lines,
   show the document-level warning instead. Cancel to review the saved text first.
 
+### After Codex round 1 on PR #34 (18 December 2026)
+
+ADR-013, "Codex round 1 on PR #34", holds the rules and the sentences, ruled in decision 44.
+
+- **An unanswered decision holds finishing.** Every decision that cannot itself finish the review is
+  recorded with its generation when it is sent (`JobDrafts.unanswered`, in `types.ts`). While one has
+  no answer, Confirm on the last document and Reject where it would release are held, beside the
+  sentence "An earlier decision on this review has not been answered yet...". Leaving and returning,
+  another document, an editor and typed text do not touch it; a reload loses it. Its own answer clears
+  it, in whichever screen hears it. An answer that says nothing keeps it, with "An earlier decision may
+  still take effect..." and Try again; a view beyond its revision then asks for the unit to be decided
+  again or the correction dismissed, under the medicines list or on the document.
+- **Typed text is compared as the server releases it** (`releaseText`, `typedChanged` in `drafts.ts`):
+  PART C without its banner, the end cut to one line break. Space added at the end of an old letter does
+  not replace a displaced correction.
+- **A clipboard failure is kept with the generation** (`JobDrafts.copyFailed`) and shown with every
+  released document until a copy works, so it outlives a switch of document or leaving the review.
+- **A review read checks its mount and its own request just before it is sent.** A read superseded
+  before then is never sent; in StrictMode the first of the two reads is no longer sent.
+- **A medicine's evidence.** A quote shows only when its own citation verified (`quote_state`). A
+  citation whose quote did not match shows its lines and says so; one the notes cannot place is left out
+  and counted (`cites_omitted`), and an entry whose citations are all left out says that none of the lines
+  it cited is in the notes. A citation with any id that is not a line id is left out whole.
+
 ### Controls and safeguards
 
 `docs/adr/ADR-013-review-gate.md` holds the decisions; "The SPA, as built" there is the summary.

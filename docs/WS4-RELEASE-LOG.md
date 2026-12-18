@@ -12,7 +12,7 @@ Produced under **DCB0129 v4.2** as the **Manufacturer**: the release and patch a
 | Baseline | The configuration approved with `WS4-HAZARD-LOG.md` and `WS4-SAFETY-CASE.md` **v1.4** (CSO, 27 Sep 2026): commit `3186da4`, stack `UPDATE_COMPLETE` 27 Sep 2026 06:57 UTC. Row 1 |
 | Non-conformances | **§7.3.4 stays open.** This log starts the audit trail; whether it closes the non-conformance is the **CSO's decision at the v2.0 re-issue (W11 cut-over)**. §7.3.3 (a safety case report for any modification that changes clinical risk) also stays open |
 | Rules | Set by Shina (author/CSO), 30 Nov 2026: §1 |
-| Last checked against the CI runs | **1 Dec 2026 07:40 UTC**: 12 deploys from the baseline (row 1) on, all in §3 |
+| Last checked against the CI runs | **17 Dec 2026 17:44 UTC** (flagship session-start check): 13 deploys from the baseline (row 1) on, all in §3 once row 13 is added |
 
 ## 1. How this log is kept
 
@@ -59,8 +59,9 @@ Shina (author/CSO), 30 Nov 2026.
   commit on `main` since 20 Sep 2026.
 - **Pins as approved**: `ci-cd.yml` passes `ModelId=anthropic.claude-sonnet-4-6`,
   `PatientV2SecondPass=on`, `PromptCaching=on`, `LedgerRetentionDays=183`, `CanaryEnabled=on`,
-  `CanaryMaxConcurrency=4`, `Environment=demo`, identical at `3186da4` and `28bf741`; every other
-  parameter keeps its previous value, and `infra/template.yaml` is unchanged since `3186da4`.
+  `CanaryMaxConcurrency=4`, `Environment=demo`, identical at `3186da4`, `28bf741` and `50ea301`; every
+  other parameter keeps its previous value, and `infra/template.yaml` was unchanged from `3186da4`
+  until `50ea301` (row 13).
 - **No release approval recorded**: pushed to `main` by Shina; no procedure for approving a release
   existed (the §7.3.4 non-conformance).
 
@@ -80,10 +81,12 @@ Shina (author/CSO), 30 Nov 2026.
 | 10 | 2026-10-23 14:27 | `2f63275` | CI run 39969630532, push: docs | R5. Prompts and pins as approved | None | Not needed | No release approval recorded |
 | 11 | 2026-11-08 15:56 | `05d13da` | CI run 42497240394, push: docs | R5. Prompts and pins as approved | None | Not needed | No release approval recorded |
 | 12 | 2026-11-30 16:06 | `28bf741` | CI run 46457671499, push: **the merge commit of PR #14** (docs only: `README.md`, `docs/MODEL_CARD.md`, `docs/WS2b-DTAC-EVIDENCE-MAP.md`, `docs/WS3-DPIA.md`). **Unplanned**: the PR's commit `45fcf32` carried `[skip ci]`; the merge commit did not | R5 (16:05:53–16:06:27). Prompts as approved, **verified by sha256 inside the live package**. Pins as approved; live model and flags as approved | None | Not needed | Merged by Shina; not approved as a release. Recorded 1 Dec 2026 |
+| 13 | 2026-12-17 15:50 | `50ea301` | CI run 50092957961, push to `main`: squash merge of PR #32 | **Alarm email delivery (INC-2026-004).** Added `AlertsKey` (KMS, customer-managed, rotation enabled) and `AlertsTopicPolicy`, both limited to alarms named `discharge-audit-*` (decision 34); `AlertsTopic` moved from `alias/aws/sns` to that key, same ARN; and R5. Subscription and seven alarms unchanged. Prompts and pins as approved | Monitoring only; no clinical behaviour changed. HAZ-14 control 3 restored: forced ALARM on `discharge-audit-dispatcher-errors` at 15:50:38 UTC; alarm history 15:50:38 UTC, "Successfully executed action arn:aws:sns:eu-west-2:061051247394:discharge-audit-alerts"; test alarm email received 15:50 UTC | v1.4 not re-scored; the 30 Nov known issue against HAZ-14 control 3 is resolved. The v2.0 draft keeps HAZ-14 at level 2 until decision 28's other condition (hold frequency measured in A4 and A9) is met. INC-2026-004 closes on this row (decision 24). | Shina (author/CSO): decisions 24, 33 and 34, 17 Dec 2026; deploy approved 17 Dec 2026 15:47 UTC (the merge) |
 
 Pushes to `main` that did not deploy, so have no row: `744b1e6` and `1691e7a` (30 Nov 2026, the HAZ-14
-known issue, both `[skip ci]`); `7fa265d` (1 Dec 2026, this log, `[skip ci]`); and the squash merge that
-added the path filter (`[skip ci]`; rule 2).
+known issue, both `[skip ci]`); `7fa265d` (1 Dec 2026, this log, `[skip ci]`); the squash merge that
+added the path filter, `e0b4dd9` (`[skip ci]`; rule 2); and `74ade44` and `0326904` (15 Dec 2026,
+PRs #27 and #29, the incident log v1.1 and its containment record, both docs only and `[skip ci]`).
 
 Before the baseline: CI deployed `76f972f` (20 Sep, 08:49 UTC), `323ea9b` (20 Sep, 11:25) and
 `9bcd798` (25 Sep, 12:22; W1 Push 1, the HAZ-19 fix in `src/dispatcher` and `src/status`). v1.4
@@ -127,9 +130,11 @@ git (`src/` unchanged) and on the package being built from the commit.
   show no new run for it. Until then the filter is checked only by reading (GitHub documents that the
   last matching pattern decides). If it ever lets a docs-only push run, `[skip ci]` still stops it.
   If it ever stops a code push, the start-of-session check (rule 5) finds a commit with no run.
+  The docs-only pushes `74ade44` and `0326904` (15 Dec 2026) started no run, but both also carried
+  `[skip ci]`, so the filter alone is still untested.
 - **`feat/agentic-pipeline` has its own `ci-cd.yml`.** At the W11 merge into `main`, check that the
   merged file keeps the filter, or the cut-over drops it.
 - **Every deploy still replaces all five functions** with packages the CI runner builds and no test
-  exercises before they go live, and the alarms that would catch a broken deploy do not email
-  (HAZ-14 known issue, 30 Nov 2026).
+  exercises before they go live. The alarms that would catch a broken deploy have emailed since
+  17 Dec 2026 (row 13; the HAZ-14 known issue of 30 Nov 2026 is resolved).
 - §7.3.4 and §7.3.3 stay open for the CSO at the v2.0 re-issue.

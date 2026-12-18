@@ -1,7 +1,7 @@
 # Clinical Safety Officer — Appointment and Competency Records
 
 **AI Discharge Summary Assistant**
-Document version **1.3** · 18 September 2026
+Document version **1.4** · 17 December 2026
 Made under **DCB0129 v4.2** §2.2.1 (nomination), §2.2.2 (authorisation levels), §2.3 (CSO
 requirements) and §2.4.1–§2.4.2 (competency and experience records), by the **Manufacturer**.
 
@@ -215,7 +215,7 @@ and scope of practice retrospectively, with consent. Then, for the further clini
 §12.3 Tier 3, **capture it at the point of recruitment as a matter of process** — and note that
 Run 4 returned 1 substantive response of 11, so the recruitment method needs revisiting anyway.
 Target: **Jan 2027** *(was Oct 2026; re-planned 18 Sep 2026 — no review round falls before then)*, with the reviewer-recruitment process written down before any further review
-round.
+round. *(Written down and confirmed 17 Dec 2026 as GOV-02: `WS4-REVIEWER-RECRUITMENT.md`. From 17 Dec 2026 this record no longer gates new review rounds (03A-X5); it stays open to its Jan 2027 target.)*
 
 ### 3.6 Maintenance of these records (§2.4.2)
 
@@ -223,7 +223,7 @@ round.
 
 | Provision | Value |
 |---|---|
-| **Custody** | `docs/WS4-CSO-APPOINTMENT.md`, in the Clinical Risk Management File (`WS4-SAFETY-CASE.md` §8.4), under version control |
+| **Custody** | `docs/WS4-CSO-APPOINTMENT.md`, in the Clinical Risk Management File (`WS4-SAFETY-CASE.md` §8.4), under version control. **From 17 Dec 2026 (GOV-02):** the records of recruited clinician reviewers, and the key to their codes, are held privately by the CSO off the repository. The File and `WS4-CSO-DECISION-LOG.md` hold coded entries only: code, role, the date the record was created and the date it was checked. Reviewers' identity and credentials are never published |
 | **Review cadence** | With each review of the clinical risk management process — **six-monthly or at any lifecycle-phase transition, whichever is sooner** (§4.5) |
 | **Event triggers for immediate update** | Any change in registration status or licence to practise; any change of role or of the personnel performing clinical risk tasks; any person newly performing a clinical risk task (**their record is created before the task, not after**); completion of formal clinical safety training; appointment of an independent or outsourced CSO |
 | **On a change of CSO** | The outgoing record is retained, not replaced — §3.1.2 requires the File to be maintained for the life of the system, and who approved what, when, is part of it |
@@ -320,7 +320,7 @@ from a person whose competence was never recorded.
 |---|---|
 | **Before any deployment on real patient data or with real clinical users** | **Appoint an independent Clinical Safety Officer**, or obtain external clinical-safety review of the Safety Case Report and the Hazard Log by a clinician who is not the author. DTAC 2.0 C1.2.5 expressly permits an outsourced arrangement, which makes this **procurable rather than structural**. The single most valuable change available to this project's clinical-safety posture, and it does not require a legal entity |
 | ~~Before this record is supplied to a receiving organisation~~ | ~~Insert the GMC registration number~~ — **done 18 Sep 2026 (GMC 7646070).** The pack at `WS4-SAFETY-CASE.md` §11.4 is now complete on registration details |
-| **Before any further clinician review round** | Complete §3.5 and write down the reviewer-recruitment and record-capture process. Run 4 returned 1 of 11; the method needs revisiting regardless |
+| **Before any further clinician review round** | ~~Complete §3.5 and~~ write down the reviewer-recruitment and record-capture process. Run 4 returned 1 of 11; the method needs revisiting regardless. **Amended 17 Dec 2026:** the process is written and confirmed (`WS4-REVIEWER-RECRUITMENT.md`, GOV-02), and each new reviewer's record is created before their task (03A-X5 (b)). §3.5 is no longer required first (03A-X5); it stays an open §2.4.2 non-conformance with its Jan 2027 target |
 | **W7, 16 Nov 2026** *(was Oct 2026; re-planned 18 Sep 2026)* | **Add a CSO approval gate to the release process** (§4.8). Until then the fourth C1.2.5 attribute is unmet and §2.3.4 is Partial |
 | **16 March 2027 (booked)** | **Complete the NHS England Digital Clinical Safety Practitioner workshop** (Essentials and Intermediate already complete). Then update §3.4 item 1 and **re-approve the Safety Case Report and Hazard Log as a new issue**. Not required by §2.3; expected by IG v3.2 and strongly recommended by DTAC 2.0. The honest reason to do it is §3.4 item 1, not the recommendation |
 | **On any §12.3 condition being met** | Re-approve the Safety Case Report and the Hazard Log |
@@ -352,7 +352,7 @@ approval should be given.
 | **Name** | Shina Oguntoye, MBBS |
 | **Capacities** | Top Management (§2.2.1) and Clinical Safety Officer (§2.3) — **the conflict this creates is declared at §5** |
 | **GMC number** | **7646070** |
-| **Date** | 17 September 2026 (appointment) · 18 September 2026 (v1.2 and v1.3 re-approval) |
+| **Date** | 17 September 2026 (appointment) · 18 September 2026 (v1.2 and v1.3 re-approval) · 17 December 2026 (v1.4 re-approval) |
 
 ---
 
@@ -360,6 +360,7 @@ approval should be given.
 
 | Version | Date | Change |
 |---|---|---|
+| **1.4** | **17 Dec 2026** | **Reviewer recruitment written down; §3.5 no longer gates new rounds.** Under 03A-X5 (17 Dec 2026), §5.3's "before any further clinician review round" row is amended: the reviewer-recruitment and record-capture process is written and confirmed as GOV-02 (`WS4-REVIEWER-RECRUITMENT.md`), and each new reviewer's record is created before their task. The Run 4 record (§3.5) stays an open §2.4.2 non-conformance with its Jan 2027 target. §3.6 custody: recruited reviewers' records are held privately by the CSO, with coded entries only in the File and `WS4-CSO-DECISION-LOG.md`. Rulings: `WS4-CSO-DECISION-LOG.md`. `WS4-SAFETY-CASE.md` (approved text, not edited) still cites v1.3; the WS4 v2.0 re-issue cites v1.4. No hazard, score or approval scope changes |
 | **1.3** | **18 Sep 2026** | **Training record corrected.** v1.0–v1.2 recorded CSO training as "not held", omitting the NHS England Essentials (2 Sep) and Intermediate (9 Sep 2026) modules already completed and the Practitioner workshop already booked for 16 Mar 2027. **New §2.1(c):** DCB0129 IG v3.2's guidance that a CSO *"needs to have completed appropriate training"* — the one IG sentence on this clause the v1.2 pass did not test. **Decision (Notion stocktake, 18 Sep 2026): the approval stands** — its scope is the synthetic demonstration only, the §2.3 MUSTs are met, and an unsigned Report would fail DTAC C1.2.4 outright; the limitation is declared and approval is re-given after the Practitioner workshop. CSO-gate target → W7; reviewer-process target → Jan 2027; cross-references → Hazard Log v1.3, Safety Case v1.3, DPIA v2.3, WS2b v1.3. **Revised the same day after an independent verification pass:** §2.1(b) DTAC quote made verbatim, restoring the elided sentence that points assessors to the implementation guidance; §2.1(c) now quotes the IG's preceding sentence and records that the IG cannot be treated as non-normative selectively; "Two distinctions" → three; §4 item 8 target → W7 (still read Oct). |
 | **1.2** | **18 Sep 2026** | **GMC registration number inserted (7646070)**, closing the one item that made the §11.4 pack unfit to issue and satisfying DTAC C1.2.5's *"name, profession and registration details"*. *(Its fourth attribute — sufficient responsibility to ensure the processes are followed — remains **not met**; §2.1 and §4.8.)* **DCB0129 Implementation Guidance v3.2 applied** (`docs/DCB0129-Implementation-Guidance-v3.2.pdf`): §3.2's competency evidence re-stated against the Guidance's own apparatus, and a fourth limitation added at §3.4 — **no named hazard-identification technique was used**, where IG v3.2 Appendix B sets out four (FFA, HAZID, SWIFT, Fishbone) and §4.3 *"strongly recommends"* a hazard workshop whose *"date, attendees and minutes"* this record would have been the place to hold. Re-approval of the Safety Case Report and Hazard Log at v1.2 recorded at §6 |
 | **1.1** | 17 Sep 2026 | **Omissions verification pass applied.** Title made plural: §2.4.2 requires records for **all** personnel performing clinical risk tasks, and v1.0 had one. **New §3.5** — the independent Run 4 clinical reviewer, whose finding is the origin of HAZ-01 and whose profession, registration and competence were never recorded; logged as a §2.4.2 non-conformance rather than omitted. **New §1** — a separate Top Management nomination instrument, because on a one-person project the nomination must be an act rather than an inference from the nominee's own signature; §2.2.2 authorisation levels recorded as not defined. **New §2.1** — DTAC C1.2.5's four attributes addressed individually, including **the fourth, which v1.0 neither quoted nor answered and which is not met**. **New §3.6** — maintenance provisions, since §2.4.2 says *maintained*. **New §4.8** — the CSO has the duty and no mechanism: CI deploys on any push to `main` with no clinical-safety approval step, and prompt v0.7 was deployed the day before this appointment existed. §2.3.4 re-scored **Partial**. §4.4 expanded from one clause to five. §4.5 confirmed as the authoritative statement of the §2.6.1 review interval, which v1.0 stated three contradictory ways across three documents. WS2b cited at its actual version, **v1.1**; the intended-user description corrected to the verbatim `WS2a` §1.4 wording |

@@ -202,10 +202,12 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   write (`review_write_failed`) is logged as the event, API Gateway's request id, the job id once
   the generation is known to be the caller's, and the error's code. The status endpoint and the
   dispatcher keep the same rule.
-- **The status endpoint** still serves the generated documents after a review. It labels them
+- **The status endpoint** serves the generated documents only when asked with exactly
+  `?include=unreviewed_generated_draft`, after a review as before it. It labels them
   `outputs_label: unreviewed_generated_draft` and gives `review_path`. A read that fails there is
-  500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, past its
-  `ttl`, or whose `ttl` is present but not an integer.
+  500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, has no `ttl`,
+  has a `ttl` that is not a non-negative integer of type N, or whose `ttl` has passed. The `ttl` is
+  checked when the item is read and again once the response is built.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

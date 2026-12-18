@@ -1211,8 +1211,10 @@ Resources:
     Properties:
       FunctionName: !Sub "${AWS::StackName}-status"
       Description: >-
-        Backs GET /generations/{id}. Returns job status + (when complete) the
-        outputs from the transient ResultsTable. Cross-user reads return 404.
+        Backs GET /generations/{id}. Returns job status. Returns the generated
+        drafts, labelled unreviewed, only when asked with
+        include=unreviewed_generated_draft and the results item has not expired.
+        Cross-user reads return 404.
       Code: ../src/status
       Handler: app.lambda_handler
       Runtime: python3.13

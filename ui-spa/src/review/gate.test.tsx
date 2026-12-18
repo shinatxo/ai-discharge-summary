@@ -271,6 +271,31 @@ describe('each local release belongs to the clinician and document still on scre
     expect(document.body.textContent).not.toContain('clipboard failure');
   });
 
+  // Codex round 1 on PR #34, finding 8. CLASS: a copy failure the screen hears after the document's panel
+  // has gone (another document shown, or the review left). The clipboard is one for every document, so
+  // the warning is kept with the generation and shown with each released document until a copy works.
+  it('a copy refused after a switch to another document still warns, there, on return and after leaving', async () => {
+    await openReview(viewOf('finalised_all'));
+    let refuse!: (error: Error) => void;
+    spies.writeText.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { refuse = reject; }));
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.copy }));
+    await waitFor(() => expect(spies.writeText).toHaveBeenCalledTimes(1));
+    await openTab(TITLES.part_b);
+    await act(async () => refuse(new Error('clipboard failure')));
+    expect(screen.getByText(M.screen.copy_failed)).toBeTruthy();
+    await openTab(TITLES.part_a);
+    expect(screen.getByText(M.screen.copy_failed)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: /BED-4-ZZ/ }));
+    await screen.findByRole('tablist');
+    expect(screen.getByText(M.screen.copy_failed)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('clipboard failure');
+    // A copy that works puts this document on the clipboard: the warning goes.
+    spies.writeText.mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.copy }));
+    await waitFor(() => expect(screen.queryByText(M.screen.copy_failed)).toBeNull());
+  });
+
   it('a failed print never leaves the page armed for native print', async () => {
     await openReview(viewOf('finalised_all'));
     spies.print.mockImplementationOnce(() => { throw new Error('print failure'); });

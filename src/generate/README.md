@@ -40,9 +40,8 @@
   `drugs_where_none_documented`. The generation is still released; the review gate holds it.
 - **PART C is a draft for clinician review** (banner + reviewer warnings); checklist
   item 3 is NOT MET, and pipeline PART C ships at W11 only if it is ticked.
-- **Traces:** the worker needs a trace writer (checklist item 6, TraceTable). Until then
-  `_make_trace_writer()` returns `None` and every job fails closed with `config_error` —
-  a generation without a trace is never released.
+- **Traces.** The worker creates its writer from `TRACE_TABLE_NAME`. Without that setting
+  it fails closed with `config_error`. A generation without a trace is never released.
 - **Bedrock clients:** one per read timeout (90 s for steps 2 and 6, 60 s for 5a and 7),
   `total_max_attempts=1` — retries are the step's, for throttling only. (Not
   `max_attempts=1`: botocore counts that as one *retry*.)
@@ -53,6 +52,25 @@
   the SPA (ADR-009 (b)).
 
 ## On this branch: the review function (W10, ADR-013)
+
+The 15 Dec fixes change `pipeline_version`. PART C expands each placeholder only in its
+own box, as the entire value. Extra tokens fail validation, including during review of an
+older draft. Review refuses Unicode direction controls in final text. A clinician can
+correct an affected editable value. A fixed block that cannot be corrected closes review.
+Saving different medicines resets GP approval and requires another check of any nonempty
+advice, even when the letter and advice read exactly as before (ADR-013 §6).
+
+The follow-up also moves `pipeline_version`. Citation checks apply before rendering and
+storage, including the 200-character limit before and after Unicode normalisation.
+Clinician overrides of the discharge status have their own wording. The status endpoint
+returns metadata to the SPA. The canary opts in to labelled originals (ADR-013 §16).
+Both GET and POST recheck the review deadline before returning a view. A late 410 may
+follow a committed transaction, so the client must never assume it can repeat a decision.
+
+The audit line comparison switches algorithms on dense edits and skips section-like
+lines inside protected blocks. Run `tests/test_review_accounting.py --durations=5`
+with the project's pytest command to exercise the repeated-line and long-append cases.
+These examples check the edit summary separately from release and text hashing.
 
 A second Lambda is packaged from this folder: `review_app.lambda_handler`, behind
 `GET` and `POST /generations/{id}/review`. It has its own role: no Bedrock grant, no
@@ -184,10 +202,28 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   write (`review_write_failed`) is logged as the event, API Gateway's request id, the job id once
   the generation is known to be the caller's, and the error's code. The status endpoint and the
   dispatcher keep the same rule.
-- **The status endpoint** still serves the generated documents after a review. It labels them
+- **The status endpoint** serves the generated documents only when asked with exactly
+  `?include=unreviewed_generated_draft`, after a review as before it. It labels them
   `outputs_label: unreviewed_generated_draft` and gives `review_path`. A read that fails there is
-  500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, past its
-  `ttl`, or whose `ttl` is present but not an integer.
+  500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, has no `ttl`,
+  has a `ttl` that is not a non-negative integer of type N, or whose `ttl` has passed. The `ttl` is
+  checked when the item is read and again once the response is built.
+- **Codex round 1 on PR #34** (ADR-013): a contradiction's kind is the one the worker decided before the
+  scrub (`contradiction_kinds` in the units; units without it are a `rerender_mismatch`); a render after
+  a 5a change keeps the original medication warnings of A, B and C, counted in C's banner; a view's
+  citation carries `quote_state` and its entry `cites_omitted` (a quote only where its citation verified;
+  one the notes cannot place is left out); `duplicate_drug` is worked out for the list as it now stands.
+  The worker's 5a step needs step 1's flags: a citation to a flagged line is never verified.
+- **Codex re-check 1 on PR #34** (ADR-013): the orchestrator decides each contradiction's kind once,
+  right after step 3, on step 2's output as it wrote it (step 3 clears a quote over 200 characters, raw
+  or after NFC, before anything else could see it), with step 3's result used only to say whether a row
+  may quote. The same map goes to 8a as its optional input key `contradiction_kinds`, to 8b's rebuild of
+  8a and its block check, and to the units; every call under `src/` passes it
+  (tests/test_contradiction_map_calls.py). **The eval replay tools' limit:** `evals/score_assemble.py`
+  and `evals/replay_orchestrate.py` build 8a's input from saved batch records, which keep step 2's call
+  block and step 3's validated facts and nothing of step 2's output (`evals/run_pipeline_eval.py`
+  stores `{"call": ...}` for step 2). They pass no map, so 8a classifies the facts they give it: step
+  3's output, with any over-long quote already cleared.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

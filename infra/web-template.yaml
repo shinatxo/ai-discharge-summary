@@ -347,6 +347,7 @@ Resources:
           # Cache-Control headers from origin. Vite emits hashed filenames so
           # long TTLs are safe.
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref ResponseHeadersPolicy
 
         # ---- API cache behaviours: forward verbatim, no caching ----------
         CacheBehaviors:

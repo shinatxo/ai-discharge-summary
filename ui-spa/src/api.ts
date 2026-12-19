@@ -1,15 +1,16 @@
-import { fetchAuthSession } from 'aws-amplify/auth';
 import { apiBase } from './amplify-config';
+import { before } from './deadline';
+import type { Session } from './session';
 import type { ReviewView, UnitKey } from './review/types';
 import { isOtherJob, isUlid, readView, token } from './review/validate';
 
 /**
  * The SPA's client for the HTTP API. Four calls:
  *
- *   - postGenerate(notes, idempotencyKey)  POST /generate
- *   - getStatus(jobId)                     GET  /generations/{id}
- *   - getReview(jobId)                     GET  /generations/{id}/review
- *   - postReview(jobId, decision)          POST /generations/{id}/review
+ *   - postGenerate(session, notes, idempotencyKey)  POST /generate
+ *   - getStatus(session, jobId)                     GET  /generations/{id}
+ *   - getReview(session, jobId)                     GET  /generations/{id}/review
+ *   - postReview(session, jobId, decision)          POST /generations/{id}/review
  *
  * Every call returns an Answer and never throws. A refusal carries the HTTP status AND
  * the server's fixed code: the messages are keyed on both (ADR-013; CSO ruling a4). The
@@ -44,9 +45,8 @@ export type Answer<T> =
 
 export type JobState = 'pending' | 'complete' | 'failed' | 'expired';
 
-/** What the SPA keeps of the status endpoint's answer. Its `outputs` are the generated
- *  drafts, never reviewed text (ADR-013 decision 16): they are not copied into this
- *  object, so no component can render them. Documents come from the review view only. */
+/** Only status metadata. Ignore even a legacy response containing generated
+ *  drafts (ADR-013 decision 16). Documents come from the review view only. */
 export interface StatusBody {
   status: JobState;
   input_sha256: string | null;
@@ -65,19 +65,6 @@ export interface Decision {
   review_rev: number;
   base_sha256: string;
   edit?: unknown;
-}
-
-async function authHeader(): Promise<string | null> {
-  // fetchAuthSession returns the cached session if it's still valid, and
-  // silently refreshes it using the refresh token if it's not. The IdToken
-  // is the one with `aud` set to the App Client id.
-  try {
-    const session = await fetchAuthSession();
-    const idToken = session.tokens?.idToken?.toString();
-    return idToken ? `Bearer ${idToken}` : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Generate a fresh UUID for the Idempotency-Key header. */
@@ -104,36 +91,60 @@ function text(value: unknown): string | null {
 }
 
 async function request(
+  session: Session,
   method: 'GET' | 'POST',
   path: string,
   body?: unknown,
   extraHeaders: Record<string, string> = {},
+  canStart?: () => boolean,
 ): Promise<Answer<Record<string, unknown>>> {
-  const authorization = await authHeader();
-  if (!authorization) {
-    return { kind: 'refused', status: 401, code: 'unauthenticated', detail: {} };
-  }
+  const denied = { kind: 'refused' as const, status: 401, code: 'unauthenticated', detail: {} };
+  const grant = await session.authorize();
+  if (!grant?.current()) return denied;
+  if (canStart && !canStart()) return { kind: 'network' };
+  // Share one HTTP budget between response headers and body. A timeout
+  // leaves a decision's outcome unknown, even if the server sent a 2xx.
+  const deadline = Date.now() + 35_000;
+  const controller = new AbortController();
   let res: Response;
+  let raw: string;
   try {
-    res = await fetch(`${apiBase}${path}`, {
+    res = await before(deadline, () => fetch(`${apiBase}${path}`, {
       method,
       redirect: 'error',
+      signal: controller.signal,
       headers: {
-        authorization,
+        authorization: grant.authorization,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         ...extraHeaders,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    }));
+    if (res.status === 401) {
+      controller.abort();
+      session.signedOut();
+      return denied;
+    }
+    // Expiry is terminal by status alone, even with a missing or stalled body.
+    if (res.status === 410) {
+      controller.abort();
+      raw = '';
+    } else {
+      raw = await before(deadline, () => res.text());
+    }
   } catch {
-    return { kind: 'network' };
+    controller.abort();
+    return (await session.authorize())?.current() ? { kind: 'network' } : denied;
   }
   let parsed: unknown = null;
   try {
-    parsed = JSON.parse(await res.text());
+    parsed = JSON.parse(raw);
   } catch {
     parsed = null;            // an HTML error page, an empty body: an answer nobody can read
   }
+  // Reading the body is asynchronous too. A late answer can never enter a
+  // workspace whose sign-in has changed, even if its job id still matches.
+  if (!(await session.authorize())?.current()) return denied;
   if (res.ok && isObject(parsed) && parsed.ok !== false) {
     return { kind: 'ok', status: res.status, body: parsed };
   }
@@ -146,8 +157,8 @@ async function request(
   };
 }
 
-export async function postGenerate(notes: string, idempotencyKey: string): Promise<Answer<DispatchBody>> {
-  const answer = await request('POST', '/generate', { notes }, { 'idempotency-key': idempotencyKey });
+export async function postGenerate(session: Session, notes: string, idempotencyKey: string): Promise<Answer<DispatchBody>> {
+  const answer = await request(session, 'POST', '/generate', { notes }, { 'idempotency-key': idempotencyKey });
   if (answer.kind !== 'ok') return answer;
   const jobId = answer.body.job_id;
   if (!isUlid(jobId)) {
@@ -160,8 +171,8 @@ export async function postGenerate(notes: string, idempotencyKey: string): Promi
 
 const JOB_STATES: readonly string[] = ['pending', 'complete', 'failed', 'expired'];
 
-export async function getStatus(jobId: string): Promise<Answer<StatusBody>> {
-  const answer = await request('GET', `/generations/${encodeURIComponent(jobId)}`);
+export async function getStatus(session: Session, jobId: string, canStart: () => boolean): Promise<Answer<StatusBody>> {
+  const answer = await request(session, 'GET', `/generations/${encodeURIComponent(jobId)}`, undefined, {}, canStart);
   if (answer.kind !== 'ok') return answer;
   const state = text(answer.body.status);
   if (answer.body.job_id !== jobId || !state || !JOB_STATES.includes(state)) {
@@ -189,13 +200,13 @@ function asView(answer: Answer<Record<string, unknown>>, jobId: string): Answer<
   return isOtherJob(answer.body, jobId) ? refused : { ...refused, local: 'version' as const };
 }
 
-export async function getReview(jobId: string): Promise<Answer<ReviewView>> {
-  return asView(await request('GET', `/generations/${encodeURIComponent(jobId)}/review`), jobId);
+export async function getReview(session: Session, jobId: string, canStart: () => boolean): Promise<Answer<ReviewView>> {
+  return asView(await request(session, 'GET', `/generations/${encodeURIComponent(jobId)}/review`, undefined, {}, canStart), jobId);
 }
 
 /** ONE decision on ONE unit. The body is exactly what the server accepts: an extra key
  *  is `bad_request`, so the attestation and the patient label can never be in it. */
-export async function postReview(jobId: string, decision: Decision): Promise<Answer<ReviewView>> {
+export async function postReview(session: Session, jobId: string, decision: Decision, canStart: () => boolean): Promise<Answer<ReviewView>> {
   const body: Record<string, unknown> = {
     unit: decision.unit,
     action: decision.action,
@@ -203,7 +214,7 @@ export async function postReview(jobId: string, decision: Decision): Promise<Ans
     base_sha256: decision.base_sha256,
   };
   if (decision.action === 'edit') body.edit = decision.edit;
-  const answer = asView(await request('POST', `/generations/${encodeURIComponent(jobId)}/review`, body), jobId);
+  const answer = asView(await request(session, 'POST', `/generations/${encodeURIComponent(jobId)}/review`, body, {}, canStart), jobId);
   // Every recorded decision moves the revision on. A 201 whose revision is not greater than
   // the one that was sent is not the answer to this decision, whatever else it holds: it is
   // an answer nobody can read (Codex re-check 1, finding 2).

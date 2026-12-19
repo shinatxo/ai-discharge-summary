@@ -41,6 +41,13 @@ const adviceBox = () => within(advice()).getByLabelText('Advice for this patient
 const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const body = (api: FakeApi, i = 0) => api.posts()[i].body as Record<string, any>;
 const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent ?? '');
+/** Every alert in `area`, by its sentence, in the order shown. Decision 48 (R-B, 19 Dec 2026): a decision refused,
+ *  or answered with nothing and then passed by a newer view, marks its unit, so the unit's decide-again sentence
+ *  (H3, H4, H6) stands with what the screen says of the answer. Each test names every alert (re-check 10). */
+const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
+const H3 = M.medicines.redecide;
+const H4 = M.screen.redecide_document;
+const H6 = M.advice.redecide;
 const entry = (i: number) => medicines().querySelectorAll('.entry')[i] as HTMLElement;
 const entryTick = (i: number) => within(entry(i)).getByRole('checkbox', { name: M.medicines.confirm_tick }) as HTMLInputElement;
 const field = (i: number, label: string) => within(entry(i)).getByLabelText(label) as HTMLInputElement;
@@ -245,7 +252,7 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     fireEvent.click(screen.getByRole('button', { name: M.buttons.lost_go }));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    expect(within(advice()).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(advice())).toEqual([H6, LOST_UNKNOWN]);
     expect(aside(advice())).toEqual({ caption: TYPED, text: typed });
     nothingSaysRecorded();
   });
@@ -260,7 +267,7 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
     expect(body(api).action).toBe('accept');
-    expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(medicines())).toEqual([H3, LOST_UNKNOWN]);
     nothingSaysRecorded();
   });
 
@@ -286,7 +293,7 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_a'))).toEqual([LOST_UNKNOWN, H4]);
     nothingSaysRecorded();
   });
 
@@ -304,7 +311,9 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
+    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said.
+    expect(alertsIn(medicines())).toEqual([H3, LOST_UNKNOWN]);
     nothingSaysRecorded();
   });
 
@@ -334,7 +343,7 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     const api = await openReview(view);
     const typed = await editOfB(api, view, reply, later(view, 'two_documents_decided'));
     expect(panel('part_b').textContent).toContain('improving on treatment');          // the view does hold it
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(said);
+    expect(alertsIn(panel('part_b'))).toEqual([said, H4]);
     expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
     nothingSaysRecorded();
     expect(document.body.textContent).not.toContain('It was not saved');
@@ -361,12 +370,12 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     const one = viewOf('one_document_decided');
     const api = await twoGenerations(one);
     const typed = await editOfB(api, one, 'network', null);
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN]);                  // not settled yet: H2 says it above
     api.views[one.job_id] = later(one, 'two_documents_decided');          // the write lands after the first read
     await awayAndBack();
     await openTab(TITLES.part_b);
     expect(panel('part_b').textContent).toContain('improving on treatment');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);           // the newer view settles it: H4
     expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
     nothingSaysRecorded();
   });
@@ -389,7 +398,7 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     await settle();
     await openTab(TITLES.part_b);
     expect(panel('part_b').textContent).toContain(M.screen.reset_notice);
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);
     nothingSaysRecorded();
   });
 
@@ -397,8 +406,8 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     const view = viewOf('one_document_decided');
     const api = await openReview(view);
     const typed = await editOfB(api, view, 'network', null);
-    const said = () => within(panel('part_b')).queryByRole('alert')?.textContent ?? null;
-    expect(said()).toBe(LOST_UNKNOWN);
+    const said = () => alertsIn(panel('part_b'));
+    expect(said()).toEqual([LOST_UNKNOWN]);
     // U2.6: PART C is rejected, and the server records it.
     const rejected = bumped(view, (v) => { v.units.part_c.state = { action: 'rejected', seq: 1 }; });
     api.onPostReview = () => ({ status: 201, body: rejected });
@@ -406,14 +415,15 @@ describe('U2 (findings 2 and 4): after a lost or failed answer nothing says the 
     fireEvent.click(button(own('part_c'), M.buttons.reject));
     await waitFor(() => expect(panel('part_c').textContent).toContain(M.screen.rejected));
     await openTab(TITLES.part_b);
-    expect(said()).toBe(LOST_UNKNOWN);
+    // C's 201 is a view beyond the revision B's edit was sent at: B's outcome is settled, and B marked (R-B).
+    expect(said()).toEqual([LOST_UNKNOWN, H4]);
     expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
     // U2.7: PART B is decided again from this screen.
     const decided = bumped(rejected, (v) => { v.units.part_b.state = { action: 'rejected', seq: 1 }; });
     api.onPostReview = () => ({ status: 201, body: decided });
     fireEvent.click(button(own('part_b'), M.buttons.reject));
     await waitFor(() => expect(panel('part_b').textContent).toContain(M.screen.rejected));
-    expect(said()).toBeNull();
+    expect(said()).toEqual([]);                                             // and the later 201 clears B's mark
     expect(panel('part_b').querySelector('.unsent')).toBeNull();
   });
 
@@ -546,10 +556,10 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await waitFor(() => expect(postsOf(api, one)).toHaveLength(sent + 1));
     return typed;
   }
-  const expectTypedAside = (doc: DocKey, typed: string) => {
+  const expectTypedAside = (doc: DocKey, typed: string, said: string[] = []) => {
     expect(aside(panel(doc))).toEqual({ caption: TYPED, text: typed });
     expect(document.body.textContent).not.toContain('It was not saved');
-    expect(within(panel(doc)).queryByRole('alert')).toBeNull();                       // no sentence on the unit
+    expect(alertsIn(panel(doc))).toEqual(said);       // no sentence on the unit about the answer; H4 where it is marked
     expect(within(panel(doc)).queryByRole('textbox', { name: TITLES[doc] })).toBeNull();   // and not back in an open editor
   };
 
@@ -570,7 +580,8 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await comeBack();
     await openTab(TITLES.part_b);
     expect(panel('part_b').textContent).toContain('improving on treatment');           // the saved correction
-    expectTypedAside('part_b', typed);
+    // Lost: the return's newer view settles it, and B is marked (decision 48, R-B). A 201 settles it as saved.
+    expectTypedAside('part_b', typed, lost ? [H4] : []);
   });
 
   it('U3.3 the reply has not come on return, and nothing is recorded yet: the typed text is set aside, captioned as typed', async () => {
@@ -593,7 +604,7 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await settle();
     await comeBack();
     await openTab(TITLES.part_b);
-    expectTypedAside('part_b', typed);
+    expectTypedAside('part_b', typed, [H4]);                // refused, wherever heard: B is marked (R-B)
   });
 
   it('U3.5 an advice edit in flight: the typed advice is set aside under the advice unit, captioned as typed', async () => {
@@ -833,9 +844,9 @@ describe('U4 (finding 5): a field is sent as null exactly when the server would 
     }
     expect(Object.keys(sources).length).toBeGreaterThan(15);
     expect(found.sort()).toEqual([
-      '../components/GenerateForm.tsx: const ready = label.trim().length > 0 && pyStrip(notes).length > 0;',
+      '../components/GenerateForm.tsx: const ready = !unsafeDirection && label.trim().length > 0 && pyStrip(notes).length > 0;',
       '../components/GenerateForm.tsx: const sentLabel = label.trim();',
-      "./drafts.ts: return out.filter((l) => l.line.trim() !== '');",
+      "./drafts.ts: const visible = out.filter((l) => l.line.trim() !== '');",
     ]);
   });
 });

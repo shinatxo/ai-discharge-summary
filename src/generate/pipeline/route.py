@@ -30,7 +30,7 @@ A quote over 200 characters is not printed (the line ID still is).
 from __future__ import annotations
 
 from .errors import StepError
-from .validate import QUOTE_MAX_CHARS, normalise
+from .validate import line_id, normalise, quote_too_long
 
 DOCUMENTED = "documented"
 DOCUMENTED_BUT_ABSENT = "documented_but_absent"
@@ -80,10 +80,14 @@ def _span(ids: list[str]) -> str:
 
 
 def _source(ids: list[str], quote: str, flagged: set[str]) -> str:
+    if not ids or not all(line_id(i) for i in ids):
+        raise StepError("bad_input")
     if any(i in flagged for i in ids):
         return f"{_span(ids)} {FLAGGED_NOT_QUOTED}"
+    if quote_too_long(quote):
+        return _span(ids)
     q = normalise(quote)
-    if not q or len(q) > QUOTE_MAX_CHARS:
+    if not q:
         return _span(ids)
     return f'{_span(ids)}: "{q}"'
 

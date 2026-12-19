@@ -38,6 +38,11 @@ const adviceBox = () => within(advice()).getByLabelText('Advice for this patient
 const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const body = (api: FakeApi, i = 0) => api.posts()[i].body as Record<string, unknown> & { edit?: Record<string, unknown> };
 const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent ?? '');
+/** Every alert in `area`, by its sentence, in the order shown. Decision 48 (R-B, 19 Dec 2026): a decision refused,
+ *  or answered with nothing and then passed by a newer view, marks its unit, so the unit's decide-again sentence
+ *  stands with what the screen says of the answer. Codex re-check 1, re-check 10: each test names every alert. */
+const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
+const H4 = M.screen.redecide_document;
 const ULID_A = '01HZZZAAAAAAAAAAAAAAAAAAA1';
 
 const LOST_UNKNOWN = 'The connection failed. The screen shows what is recorded. Check it before you make the change again.';
@@ -47,8 +52,8 @@ const DISPATCH_FALLBACK = 'The generation could not be started. Press Generate d
 const FAILED = {
   unknown: 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.',
 };
-const UNREADABLE = 'The answer could not be read. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
-const NO_ANSWER = 'No answer came back. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
+const UNREADABLE = 'The answer could not be read. Press Generate drafts again. Keep the same notes and label. If a generation started, retrying within 24 hours opens it. After 24 hours a retry may start another generation.';
+const NO_ANSWER = 'No answer came back. Press Generate drafts again. Keep the same notes and label. If a generation started, retrying within 24 hours opens it. After 24 hours a retry may start another generation.';
 const SIGNED_OUT = 'You are signed out. Sign in again.';
 const SERVER_FAILED_LOAD = 'The drafts could not be loaded because the server failed. Press Try again. If it keeps happening, start a new generation.';
 
@@ -683,10 +688,18 @@ describe('B5 (finding 5): a job id from the server is a new ULID or the answer i
 });
 
 describe('B7 (finding 7): a superseded answer changes nothing', () => {
-  it('B7.1 two reads in flight (StrictMode), answered out of order: the newer view stays', async () => {
+  // B7.1 and B7.2 changed for Codex round 1 on PR #34, finding 9: a read superseded before it is sent is no
+  // longer sent, so StrictMode's first read no longer leaves the screen. The superseded read here is one
+  // already sent when the screen was left, and the screen returned to reads again.
+  function leaveAndReturn(label: string) {
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: new RegExp(label) }));
+  }
+
+  it('B7.1 two reads in flight, answered out of order: the newer view stays', async () => {
     const view = viewOf('steps_decided');
     const older = deferred();
-    const api = startApp({ strict: true });
+    const api = startApp();
     api.jobs.push(view.job_id);
     let reads = 0;
     api.onGetReview = () => {
@@ -694,9 +707,11 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
       return reads === 1 ? older.promise : { status: 200, body: later(view, 'one_document_decided') };
     };
     await generate('LABEL-A');
+    await waitFor(() => expect(reads).toBe(1));                             // sent, and waiting
+    leaveAndReturn('LABEL-A');
     await screen.findByRole('tablist');
     await waitFor(() => expect(panel('part_a').textContent).toContain(M.screen.held));
-    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(reads).toBe(2);
     older.resolve({ status: 200, body: view });                             // the first read, answered last
     await settle(60);
     expect(panel('part_a').textContent).toContain(M.screen.held);
@@ -706,12 +721,14 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
   it('B7.2 a read begun before a decision, answered after it, does not put the undecided view back', async () => {
     const view = viewOf('steps_decided');
     const older = deferred();
-    const api = startApp({ strict: true });
+    const api = startApp();
     api.jobs.push(view.job_id);
     let reads = 0;
     api.onGetReview = () => { reads += 1; return reads === 1 ? older.promise : { status: 200, body: view }; };
     api.onPostReview = () => ({ status: 201, body: later(view, 'one_document_decided') });
     await generate('LABEL-A');
+    await waitFor(() => expect(reads).toBe(1));                             // sent, and waiting
+    leaveAndReturn('LABEL-A');
     await screen.findByRole('tablist');
     fireEvent.click(tick(own('part_a'), M.screen.attest_document));
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
@@ -771,7 +788,7 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
     expect(within(panel('part_b')).queryByRole('textbox', { name: TITLES.part_b })).toBeNull();
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toContain('FIRST-TEXT');
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
-    expect(within(panel('part_b')).queryByRole('alert')).toBeNull();
+    expect(alertsIn(panel('part_b'))).toEqual([H4]);     // the refusal was heard elsewhere: B is to be decided again (R-B)
   });
 
   it('B7.8 a read answered after the clinician left and came back changes no draft typed since', async () => {
@@ -859,10 +876,10 @@ describe('B7.7 (finding 7): a generation\'s place in time is when Generate was p
       api.onGenerate = () => slow.promise;
       await generate('LABEL-ONE-AA');                                       // pressed at 10:05
       await waitFor(() => expect(api.posts('/generate')).toHaveLength(1));
-      clock += 60_000;
-      new FakeBroadcastChannel('discharge-generations').postMessage({ job_id: ULID_A, started_at: clock });   // another tab, 10:06
-      clock += 60_000;
-      slow.resolve({ status: 202, body: { ok: true, job_id: view.job_id, status: 'pending' } });               // answered at 10:07
+      clock += 10_000;
+      new FakeBroadcastChannel('discharge-generations').postMessage({ job_id: ULID_A, started_at: clock });   // another tab, 10:05:10
+      clock += 10_000;
+      slow.resolve({ status: 202, body: { ok: true, job_id: view.job_id, status: 'pending' } });               // answered at 10:05:20
       await screen.findByRole('tablist');
       expect(alerts().some((t) => t.startsWith('A newer generation was started in this browser at'))).toBe(true);
       const mine = FakeBroadcastChannel.sent.find((m) => (m.data as { job_id: string }).job_id === view.job_id);
@@ -950,7 +967,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
   // wrote what it shows. The same sequences now end in "cannot tell", with the typed text kept.
   it('C8.2 the view holds the text that was sent: still "cannot tell", the typed text is kept, and nothing is called unsaved', async () => {
     const { typed } = await lostDocumentEdit((a) => B_FINAL(a), 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);          // decision 48 (R-B): and H4
     expect(document.body.textContent).not.toContain('It was not saved');
     expect(document.body.textContent).not.toContain('was not recorded');
     expect(document.body.textContent).not.toContain('was recorded');
@@ -961,12 +978,12 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
 
   it('C8.2b the same with space at the end of what was typed: still "cannot tell"', async () => {
     await lostDocumentEdit((a) => `${B_FINAL(a).trimEnd()}  \n\n`, 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);          // decision 48 (R-B): and H4
   });
 
   it('C8.3 something was recorded but not this text: "cannot tell", and the typed text is kept with no claim about it', async () => {
     const { typed } = await lostDocumentEdit((a) => B_FINAL(a).replace('improving on treatment', 'SOMETHING-ELSE'), 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);          // decision 48 (R-B): and H4
     expect(document.body.textContent).not.toContain('It was not saved');
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);      // ruling 3
@@ -1030,7 +1047,9 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     api.onPostReview = () => 'network';
     api.views[view.job_id] = later(view, 'one_document_decided');
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
-    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
+    await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
+    await settle();
+    expect(alertsIn(panel('part_a'))).toEqual([LOST_UNKNOWN, H4]);            // decision 48 (R-B): an accept too
   });
 
   it('C8.6b a medicines list, and the view shows that list: still "cannot tell"', async () => {
@@ -1045,7 +1064,12 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     recorded.documents_open = false;
     api.views[view.job_id] = recorded;
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
-    await waitFor(() => expect(within(medicines()).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
+    // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
+    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said. Exactly these
+    // two (Codex re-check 1, re-check 10: a recorded-success alert beside them must fail this test).
+    await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
+    await settle();
+    expect(alertsIn(medicines())).toEqual([M.medicines.redecide, LOST_UNKNOWN]);
   });
 
   it('C8.7 the refreshed view is finalised: the sentence and the typed text are still on screen', async () => {
@@ -1141,22 +1165,22 @@ describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lo
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
     expect(api.posts()).toHaveLength(1);
-    return within(panel('part_b')).getByRole('alert').textContent;
+    return alertsIn(panel('part_b'));
   }
   const bFinal = (after: ReviewView) => after.units.part_b.final_text as string;
 
   it.each(FAILURES)('%s, and the view holds what was sent: still cannot tell, the text captioned as typed', async (_name, reply) => {
-    expect(await failedEdit(reply, bFinal, 'two_documents_decided')).toBe(FAILED.unknown);
+    expect(await failedEdit(reply, bFinal, 'two_documents_decided')).toEqual([FAILED.unknown, H4]);     // R-B
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
   it.each(FAILURES)('%s, and the revision did not move: cannot tell, the text captioned as typed', async (_name, reply) => {
-    expect(await failedEdit(reply, bFinal, null)).toBe(FAILED.unknown);
+    expect(await failedEdit(reply, bFinal, null)).toEqual([FAILED.unknown]);          // not settled: H2 says it above
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
   it.each(FAILURES)('%s, and something else was recorded: cannot tell, the text captioned as typed', async (_name, reply) => {
-    expect(await failedEdit(reply, (a) => bFinal(a).replace('improving', 'SOMETHING-ELSE'), 'two_documents_decided')).toBe(FAILED.unknown);
+    expect(await failedEdit(reply, (a) => bFinal(a).replace('improving', 'SOMETHING-ELSE'), 'two_documents_decided')).toEqual([FAILED.unknown, H4]);
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
@@ -1178,7 +1202,9 @@ describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lo
   });
 
   it('a refusal the server gave a known code for keeps its own sentence: stale is not "the server did not answer clearly"', async () => {
-    expect(await failedEdit({ status: 409, body: fixtures.refusals.stale }, bFinal, null)).toBe(M.review.by_status['409'].stale.text);
+    expect(await failedEdit({ status: 409, body: fixtures.refusals.stale }, bFinal, null)).toEqual([M.review.by_status['409'].stale.text]);
+    // B is marked (decision 48, R-B); beside its own refusal sentence it shows only Dismiss (decision 45).
+    expect(within(panel('part_b')).getAllByRole('button', { name: M.buttons.discard_aside })).toHaveLength(1);
   });
 });
 
@@ -1303,6 +1329,8 @@ describe('C9 (finding 9): a server string the SPA does not know is never shown',
     ['block ranges that are not numbers', (v) => { v.units.part_a.blocks[UNIT_5A].start_line = INVENTED; }],
     ['documents_open as a string', (v) => { v.documents_open = 'yes'; }],
     ['expires_at as a string', (v) => { v.expires_at = INVENTED; }],
+    ['expires_at as fractional seconds', (v) => { v.expires_at += 0.5; }],
+    ['expires_at outside the Date range', (v) => { v.expires_at = Number.MAX_VALUE; }],
   ];
   it.each(UNREADABLE_VIEWS)('C9.4 a view with %s cannot be read: there is no review screen', async (_name, change) => {
     const view = viewOf('steps_decided');
@@ -1319,13 +1347,18 @@ describe('C9 (finding 9): a server string the SPA does not know is never shown',
     absent();
   });
 
-  it('C9.5 a line id that is not well formed is not shown; with none left the entry says no line was cited', async () => {
+  // Changed for Codex round 1 on PR #34, finding 6 (decision 44), and again for decision 45 (TI-W10-29): a
+  // citation with a line id that is not well formed is left out whole, and an entry whose citations are all
+  // left out says that the draft's citations could not be found in the notes. That is true here although
+  // L004 is a line of the notes; "cited no line" is for an entry that cites nothing.
+  it('C9.5 a line id that is not well formed is not shown; with none left the entry says its citations could not be found', async () => {
     const view = viewOf('fresh');
-    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['[withheld]', INVENTED], quote: 'amoxicillin 500mg' }];
-    view.units[UNIT_5A].entries[1].cites = [{ role: 'dh', lines: ['L004', INVENTED], quote: 'ramipril 5mg OD' }];
+    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['[withheld]', INVENTED], quote: 'amoxicillin 500mg', quote_state: 'shown' }];
+    view.units[UNIT_5A].entries[1].cites = [{ role: 'dh', lines: ['L004', INVENTED], quote: 'ramipril 5mg OD', quote_state: 'shown' }];
     await openReview(view);
-    expect(medicines().querySelectorAll('.entry')[0].textContent).toContain(M.medicines.cites_none);
-    expect(medicines().querySelectorAll('.entry')[1].textContent).toContain('Drug history, notes line L004: "ramipril 5mg OD"');
+    expect(medicines().querySelectorAll('.entry')[0].textContent).toContain(M.medicines.cites_not_found);
+    expect(medicines().querySelectorAll('.entry')[1].textContent).toContain(M.medicines.cites_not_found);
+    expect(medicines().querySelectorAll('.entry')[1].textContent).not.toContain('notes line L004');
     expect(document.body.innerHTML).not.toContain('[withheld]');
     absent();
   });

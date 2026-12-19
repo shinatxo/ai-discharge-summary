@@ -77,6 +77,13 @@ STATUS_LINES = {
                               "leaflet is given.]"),
     "none_required": "The notes say no medicines are needed on discharge.",
 }
+# A clinician's change to the status is a review decision, not evidence from the notes.
+# The two incomplete statuses still require correction before the leaflet can be released.
+REVIEW_STATUS_LINES = {
+    "not_documented": "[Discharge medicines list not documented — add it before this leaflet is given.]",
+    "referenced_not_listed": "[Add the separate discharge medicines list before this leaflet is given.]",
+    "none_required": "No medicines are needed on discharge.",
+}
 # Directly under the status line where it says there is nothing to list and the list holds
 # an active entry (reconcile.active_where_none_documented). Wording: Shina (author/CSO),
 # 10 Dec 2026 (W4).
@@ -166,9 +173,10 @@ def medicines_box(recon: dict) -> str:
         lines = [medicine_line(e) for e in entries]
     except (KeyError, TypeError):
         raise StepError("bad_input") from None
-    head = STATUS_LINES.get(status)
+    wording = REVIEW_STATUS_LINES if recon.get("status_overridden") is True else STATUS_LINES
+    head = wording.get(status)
     if status == "listed" and not lines:
-        head = STATUS_LINES["not_documented"]
+        head = wording["not_documented"]
     top = [head] if head else []
     if head and active_where_none_documented(status, entries):
         top.append(NOTE_STATUS_DISAGREES)             # CSO, 10 Dec 2026, R2
@@ -201,8 +209,9 @@ def part_c_with_spans(step7: dict, recon: dict, sn: dict, language_lines: list) 
     protected blocks stand).
 
     Sections in step 7's order (its order is checked there, not changed here);
-    each under its code heading; the two boxes filled by code; an unknown
-    {{...}} is left as written, so a stray placeholder stays visible.
+    each under its code heading. Fill only the designated token, alone in
+    its own box section, once. Leave any other {{...}} visible for 8b and
+    review to refuse, including a token in prose or inside a box value.
 
     The spans (ADR-013, the anchored-block design of 12 Dec 2026) are recorded while the
     lines are built, never found afterwards by reading the text: one {"block", "start",
@@ -216,7 +225,7 @@ def part_c_with_spans(step7: dict, recon: dict, sn: dict, language_lines: list) 
     audience = step7["audience"]
     if audience not in AUDIENCES:
         raise StepError("bad_input")
-    fill = {"{{MEDICATIONS}}": medicines_box(recon), "{{SAFETY_NET}}": sn["part_c"]}
+    boxes = {"medicines": medicines_box(recon), "safety_net": sn["part_c"]}
     out = [TITLES[audience], ""]
     spans = []
     header = translation_header(language_lines, audience)
@@ -225,20 +234,19 @@ def part_c_with_spans(step7: dict, recon: dict, sn: dict, language_lines: list) 
                       "end": line_count(out) + header.count("\n") + 1})
         out += [header, ""]
     for s in step7["sections"]:
-        text = s["text"]
-        for token, body in fill.items():
-            text = text.replace(token, body)
+        heading, text = s["heading"], s["text"]
+        token = BOX_TOKENS.get(heading)
+        if token is not None and text.strip() == token:
+            text = text.replace(token, boxes[heading], 1)  # retain the template's surrounding space
         start = line_count(out)
-        out += [HEADINGS[audience][s["heading"]], text, ""]
-        if s["heading"] in BOX_TOKENS:
-            box = fill[BOX_TOKENS[s["heading"]]]
-            spans.append({"block": SPAN_OF_BOX[s["heading"]], "start": start,
-                          "end": start + 1 + box.count("\n") + 1})
+        out += [HEADINGS[audience][heading], text, ""]
+        if token is not None:
+            spans.append({"block": SPAN_OF_BOX[heading], "start": start,
+                          "end": start + 1 + boxes[heading].count("\n") + 1})
     return "\n".join(out).rstrip() + "\n", spans
 
 
 def assemble_part_c(step7: dict, recon: dict, sn: dict, language_lines: list) -> str:
-    """Step 7's output + 5a + 5b + 3b's language lines -> PART C as text: the text of
-    `part_c_with_spans`, and nothing else. The return value is what it has always been
-    (8b and the scorer call this)."""
+    """Step 7's output + 5a + 5b + 3b's language lines -> the text of
+    `part_c_with_spans` for 8b and the scorer, including any stray placeholders."""
     return part_c_with_spans(step7, recon, sn, language_lines)[0]

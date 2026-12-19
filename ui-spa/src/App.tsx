@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { AuthUser } from 'aws-amplify/auth';
 
 import { GenerateForm } from './components/GenerateForm';
@@ -9,14 +10,25 @@ import { announceStarted, listenForStarted } from './review/newer';
 import { M, fmt, localTime } from './review/text';
 import { emptyDrafts } from './review/types';
 import type { JobDrafts } from './review/types';
+import { SessionBoundary, useSession } from './session';
 
 interface AppProps {
   signOut?: () => void;
   user?: AuthUser;
 }
 
+export function App({ signOut, user }: AppProps) {
+  if (!user?.userId || /\s/.test(user.userId)) return <p className="error-box" role="alert">{M.screen.session_changed}</p>;
+  return (
+    <SessionBoundary key={user.userId} subject={user.userId}>
+      <Workspace user={user} signOut={signOut} />
+    </SessionBoundary>
+  );
+}
+
 const STATE_WORD: Record<ListState, string> = {
   generating: M.screen.state_generating,
+  checking: M.screen.state_checking,
   ready: M.screen.state_ready,
   complete: M.screen.state_complete,
   failed: M.screen.state_failed,
@@ -38,7 +50,8 @@ const STATE_WORD: Record<ListState, string> = {
  * sent is kept per generation, and the generation's panel is keyed by its job id, so one
  * generation's unsent text, edit or attestation tick is never shown or sent under another.
  */
-export function App({ signOut, user }: AppProps) {
+function Workspace({ signOut, user }: AppProps) {
+  const session = useSession();
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState<{ job_id: string; started_at: number }[]>([]);
@@ -64,19 +77,55 @@ export function App({ signOut, user }: AppProps) {
     announceStarted(jobId, startedAt);
   };
 
-  const onState = useCallback((jobId: string, state: ListState) => {
-    setGenerations((all) => all.map((g) => (g.jobId === jobId && g.state !== state ? { ...g, state } : g)));
+  const onState = useCallback((jobId: string, state: ListState, expiresAt?: number) => {
+    if (state === 'expired') {
+      // Drop the contents even for an outstanding callback holding this object.
+      const held = drafts.current.get(jobId);
+      if (held) {
+        delete held.advice;
+        delete held.medicines;
+        Object.assign(held, emptyDrafts());
+        drafts.current.delete(jobId);
+      }
+    }
+    setGenerations((all) => all.map((g) => {
+      if (g.jobId !== jobId || g.state === 'expired') return g;
+      if (state === 'expired') return { ...g, label: '', notesSha: null, state };
+      const end = expiresAt === undefined ? g.expiresAt : Math.min(g.expiresAt ?? Infinity, expiresAt);
+      return { ...g, state, expiresAt: end };
+    }));
   }, []);
 
+  // Expiry belongs to a job, including while another job or the form is
+  // open. Recheck against wall time when background timers may have slept.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      const now = Date.now();
+      let next = Infinity;
+      for (const g of generations) {
+        if (g.state === 'expired' || g.expiresAt === undefined) continue;
+        if (now >= g.expiresAt) onState(g.jobId, 'expired');
+        else next = Math.min(next, g.expiresAt);
+      }
+      if (Number.isFinite(next)) timer = setTimeout(check, Math.min(next - now, 2_147_483_647));
+    };
+    // Remove stale content before the session check can reveal a restored tab.
+    const resume = () => flushSync(check);
+    check();
+    window.addEventListener('focus', resume);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', resume);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [generations, onState]);
+
   const active = generations.find((g) => g.jobId === activeId) ?? null;
-  const draftsOf = (jobId: string): JobDrafts => {
-    let mine = drafts.current.get(jobId);
-    if (!mine) {
-      mine = emptyDrafts();
-      drafts.current.set(jobId, mine);
-    }
-    return mine;
-  };
   // A newer generation, in this tab or another tab of this browser.
   const newerAt = active
     ? [...generations.filter((g) => g.jobId !== active.jobId).map((g) => g.startedAt),
@@ -91,7 +140,7 @@ export function App({ signOut, user }: AppProps) {
         <h1>AI Discharge Summary Assistant</h1>
         <div className="topbar-meta">
           <span className="who">{user?.signInDetails?.loginId ?? user?.username}</span>
-          <button className="signout" onClick={signOut}>Sign out</button>
+          <button className="signout" onClick={() => { session.signedOut(); signOut?.(); }}>Sign out</button>
         </div>
       </header>
 
@@ -108,7 +157,8 @@ export function App({ signOut, user }: AppProps) {
               <li key={g.jobId}>
                 <button type="button" className="link" aria-current={g.jobId === activeId} disabled={starting}
                   onClick={() => setActiveId(g.jobId)}>
-                  {fmt(M.screen.session_row, { label: g.label, time: localTime(g.startedAt), state: STATE_WORD[g.state] })}
+                  {g.state === 'expired' ? fmt(M.screen.expired_row, { time: localTime(g.startedAt) })
+                    : fmt(M.screen.session_row, { label: g.label, time: localTime(g.startedAt), state: STATE_WORD[g.state] })}
                 </button>
               </li>
             ))}
@@ -120,7 +170,7 @@ export function App({ signOut, user }: AppProps) {
       {active === null ? (
         <GenerateForm isKnown={(jobId) => known.current.has(jobId)} onBusy={setStarting} onJobAccepted={accept} />
       ) : (
-        <JobStatus key={active.jobId} generation={active} drafts={draftsOf(active.jobId)} newerAt={newerAt}
+        <JobStatus key={active.jobId} generation={active} drafts={drafts.current.get(active.jobId) ?? emptyDrafts()} newerAt={newerAt}
           onState={onState} onReset={() => setActiveId(null)} />
       )}
     </div>

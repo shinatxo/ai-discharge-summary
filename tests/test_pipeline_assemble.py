@@ -724,7 +724,7 @@ def test_a_line_that_reads_as_a_block_inside_a_medicine_is_not_reported_as_one()
 
 
 def test_assemble_clinical_and_build_clinical_are_the_one_layout_without_the_spans(monkeypatch):
-    monkeypatch.setattr(AS, "_build", lambda inp: ({"the": "output"}, {"the": "spans"}))
+    monkeypatch.setattr(AS, "_build", lambda inp, kinds=None: ({"the": "output"}, {"the": "spans"}))
     assert AS.build_clinical({}) == {"the": "output"}
     assert AS.clinical_with_spans(make_inp()) == ({"the": "output"}, {"the": "spans"})
     assert AS.assemble_clinical(make_inp()) == {"the": "output"}

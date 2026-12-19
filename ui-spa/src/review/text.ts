@@ -1,8 +1,8 @@
 import { shown } from './hidden';
 import raw from './messages.json';
 import { pyStrip } from './notesHash';
-import { MARK_NOT_TYPABLE } from './types';
-import type { DocKey, Entry, RequiredBlock } from './types';
+import { DOCS, MARK_NOT_TYPABLE, UNIT_5A, UNIT_5B } from './types';
+import type { DocKey, Entry, RequiredBlock, UnitKey } from './types';
 
 /**
  * Every clinician-facing sentence comes from messages.json (wording: the CSO; the file says
@@ -31,6 +31,7 @@ const count = (n: number) => n.toLocaleString('en-GB');
 /** The limits the messages quote: the server's own constants (pinned by pytest). */
 export const LIMIT_VARS: Vars = {
   field_chars: count(M.limits.field_chars),
+  medicine_entries: count(M.limits.medicine_entries),
   advice_chars: count(M.limits.advice_chars),
   document_chars: count(M.limits.document_chars),
   notes_chars: count(M.limits.notes_chars),
@@ -272,9 +273,21 @@ export function docTitle(doc: DocKey): string {
 }
 
 export function listOfDocs(docs: DocKey[]): string {
-  const names = docs.map((d) => M.documents[d].name);
+  return joined(docs.map((d) => M.documents[d].name));
+}
+
+function joined(names: string[]): string {
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Units as the screen names them in a sentence (decision 45, H5): the medicines list, the safety-net
+ *  advice and each document's name, in the order the review takes them, joined as listOfDocs joins. */
+export function listOfUnits(units: UnitKey[]): string {
+  const order: UnitKey[] = [UNIT_5A, UNIT_5B, ...DOCS];
+  const names = M.screen.unit_names as Record<string, string>;
+  return joined(order.filter((u) => units.includes(u))
+    .map((u) => (u === UNIT_5A || u === UNIT_5B ? names[u] : M.documents[u as DocKey].name)));
 }
 
 /** A warning's heading as the document itself prints it, so the clinician can find it. */

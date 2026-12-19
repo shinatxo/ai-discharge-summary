@@ -1,8 +1,9 @@
 import { holdsControl } from './hidden';
+import { anyWaiting, finishingHeld, markedUnits } from './holds';
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitBase, UnitKey, UnitState } from './types';
+import type { DocKey, DocumentUnit, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitBase, UnitKey, UnitState, Unsent } from './types';
 
 /**
  * What the clinician has typed, and what happens to it (Codex round 1, class A; re-check 1).
@@ -42,7 +43,8 @@ export function baseOf(view: ReviewView, doc: DocKey) {
 }
 
 export function unitBaseOf(view: ReviewView, unit: typeof UNIT_5A | typeof UNIT_5B): UnitBase {
-  return { sha: view.units[unit].sha256, decision: decisionKey(view.units[unit].state) };
+  return { sha: view.units[unit].sha256, decision: decisionKey(view.units[unit].state),
+    ...(unit === UNIT_5B && { medicines: view.units[UNIT_5A].sha256 }) };
 }
 
 // --- as the server normalises, so that only a change the server would see is a change ------------
@@ -165,14 +167,100 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
+/** 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`). */
+export const DUPLICATE_DRUG = 'duplicate_drug';
+
+/** The editor's rows that another row still in the list shares a name with (Codex re-check 1 on PR #34,
+ *  re-check 5). Names are compared exactly as 5a compares them, `d["drug"].strip().lower()`
+ *  (pipeline/reconcile.py:241): Python's strip (`pyStrip`), then lower case. A removed row is out; a row
+ *  added or renamed in the editor is in. As the review function does for the saved list
+ *  (review_app._named_twice), a name that is empty once stripped is no one's name, and each row of a pair
+ *  carries the check: the sentence is true of both. */
+export function rowsNamedTwice(rows: readonly Row[]): Set<string> {
+  const names = rows.filter((r) => !r.removed).map((r) => ({ key: r.key, name: pyStrip(r.drug).toLowerCase() }));
+  const seen = new Map<string, number>();
+  for (const { name } of names) if (name) seen.set(name, (seen.get(name) ?? 0) + 1);
+  return new Set(names.filter(({ name }) => name && (seen.get(name) ?? 0) > 1).map(({ key }) => key));
+}
+
+/** Use the same test for the step's own decision and a document that could release it.
+ *  Held fields are compared to the letter (ruling 9), other fields as the server cleans them. */
+export function medicinesChanged(view: ReviewView, draft: MedicinesDraft): boolean {
+  const unit = view.units[UNIT_5A];
+  const base = payloadOf({ status: unit.discharge_status, rows: rowsFromView(view) });
+  if (normalPayload(payloadOf(draft)) !== normalPayload(base)) return true;
+  return draft.rows.some((r) => {
+    const e = unit.entries.find((entry, i) => rowKey(entry.entry_id, i) === r.key);
+    return !!e && !r.removed && e.not_typable_fields.some((f) => r[f as TextField] !== (e[f as TextField] ?? ''));
+  });
+}
+
+/** A document's text as the review function releases it (review_render.final_document): PART C's
+ *  draft banner, where the text starts with it, and the line breaks after it are not part of it,
+ *  and the end is cut to one line break (Python's rstrip, then "\n"). */
+export function releaseText(text: string, banner?: string): string {
+  const body = banner && text.startsWith(banner) ? text.slice(banner.length).replace(/^\n+/, '') : text;
+  return `${pyRstrip(body)}\n`;
+}
+
+/** IS WHAT WAS TYPED A CHANGE? Asked the way the server would see it (Codex round 1 on PR #34,
+ *  finding 7): a document as it would be released, advice as the server cleans it. Every place
+ *  that asks this of typed text asks it here. */
+export function typedChanged(unit: UnitKey, typed: Typed): boolean {
+  if (unit === UNIT_5B) return adviceChanged(typed.text, typed.opened);
+  return releaseText(typed.text, typed.banner) !== releaseText(typed.opened, typed.banner);
+}
+
+/** An unchanged confirmation (including resending a previously edited letter, or the same text
+ *  with space at its end) must not clear a correction displaced by another action. */
+export function needsResolution(drafts: JobDrafts, unit: DocKey | typeof UNIT_5B): boolean {
+  if (drafts.unsent[unit]?.needsReview !== 'displaced') return false;
+  const draft = unit === UNIT_5B ? drafts.advice : drafts.documents[unit];
+  return !draft || !typedChanged(unit, draft);
+}
+
+/** ADR-013 decision 5. Once the other documents are decided, Confirm finishes review.
+ *  Reject does too if another document would be released. The current document's own
+ *  edit is either sent or explicitly rejected. A decision cannot settle another editor. */
+export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKey) {
+  const others = DOCS.filter((key) => key !== doc);
+  const last = others.every((key) => view.units[key].state !== null);
+  const finalOnReject = last && others.some((key) => view.units[key].state?.action !== 'rejected');
+  const medicines = last && !!drafts.medicines && medicinesChanged(view, drafts.medicines);
+  const advice = last && !!drafts.advice && drafts.advice.text !== drafts.advice.opened
+    && adviceChanged(drafts.advice.text, view.units[UNIT_5B].advice_text);
+  const documents = last ? others.filter((key) => {
+    const draft = drafts.documents[key];
+    return draft && typedChanged(key, draft);
+  }) : [];
+  const displaced = last ? others.filter((key) => drafts.unsent[key]?.needsReview === 'displaced') : [];
+  const displacedAdvice = last && drafts.unsent[UNIT_5B]?.needsReview === 'displaced';
+  // Finding 1's class (holds.ts; decisions 47 and 48): (b) any decision sent and not settled, and (c) any unit
+  // carrying a mark, except this document's own (deciding it is how its mark is cleared). `unanswered`: H1, a
+  // decision with no answer yet. One that was answered with nothing has no sentence here: H2 says it above.
+  const held = last && finishingHeld(drafts, doc);
+  const unanswered = last && anyWaiting(drafts);
+  const redecided = last ? markedUnits(drafts).filter((u) => u !== doc) : [];
+  const heldElsewhere = medicines || advice || documents.length > 0 || displaced.length > 0 || displacedAdvice || held;
+  const holdConfirm = heldElsewhere || needsResolution(drafts, doc);
+  const holdReject = (finalOnReject && heldElsewhere) || drafts.unsent[doc]?.needsReview === 'displaced';
+  return {
+    last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, unanswered, redecided,
+    heldElsewhere, holdConfirm, holdReject,
+  };
+}
+
 /**
  * EVERY ASIDE IS MADE HERE, AND ONE WAY (Codex re-check 3, findings 3 and 5; the CSO's
  * ruling 3 of 6 Dec 2026). The places that make one: closing an editor, a refusal, a lost
  * or failed answer, an answer not heard, and a view that moves a draft's base.
  *
- *  - ONLY A TYPED CHANGE IS SET ASIDE. An editor whose text is still what it opened with
- *    sets nothing aside, and so never replaces text that was set aside before it. An editor
- *    with a change of the clinician's own replaces it.
+ *  - ONLY A TYPED CHANGE IS SET ASIDE, asked once, by `typedChanged`: the way the server would
+ *    release a document or clean the advice (Codex re-check 1 on PR #34, re-check 4). An editor
+ *    whose text is no change of what it opened with (to the letter, or with only space or line
+ *    breaks at its end, or PART C's banner put back) sets nothing aside, and so never replaces
+ *    text that was set aside before it: not a displaced correction. An editor with a change of
+ *    the clinician's own replaces it.
  *  - THE CAPTION MAKES NO CLAIM (the CSO's decision C of 7 Dec 2026). Whether set-aside text
  *    was saved is a fact about the server that this screen cannot always know: each of
  *    three rounds found a new way "It was not saved." was said beside text that was. So
@@ -181,9 +269,12 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
  *  - It stays until the unit's next 201 (ReviewScreen), or until an editor with a change of
  *    its own replaces it.
  */
-export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined): void {
-  if (!typed || typed.text === typed.opened) return;
-  drafts.unsent[unit] = { text: typed.text };
+export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, reason?: Unsent['needsReview']): void {
+  if (!typed || !typedChanged(unit, typed)) return;
+  // A failed replacement or a later Close editor must not weaken an existing hold.
+  let needsReview = drafts.unsent[unit]?.needsReview;
+  if (!needsReview || reason === 'displaced') needsReview = reason;
+  drafts.unsent[unit] = needsReview ? { text: typed.text, needsReview } : { text: typed.text };
 }
 
 /** Hold every draft and every tick to the view. Run on EVERY view taken, the first one
@@ -196,13 +287,14 @@ export function reconcile(drafts: JobDrafts, view: ReviewView): void {
     const current = draft.base.doc === base.doc && draft.base.s5a === base.s5a && draft.base.s5b === base.s5b
       && draft.base.decision === base.decision;
     if (!current || !canEditDocument(view, doc)) {
-      setAside(drafts, doc, draft);
+      setAside(drafts, doc, draft, 'displaced');
       delete drafts.documents[doc];
     }
   }
-  const sameBase = (a: UnitBase, b: UnitBase) => a.sha === b.sha && a.decision === b.decision;
+  const sameBase = (a: UnitBase, b: UnitBase) =>
+    a.sha === b.sha && a.decision === b.decision && a.medicines === b.medicines;
   if (drafts.advice && (!sameBase(drafts.advice.base, unitBaseOf(view, UNIT_5B)) || view.finalised)) {
-    setAside(drafts, UNIT_5B, drafts.advice);
+    setAside(drafts, UNIT_5B, drafts.advice, 'displaced');
     delete drafts.advice;
   }
   const meds = drafts.medicines;
@@ -252,10 +344,10 @@ export function clearUnit(drafts: JobDrafts, unit: UnitKey): void {
  *  medicines edit is dropped. */
 export function setAsideAll(drafts: JobDrafts): void {
   for (const doc of DOCS) {
-    setAside(drafts, doc, drafts.documents[doc]);
+    setAside(drafts, doc, drafts.documents[doc], 'displaced');
     delete drafts.documents[doc];
   }
-  setAside(drafts, UNIT_5B, drafts.advice);
+  setAside(drafts, UNIT_5B, drafts.advice, 'displaced');
   delete drafts.advice;
   delete drafts.medicines;
 }
@@ -271,15 +363,29 @@ export interface LostLine { kind: 'removed' | 'added'; line: string }
  * edited document's decision and all of these with it. Blank lines are not listed. Display
  * only: nothing is rendered from it.
  */
-export function lostEdits(d: DocumentUnit): LostLine[] {
+export function lostEdits(d: DocumentUnit): LostLine[] | null {
   if (d.final_text === null) return [];
-  const a = bodyOf(d).split('\n');
-  const b = d.final_text.split('\n');
-  // Longest common subsequence, by lines.
-  const lcs: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  const before = bodyOf(d).split('\n');
+  const after = d.final_text.split('\n');
+  let start = 0;
+  let endA = before.length;
+  let endB = after.length;
+  while (start < endA && start < endB && before[start] === after[start]) start++;
+  while (endA > start && endB > start && before[endA - 1] === after[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const a = before.slice(start, endA);
+  const b = after.slice(start, endB);
+  // Bound both the LCS storage (4 MiB) and the number of elements the dialog
+  // mounts. A partial list could misrepresent what will be lost.
+  if ((a.length + 1) * (b.length + 1) > 1_048_576) return null;
+  const table = new Uint32Array((a.length + 1) * (b.length + 1));
+  const offset = (i: number, j: number) => i * (b.length + 1) + j;
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
-      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      table[offset(i, j)] = a[i] === b[j] ? table[offset(i + 1, j + 1)] + 1
+        : Math.max(table[offset(i + 1, j)], table[offset(i, j + 1)]);
     }
   }
   const out: LostLine[] = [];
@@ -289,7 +395,7 @@ export function lostEdits(d: DocumentUnit): LostLine[] {
     if (i < a.length && j < b.length && a[i] === b[j]) {
       i += 1;
       j += 1;
-    } else if (i < a.length && (j === b.length || lcs[i + 1][j] >= lcs[i][j + 1])) {
+    } else if (i < a.length && (j === b.length || table[offset(i + 1, j)] >= table[offset(i, j + 1)])) {
       out.push({ kind: 'removed', line: a[i] });
       i += 1;
     } else {
@@ -297,5 +403,6 @@ export function lostEdits(d: DocumentUnit): LostLine[] {
       j += 1;
     }
   }
-  return out.filter((l) => l.line.trim() !== '');
+  const visible = out.filter((l) => l.line.trim() !== '');
+  return visible.length > 500 ? null : visible;
 }

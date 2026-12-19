@@ -450,7 +450,7 @@ describe('the medicines list', () => {
     expect(view.units[UNIT_5A].entries[3]).toMatchObject({ marks: ['unverified'], failsafe_reasons: ['documented_cite_not_naming_drug'] });
     await openReview(view);
     const withReason = medicines().querySelectorAll('.entry')[3].textContent as string;
-    expect(withReason).toContain('no line it cited from them names it. This check does not recognise abbreviations or brand names (such as "Pred").');
+    expect(withReason).toContain('no verified discharge quote names it. This check does not recognise abbreviations or brand names (such as "Pred").');
     expect(withReason).not.toContain(M.medicines.marks.unverified);
 
     const plain = viewOf('fresh');
@@ -500,8 +500,9 @@ describe('the medicines list', () => {
 
   it('a citation with no quote kept, and an entry with none', async () => {
     const view = viewOf('fresh');
-    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['L005'], quote: '' }];
+    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['L005'], quote: null, quote_state: 'not_kept' }];
     view.units[UNIT_5A].entries[1].cites = [];
+    view.units[UNIT_5A].entries[1].cites_omitted = 0;
     await openReview(view);
     expect(medicines().querySelectorAll('.entry')[0].textContent).toContain('Discharge medicines, notes line L005 (no quote kept)');
     expect(medicines().querySelectorAll('.entry')[1].textContent).toContain(M.medicines.cites_none);
@@ -538,7 +539,7 @@ describe('the medicines list', () => {
     const first = medicines().querySelectorAll('.entry')[0] as HTMLElement;
     fireEvent.change(within(first).getByLabelText('Dose'), { target: { value: '250mg' } });
     fireEvent.click(button(first, 'Remove entry'));
-    expect(medicines().textContent).toContain('Removed. It will not be in any document. If the medicine was stopped, keep it and set Change to Stopped, so the GP is told.');
+    expect(medicines().textContent).toContain('Marked for removal. Confirm medicines to update the list, then check all three documents for other mentions. If the medicine was stopped, put it back and set Change to Stopped so the GP is told.');
     fireEvent.click(button(medicines(), 'Put back'));
     fireEvent.click(button(medicines(), 'Add entry'));
     const added = medicines().querySelectorAll('.entry')[4] as HTMLElement;
@@ -844,7 +845,7 @@ describe('review warnings (ruling a3)', () => {
     await openTab(TITLES.part_c);
     const box = within(panel('part_c')).getByLabelText('review warnings');
     expect(box.textContent).toContain('Review warnings for this document: 1');
-    expect(box.textContent).toContain('These are checks, not a complete list of problems.');
+    expect(box.textContent).toContain('Checks may miss problems. They refer to the draft and its sentence numbers. Check your edits separately.');
     expect(box.querySelectorAll('li')).toHaveLength(1);
   });
 
@@ -886,7 +887,7 @@ describe('review warnings (ruling a3)', () => {
     view.warnings = [];
     await openReview(view);
     const box = within(panel('part_a')).getByLabelText('review warnings');
-    expect(box.textContent).toBe('No review warnings for this document. These are checks, not a complete list of problems.');
+    expect(box.textContent).toBe('No review warnings for this document. ' + M.warnings.caveat);
   });
 });
 
@@ -1114,6 +1115,6 @@ describe('the flags (HAZ-15)', () => {
     await openReview(view);
     const time = new Date(view.expires_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
     expect(time).toMatch(/2026/);
-    expect(document.body.textContent).toContain(`These drafts can be opened until ${time}. After that they expire and are deleted.`);
+    expect(document.body.textContent).toContain(`This review expires at ${time}. After that it cannot be opened.`);
   });
 });

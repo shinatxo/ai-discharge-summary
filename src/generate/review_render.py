@@ -124,6 +124,10 @@ MAX_DOCUMENT_CHARS = 60_000
 # mark for a note to the reviewing clinician (render.py), braces are its placeholders.
 _FORBIDDEN = re.compile(r"[\[\]{}]")
 _PLACEHOLDER = re.compile(r"\{\{[^{}]*\}\}")
+# Unicode Bidi_Control. These can change the visual order of a dose or instruction.
+# Ban the controls themselves, including in a draft accepted as written. Ordinary
+# right-to-left text and the other format characters keep their existing rules.
+_BIDI_CONTROL = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _BANNER_OPENING = AS.C_BANNER.split("—", 1)[0].rstrip()      # "[DRAFT FOR CLINICIAN REVIEW"
 
 # --- the flag wording (W10 PR B, R3; the author's rulings of 13 Dec 2026) ----------------------
@@ -156,6 +160,8 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     ("render.NOTE_STATUS_DISAGREES", RN.NOTE_STATUS_DISAGREES),
     ("render.STATUS_LINES.not_documented", RN.STATUS_LINES["not_documented"]),
     ("render.STATUS_LINES.referenced_not_listed", RN.STATUS_LINES["referenced_not_listed"]),
+    ("render.REVIEW_STATUS_LINES.not_documented", RN.REVIEW_STATUS_LINES["not_documented"]),
+    ("render.REVIEW_STATUS_LINES.referenced_not_listed", RN.REVIEW_STATUS_LINES["referenced_not_listed"]),
     # PART A's and PART B's marks and notes (assemble.py)
     ("assemble.INFERRED_MARK", AS.INFERRED_MARK),
     ("assemble.STATUS_INCONSISTENT", AS.STATUS_INCONSISTENT),
@@ -171,6 +177,8 @@ FLAG_WORDING = tuple((name, _bare(note)) for name, note in (
     # the twins of PART C's two above, and two notes assemble.py prints from another module.
     ("assemble.MED_STATUS.not_documented", AS.MED_STATUS["not_documented"]),
     ("assemble.MED_STATUS.referenced_not_listed", AS.MED_STATUS["referenced_not_listed"]),
+    ("assemble.REVIEW_MED_STATUS.not_documented", AS.REVIEW_MED_STATUS["not_documented"]),
+    ("assemble.REVIEW_MED_STATUS.referenced_not_listed", AS.REVIEW_MED_STATUS["referenced_not_listed"]),
     ("route.FLAGGED_NOT_QUOTED", AS.FLAGGED_NOT_QUOTED),
     ("compose.HELD_MARK", AS.HELD_MARK),
 ))
@@ -239,6 +247,10 @@ FLAG_WORDING_EXCLUDED = {
         "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
         "none_required:key": "none_required",
         "none_required": "The notes say no medicines are needed on discharge.",
+    }),
+    "render.REVIEW_STATUS_LINES": (_PATIENT, {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines are needed on discharge.",
     }),
     "render.FREQUENCY": (_PATIENT, {
         "od:key": "od", "od": "once a day", "bd:key": "bd", "bd": "twice a day", "tds:key": "tds",
@@ -330,6 +342,10 @@ FLAG_WORDING_EXCLUDED = {
         "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
         "none_required:key": "none_required", "none_required": "No medicines required on discharge (as documented)",
     }),
+    "assemble.REVIEW_MED_STATUS": ("the status keys and the clinician's statement for the GP under none_required", {
+        "not_documented:key": "not_documented", "referenced_not_listed:key": "referenced_not_listed",
+        "none_required:key": "none_required", "none_required": "No medicines required on discharge.",
+    }),
     "assemble.MED_STATUSES": (_KEY, {
         "0": "listed", "1": "not_documented", "2": "referenced_not_listed", "3": "none_required",
     }),
@@ -347,6 +363,10 @@ FLAG_WORDING_EXCLUDED = {
         "0": "unit_added", "1": "dose_outside_box", "2": "drug_not_in_cited_facts", "3": "cause_added",
         "4": "certainty_added", "5": "qualifier_dropped", "6": "test_term_added", "7": "diagnosis_unreached",
     }),
+    "assemble.CONTRADICTION_KINDS": (_KEY, {
+        "0": "resus_pointer", "1": "flagged", "2": "quotes", "3": "value_unverified",
+    }),
+    "assemble.KINDS_KEY": (_KEY, {"": "contradiction_kinds"}),
     "assemble.INPUT_KEYS_8A": (_KEY, {
         "composition": "composition", "facts": "facts", "flags": "flags", "generated_on": "generated_on",
         "language": "language", "reconciliation": "reconciliation", "resus": "resus", "safety_net": "safety_net",
@@ -504,7 +524,7 @@ def typed_faults(raw, *, max_chars: int, newline: bool) -> list[str]:
         found.add("tab")
     if "\n" in raw and not newline:
         found.add("line_break")
-    if other_controls(raw):
+    if other_controls(raw) or _BIDI_CONTROL.search(raw):
         found.add("other_control")
     if _FORBIDDEN.search(nfkc(raw)):          # in any width (ruling 2 on Codex round 1)
         found.add("bracket_or_brace")
@@ -784,7 +804,11 @@ def recon_for_render(stored: dict, content: dict) -> dict:
                         "dose": e["dose"], "route": e["route"], "frequency": e["frequency"],
                         "previous": prev if (prev["dose"] or prev["frequency"]) else None,
                         "conflict": False, "basis": "clinician", "citation_status": "verified"})
-    return dict(stored, discharge_status=content["discharge_status"], reconciliation=entries)
+    # Compare with the original, even after a second edit or a reload. The flag is
+    # derived for rendering only. An entry edit alone leaves the status as generated.
+    status = content["discharge_status"]
+    return dict(stored, discharge_status=status, reconciliation=entries,
+                status_overridden=status != stored["discharge_status"])
 
 
 def changed_5a(generated: dict, final: dict) -> dict:
@@ -1263,6 +1287,10 @@ def _anchored(lines_of: list[str], blocks: list, held: list[str], spans: list) -
         ends = name in ENDING_BLOCKS
         if not same or (ends and not (end == len(lines_of) or blank(lines_of[end]))):
             raise ReviewError("block_not_found")
+        # The two step blocks can be corrected through 5a/5b. Any other protected
+        # block must survive verbatim, so a direction control there cannot be fixed.
+        if name not in (BLOCK_MEDS, BLOCK_SAFETY_NET) and any(_BIDI_CONTROL.search(line) for line in have):
+            raise ReviewError("render_failed")
         located.append({"block": name, "lines": have, "ends": ends, "start": start})
     apart = sorted((b["start"], b["start"] + len(b["lines"])) for b in located)
     if any(later[0] < earlier[1] for earlier, later in zip(apart, apart[1:])):
@@ -1330,7 +1358,18 @@ def _two_blocks(required: dict):
             yield doc, two[name], (two[other]["start"], two[other]["start"] + len(two[other]["lines"]))
 
 
-def render(inputs: dict, step7: dict) -> dict:
+# The warnings about medicines named in prose. The prose is the original templates', but these are
+# worked out from the 5a list, so a change to the list can drop one while its sentence stays. A
+# render made after an edit keeps the original ones (Codex round 1 on PR #34, finding 5).
+MEDICATION_WARNINGS = ("dose_outside_box", "drug_not_in_cited_facts")
+
+
+def medication_warnings(rendered: dict) -> list[dict]:
+    """The medication warnings of every part of an earlier render, in its order."""
+    return [w for w in rendered["warnings"] if w["kind"] in MEDICATION_WARNINGS]
+
+
+def render(inputs: dict, step7: dict, *, keep: list[dict] = (), kinds: dict | None = None) -> dict:
     """8a, then PART C as 8b assembles it, then the 8b checks that need no notes. Returns
     {part_a, part_b, part_c, banner, c_body, warnings, blocks, required}. `blocks` are the
     line ranges (0-based, end exclusive) of the two step units inside PART A. `required`
@@ -1339,20 +1378,23 @@ def render(inputs: dict, step7: dict) -> dict:
     start (the index of its first line in the document; PART C's without the banner)}.
     Each stands where the layout code reports it (`_anchored`); none is searched for.
     And the medicines box and the safety-net block each stand once in every document
-    (`_stands_once`, R6): a draft whose model prose copies one is closed."""
-    out, doc_lines = _laid_out(inputs, step7)
+    (`_stands_once`, R6): a draft whose model prose copies one is closed. `keep`: warnings of
+    an earlier render that stay, each once, after this render's own, and are counted in C's
+    banner before PART C (and so its hash) is made. `kinds`: the contradiction kinds the worker
+    stored (units["contradiction_kinds"]); the scrubbed facts cannot give them again."""
+    out, doc_lines = _laid_out(inputs, step7, keep, kinds)
     for doc, block, other in _two_blocks(out["required"]):      # refuses a second copy; chooses no place
         _stands_once(doc_lines[doc], block["lines"], other)
     return out
 
 
-def block_copies(inputs: dict, step7: dict) -> list[dict]:
+def block_copies(inputs: dict, step7: dict, *, kinds: dict | None = None) -> list[dict]:
     """For a count, not for the gate (W10 PR B, the measurement): where R6 would close a draft.
     One {"doc", "block", "places"} for each of the two blocks, in each document, that does not
     stand exactly once outside the other; `places` is how often it stands there. An empty list
     for a draft R6 leaves open. Fixed words and numbers only. Raises what `render` raises for
-    any other fault of the draft."""
-    out, doc_lines = _laid_out(inputs, step7)
+    any other fault of the draft. `kinds`: as for `render` (without it, the facts given are classified)."""
+    out, doc_lines = _laid_out(inputs, step7, kinds=kinds)
     found = []
     for doc, block, other in _two_blocks(out["required"]):
         places = len(_places_outside(doc_lines[doc], block["lines"], other))
@@ -1361,19 +1403,19 @@ def block_copies(inputs: dict, step7: dict) -> list[dict]:
     return found
 
 
-def draft_controls(inputs: dict, step7: dict) -> dict[str, list[int]]:
+def draft_controls(inputs: dict, step7: dict, *, kinds: dict | None = None) -> dict[str, list[int]]:
     """For a count (the measurement, (d)): per document, the code points of the control
     characters, other than the tab and the line break, that its draft holds: the text a
     clinician is shown to edit (`generated_body`). R5 lets an edit keep exactly these."""
-    out, _doc_lines = _laid_out(inputs, step7)
+    out, _doc_lines = _laid_out(inputs, step7, kinds=kinds)
     return {doc: sorted(ord(c) for c in other_controls(generated_body(doc, out))) for doc in DOCS}
 
 
-def _laid_out(inputs: dict, step7: dict) -> tuple[dict, dict]:
+def _laid_out(inputs: dict, step7: dict, keep: list[dict] = (), kinds: dict | None = None) -> tuple[dict, dict]:
     """`render`'s result and each document's lines, with every check but the count of copies
     (`_stands_once`), so that `block_copies` can count where `render` refuses."""
     try:
-        clinical, spans = AS.clinical_with_spans(inputs)
+        clinical, spans = AS.clinical_with_spans(inputs, kinds=kinds)
         part_a, part_b = clinical["part_a"], clinical["part_b"]
         comp, recon, sn = inputs["composition"], inputs["reconciliation"], inputs["safety_net"]
         # 8b step 4, repeated (see the module docstring).
@@ -1385,12 +1427,15 @@ def _laid_out(inputs: dict, step7: dict) -> tuple[dict, dict]:
             for s in step7["sections"]]
         c_body, spans_c = RN.part_c_with_spans(marked, recon, sn, inputs["language"])
         warnings = clinical["warnings"] + AS.warnings_c(comp, step7, recon)
+        for w in keep:
+            if w not in warnings:
+                warnings.append(w)
         n_c = sum(1 for w in warnings if w["part"] == "C")
         banner = AS.C_BANNER.format(n=n_c, s="" if n_c == 1 else "s")
         part_c = banner + "\n\n" + c_body
         meds_block = [AS.label("medications")] + AS.meds_box_a(recon).split("\n")
         advice_lines = [AS.label("safety_net")] + sn["part_ab"].split("\n")
-        conflicts = AS.conflict_block(AS.contradictions(inputs["facts"], inputs["flags"]))
+        conflicts = AS.conflict_block(AS.contradictions(inputs["facts"], inputs["flags"], kinds))
         audience = step7["audience"]
         header = RN.translation_header(inputs["language"], audience)
         language = AS.language_line(inputs["language"])
@@ -1446,8 +1491,9 @@ def generated(item_docs: dict, item_hashes: dict, units: dict, templates: dict, 
     the documents were made from, so no edit may be propagated from them."""
     inputs, step7 = inputs_from(units, templates, generated_on)
     try:
-        out = render(inputs, step7)
-    except ReviewError:
+        # Without the kinds the worker decided, the contradiction rows cannot be built again.
+        out = render(inputs, step7, kinds=units["contradiction_kinds"])
+    except (ReviewError, KeyError, TypeError):
         raise ReviewError("rerender_mismatch") from None
     for doc in DOCS:
         if out[doc] != item_docs.get(doc) or sha256_text(out[doc]) != item_hashes.get(doc):
@@ -1472,6 +1518,7 @@ def final_document(doc: str, rendered: dict, text, *, unchanged: bool = False) -
     that document already holds that character: the text the clinician was shown to edit
     (`generated_body` of this render). The test is per character, not per place. So a
     character the model wrote can be kept, and one that was typed or pasted is refused.
+    Direction controls are always refused, even in the draft accepted as written.
 
     A whole-document edit may change the prose and the header fields, but not the blocks
     in `rendered["required"]`: what code renders from an attested step unit (the medicines
@@ -1506,7 +1553,7 @@ def final_document(doc: str, rendered: dict, text, *, unchanged: bool = False) -
             final = final[len(rendered["banner"]):].lstrip("\n")
         final = final.rstrip() + "\n"
     # Every check below is on the text that would be released — after the banner is gone.
-    if not final.strip():
+    if not final.strip() or _BIDI_CONTROL.search(final):
         raise ReviewError("edit_invalid", {"field": "text"})
     if doc == "part_c":
         compatible = nfkc(final)                  # a square bracket in any width (ruling 2 on Codex round 1)
@@ -1583,19 +1630,86 @@ def _section_labels() -> dict[str, str]:
     return labels
 
 
-def changed_document(doc: str, generated_text: str, final_text: str) -> dict:
+def _prefix_lengths(a: list[str], b: list[str]) -> list[int]:
+    """LCS lengths against every prefix of b, with one bit per column.
+
+    A set bit marks where the length rises by one. For each row, match a
+    column as early as possible between consecutive rises. Subtraction
+    borrows up to the first available bit in each such interval. This is the
+    bit-vector LCS recurrence of Allison and Dix. Never build a line matrix.
+    """
+    positions = {}
+    for j, line in enumerate(b):
+        positions[line] = positions.get(line, 0) | (1 << j)
+    rises = 0
+    for line in a:
+        available = rises | positions.get(line, 0)
+        rises = available & ~(available - ((rises << 1) | 1))
+    packed = rises.to_bytes((len(b) + 7) // 8, "little")
+    lengths = [0]
+    for j in range(len(b)):
+        lengths.append(lengths[-1] + ((packed[j // 8] >> (j % 8)) & 1))
+    return lengths
+
+
+def _dense_matches(a: list[str], b: list[str], i: int = 0, j: int = 0):
+    """Yield ordered matching line pairs by Hirschberg's divide and conquer."""
+    if not a or not b:
+        return
+    if len(a) == 1:
+        if a[0] in b:
+            yield i, j + b.index(a[0])
+        return
+    mid = len(a) // 2
+    left = _prefix_lengths(a[:mid], b)
+    right = _prefix_lengths(a[mid:][::-1], b[::-1])
+    split = max(range(len(b) + 1), key=lambda k: left[k] + right[len(b) - k])
+    del left, right
+    yield from _dense_matches(a[:mid], b[:split], i, j)
+    yield from _dense_matches(a[mid:], b[split:], i + mid, j + split)
+
+
+def _changes(before: list[str], after: list[str]):
+    """Changed half-open ranges. Preserve ordinary audit summaries. Repeated
+    lines on both sides make an unbounded SequenceMatcher too slow for Lambda."""
+    if before == after:
+        return
+    if len(before) * len(after) <= 250_000:
+        for op, i, end_i, j, end_j in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+            if op != "equal":
+                yield i, end_i, j, end_j
+        return
+    i = j = 0
+    end_a, end_b = len(before), len(after)
+    while i < end_a and j < end_b and before[i] == after[j]:
+        i += 1
+        j += 1
+    while end_a > i and end_b > j and before[end_a - 1] == after[end_b - 1]:
+        end_a -= 1
+        end_b -= 1
+    for x, y in _dense_matches(before[i:end_a], after[j:end_b], i, j):
+        if i != x or j != y:
+            yield i, x, j, y
+        i, j = x + 1, y + 1
+    if i != end_a or j != end_b:
+        yield i, end_a, j, end_b
+
+
+def changed_document(doc: str, generated_text: str, final_text: str, *, required=()) -> dict:
     """Counts and fixed section keys — never a line of text."""
     labels = _section_labels()
     before, after = generated_text.split("\n"), final_text.split("\n")
     keys, key = [], SECTION_HEADER
-    for line in before:
-        key = labels.get(line.strip(), key)
+    # The heading of a required block can name a section. Its contents cannot,
+    # even when a line of advice or a medicine name happens to equal a heading.
+    inside = {i for block in required for i in range(block["start"] + 1, block["start"] + len(block["lines"]))}
+    for i, line in enumerate(before):
+        if i not in inside:
+            key = labels.get(line.strip(), key)
         keys.append(key)
     added = removed = 0
     sections = set()
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-        if op == "equal":
-            continue
+    for i1, i2, j1, j2 in _changes(before, after):
         removed += i2 - i1
         added += j2 - j1
         sections.update(keys[i1:i2] or [keys[max(i1 - 1, 0)]])

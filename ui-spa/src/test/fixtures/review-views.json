@@ -1561,9 +1561,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -1585,9 +1587,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "ramipril",
@@ -1609,9 +1613,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "paracetamol",
@@ -1776,9 +1782,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -1800,6 +1808,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -1807,9 +1816,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -1833,9 +1844,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -1859,9 +1872,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "1g",
        "drug": "paracetamol",
@@ -2063,9 +2078,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -2087,6 +2104,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -2094,9 +2112,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -2118,9 +2138,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -2142,9 +2164,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -2355,9 +2379,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -2379,6 +2405,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -2386,9 +2413,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -2410,9 +2439,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -2434,9 +2465,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -2644,9 +2677,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -2668,6 +2703,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -2675,9 +2711,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -2699,9 +2737,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -2723,9 +2763,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -2936,9 +2978,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -2960,6 +3004,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -2967,9 +3012,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -2991,9 +3038,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -3015,9 +3064,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -3228,9 +3279,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -3252,6 +3305,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -3259,9 +3313,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -3283,9 +3339,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -3307,9 +3365,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -3511,9 +3571,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -3535,6 +3597,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -3542,9 +3605,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -3568,9 +3633,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -3594,9 +3661,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "1g",
        "drug": "paracetamol",
@@ -3763,9 +3832,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg (source not verified \u2014 check the notes)",
        "drug": "amoxicillin",
@@ -3791,6 +3862,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -3798,9 +3870,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -3828,9 +3902,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -3854,9 +3930,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "1g",
        "drug": "paracetamol",
@@ -4024,9 +4102,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "edited",
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -4048,6 +4128,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -4055,9 +4136,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "edited",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -4079,9 +4162,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -4103,9 +4188,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -4269,9 +4356,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -4293,9 +4382,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg\tstat",
        "drug": "ramipril",
@@ -4321,9 +4412,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "paracetamol",
@@ -4519,9 +4612,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -4543,9 +4638,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "ramipril",
@@ -4567,9 +4664,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "paracetamol",
@@ -4769,9 +4868,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "edited",
        "dose": "250mg",
        "drug": "amoxicillin",
@@ -4793,6 +4894,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -4800,9 +4902,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -4824,9 +4928,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -4848,9 +4954,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -4869,6 +4977,7 @@
       {
        "checks": [],
        "cites": [],
+       "cites_omitted": 0,
        "clinician": "added",
        "dose": "40mg",
        "drug": "quvalimab",
@@ -5068,9 +5177,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -5092,6 +5203,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -5099,9 +5211,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -5123,9 +5237,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -5147,9 +5263,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -5458,9 +5576,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "Example SR",
@@ -5484,9 +5604,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "Example\tSR",
@@ -5688,9 +5810,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -5712,6 +5836,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -5719,9 +5844,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -5745,9 +5872,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -5771,9 +5900,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "1g",
        "drug": "paracetamol",
@@ -5978,9 +6109,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -6002,9 +6135,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "ramipril",
@@ -6026,9 +6161,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "paracetamol",
@@ -6228,9 +6365,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -6252,6 +6391,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -6259,9 +6399,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -6283,9 +6425,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -6307,9 +6451,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -6476,9 +6622,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -6493,16 +6641,20 @@
        "tag": "new"
       },
       {
-       "checks": [],
+       "checks": [
+        "duplicate_drug"
+       ],
        "cites": [
         {
          "lines": [
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "2.5mg\tstat",
        "drug": "ramipril",
@@ -6521,16 +6673,20 @@
        "tag": "new"
       },
       {
-       "checks": [],
+       "checks": [
+        "duplicate_drug"
+       ],
        "cites": [
         {
          "lines": [
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "5mg",
        "drug": "ramipril",
@@ -6735,9 +6891,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -6759,6 +6917,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -6766,9 +6925,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -6790,9 +6951,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -6814,9 +6977,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",
@@ -7028,9 +7193,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -7052,9 +7219,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "ramipril",
@@ -7076,9 +7245,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "paracetamol",
@@ -7284,9 +7455,11 @@
           "L005"
          ],
          "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": null,
        "dose": "500mg",
        "drug": "amoxicillin",
@@ -7308,6 +7481,7 @@
           "L004"
          ],
          "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
          "role": "dh"
         },
         {
@@ -7315,9 +7489,11 @@
           "L005"
          ],
          "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
          "role": "discharge"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "2.5mg",
        "drug": "ramipril",
@@ -7339,9 +7515,11 @@
           "L004"
          ],
          "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "10mg",
        "drug": "zyxoprine",
@@ -7363,9 +7541,11 @@
           "L004"
          ],
          "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
          "role": "dh"
         }
        ],
+       "cites_omitted": 0,
        "clinician": "confirmed",
        "dose": "1g",
        "drug": "paracetamol",

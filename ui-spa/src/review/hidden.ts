@@ -27,6 +27,26 @@ const PICTURE_OF_LINE_BREAK = '␤';       // SYMBOL FOR NEWLINE
 const PICTURE_OF_DELETE = '␡';           // SYMBOL FOR DELETE
 const FIRST_PICTURE = 0x2400;                 // SYMBOL FOR NULL; then one per code up to U+241F
 
+// Unicode Bidi_Control. Show the logical order of the digits. A marker left
+// in an editor is decoded before sending, so the service will still refuse it.
+const DIRECTION = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+export function hasDirectionControl(value: string): boolean {
+  return DIRECTION.test(value);
+}
+
+export function visibleDirection(value: string): string {
+  return value.replace(new RegExp(DIRECTION, 'g'), (c) =>
+    '⟦U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '⟧');
+}
+
+export function readDirection(value: string): string {
+  return value.replace(/⟦U\+([0-9A-F]{4})⟧/g, (token, hex: string) => {
+    const c = String.fromCharCode(parseInt(hex, 16));
+    return DIRECTION.test(c) ? c : token;
+  });
+}
+
 function pictureOf(character: string): string {
   if (character === LINE_BREAK) return PICTURE_OF_LINE_BREAK;
   const code = character.charCodeAt(0);
@@ -43,7 +63,7 @@ function characterOf(picture: string): string {
  *  box of several lines (the advice), where a line break is a line break on the screen. */
 export function shown(value: string, options: { keepLineBreaks?: boolean } = {}): string {
   // eslint-disable-next-line no-control-regex
-  return value.replace(/[\u0000-\u001f\u007f]/g, (c) => (options.keepLineBreaks && c === LINE_BREAK ? c : pictureOf(c)));
+  return visibleDirection(value).replace(/[\u0000-\u001f\u007f]/g, (c) => (options.keepLineBreaks && c === LINE_BREAK ? c : pictureOf(c)));
 }
 
 /** True when `value` holds a control character (below U+0020, or U+007F). `allowLineBreaks`:
@@ -62,5 +82,5 @@ export function holdsControl(value: string, options: { allowLineBreaks?: boolean
 
 /** What was typed into a box, as the value it stands for: each picture as its character. */
 export function typed(value: string): string {
-  return value.replace(/[␀-␟␡␤]/g, characterOf);
+  return readDirection(value).replace(/[␀-␟␡␤]/g, characterOf);
 }

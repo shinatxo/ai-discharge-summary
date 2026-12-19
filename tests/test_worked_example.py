@@ -631,12 +631,29 @@ REVIEW = ("the producer's rules differ from the worked example's frozen copy (pi
           "the frozen rules silently; the committed example keeps the rules of its own pipeline")
 
 
+# REVIEWED DIFFERENCES (Shina (author/CSO), decision 44, 18 Dec 2026). c418253 changed two of the
+# producer's rules on purpose; the review this test prompts found both, and they are recorded here by
+# name. The frozen copy in evals/check_worked_example.py and RULES_PIPELINE_VERSION do not change: the
+# committed example keeps the rules of its own pipeline (d3df2826…). Every other comparison stays
+# strict, and a further change to either rule fails here too.
+#  - validate._LINE_ID: was ^L\d{3}$ tested with match; now ^L[0-9]{3}$ tested with a full match
+#    (validate.line_id). Only ASCII digits, and a final newline no longer passes.
+#  - The quote bound: orchestrate no longer has its own QUOTE_MAX_CHARS. scrub() clears a quote through
+#    validate.may_quote, whose length bound is validate.QUOTE_MAX_CHARS (compared with the frozen
+#    copy in the first assertion below).
+REVIEWED_LINE_ID = (r"^L\d{3}$", r"^L[0-9]{3}$")
+
+
 def test_frozen_rules_match_the_current_producer():
     from pipeline import compose, compose_patient, orchestrate, registry, validate
     vsrc = Path(validate.__file__).read_text()
     csrc = Path(compose.__file__).read_text()
     assert validate.QUOTE_MAX_CHARS == C.QUOTE_MAX_CHARS and validate.CITE_MAX_LINES == C.CITE_MAX_LINES, REVIEW
-    assert validate._LINE_ID.pattern == r"^L\d{3}$", REVIEW
+    # The first reviewed difference, exactly as recorded; the frozen copy is unchanged.
+    frozen, now = REVIEWED_LINE_ID
+    assert C.VERIFIED_LINE_ID.pattern == frozen[1:-1], REVIEW
+    assert validate._LINE_ID.pattern == now, REVIEW
+    assert validate.line_id("L001") and not validate.line_id("L001\n") and not validate.line_id("L\u0661\u0662\u0663"), REVIEW
     assert set(re.findall(r'out\["reason"\] = "(\w+)"', vsrc)) == C.CITE_REASONS, REVIEW
     assert set(re.findall(r'\breason = "(\w+)"', vsrc)) == C.ITEM_REASONS - C.CITE_REASONS, REVIEW
     assert set(compose.BOXES) == C.STEP6_BOXES and compose.EXCLUDED_IDS == C.STEP6_EXCLUDED_IDS, REVIEW
@@ -645,7 +662,11 @@ def test_frozen_rules_match_the_current_producer():
     assert set(C.STEP6_FLAGS) <= set(compose.CHECKS), REVIEW
     assert set(compose_patient.BOXES) == C.STEP7_BOXES, REVIEW
     assert compose_patient._SECTION_ID.pattern == C.STEP7_RECORDED_SID.pattern, REVIEW
-    assert orchestrate._LINE_ID.pattern == C.RAW_LINE_KEY.pattern and orchestrate.QUOTE_MAX_CHARS == C.QUOTE_MAX_CHARS, REVIEW
+    assert orchestrate._LINE_ID.pattern == C.RAW_LINE_KEY.pattern, REVIEW
+    # The second reviewed difference: the bound now reaches scrub() through validate.may_quote only.
+    assert not hasattr(orchestrate, "QUOTE_MAX_CHARS") and orchestrate.may_quote is validate.may_quote, REVIEW
+    assert validate.may_quote({"lines": ["L001"], "quote": "q" * C.QUOTE_MAX_CHARS}, frozenset()), REVIEW
+    assert not validate.may_quote({"lines": ["L001"], "quote": "q" * (C.QUOTE_MAX_CHARS + 1)}, frozenset()), REVIEW
     assert orchestrate.TRACE_TTL_S == C.TTL_S, REVIEW
     assert [f"STEP#{s.seq}#{s.name}#A1" for s in registry._ALL_STEPS if s.name != "verify_patient"] == C.STEP_SKS, REVIEW
 

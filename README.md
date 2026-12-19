@@ -10,6 +10,14 @@ Turn a doctor's messy ward-round notes into a structured discharge summary, a GP
 
 > ⚠️ The live link is Cognito-protected with no public self-signup (it's a clinical tool with an audit trail), so it shows a sign-in wall — demo access on request. The full system is in this repo and the [architecture](#architecture) below.
 
+## W10 development status
+
+The [W10 review fixes and test evidence](docs/W10-REVIEW-FIXES.md) describe the
+local v2 branches. The W11 cut-over is on hold. The proposed audit recovery
+bucket, notification key, mapping metrics and alarms would add deployment cost.
+See [ADR-015](docs/adr/ADR-015-ledger-recovery.md) for the recovery procedure
+and outstanding checks.
+
 ## Demo
 
 ![Demo — paste ward-round notes, get a structured discharge summary, GP letter, and patient version](docs/demo.gif)

@@ -29,6 +29,8 @@ content. A document the clinician EDITED is bound to more: to the content of bot
 units as they stood when it was decided. Its final text was typed against them, and the
 server cannot tell whether a later step change left it right, so any change to either
 step unit drops it (State.is_current; Codex round 1, finding 1).
+An accepted GP letter and approved nonempty advice also depend on the medicines
+they were checked against, even when the rendered text stays identical.
 
 THE FLIP. The transaction that records the last document decision — all three documents
 decided, at least one not rejected — also sets draft = false and reviewed_at on the GEN#
@@ -57,7 +59,8 @@ explicit known code, the wrong number of reasons and every other combination is
 review_write_failed, never `stale`.
 
 EXPIRY. The RES# item is read with its `ttl`: missing, not an integer or past -> 410, on
-GET and POST alike (unlike the status endpoint, a row with no ttl is refused). The RES#
+GET and POST alike. The deadline is checked again after serialising a successful view,
+including after a transaction. An expired response never carries the documents. The RES#
 update is conditioned on attribute_exists(PK) — UpdateItem is an upsert, and without it
 a write to a deleted row would create an item with no ttl. No write names `ttl`, in an
 update or a condition, so it can stay off the role's whitelist and IAM stops this role
@@ -150,6 +153,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 import review_record as REC
 import review_render as RR
 from pipeline.reconcile import reconciliation_check
+from pipeline.validate import line_id, may_quote
 
 REGION = os.environ.get("AWS_REGION", "eu-west-2")
 AUDIT_TABLE_NAME = os.environ["AUDIT_TABLE_NAME"]
@@ -187,6 +191,60 @@ def _http(status: int, body: dict) -> dict:
     return {"statusCode": status,
             "headers": {"content-type": "application/json", "cache-control": "no-store"},
             "body": json.dumps(body, ensure_ascii=False)}
+
+
+def _view_response(status: int, state) -> dict:
+    response = _http(status, state.view())
+    if state.ttl <= int(time.time()):
+        raise Refuse(410, "outputs_unavailable")
+    return response
+
+
+# 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`).
+DUPLICATE_DRUG = "duplicate_drug"
+
+
+def _named_twice(entries: list[dict]) -> set[int]:
+    """The places of the entries whose name another entry in the list as it NOW stands shares,
+    compared as 5a compares names (stripped, lower-cased). Entries added or changed by hand count,
+    and so does the first of two: "This medicine is in the list more than once." is true of each
+    (Codex round 1 on PR #34, finding 10; decision 44)."""
+    keys = [e["drug"].strip().lower() if isinstance(e.get("drug"), str) else "" for e in entries]
+    seen = {k: keys.count(k) for k in keys if k}
+    return {i for i, k in enumerate(keys) if k and seen[k] > 1}
+
+
+# A citation the notes cannot place: no lines, a malformed id, or a line beyond the notes (the
+# reasons validate.verify_cite gives them).
+_UNPLACEABLE = frozenset({"missing_lines", "malformed_line_id", "line_out_of_range"})
+
+
+def _visible_cites(entry: dict, flagged: frozenset[str]) -> tuple[list[dict], int]:
+    """What the screen may show as the draft's evidence for one entry, and how many of its
+    citations are left out (Codex round 1 on PR #34, finding 6).
+
+    - A quote is shown only when ITS OWN citation verified, and only one that may leave the
+      service (validate.may_quote): `quote_state` "shown".
+    - A citation whose lines exist but whose quote is not in them (`quote_not_found`) is shown by
+      its lines alone: "did_not_match". Any other citation that can be placed but did not verify,
+      or whose quote may not leave, is shown by its lines alone: "not_kept".
+    - A citation the notes cannot place, or with any id that is not a line id (one the scrub
+      withheld included), is left out and counted. A partly withheld citation is not shown in part.
+    """
+    out, omitted = [], 0
+    for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites")):
+        for cite in entry.get(key) or []:
+            lines = cite.get("lines") if isinstance(cite, dict) else None
+            if (not isinstance(lines, list) or not lines or not all(line_id(s) for s in lines)
+                    or cite.get("reason") in _UNPLACEABLE):
+                omitted += 1
+                continue
+            if cite.get("verified") is True and may_quote(cite, flagged):
+                out.append({"role": role, "lines": list(lines), "quote": cite["quote"], "quote_state": "shown"})
+            else:
+                state = "did_not_match" if cite.get("reason") == "quote_not_found" else "not_kept"
+                out.append({"role": role, "lines": list(lines), "quote": None, "quote_state": state})
+    return out, omitted
 
 
 def _not_found() -> dict:
@@ -385,16 +443,27 @@ class State:
     def step_hashes(self) -> list[str]:
         return [self.hash[u] for u in RR.STEP_UNITS]
 
+    def decision_bound(self, unit: str, action: str) -> str:
+        """Private decision binding. API and audit hashes still identify the content alone.
+
+        Nonempty advice can name a drug or dose. Bind its approval to both steps,
+        including when advice is checked before medicines. The fixed fallback is
+        independent. Rejecting advice never authorises it.
+        """
+        if unit == RR.UNIT_5B and action != REC.REJECTED and self.cur_advice:
+            return RR.sha256_json({"advice": self.hash[unit], "medicines": self.hash[RR.UNIT_5A]})
+        return self.hash[unit]
+
     def is_current(self, unit: str, d) -> bool:
-        """THE one rule for whether a recorded decision still stands. Every decision: its
-        bound hash is the content's hash now. An EDITED document as well: both step units
-        are as they were when it was decided — its final text is not the rendered text,
-        so the document's own hash cannot show that it went out of date."""
+        """An edited document depends on both steps. B can also retain a generated
+        instruction while its count of continued medicines stays unchanged."""
         if (unit not in RR.UNITS or not isinstance(d, dict) or d.get("action") not in REC.ACTIONS
-                or d.get("bound") != self.hash[unit]):
+                or d.get("bound") != self.decision_bound(unit, d["action"])):
             return False
         if unit in RR.DOCS and d["action"] == REC.EDITED:
             return d.get("steps") == self.step_hashes()
+        if unit == "part_b" and d["action"] == REC.ACCEPTED:
+            return d["steps"][RR.STEP_UNITS.index(RR.UNIT_5A)] == self.hash[RR.UNIT_5A]
         return True
 
     def drop_stale(self) -> None:
@@ -469,6 +538,10 @@ class State:
         # mark changes 5a's hash, so the acceptance stored before it is out of date, and dropping
         # it would leave the review released.
         if at is not None and (RR.unresolved(self.cur_5a) or not self.can_confirm_advice()):
+            raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
+        # A legacy binding cannot prove the new check. Never reopen a finalised
+        # generation for writing or let a stale approval release a sibling.
+        if at is not None and self.cur_advice and not self.is_current(RR.UNIT_5B, units[RR.UNIT_5B]):
             raise RR.ReviewError("edit_invalid", {"field": "finalised_at"})
 
     def as_stored(self, unit: str, d) -> bool:
@@ -566,7 +639,12 @@ class State:
         else:
             inputs = dict(self.inputs, safety_net=sn,
                           reconciliation=RR.recon_for_render(self.units["reconciliation"], self.cur_5a))
-            self.render = RR.render(inputs, self.step7)
+            # The prose comes from the original templates, so a removed drug can still be
+            # named in it: the original medication warnings of A, B and C are kept beside
+            # those for the current list, and C's banner counts them (Codex round 1 on
+            # PR #34, finding 5; review_render.MEDICATION_WARNINGS).
+            self.render = RR.render(inputs, self.step7, keep=RR.medication_warnings(self.gen_render),
+                                    kinds=self.units["contradiction_kinds"])
             # The same rule for a render made from an edit. It holds by construction (the
             # block is built from the typed advice); if it ever did not, the change could not
             # be built into the documents, which is what `render_failed` says. Not
@@ -613,20 +691,23 @@ class State:
             return {"action": d["action"], "seq": d["seq"]} if d else None
 
         by_id = {e["entry_id"]: e for e in self.units["reconciliation"]["reconciliation"]}
+        flagged = frozenset(f["line"] for f in self.units["flags"])
+        twice = _named_twice(self.cur_5a["entries"])
         entries = []
-        for e in self.cur_5a["entries"]:
+        for i, e in enumerate(self.cur_5a["entries"]):
             src = by_id.get(e["entry_id"]) or {}
+            cites, omitted = _visible_cites(src, flagged)
             entries.append(dict(
                 e,
                 # The fields that hold the review's mark, by name (for the screen's sentence).
                 # Only an entry still as the draft wrote it has any.
                 not_typable_fields=(RR.not_typable_fields(src)
                                     if e["clinician"] is None and RR.MARK_NOT_TYPABLE in e["marks"] else []),
-                cites=[{"role": role, "lines": c.get("lines"), "quote": c.get("quote")}
-                       for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites"))
-                       for c in src.get(key) or []],
+                cites=cites,
+                cites_omitted=omitted,
                 failsafe_reasons=(src.get("failsafe") or {}).get("reasons") or [],
-                checks=src.get("checks") or []))
+                checks=[c for c in src.get("checks") or [] if c != DUPLICATE_DRUG]
+                + ([DUPLICATE_DRUG] if i in twice else [])))
         sn = self.units["safety_net"]
         released = self.finalised
         documents = {}
@@ -726,7 +807,14 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
         # edited or rejected. (409: nothing is wrong with the request; the editor stays.)
         raise RR.ReviewError("advice_not_typable")
     if action == "edit":
-        st.set_edits(recon, advice)                     # re-render; raises on an unusable edit
+        try:
+            st.set_edits(recon, advice)
+        except RR.ReviewError as exc:
+            # A medicine name can look like a second safety-net heading in A.
+            # The clinician did not edit the advice and cannot fix this there.
+            if unit == RR.UNIT_5A and exc.code == "advice_not_readable":
+                raise RR.ReviewError("render_failed") from None
+            raise
         st.review["recon"], st.review["advice"] = recon, advice
     if action == "reject":
         recorded, final, changed = REC.REJECTED, None, {"kind": _kind(unit), "rejected": True}
@@ -737,7 +825,7 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
                    else RR.changed_5b(st.gen_advice, st.cur_advice))
     st.drop_stale()        # HAZ-04 control 5: a changed document resets, an edited one always
     return {"action": recorded, "generated_sha256": st.gen_hash[unit], "final_sha256": final,
-            "changed": changed, "bound": st.hash[unit]}
+            "changed": changed, "bound": st.decision_bound(unit, recorded)}
 
 
 def _kind(unit: str) -> str:
@@ -764,7 +852,8 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
     st.review["finals"][doc] = final
     return {"action": REC.ACCEPTED if final == body else REC.EDITED,
             "generated_sha256": generated_sha, "final_sha256": RR.sha256_text(final),
-            "changed": RR.changed_document(doc, body, final), "bound": generated_sha}
+            "changed": RR.changed_document(doc, body, final, required=st.render["required"][doc]),
+            "bound": generated_sha}
 
 
 def _post(sub: str, job_id: str, event, seen: dict) -> dict:
@@ -814,7 +903,7 @@ def _post(sub: str, job_id: str, event, seen: dict) -> dict:
         st.draft = False
     logger.info(json.dumps({"event": "review_recorded", "job_id": job_id, "unit": unit,
                             "action": decision["action"], "seq": seq, "finalised": flip}))
-    return _http(201, st.view())
+    return _view_response(201, st)
 
 
 def _write(sub: str, job_id: str, sk: str, attrs: dict, state_json: str, review_rev: int,
@@ -941,7 +1030,7 @@ def lambda_handler(event, context):
         if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
             raise Refuse(404, "not_found")
         if method == "GET":
-            response = _http(200, _load(sub, job_id, seen).view())
+            response = _view_response(200, _load(sub, job_id, seen))
         elif method == "POST":
             response = _post(sub, job_id, event, seen)
         else:

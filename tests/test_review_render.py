@@ -321,8 +321,8 @@ def test_a_block_that_is_not_where_the_layout_reports_it_closes_the_render(monke
         def damaged(spans, k):
             return spans[:k] + WRONG_SPANS[wrong](spans[k]) + spans[k + 1:]
 
-        def ab(inp, nth=nth):
-            clinical, spans = real_ab(inp)
+        def ab(inp, nth=nth, **kw):                 # **kw: the stored contradiction kinds (PR #34, finding 2)
+            clinical, spans = real_ab(inp, **kw)
             if nth < n_a:
                 spans = dict(spans, part_a=damaged(spans["part_a"], nth))
             elif nth < n_a + n_b:
@@ -348,7 +348,7 @@ def test_a_block_that_is_not_where_the_layout_reports_it_closes_the_render(monke
 def test_spans_that_are_not_spans_close_the_render(monkeypatch, spans):
     i, step7, _ = inputs()
     real = AS.clinical_with_spans
-    monkeypatch.setattr(AS, "clinical_with_spans", lambda inp: (real(inp)[0], spans))
+    monkeypatch.setattr(AS, "clinical_with_spans", lambda inp, **kw: (real(inp, **kw)[0], spans))
     assert code(RR.render, i, step7) == "block_not_found"
 
 
@@ -592,7 +592,7 @@ def test_codex_two_pointers_swapped_in_the_document_close_the_render_whatever_or
     by_place = sorted(true_places, key=lambda s: s["start"])
     for name, report in (("listed_in_the_derived_order", true_places), ("listed_in_the_documents_order", by_place)):
         monkeypatch.setattr(AS, "clinical_with_spans",
-                            lambda inp, report=report: (dict(clinical, part_a="\n".join(swapped)), dict(spans, part_a=report)))
+                            lambda inp, report=report, **kw: (dict(clinical, part_a="\n".join(swapped)), dict(spans, part_a=report)))
         assert code(RR.render, i, step7) == "block_not_found", name
 
 
@@ -906,10 +906,10 @@ def test_part_cs_spaces_only_line_under_a_box_is_an_end_at_render_and_in_the_fin
 
 @pytest.mark.parametrize("heading,token", [("medicines", "{{MEDICATIONS}}"), ("safety_net", "{{SAFETY_NET}}")])
 def test_a_box_that_the_render_does_not_end_closes_the_render(heading, token):
-    """Fail closed: code should have rendered a blank line (or nothing) under the box."""
+    """A token with extra prose is never expanded. Reject it before looking for blocks."""
     i, step7, _ = inputs()
     next(s for s in step7["sections"] if s["heading"] == heading)["text"] = token + "\nA line step 7 may not write."
-    assert code(RR.render, i, step7) == "block_not_found"
+    assert code(RR.render, i, step7) == "placeholder_unfilled"
 
 
 # --- follow-up 2 again: the names review_render needs from the pipeline, held here ----------------
@@ -1095,8 +1095,9 @@ def test_a_drafts_quote_must_be_followed_by_5bs_own_citation_and_nothing_else(su
 
 def test_the_citation_pattern_is_the_pipelines_line_id_and_what_5b_prints():
     from pipeline import validate as VL
-    assert VL._LINE_ID.pattern == r"^L\d{3}$"                    # the id step 3 verifies a citation against
-    assert RR._CITED.pattern == r'- "(.*)" \[L\d{3}(?:–L\d{3})?\]'
+    assert VL._LINE_ID.pattern == r"^L[0-9]{3}$"
+    assert RR._CITED.pattern == r'- "(.*)" \[L[0-9]{3}(?:–L[0-9]{3})?\]'
+    assert not RR._CITED.fullmatch('- "Example" [L００７]')
     for lines in (["L007"], ["L007", "L008"], ["L007", "L008", "L009"]):
         facts = F.facts(advice=True)
         facts["documented_advice"][0]["cites"][0]["lines"] = lines

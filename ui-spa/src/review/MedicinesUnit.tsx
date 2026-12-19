@@ -1,11 +1,14 @@
 import { useState } from 'react';
 
-import { listOnScreen, newRowKey, normalPayload, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
-import { shown, typed } from './hidden';
+import {
+  DUPLICATE_DRUG, listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, rowsNamedTwice, snapshotOf, unitBaseOf,
+} from './drafts';
+import { shown, typed, visibleDirection } from './hidden';
+import * as H from './holds';
 import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
-import type { Entry, JobDrafts, MedicinesDraft, ReviewView, Row, TextField, Typed, UnitKey } from './types';
+import type { Cite, Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
 import { LINE_ID } from './validate';
 
 export interface Outgoing {
@@ -13,6 +16,7 @@ export interface Outgoing {
   action: 'accept' | 'edit' | 'reject';
   edit?: unknown;
   ctx?: RefusalContext;
+  onMarks?: (detail: Record<string, unknown>) => void;
   /** For an edit of a document or of the advice from an open editor: the text that is sent,
    *  and what the editor opened with. If the answer is lost, or never heard, what was typed
    *  is kept on screen, read-only. */
@@ -27,8 +31,10 @@ interface Props {
   locked: boolean;
   busy: boolean;
   notice: string | null;
+  /** `notice` is a refusal's sentence (decision 45): a list to decide again shows no second alert. */
+  refusal: boolean;
   /** Something on screen changed: a decision waiting to be sent is no longer what is shown. */
-  onTouch: () => void;
+  onTouch: (changed: boolean) => void;
   /** The medicines list on the screen changed: a field, a tick, an entry removed, added or put
    *  back, a change word, the discharge status. A refusal that named entries of the list as it
    *  was sent no longer describes what is shown (Codex re-check 1 on PR #25, P1). */
@@ -71,13 +77,14 @@ interface Props {
  * compared to the letter: the view gives a held field as the draft wrote it, so the same
  * text typed again without a tab at its end is a change, and is sent as one.
  */
-export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onListChanged, onDecide }: Props) {
+export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, refusal, onTouch, onListChanged, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
   const pristine = (): MedicinesDraft =>
     ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unitBaseOf(view, UNIT_5A) });
   const [draft, setDraftState] = useState<MedicinesDraft>(() => drafts.medicines ?? pristine());
   const [attested, setAttested] = useState(false);
   const editing = draft.editing;
+  const full = draft.rows.filter((r) => !r.removed).length >= M.limits.medicine_entries;
   /** The view's own ticks: each entry it records as confirmed, by what it was confirmed with. */
   const recorded = new Map(rowsFromView(view).filter((r) => r.confirmed).map((r) => [r.key, r.tickedFor]));
 
@@ -88,7 +95,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     drafts.medicines = next;           // kept for THIS generation only (ruling a5)
     setDraftState(next);
     setAttested(false);
-    onTouch();
+    onTouch(changed);
     if (changed) onListChanged();
   };
   /** Change one entry. Its tick survives only if the entry is still what was ticked; and
@@ -102,7 +109,8 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
         const now = snapshotOf(next);
         const kept = !next.removed
           && ((next.confirmed && next.tickedFor === now) || (!next.unticked && recorded.get(key) === now));
-        return { ...next, confirmed: kept, tickedFor: kept ? now : null };
+        return { ...next, confirmed: kept, tickedFor: kept ? now : null,
+          restoredFor: !next.removed && next.restoredFor === now ? now : undefined };
       }),
     });
   const setTick = (row: Row, ticked: boolean) =>
@@ -132,24 +140,30 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   const entryOf = (row: Row): Entry | undefined => unit.entries.find((e, i) => rowKey(e.entry_id, i) === row.key);
 
   const confirm = () => {
-    const payload = payloadOf(draft);
-    const base = payloadOf(pristine());
-    // A held field is compared to the letter (ruling 9): the server records any value that
-    // passes its typed check as a change of one that fails it, whatever was at the ends.
-    const heldChanged = draft.rows.some((r) => {
-      const e = entryOf(r);
-      return !!e && !r.removed && e.not_typable_fields.some((f) => r[f as TextField] !== (e[f as TextField] ?? ''));
-    });
-    // Compared as the server would see the two lists: space typed at the ends of a field
-    // is not a change, so it is not an edit and it warns of no lost edits.
-    if (!heldChanged && normalPayload(payload) === normalPayload(base)) {
+    if (!medicinesChanged(view, draft)) {
       onDecide({
         unit: UNIT_5A, action: 'accept', ctx: { drugNames: unit.entries.map((e) => e.drug ?? '') },
       });
     } else {
+      const payload = payloadOf(draft);
       onDecide({
         unit: UNIT_5A, action: 'edit', edit: payload,
         ctx: { drugNames: payload.entries.map((e) => (typeof e.drug === 'string' ? e.drug : '')) },
+        onMarks: (detail) => {
+          // Server indices refer to the submitted list, which omits removed rows.
+          const marked = new Set(Array.isArray(detail.entries) ? detail.entries : []);
+          const held = new Set(Array.isArray(detail.not_typable) ? detail.not_typable : []);
+          let index = -1;
+          const rows = draft.rows.map((row) => {
+            if (row.removed) return row;
+            index += 1;
+            const entry = entryOf(row);
+            if (!marked.has(index) || held.has(index) || entry?.clinician !== 'edited'
+                || cannotBeConfirmed(entry) || entry.marks.length) return row;
+            return { ...row, restoredFor: snapshotOf(row) };
+          });
+          if (rows.some((r, i) => r !== draft.rows[i])) setDraft({ ...draft, rows });
+        },
       });
     }
   };
@@ -165,13 +179,16 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     confirmed: M.medicines.state_confirmed, edited: M.medicines.state_edited, added: M.medicines.state_added,
   };
   const off = locked || busy;
+  // While the editor is open the duplicate check describes ITS rows; once saved, the server's check stands
+  // (Codex re-check 1 on PR #34, re-check 5).
+  const twice = editing ? rowsNamedTwice(draft.rows) : null;
   let anyCites = false;
   let number = 0;
 
   return (
     <section className="unit" aria-label={M.medicines.heading} data-unit={UNIT_5A}>
       <h3>{M.medicines.heading}{stateWord && <span className="unit-state"> — {stateWord}</span>}</h3>
-      <pre className="doc-text">{blockLines.join('\n')}</pre>
+      <pre className="doc-text">{visibleDirection(blockLines.join('\n'))}</pre>
 
       {editing ? (
         <p>
@@ -187,6 +204,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
         <p>{M.medicines.status_label} {statusWords[draft.status]}</p>
       )}
       {editing && <p className="muted">{fmt(M.medicines.hint_fields, LIMIT_VARS)} {M.medicines.hint_previous}</p>}
+      {editing && full && <p className="warn">{fmt(M.medicines.full, LIMIT_VARS)}</p>}
 
       <ol className="entries">
         {draft.rows.map((row) => {
@@ -195,21 +213,29 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
             return (
               <li key={row.key} className="entry entry-removed">
                 <p>{shown(row.drug)} — {M.medicines.state_removed}</p>
-                <button type="button" className="secondary" disabled={off}
+                <button type="button" className="secondary" disabled={off || full}
                   onClick={() => setRow(row.key, { removed: false })}>{M.buttons.put_back}</button>
               </li>
             );
           }
           number += 1;
-          const marked = !!entry && entry.marks.length > 0;
+          const restored = row.restoredFor === snapshotOf(row);
+          const marked = !!entry && (entry.marks.length > 0 || restored);
           const held = !!entry && cannotBeConfirmed(entry);
-          // A citation is shown only with a well-formed line id; any other id is not shown.
+          // A citation is shown only when every one of its line ids is well formed: a partly
+          // withheld citation is not shown in part, as the server leaves it out whole. A citation
+          // left out here, or by the server, is counted: with none shown, the entry says that the draft's
+          // citations could not be found in the notes (Codex round 1 on PR #34, finding 6; decision 45).
           const cites = entry && entry.clinician !== 'added'
-            ? entry.cites.map((c) => ({ ...c, lines: (c.lines ?? []).filter((l) => LINE_ID.test(l)) })).filter((c) => c.lines.length > 0)
+            ? entry.cites.filter((c): c is Cite & { lines: string[] } =>
+              Array.isArray(c.lines) && c.lines.length > 0 && c.lines.every((l) => LINE_ID.test(l)))
             : null;
+          const omitted = entry && cites ? entry.cites_omitted + entry.cites.length - cites.length : 0;
           if (cites) anyCites = true;
           const unknown = !!entry && hasUnknownReason(entry);
-          const reasons = entry ? [...confirmedReasonSentences(entry), ...checkSentences(entry)] : [];
+          const checked = entry && twice ? { ...entry, checks: entry.checks.filter((c) => c !== DUPLICATE_DRUG) } : entry;
+          const reasons = checked ? [...confirmedReasonSentences(checked), ...checkSentences(checked)] : [];
+          if (twice?.has(row.key)) reasons.push(M.medicines.checks.duplicate_drug);
           if (unknown && !marked) reasons.push(M.medicines.unknown_reason);
           const tickId = `confirm-${row.key}`;
           return (
@@ -242,11 +268,11 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
               )}
               {marked && entry && (
                 <div className="marked">
-                  <p>{held ? M.medicines.marked_entry_not_typable : M.medicines.marked_entry}</p>
-                  <ul>
+                  <p>{held ? M.medicines.marked_entry_not_typable : restored ? M.medicines.restored : M.medicines.marked_entry}</p>
+                  {!restored && <ul>
                     {markSentences(entry).map((s) => <li key={s}>{s}</li>)}
                     {unknown && <li>{M.medicines.unknown_reason}</li>}
-                  </ul>
+                  </ul>}
                   {/* No tick on an entry that cannot be confirmed as written. */}
                   {!held && (
                     <label htmlFor={tickId}>
@@ -261,12 +287,13 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
               {cites && (
                 <div className="cites">
                   <p className="muted">{M.medicines.cites_heading}</p>
-                  {cites.length === 0 ? <p>{M.medicines.cites_none}</p> : (
+                  {cites.length === 0 ? <p>{omitted > 0 ? M.medicines.cites_not_found : M.medicines.cites_none}</p> : (
                     <ul>
                       {cites.map((c, i) => (
                         <li key={i}>
-                          {fmt(c.quote ? M.medicines.cite : M.medicines.cite_no_quote, {
-                            role: roleWords[c.role], lines: c.lines.join(', '), quote: c.quote ?? '',
+                          {fmt(c.quote_state === 'shown' && c.quote !== null ? M.medicines.cite
+                            : c.quote_state === 'did_not_match' ? M.medicines.cite_not_matched : M.medicines.cite_no_quote, {
+                            role: roleWords[c.role], lines: c.lines.join(', '), quote: visibleDirection(c.quote ?? ''),
                           })}
                         </li>
                       ))}
@@ -278,6 +305,18 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           );
         })}
       </ol>
+      {/* Finding 1's class: directly under the list, so "above" is the list. Dismiss clears the list's mark and
+          nothing else: an open editor keeps its rows, and the pending-changes rule then holds finishing for
+          them until they are confirmed or discarded (decision 48, R-C (3)). */}
+      {H.marked(drafts, UNIT_5A) && !view.finalised && (
+        <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
+          {!refusal && <p>{M.medicines.redecide}</p>}
+          <button type="button" className="secondary" disabled={off} onClick={() => {
+            onTouch(false);
+            H.dismiss(drafts, UNIT_5A);
+          }}>{M.buttons.discard_aside}</button>
+        </div>
+      )}
       {anyCites && <p className="muted">{M.medicines.cites_note}</p>}
 
       {notice && <p className="error" role="alert">{notice}</p>}
@@ -288,7 +327,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           <button type="button" className="secondary" disabled={busy}
             onClick={toggleEditor}>{editing ? M.buttons.discard_changes : M.buttons.edit_medicines}</button>
           {editing && (
-            <button type="button" className="secondary" disabled={busy}
+            <button type="button" className="secondary" disabled={busy || full}
               onClick={() => {
                 // Rows are never dropped from a draft (a removed one is kept, marked), so
                 // the row count is a key no other row of this draft has.

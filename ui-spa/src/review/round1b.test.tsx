@@ -31,7 +31,14 @@ const tick = (within_: HTMLElement, name: string) => within(within_).getByRole('
 const own = (doc: DocKey) => panel(doc).querySelector(':scope > .controls') as HTMLElement;
 const editor = (doc: DocKey) => within(panel(doc)).getByRole('textbox', { name: TITLES[doc] }) as HTMLTextAreaElement;
 /** What the document's own message says. (The step units inside PART A have messages of their own.) */
-const said = (doc: DocKey) => panel(doc).querySelector(':scope > [role="alert"]')?.textContent ?? null;
+const said = (doc: DocKey) => {
+  const alert = panel(doc).querySelector(':scope > [role="alert"]');
+  return alert ? (alert.querySelector('p') ?? alert).textContent : null;      // the sentence, not its control
+};
+// Decision 48 (R-B, 19 Dec 2026): every refused decision marks its unit. While the refusal's own sentence is on
+// the document it is the one alert there (decision 45); once a change of the text clears it, the document's
+// mark says H4 in its place, until it is decided again or the correction dismissed. Until then nothing was left.
+const H4 = M.screen.redecide_document;
 
 function later(of: ReviewView, name: ViewName): ReviewView {
   return { ...viewOf(name), job_id: of.job_id };
@@ -139,10 +146,10 @@ describe('finding 4: a refusal of a document edit does not outlive the text it w
     it.each(Object.keys(CLEARS))('cleared by %s, and it does not come back', async (action) => {
       const { api, doc, says } = await refused(kind);
       CLEARS[action](doc);
-      expect(said(doc)).toBeNull();
+      expect(said(doc)).toBe(H4);
       await openTab(TITLES[other(doc)]);
       await openTab(TITLES[doc]);
-      expect(said(doc)).toBeNull();
+      expect(said(doc)).toBe(H4);
       expect(document.body.textContent).not.toContain(says);
       expect([api.posts().length, api.gets().length]).toEqual([1, 1]);       // and nothing is sent or read for it
     });
@@ -160,7 +167,7 @@ describe('finding 4: a refusal of a document edit does not outlive the text it w
     const { doc } = await refused('S10, no blank line after a box');
     fireEvent.click(button(panel(doc), M.buttons.restart_edit));
     expect(editor(doc).value).toBe(viewOf('steps_accepted').units[doc].text);
-    expect(said(doc)).toBeNull();
+    expect(said(doc)).toBe(H4);
   });
 
   it('which refusals those are: five, and for a text that cannot be saved only the document\'s', () => {
@@ -250,7 +257,7 @@ describe('K2: an S9 or an S10 is gone once a step unit is decided again, and the
     await waitFor(() => expect(within(medicines()).queryAllByRole('button', { name: M.buttons.confirm_medicines })).toHaveLength(1));
     await waitFor(() => expect(api.posts()).toHaveLength(2));
     await waitFor(() => expect(button(own('part_a'), keepsTheEditor ? M.buttons.close_editor : M.buttons.edit_document).disabled).toBe(false));
-    expect(said('part_a')).toBeNull();
+    expect(said('part_a')).toBe(H4);
     expect(document.body.textContent).not.toContain(first);
 
     // the same document text again

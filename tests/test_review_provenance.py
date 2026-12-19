@@ -202,7 +202,43 @@ def test_a_contradiction_is_classified_before_anything_is_withheld_and_stays_so(
     quote, row = _CASES[case]
     facts = [{"section": "contradictions", "value": _DOSE_VALUE, "cites": [{"lines": ids, "quote": quote}]}]
     outcome, notes, _trace = _generation(dict(F.LINES), facts)
+    _released_with_the_row_through_both_edits(row, outcome, notes, fake_ddb, load_dispatcher, load_worker, load_review)
 
+
+# Codex re-check 1 on PR #34, re-check 3 (decision 47). The same CLASS, a rule that withholds text step 2 wrote
+# before the row's kind is decided, reached through step 3: verify_cite clears a quote over 200 characters, raw
+# or after NFC (R3), and round 1 classified on step 3's output. The kind is decided on step 2's output as it
+# wrote it, with step 3's verification only where a kind needs it, and the decision is passed through 8a,
+# storage and the review's re-render. Both rules, both ways past the bound, one line and two.
+def _past_the_bound(quote: str, how: str) -> str:
+    if how == "raw_201":
+        return quote + " " + "q" * (200 - len(quote))                  # 201 raw, 201 after NFC
+    return quote + " " + "q" * (198 - len(quote)) + "\u0344"           # 200 raw, 201 after NFC
+
+
+@pytest.mark.parametrize("ids", [["L001"], ["L001", "L002"]])
+@pytest.mark.parametrize("how", ["raw_201", "nfc_201"])
+@pytest.mark.parametrize("case", sorted(_CASES))
+def test_a_contradiction_is_classified_on_what_step_2_wrote_past_step_3s_length_bound(
+        case, how, ids, fake_ddb, load_dispatcher, load_worker, load_review):
+    quote, row = _CASES[case]
+    quote = _past_the_bound(quote, how)
+    assert max(len(quote), len(unicodedata.normalize("NFC", quote))) == 201
+    assert (len(quote) == 200) == (how == "nfc_201")
+    facts = [{"section": "contradictions", "value": _DOSE_VALUE, "cites": [{"lines": ids, "quote": quote}]}]
+    outcome, notes, trace = _generation(dict(F.LINES), facts)
+    cleared = outcome.stored["units"]["facts"]["contradictions"][0]["cites"][0]
+    assert cleared["reason"] == "quote_too_long" and cleared["quote"] == ""       # step 3 withheld it
+    assert "q" * 150 not in json.dumps([trace, outcome.stored, outcome.bundle], ensure_ascii=False)
+    _released_with_the_row_through_both_edits(row, outcome, notes, fake_ddb, load_dispatcher, load_worker, load_review)
+    # The one decision: what 8a was given is what was stored, and 8b checked the same.
+    eight_a = next(i for i in trace if i.get("step_name") == "assemble_clinical")["input"]
+    assert eight_a["contradiction_kinds"] == outcome.stored["units"]["contradiction_kinds"]
+
+
+def _released_with_the_row_through_both_edits(row, outcome, notes, fake_ddb, load_dispatcher, load_worker, load_review):
+    """The row in A and B, and neither the quote nor the value in any document: as generated, as the review
+    first shows it, after a 5a edit (every document built again) and after a 5b edit."""
     def check(docs):
         for doc in ("part_a", "part_b"):
             assert row in docs[doc], doc

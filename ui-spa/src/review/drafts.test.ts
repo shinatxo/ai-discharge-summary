@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import formSource from '../components/GenerateForm.tsx?raw';
 import { fixtures, viewOf } from '../test/harness';
 import type { ViewName } from '../test/harness';
-import { baseOf, lostEdits, needsResolution, normalAdvice, reconcile, unitBaseOf } from './drafts';
+import { baseOf, lostEdits, needsResolution, normalAdvice, reconcile, setAside, unitBaseOf } from './drafts';
 import { M } from './text';
 import { DOCS, UNIT_5A, UNIT_5B, emptyDrafts } from './types';
 import type { DocumentUnit, ReviewView } from './types';
@@ -176,5 +176,42 @@ describe('a displaced correction to PART C (finding 7)', () => {
   });
   it('a real change does not', () => {
     expect(held(body.replace('cough', 'chest infection'))).toBe(false);
+  });
+});
+
+// Codex re-check 1 on PR #34, re-check 4 (finding 7's class). CLASS: text set aside is replaced by text that
+// is no change, as the server would release it (a document) or clean it (the advice). setAside asks
+// typedChanged, the one test of a change, so such text sets nothing aside and replaces nothing: not a
+// displaced correction, not text set aside before. A real change still replaces.
+describe('setAside never replaces set-aside text with text that is no change (re-check 4)', () => {
+  const banner = viewOf('fresh').units.part_c.banner as string;
+  const letter = 'Dear Doctor\nPlease review in 1 week.\n';
+  const advice = 'Return to A&E if the cough gets worse.';
+  const cases: [string, 'part_b' | 'part_c' | typeof UNIT_5B, string, string, string | undefined][] = [
+    ['the letter with a space', 'part_b', letter, `${letter} `, undefined],
+    ['the letter with a line break', 'part_b', letter, `${letter}\n`, undefined],
+    ['the letter with spaces and line breaks', 'part_b', letter, `${letter}  \n\n`, undefined],
+    ['the leaflet with its banner put back', 'part_c', letter, `${banner}\n\n${letter}`, banner],
+    ['the advice with a space', UNIT_5B, advice, `${advice} `, undefined],
+    ['the advice with a line break', UNIT_5B, advice, `${advice}\n`, undefined],
+  ];
+  it.each(cases)('%s replaces nothing, displaced or not', (_name, unit, opened, text, ban) => {
+    for (const needsReview of ['displaced', undefined] as const) {
+      const drafts = emptyDrafts();
+      const before = needsReview ? { text: 'SYNTHETIC-CORRECTION 2 days', needsReview } : { text: 'SYNTHETIC-CORRECTION 2 days' };
+      drafts.unsent[unit] = { ...before };
+      setAside(drafts, unit, { text, opened, ...(ban ? { banner: ban } : {}) }, 'displaced');
+      setAside(drafts, unit, { text, opened, ...(ban ? { banner: ban } : {}) });
+      expect(drafts.unsent[unit]).toEqual(before);
+    }
+    const empty = emptyDrafts();
+    setAside(empty, unit, { text, opened, ...(ban ? { banner: ban } : {}) });
+    expect(empty.unsent[unit]).toBeUndefined();
+  });
+  it('a real change still replaces', () => {
+    const drafts = emptyDrafts();
+    drafts.unsent.part_b = { text: 'SYNTHETIC-CORRECTION 2 days', needsReview: 'displaced' };
+    setAside(drafts, 'part_b', { text: letter.replace('1 week', '3 days'), opened: letter });
+    expect(drafts.unsent.part_b?.text).toContain('3 days');
   });
 });

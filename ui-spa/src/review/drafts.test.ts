@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import formSource from '../components/GenerateForm.tsx?raw';
 import { fixtures, viewOf } from '../test/harness';
 import type { ViewName } from '../test/harness';
-import { baseOf, lostEdits, needsResolution, normalAdvice, reconcile, setAside, unitBaseOf } from './drafts';
+import { baseOf, lostEdits, needsResolution, normalAdvice, reconcile, rowsNamedTwice, setAside, unitBaseOf } from './drafts';
 import { M } from './text';
 import { DOCS, UNIT_5A, UNIT_5B, emptyDrafts } from './types';
 import type { DocumentUnit, ReviewView } from './types';
@@ -213,5 +213,30 @@ describe('setAside never replaces set-aside text with text that is no change (re
     drafts.unsent.part_b = { text: 'SYNTHETIC-CORRECTION 2 days', needsReview: 'displaced' };
     setAside(drafts, 'part_b', { text: letter.replace('1 week', '3 days'), opened: letter });
     expect(drafts.unsent.part_b?.text).toContain('3 days');
+  });
+});
+
+// Codex re-check 1 on PR #34, re-check 5: the editor's duplicate check compares names exactly as 5a does,
+// `d["drug"].strip().lower()` (pipeline/reconcile.py:241). Each pair's answer below is Python 3.13's own,
+// computed on these strings and written in: Python's whitespace (U+3000, U+001C, U+0085 strip; U+200B and
+// U+FEFF do not), and full lower case (dotted capital I, final sigma, title-case digraphs, Roman numerals; ß
+// stays ß). A name empty once stripped is no one's name, as for the saved list (review_app._named_twice).
+describe('the duplicate check while editing names a pair as 5a does (re-check 5)', () => {
+  const PYTHON: [string, string, boolean][] = [
+    ['Ramipril', ' ramipril\t', true], ['ramipril\u3000', 'RAMIPRIL', true], ['ramipril\u200b', 'ramipril', false],
+    ['ramipril\u001c', 'ramipril', true], ['\u0130nsulin', 'i\u0307nsulin', true], ['\u03a3\u0391\u03a3', '\u03c3\u03b1\u03c2', true],
+    ['\u01c5aspirin', '\u01c6aspirin', true], ['Stra\u00dfe', 'strasse', false], ['\u216b', '\u217b', true],
+    ['ramipril\u0085', 'ramipril', true], ['ramipril\ufeff', 'ramipril', false], ['  ', '\t', false],
+  ];
+  const row = (key: string, drug: string, removed = false) => ({
+    key, entry_id: null, drug, tag: 'new', dose: '', route: '', frequency: '', previous_dose: '', previous_frequency: '',
+    confirmed: false, tickedFor: null, removed,
+  });
+  it.each(PYTHON)('%j and %j: the same name to 5a is %s', (a, b, same) => {
+    expect(rowsNamedTwice([row('x', a), row('y', b)])).toEqual(new Set(same ? ['x', 'y'] : []));
+  });
+  it('a removed row is out, an added one is in', () => {
+    expect(rowsNamedTwice([row('x', 'ramipril'), row('y', 'Ramipril', true)])).toEqual(new Set());
+    expect(rowsNamedTwice([row('x', 'ramipril'), row('y', 'Ramipril', true), row('new:2', ' RAMIPRIL')])).toEqual(new Set(['x', 'new:2']));
   });
 });

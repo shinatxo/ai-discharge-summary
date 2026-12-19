@@ -166,6 +166,22 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
+/** 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`). */
+export const DUPLICATE_DRUG = 'duplicate_drug';
+
+/** The editor's rows that another row still in the list shares a name with (Codex re-check 1 on PR #34,
+ *  re-check 5). Names are compared exactly as 5a compares them, `d["drug"].strip().lower()`
+ *  (pipeline/reconcile.py:241): Python's strip (`pyStrip`), then lower case. A removed row is out; a row
+ *  added or renamed in the editor is in. As the review function does for the saved list
+ *  (review_app._named_twice), a name that is empty once stripped is no one's name, and each row of a pair
+ *  carries the check: the sentence is true of both. */
+export function rowsNamedTwice(rows: readonly Row[]): Set<string> {
+  const names = rows.filter((r) => !r.removed).map((r) => ({ key: r.key, name: pyStrip(r.drug).toLowerCase() }));
+  const seen = new Map<string, number>();
+  for (const { name } of names) if (name) seen.set(name, (seen.get(name) ?? 0) + 1);
+  return new Set(names.filter(({ name }) => name && (seen.get(name) ?? 0) > 1).map(({ key }) => key));
+}
+
 /** Use the same test for the step's own decision and a document that could release it.
  *  Held fields are compared to the letter (ruling 9), other fields as the server cleans them. */
 export function medicinesChanged(view: ReviewView, draft: MedicinesDraft): boolean {

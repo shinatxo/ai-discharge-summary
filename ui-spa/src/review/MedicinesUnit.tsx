@@ -1,6 +1,8 @@
 import { useState } from 'react';
 
-import { listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, snapshotOf, unitBaseOf } from './drafts';
+import {
+  DUPLICATE_DRUG, listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, rowsNamedTwice, snapshotOf, unitBaseOf,
+} from './drafts';
 import { shown, typed, visibleDirection } from './hidden';
 import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
@@ -177,6 +179,9 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     confirmed: M.medicines.state_confirmed, edited: M.medicines.state_edited, added: M.medicines.state_added,
   };
   const off = locked || busy;
+  // While the editor is open the duplicate check describes ITS rows; once saved, the server's check stands
+  // (Codex re-check 1 on PR #34, re-check 5).
+  const twice = editing ? rowsNamedTwice(draft.rows) : null;
   let anyCites = false;
   let number = 0;
 
@@ -228,7 +233,9 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           const omitted = entry && cites ? entry.cites_omitted + entry.cites.length - cites.length : 0;
           if (cites) anyCites = true;
           const unknown = !!entry && hasUnknownReason(entry);
-          const reasons = entry ? [...confirmedReasonSentences(entry), ...checkSentences(entry)] : [];
+          const checked = entry && twice ? { ...entry, checks: entry.checks.filter((c) => c !== DUPLICATE_DRUG) } : entry;
+          const reasons = checked ? [...confirmedReasonSentences(checked), ...checkSentences(checked)] : [];
+          if (twice?.has(row.key)) reasons.push(M.medicines.checks.duplicate_drug);
           if (unknown && !marked) reasons.push(M.medicines.unknown_reason);
           const tickId = `confirm-${row.key}`;
           return (

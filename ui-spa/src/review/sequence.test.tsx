@@ -466,25 +466,46 @@ const CORE: Step[] = [
   { kind: 'dismiss' },
 ];
 
-/** One step drawn from every kind of step, by the seed. */
-function drawn(rand: () => number): Step {
+/** One step drawn from every kind of step, by the seed, weighted towards the class's states (decision 48, R-D;
+ *  a uniform draw reached re-check 7's path, a marked unit decided again and its 201 heard after leaving, in
+ *  none of 1,500 runs of 12 steps): decisions and answers are drawn more often; with a unit of the shown
+ *  generation marked, a decision is on a marked unit half the time; a 201 is the likeliest answer, and the
+ *  two that end a run (410, 401) the least likely. Every kind of step, unit, action and answer stays drawn. */
+function drawn(rand: () => number, r: Run): Step {
+  const weighted = <T,>(xs: readonly (readonly [T, number])[]): T => {
+    let x = rand() * xs.reduce((s, [, w]) => s + w, 0);
+    for (const [v, w] of xs) { x -= w; if (x < 0) return v; }
+    return xs[xs.length - 1][0];
+  };
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)];
-  const kinds = ['decide', 'answer', 'leave', 'tab', 'generation', 'editor', 'reread', 'try', 'dismiss'] as const;
-  const kind = pick(kinds);
-  if (kind === 'decide') return { kind, unit: pick(UNITS), action: pick(['accept', 'edit', 'reject'] as const) };
-  if (kind === 'answer') return { kind, reply: pick(['201', '409', '422', '410', '401', 'none'] as const), pick: Math.floor(rand() * 1000) };
+  const kind = weighted([['decide', 3], ['answer', 3], ['leave', 1.5], ['tab', 1], ['generation', 1], ['editor', 1],
+    ['reread', 1], ['try', 1], ['dismiss', 1]] as const);
+  if (kind === 'decide') {
+    const marked = [...r.jobs[r.current].marks.keys()];
+    const unit = marked.length && rand() < 0.5 ? pick(marked) : pick(UNITS);
+    return { kind, unit, action: pick(['accept', 'edit', 'reject'] as const) };
+  }
+  if (kind === 'answer') {
+    const reply = weighted([['201', 3], ['409', 1], ['422', 1], ['none', 1.5], ['410', 0.25], ['401', 0.25]] as const);
+    return { kind, reply, pick: Math.floor(rand() * 1000) };
+  }
   if (kind === 'tab') return { kind, doc: pick(DOCS) };
   return { kind } as Step;
 }
 
-async function run(steps: Step[], label: string): Promise<string[]> {
+/** One run: `next` gives step i, from the run's own state, or null at the end. */
+async function run(next: (r: Run, i: number) => Step | null, label: string): Promise<string[]> {
   // Each run is a fresh page: what the per-test setup does (setup.ts), done here for each of the many runs.
   cleanup();
   FakeBroadcastChannel.reset();
   const r = new Run();
   await r.start();
   r.check(`${label} at the start`);
-  for (const [i, s] of steps.entries()) {
+  const steps: Step[] = [];
+  for (let i = 0; ; i += 1) {
+    const s = next(r, i);
+    if (!s) break;
+    steps.push(s);
     await r.step(s);
     if (r.ended) break;
     r.check(`${label} after step ${i + 1} (${name(s)})`);
@@ -492,9 +513,10 @@ async function run(steps: Step[], label: string): Promise<string[]> {
   }
   return r.problems.map((p) => `${p} — steps: ${steps.map(name).join(' / ')}`);
 }
+const fixed = (steps: Step[]) => (_r: Run, i: number) => steps[i] ?? null;
 
 export const SEED = 47;
-export const RANDOM_RUNS = 300;
+export const RANDOM_RUNS = 700;
 export const RANDOM_LENGTH = 12;
 
 describe('finding 1\u2019s class, through sequences of steps (decision 48, R-D)', () => {
@@ -503,8 +525,8 @@ describe('finding 1\u2019s class, through sequences of steps (decision 48, R-D)'
     for (const k of Object.keys(reached) as (keyof typeof reached)[]) reached[k] = 0;
     let count = 0;
     for (const a of CORE) {
-      problems.push(...await run([a], `core ${++count}`));
-      for (const b of CORE) problems.push(...await run([a, b], `core ${++count}`));
+      problems.push(...await run(fixed([a]), `core ${++count}`));
+      for (const b of CORE) problems.push(...await run(fixed([a, b]), `core ${++count}`));
     }
     expect(count).toBe(156);
     expect(problems).toEqual([]);
@@ -518,8 +540,7 @@ describe('finding 1\u2019s class, through sequences of steps (decision 48, R-D)'
     const problems: string[] = [];
     for (const k of Object.keys(reached) as (keyof typeof reached)[]) reached[k] = 0;
     for (let i = 0; i < RANDOM_RUNS; i += 1) {
-      const steps = Array.from({ length: RANDOM_LENGTH }, () => drawn(rand));
-      problems.push(...await run(steps, `seed ${SEED}, run ${i + 1}`));
+      problems.push(...await run((r, step) => (step < RANDOM_LENGTH ? drawn(rand, r) : null), `seed ${SEED}, run ${i + 1}`));
       if (problems.length > 5) break;
     }
     expect(problems).toEqual([]);

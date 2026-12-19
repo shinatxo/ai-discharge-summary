@@ -98,8 +98,9 @@ ADR-013, "Codex round 1 on PR #34", holds the rules and the sentences, ruled in 
   before then is never sent; in StrictMode the first of the two reads is no longer sent.
 - **A medicine's evidence.** A quote shows only when its own citation verified (`quote_state`). A
   citation whose quote did not match shows its lines and says so; one the notes cannot place is left out
-  and counted (`cites_omitted`), and an entry whose citations are all left out says that none of the lines
-  it cited is in the notes. A citation with any id that is not a line id is left out whole.
+  and counted (`cites_omitted`), and an entry whose citations are all left out says that the draft's
+  citations could not be found in the notes (decision 45). A citation with any id that is not a line id is
+  left out whole.
 
 ### Controls and safeguards
 

@@ -217,8 +217,8 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           const held = !!entry && cannotBeConfirmed(entry);
           // A citation is shown only when every one of its line ids is well formed: a partly
           // withheld citation is not shown in part, as the server leaves it out whole. A citation
-          // left out here, or by the server, is counted: with none shown, the entry says that none
-          // of the lines the draft cited is in the notes (Codex round 1 on PR #34, finding 6).
+          // left out here, or by the server, is counted: with none shown, the entry says that the draft's
+          // citations could not be found in the notes (Codex round 1 on PR #34, finding 6; decision 45).
           const cites = entry && entry.clinician !== 'added'
             ? entry.cites.filter((c): c is Cite & { lines: string[] } =>
               Array.isArray(c.lines) && c.lines.length > 0 && c.lines.every((l) => LINE_ID.test(l)))
@@ -278,7 +278,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
               {cites && (
                 <div className="cites">
                   <p className="muted">{M.medicines.cites_heading}</p>
-                  {cites.length === 0 ? <p>{omitted > 0 ? M.medicines.cites_not_in_notes : M.medicines.cites_none}</p> : (
+                  {cites.length === 0 ? <p>{omitted > 0 ? M.medicines.cites_not_found : M.medicines.cites_none}</p> : (
                     <ul>
                       {cites.map((c, i) => (
                         <li key={i}>

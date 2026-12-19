@@ -2600,9 +2600,12 @@ the `ttl` again once its response is built. A render after a 5a change keeps the
 warnings of every part, counted in C's banner before PART C and its hash are made. A quote is shown as the
 draft's evidence only when its own citation verified; a citation whose lines exist but whose quote did not
 match shows "{role}, notes line {lines} (the draft's quote did not match, so it is not shown)"; one the
-notes cannot place is left out and counted, and with every citation left out the entry says "None of the
-lines the draft cited for this entry is in the notes. Check the entry against the notes." "The draft cited
-no line of the notes for this entry." stays for an entry that cites nothing. The duplicate-medicine check
+notes cannot place, or with any id that is not a line of the notes, is left out whole and counted, and with
+every citation left out the entry says "The draft's citations for this entry could not be found in the
+notes, so none is shown. Check the entry against the notes." (decision 45, 19 Dec 2026, TI-W10-29; it
+replaces decision 44's "None of the lines the draft cited for this entry is in the notes.", which was not
+true of a sole citation such as L005 with L999). "The draft cited no line of the notes for this entry."
+stays for an entry that cites nothing. The duplicate-medicine check
 is worked out for the list as it now stands, entries added by hand included.
 
 **The screen (findings 7, 8, 9).** Typed text is compared as the server would release it (PART C without

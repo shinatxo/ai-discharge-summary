@@ -63,6 +63,7 @@ unexpected_error (an exception other than StepError inside a step); orchestrator
 
 from __future__ import annotations
 
+import copy
 import functools
 import hashlib
 import json
@@ -79,12 +80,12 @@ from typing import Any, Callable, Protocol
 from botocore.exceptions import ClientError, ReadTimeoutError
 
 from . import compose, compose_patient, extract, reconcile
-from .assemble import check_step6_structure, contradiction_kinds
+from .assemble import KINDS_KEY, check_step6_structure, contradiction_kinds
 from .context import StepContext
 from .errors import StepError
 from .registry import STEPS, run_step
 from .schemas import record_facts_schema
-from .validate import line_id, may_quote
+from .validate import group_facts, line_id, may_quote
 
 DEADLINE_S = 270          # ADR-009 Q3 (2): internal deadline; the worker Timeout is 300 s
 START_MARGIN_S = 10       # a request starts only if read timeout + 10 s remain
@@ -440,10 +441,20 @@ def _phase_a(r: _Run, notes: str) -> dict:
     x = r.step("extract_facts", {"lines": lines})
     v = r.step("validate_facts", {"facts": x["facts"], "lines": lines})
     facts = v["facts"]
+    # Each contradiction's kind, decided ONCE, here, on step 2's output as it wrote it: step 3 has
+    # already cleared every quote over 200 characters (raw or after NFC), and the scrub clears more
+    # before anything is stored (Codex re-check 1 on PR #34, re-check 3). Step 3's output gives only the
+    # fact ids and whether each citation verified. The map (fact id -> kind, no text) goes to 8a, to 8b
+    # and to storage, unchanged.
+    try:
+        kinds = contradiction_kinds(group_facts(copy.deepcopy(x["facts"]))["contradictions"],
+                                    facts["contradictions"], g["flags"])
+    except StepError as exc:
+        raise _Failed("assemble_clinical", exc.code) from None
     ev = r.step("retrieve_evidence", {"facts": facts, "lines": lines, "flags": g["flags"]})
     rr = r.step("route_resus", {"facts": facts, "evidence": ev, "lines": lines})
     sn = r.step("select_safety_net", {"facts": facts, "flags": g["flags"]})
-    return {"guard": g, "facts": facts, "evidence": ev, "resus": rr, "safety_net": sn}
+    return {"guard": g, "facts": facts, "evidence": ev, "resus": rr, "safety_net": sn, "kinds": kinds}
 
 
 def _preflight(comp: dict) -> dict:
@@ -488,7 +499,7 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
             inp8a = {"facts": facts, "flags": g["flags"], "language": ev.get("language") or [],
                      "resus": a["resus"], "reconciliation": outs["reconcile_medications"],
                      "safety_net": a["safety_net"], "composition": outs["compose_clinical"],
-                     "generated_on": generated_on}
+                     "generated_on": generated_on, KINDS_KEY: a["kinds"]}
             if r.cancel.is_set():
                 raise _Failed("assemble_clinical", "cancelled")
             # beside step 7, on the pool: under the deadline watch like every other step
@@ -507,12 +518,12 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
     stored = {
         # What a W10 regeneration (5a -> 8a -> 8b, reusing step 7) and hand-edit
         # propagation need — never from TraceTable (ADR-009 (c)).
-        # `contradiction_kinds`: each contradiction's kind, decided on the facts as step 2 wrote
-        # them, before the scrub withholds anything (fact id -> kind, no text). The scrubbed
-        # facts cannot give it again (Codex round 1 on PR #34, finding 2).
+        # `contradiction_kinds`: the map decided in phase A on step 2's output, the one 8a and 8b were
+        # given (fact id -> kind, no text). Neither step 3's output nor the scrubbed facts can give it
+        # again (Codex round 1 on PR #34, finding 2; re-check 1, re-check 3).
         "units": scrub({"facts": facts, "evidence": ev, "flags": g["flags"], "resus": a["resus"],
                         "safety_net": a["safety_net"], "reconciliation": outs["reconcile_medications"],
-                        "contradiction_kinds": contradiction_kinds(facts, g["flags"])},
+                        KINDS_KEY: a["kinds"]},
                        r.notes_sha256, flagged=r.flagged),
         "templates": scrub({"composition": outs["compose_clinical"], "patient": outs["compose_patient"]},
                            r.notes_sha256, flagged=r.flagged),

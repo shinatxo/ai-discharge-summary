@@ -187,6 +187,20 @@ class TraceList:
         self.items.append(item)
 
 
+def wire_of(f: dict) -> dict:
+    """Step 2's output for the canned step 3 output `f`: the record_facts wire form whose
+    contradictions are the ones `f` checked, as step 2 wrote them. The orchestrator decides each
+    contradiction's kind on step 2's output (Codex re-check 1 on PR #34, re-check 3), so the two
+    must agree, as they always do when step 3 runs. Only the contradictions are read from it."""
+    return {"field_status": [{"field": n, "status": "not_documented"} for n in FIELD_NAMES],
+            "facts": [{"section": "contradictions", "value": c["value"],
+                       "cites": [{"lines": ci["lines"], "quote": ci["quote"]} for ci in c["cites"]]}
+                      for c in f["contradictions"]],
+            "discharge_status": "listed", "age_group": "adult", "suspicious_text": [],
+            "resus": {"form_or_discussion_documented": False, "status_documented": "not_documented",
+                      "changed": "not_documented", "cites": []}}
+
+
 def released(*, contradiction=None, advice=False, unverified_treatment=False, status="listed",
              recon=None, language=False, held=False, resus_documented=False,
              generated_on="2026-12-04", composition_=None, patient=None):
@@ -205,7 +219,7 @@ def released(*, contradiction=None, advice=False, unverified_treatment=False, st
     f = facts(contradiction=contradiction, advice=advice)
     canned = {
         "guard_input": {"line_count": len(lines), "lines": lines, "flags": []},
-        "extract_facts": {"facts": {"wire": "not used by the canned validator"}},
+        "extract_facts": {"facts": wire_of(f)},
         "validate_facts": {"facts": f},
         "retrieve_evidence": {"language": [{"line": "L008"}] if language else [],
                               "medication": [{"line": "L004"}, {"line": "L005"}]},

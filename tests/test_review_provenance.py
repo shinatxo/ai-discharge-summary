@@ -222,6 +222,8 @@ def _past_the_bound(quote: str, how: str) -> str:
 def test_a_contradiction_is_classified_on_what_step_2_wrote_past_step_3s_length_bound(
         case, how, ids, fake_ddb, load_dispatcher, load_worker, load_review):
     quote, row = _CASES[case]
+    if case == "instruction":                    # 8a prints a flagged row's well-formed line ids
+        row = f"- [{', '.join(ids)}] {AS.FLAGGED_NOT_QUOTED}"
     quote = _past_the_bound(quote, how)
     assert max(len(quote), len(unicodedata.normalize("NFC", quote))) == 201
     assert (len(quote) == 200) == (how == "nfc_201")

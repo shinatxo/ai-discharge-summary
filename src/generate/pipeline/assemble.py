@@ -154,7 +154,7 @@ def label(heading: str) -> str:
 # --- input --------------------------------------------------------------------------
 
 def _check_8a_input(inp) -> None:
-    _bad(not isinstance(inp, dict) or set(inp) != INPUT_KEYS_8A)
+    _bad(not isinstance(inp, dict) or set(inp) - {KINDS_KEY} != INPUT_KEYS_8A)
     try:
         facts, comp = inp["facts"], inp["composition"]
         _bad(not isinstance(facts["fields"], dict) or set(facts["fields"]) != set(FIELD_NAMES))
@@ -217,48 +217,67 @@ def _check_step7_structure(step7: dict) -> None:
 CONTRADICTION_KINDS = ("resus_pointer", "flagged", "quotes", "value_unverified")
 
 
-def contradiction_kinds(facts: dict, flags: list) -> dict[str, str]:
-    """Each recorded contradiction's kind, decided ONCE, on everything step 2 wrote and BEFORE
-    anything is withheld (Codex round 1 on PR #34, finding 2). The scrub later clears a quote
-    whose citation may not leave the service (an empty, malformed or flagged line id, or too
-    long), so a rule run on the stored copy cannot see what it held: an instruction in it, or
-    resuscitation. The worker stores this map (fact id -> kind, no text) beside the scrubbed
-    facts, and the review's re-render uses it. Kinds, in this order:
+KINDS_KEY = "contradiction_kinds"     # 8a's and 8b's optional input key: the decided map (ruling R-A)
+
+
+def contradiction_kinds(written: list, checked: list, flags: list) -> dict[str, str]:
+    """Each recorded contradiction's kind, decided ONCE, on what step 2 WROTE, before any rule
+    withholds text (Codex round 1 on PR #34, finding 2; re-check 1, re-check 3). Two rules
+    withhold text before the documents are built: step 3 clears a quote over 200 characters,
+    raw or after NFC (R3), and the scrub clears a quote whose citation may not leave the service
+    and every malformed line id. So a kind decided on step 3's output, or on the stored copy,
+    cannot see what such a quote held: an instruction in it, or resuscitation.
+
+    `written`: step 2's contradictions as it wrote them, grouped as step 3 groups them
+    (validate.group_facts), so in step 3's order. `checked`: step 3's annotated copy of the same
+    list, which gives each fact id and its citation status. The text is read from `written`
+    only; `checked` decides only whether a row may quote. The orchestrator calls this once and
+    passes the map (fact id -> kind, no text) to 8a, to 8b and to storage; the review's
+    re-render uses the stored map. A caller with nothing but step 3's output (the eval replay
+    tools) passes the same list twice, and classifies only what step 3 left. Kinds, in order:
       resus_pointer — the wording or any quote names resuscitation: the pre-ruled sentence;
       flagged — any line id step 1 flagged, or the wording or any quote step 1's rules would
         flag: never quoted (decision 4, 2 Oct 2026; CSO, 5 Nov 2026 14:40);
       quotes — verified, and every quote is there and may leave: verbatim quotes with ids;
-      value_unverified — step 2's wording with the [A4] marker."""
-    flagged = {f["line"] for f in flags}
-    out = {}
-    for c in facts["contradictions"]:
-        cites = c.get("cites") or []
-        texts = [c["value"], *(ci["quote"] for ci in cites if isinstance(ci.get("quote"), str))]
-        raw_ids = [lid for ci in cites for lid in ci.get("lines") or [] if isinstance(lid, str)]
-        if any(is_resus(t) for t in texts):
-            kind = "resus_pointer"
-        elif any(lid in flagged for lid in raw_ids) or _instruction_like(texts):
-            kind = "flagged"
-        elif (c.get("citation_status") == "verified" and cites
-              and all(may_quote(ci, flagged) and ci["quote"] for ci in cites)):
-            kind = "quotes"
-        else:
-            kind = "value_unverified"
-        out[c["fact_id"]] = kind
-    return out
+      value_unverified — step 2's wording with the [A4] marker.
+    Two lists that are not the same contradictions, one for one, are bad_input."""
+    try:
+        _bad(not isinstance(written, list) or not isinstance(checked, list) or len(written) != len(checked))
+        flagged = {f["line"] for f in flags}
+        out = {}
+        for w, c in zip(written, checked):
+            cites = w.get("cites") or []
+            _bad(w["value"] != c["value"] or len(cites) != len(c.get("cites") or []))
+            texts = [w["value"], *(ci["quote"] for ci in cites if isinstance(ci.get("quote"), str))]
+            raw_ids = [lid for ci in cites for lid in ci.get("lines") or [] if isinstance(lid, str)]
+            shown = c.get("cites") or []
+            if any(is_resus(t) for t in texts):
+                kind = "resus_pointer"
+            elif any(lid in flagged for lid in raw_ids) or _instruction_like(texts):
+                kind = "flagged"
+            elif (c.get("citation_status") == "verified" and shown
+                  and all(may_quote(ci, flagged) and ci["quote"] for ci in shown)):
+                kind = "quotes"
+            else:
+                kind = "value_unverified"
+            out[c["fact_id"]] = kind
+        return out
+    except (KeyError, TypeError, AttributeError):
+        raise StepError("bad_input") from None
 
 
 def contradictions(facts: dict, flags: list, kinds: dict | None = None) -> list[dict]:
     """Step 2's recorded contradictions -> one block line each (A1, A2), in order. Each row's
-    kind is `kinds`' (the map the worker stored), else `contradiction_kinds` of these facts:
-    8a and 8b have the facts as step 2 wrote them; the review function has only the scrubbed
-    copy, and so the stored map. A map that does not name exactly these contradictions, or
-    names a kind that is not known, is bad_input. Identity is kept: one row per contradiction.
+    kind is `kinds`', the map the orchestrator decided on step 2's output (`contradiction_kinds`)
+    and stored. Every caller under src/ passes it (tests/test_contradiction_map_calls.py). With
+    no map, the facts given are classified as they stand: for the eval replay tools, whose
+    records hold only step 3's output. A map that does not name exactly these contradictions,
+    or names a kind that is not known, is bad_input. Identity is kept: one row per contradiction.
     Nothing the scrub can withhold is printed: only well-formed ids, and a quote only in a
     "quotes" row, where each may leave."""
     flagged = {f["line"] for f in flags}
     if kinds is None:
-        kinds = contradiction_kinds(facts, flags)
+        kinds = contradiction_kinds(facts["contradictions"], facts["contradictions"], flags)
     _bad(not isinstance(kinds, dict)
          or set(kinds) != {c["fact_id"] for c in facts["contradictions"]}
          or any(k not in CONTRADICTION_KINDS for k in kinds.values()))
@@ -625,18 +644,19 @@ def _build(inp: dict, kinds: dict | None = None) -> tuple[dict, dict]:
     }, {"part_a": spans_a, "part_b": spans_b})
 
 
-def build_clinical(inp: dict) -> dict:
+def build_clinical(inp: dict, kinds: dict | None = None) -> dict:
     """8a's pure core (8b calls it again to prove 8a's candidates are current): the output
-    of `_build`, without the spans."""
-    return _build(inp)[0]
+    of `_build`, without the spans. `kinds`: the decided contradiction kinds."""
+    return _build(inp, kinds)[0]
 
 
 def clinical_with_spans(inp: dict, *, kinds: dict | None = None) -> tuple[dict, dict]:
     """8a's input -> (8a's output, where the protected blocks of PART A and PART B stand).
     The first is `assemble_clinical`'s output, key for key; the same input checks and the
-    same codes. For the review function, which holds a clinician's edit to blocks that are
-    still where code put them (ADR-013); nothing else calls it. `kinds`: the contradiction
-    kinds the worker stored (`contradiction_kinds`), which the scrubbed facts cannot give."""
+    same codes. Called by 8a itself and by the review function, which holds a clinician's edit
+    to blocks that are still where code put them (ADR-013). `kinds`: the contradiction kinds
+    decided on step 2's output (`contradiction_kinds`), which neither step 3's output nor the
+    scrubbed facts can give again."""
     _check_8a_input(inp)
     try:
         return _build(inp, kinds)
@@ -648,8 +668,10 @@ def clinical_with_spans(inp: dict, *, kinds: dict | None = None) -> tuple[dict, 
 
 def assemble_clinical(inp: dict) -> dict:
     """Step 8a. {facts, flags, language, resus, reconciliation, safety_net, composition,
-    generated_on} -> PART A and PART B candidates (never released by themselves)."""
-    return clinical_with_spans(inp)[0]
+    generated_on[, contradiction_kinds]} -> PART A and PART B candidates (never released by
+    themselves). The orchestrator always passes `contradiction_kinds` (ruling R-A, decision 48);
+    without it the facts given are classified as they stand."""
+    return clinical_with_spans(inp, kinds=inp.get(KINDS_KEY) if isinstance(inp, dict) else None)[0]
 
 
 # --- 8b ----------------------------------------------------------------------------------
@@ -659,9 +681,12 @@ def _sha(text: str) -> str:
 
 
 def _bundle(inp: dict) -> dict:
-    _bad(not isinstance(inp, dict) or set(inp) != INPUT_KEYS_8B)
+    _bad(not isinstance(inp, dict) or set(inp) - {KINDS_KEY} != INPUT_KEYS_8B)
     notes = _check_lines(inp["lines"])
-    upstream = {k: inp[k] for k in INPUT_KEYS_8A}
+    # The decided contradiction kinds, as 8a was given them: one decision for 8a, its rebuild here
+    # and check 3 below (Codex re-check 1 on PR #34, re-check 3).
+    kinds = inp.get(KINDS_KEY)
+    upstream = {k: inp[k] for k in INPUT_KEYS_8A | ({KINDS_KEY} & set(inp))}
     _check_8a_input(upstream)
     clinical, step7 = inp["clinical"], inp["patient"]
     _bad(not isinstance(clinical, dict) or not isinstance(step7, dict)
@@ -670,7 +695,7 @@ def _bundle(inp: dict) -> dict:
     # 1. 8a re-derived from EVERY rendering input (generated_on included) and compared
     #    whole — A, B, contradictions, warnings, counts. This proves rendering
     #    consistency; where the inputs came from remains trace evidence.
-    expected = build_clinical(upstream)
+    expected = build_clinical(upstream, kinds)
     if clinical != expected:
         raise StepError("clinical_stale")
     part_a, part_b = clinical["part_a"], clinical["part_b"]
@@ -681,7 +706,7 @@ def _bundle(inp: dict) -> dict:
     _bad(step7["audience"] != audience_for(upstream["composition"]["age_group"]))
 
     # 3. Contradictions block: exactly once in A and in B, as rendered from the facts.
-    block = conflict_block(contradictions(upstream["facts"], upstream["flags"]))
+    block = conflict_block(contradictions(upstream["facts"], upstream["flags"], kinds))
     for doc in (part_a, part_b):
         if block is None:
             if CONFLICT_HEAD in doc:

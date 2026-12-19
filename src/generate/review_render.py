@@ -1387,13 +1387,13 @@ def render(inputs: dict, step7: dict, *, keep: list[dict] = (), kinds: dict | No
     return out
 
 
-def block_copies(inputs: dict, step7: dict) -> list[dict]:
+def block_copies(inputs: dict, step7: dict, *, kinds: dict | None = None) -> list[dict]:
     """For a count, not for the gate (W10 PR B, the measurement): where R6 would close a draft.
     One {"doc", "block", "places"} for each of the two blocks, in each document, that does not
     stand exactly once outside the other; `places` is how often it stands there. An empty list
     for a draft R6 leaves open. Fixed words and numbers only. Raises what `render` raises for
-    any other fault of the draft."""
-    out, doc_lines = _laid_out(inputs, step7)
+    any other fault of the draft. `kinds`: as for `render` (without it, the facts given are classified)."""
+    out, doc_lines = _laid_out(inputs, step7, kinds=kinds)
     found = []
     for doc, block, other in _two_blocks(out["required"]):
         places = len(_places_outside(doc_lines[doc], block["lines"], other))
@@ -1402,11 +1402,11 @@ def block_copies(inputs: dict, step7: dict) -> list[dict]:
     return found
 
 
-def draft_controls(inputs: dict, step7: dict) -> dict[str, list[int]]:
+def draft_controls(inputs: dict, step7: dict, *, kinds: dict | None = None) -> dict[str, list[int]]:
     """For a count (the measurement, (d)): per document, the code points of the control
     characters, other than the tab and the line break, that its draft holds: the text a
     clinician is shown to edit (`generated_body`). R5 lets an edit keep exactly these."""
-    out, _doc_lines = _laid_out(inputs, step7)
+    out, _doc_lines = _laid_out(inputs, step7, kinds=kinds)
     return {doc: sorted(ord(c) for c in other_controls(generated_body(doc, out))) for doc in DOCS}
 
 

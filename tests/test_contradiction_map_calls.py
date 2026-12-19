@@ -115,28 +115,52 @@ def test_every_call_to_code_that_takes_the_map_passes_it():
     assert not missing, missing
 
 
-def _dict_keys(node: ast.AST, fn: ast.AST | None) -> set[str] | None:
-    """The constant keys of the dict `node` builds, following a name to its assignment in the same function
-    and through `a | b`. None if it cannot be read."""
-    if isinstance(node, ast.Dict):
-        return {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        left, right = _dict_keys(node.left, fn), _dict_keys(node.right, fn)
-        return None if left is None and right is None else (left or set()) | (right or set())
-    if isinstance(node, ast.Name) and fn is not None:
-        values = [a.value for a in ast.walk(fn) if isinstance(a, ast.Assign)
-                  and any(isinstance(t, ast.Name) and t.id == node.id for t in a.targets)]
-        keys = [_dict_keys(v, None) for v in values]
-        if keys and all(k is not None for k in keys):
-            return set.intersection(*keys)
-    return None
-
-
 RUNNERS = {"step", "run_step"}         # the step runner: `run_step` (registry) and `_Run.step` (orchestrator)
 
 
 def _name_of(node: ast.AST) -> str | None:
     return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+
+
+def _constants(trees) -> dict[str, str]:
+    """Every module-level `NAME = "text"` under src/, by name: a dict key written as a named constant
+    (`KINDS_KEY: kinds`) is read as its text. A name given two texts is left out, so it cannot be read."""
+    seen: dict[str, set[str]] = {}
+    for tree in trees.values():
+        for node in tree.body:
+            if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        seen.setdefault(target.id, set()).add(node.value.value)
+    return {name: next(iter(texts)) for name, texts in seen.items() if len(texts) == 1}
+
+
+CONSTANTS = _constants(_modules())
+
+
+def _key(k: ast.AST | None) -> str | None:
+    if isinstance(k, ast.Constant) and isinstance(k.value, str):
+        return k.value
+    name = _name_of(k) if k is not None else None
+    return CONSTANTS.get(name) if name else None
+
+
+def _dict_keys(node: ast.AST, fn: ast.AST | None) -> set[str] | None:
+    """The constant keys of the dict `node` builds, following a name to its assignment in the same function
+    and through `a | b`. None if it cannot be read."""
+    if isinstance(node, ast.Dict):
+        return {key for key in map(_key, node.keys) if key is not None}
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        left, right = _dict_keys(node.left, fn), _dict_keys(node.right, fn)
+        return None if left is None and right is None else (left or set()) | (right or set())
+    if isinstance(node, ast.Name) and fn is not None:
+        values = [a.value for a in ast.walk(fn) if isinstance(a, ast.Assign) and not _is_none(a.value)  # a sentinel
+                  and any(isinstance(t, ast.Name) and t.id == node.id for t in a.targets)]
+        keys = [_dict_keys(v, None) for v in values]
+        if keys and all(k is not None for k in keys):
+            return set.intersection(*keys)
+    return None
 
 
 def _runs_a_step(call: ast.Call) -> bool:

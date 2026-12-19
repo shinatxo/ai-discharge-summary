@@ -1,8 +1,11 @@
 # W10 integration candidate (PR #34): PR 1's test and push-check records
 
 Moved here from PR #34's description, word for word, on 19 Dec 2026 (decision 47): the description had
-reached 64,266 of GitHub's 65,536 characters. They record PR 1 of the integration candidate, before Codex
-round 1, at `a18b36c` and `eaadfa1`. The later rounds' records stay in the description.
+reached 64,266 of GitHub's 65,536 characters. The first two sections record PR 1 of the integration
+candidate, before Codex round 1, at `a18b36c` and `eaadfa1`. The last three record Codex round 1 and
+decision 45's items, at `207bcd6` and `114767c`: they moved too, so that the description, with Codex
+re-check 1 added, stays under 60,000 characters. The findings of every round, and re-check 1's own
+records, stay in the description.
 
 ### Before Codex round 1 (PR 1, at a18b36c)
 
@@ -83,3 +86,96 @@ Also checked:
   - Searched for NHS-number, postcode, email, phone, titled-name, date-of-birth and record-number patterns, and hospital or ward names.
   - Hits, all false positives and the same in both runs: an epoch timestamp in a TTL test, two pytest decorators and the noreply co-author line.
   - The test data are invented, as each fixture file says. A pattern scan cannot prove absence; nothing else was found.
+
+### Decision 45's items (at 114767c)
+
+Decision 45's commits change the SPA, two test files (tests/test_review_messages.py and tests/test_review_provenance.py) and two docs. They change no server or pipeline source, so the run at 207bcd6 below stands for that source, and pipeline_version is unchanged.
+
+**Python, the focused set.** Every test file was searched for each path these commits change: messages.json, ADR-013, ui-spa/README.md and the two test files. The search found 13 test files, plus tests/test_review_view_fixtures.py, which builds from messages.json through tests/build_review_views.py.
+- The 14 files: test_dispatcher, test_handler_source, test_meds_wording_scorer, test_pipeline_assemble, test_pipeline_render, test_review, test_review_blocks, test_review_messages, test_review_provenance, test_review_render, test_review_template, test_review_values, test_review_view_fixtures and test_status (the first 13 name ADR-013 or messages.json).
+- None reads a protected folder: one docstring names them.
+- They ran in the working tree, in alphabetical order: `3524 passed in 38.28s`.
+- The view's shape did not change: the fixtures build the same.
+
+**The SPA, at 114767c:**
+- `npm test`: 26 files, `1256 passed (1256)`.
+- `npx tsc --noEmit`: passed.
+- `npm run build`: passed, with the same chunk warning.
+
+**Mutations** (a scratch script, in a git-archive copy of ui-spa at 114767c with node_modules linked in, each after a passing unmutated control): all 5 caught.
+- I1, the not-found sentence never shown (MedicinesUnit.tsx).
+- I2, a refusal asks for a fresh decision only when its screen has gone (ReviewScreen.tsx).
+- I2, the Dismiss control beside a refusal sentence is an alert too (DocumentPanel.tsx).
+- I3, H5 not shown (DocumentPanel.tsx).
+- I3, the advice left out of the rule again (drafts.ts).
+
+### Codex round 1 (at 207bcd6)
+
+All runs are local and use invented data only. Each finding's red commit has its counts in its commit message, measured on that commit (also given under "Codex round 1" above).
+
+**Python, the focused set.** This round took the set the way the rule says (5 Dec 2026): every file in tests/*.py was searched for each changed path. The search found 77 files.
+
+- **How they ran.** 76 files, in alphabetical order, in a git-archive export of 207bcd6. The export held none of evals/runs, evals/calibration or docs/_local:
+  `PYTHONDONTWRITEBYTECODE=1 AWS_EC2_METADATA_DISABLED=true AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null ~/.venvs/discharge-313/bin/python -m pytest -p no:cacheprovider -q -rfEs --tb=line <the 76 files>`
+- **Result.** `13 failed, 9404 passed, 177 skipped in 1025.79s` (caffeinated, in the foreground of a background job).
+  - All 13 failures are FileNotFoundError on a saved batch file under evals/runs/, which the export does not hold: `test_pipeline_orchestrate.py::test_regeneration_without_rerunning_8a_is_clinical_stale`, `test_score_meds.py::test_real_v1_outputs` (8 cases) and `test_score_safety_net.py::test_real_v07_outputs` (4 cases).
+  - Those 13 did not run here. Neither did the 177 skipped, which skip themselves when that folder is absent. CI runs them.
+- **Left out:** `tests/test_eval_checks.py`. It matched the search, but it hangs in a locked session (the earlier sessions' record).
+- **The 76 files, and why each is in the set:** `test_calibrate_verifier.py` (src/canary/app.py); `test_canary.py` (src/canary/app.py, changed by this PR); `test_cold_eval.py` (src/canary/app.py); `test_eval_scripts.py` (docs/WS7-ENTRYPOINT.md, infra/template.yaml); `test_eval_template.py` (docs/adr/*, infra/template.yaml, infra/web-template.yaml); `test_fake_ddb.py` (pipeline); `test_gate_one_copy.py` (pipeline); `test_gold.py` (pipeline); `test_handler_source.py` (review, changed by this PR); `test_haz03_check.py` (pipeline); `test_ledger_recovery.py` (infra/template.yaml, infra/web-template.yaml, ledger, changed by this PR); `test_make_blind_sheets.py` (pipeline); `test_make_compose_sheets.py` (evals/run_pipeline_eval.py); `test_make_patient_sheets.py` (evals/run_pipeline_eval.py, pipeline); `test_meds_wording.py` (pipeline, review); `test_meds_wording_scorer.py` (pipeline); `test_pipeline_assemble.py` (pipeline, changed by this PR); `test_pipeline_compose.py` (src/canary/app.py, pipeline); `test_pipeline_compose_patient.py` (src/canary/app.py, pipeline); `test_pipeline_guard.py` (src/canary/app.py); `test_pipeline_meaning.py` (src/canary/app.py); `test_pipeline_orchestrate.py` (evals/run_pipeline_eval.py, pipeline, changed by this PR); `test_pipeline_reconcile.py` (src/canary/app.py, pipeline, changed by this PR); `test_pipeline_render.py` (pipeline, review); `test_pipeline_render_patient.py` (pipeline, ledger); `test_pipeline_retrieve.py` (src/canary/app.py); `test_pipeline_route.py` (src/canary/app.py, pipeline); `test_pipeline_safety_net.py` (src/canary/app.py, pipeline); `test_pipeline_validate.py` (src/canary/app.py, pipeline); `test_pipeline_verify_patient.py` (src/canary/app.py, pipeline); `test_pipeline_view.py` (pipeline); `test_r1_check_cases.py` (ledger); `test_r1_freeze.py` (pipeline); `test_r1_go_stop.py` (pipeline, ledger); `test_r1_kf19_report.py` (ledger); `test_r1_locate_cases.py` (ledger); `test_r1_rulings_store.py` (pipeline); `test_release_integrity.py` (pipeline, review, changed by this PR); `test_render_coverage.py` (pipeline); `test_render_offline.py` (pipeline); `test_render_tables_approved.py` (ledger); `test_replay_orchestrate.py` (pipeline); `test_rerun_5b_offline.py` (pipeline); `test_review.py` (pipeline, review, status, changed by this PR); `test_review_accounting.py` (pipeline, review, changed by this PR); `test_review_blocks.py` (pipeline, review, changed by this PR); `test_review_messages.py` (pipeline, review, messages.json, fixtures, changed by this PR); `test_review_provenance.py` (pipeline, review, changed by this PR); `test_review_render.py` (pipeline, review, changed by this PR); `test_review_template.py` (infra/template.yaml, infra/web-template.yaml, pipeline, review, ledger); `test_review_values.py` (docs/adr/*, src/canary/app.py, src/generate/README.md, pipeline, review, messages.json, fixtures, changed by this PR); `test_review_view_fixtures.py` (pipeline, review, fixtures); `test_run_judge.py` (src/canary/app.py); `test_run_pipeline_eval.py` (evals/run_pipeline_eval.py, pipeline); `test_safety_net_gate.py` (pipeline); `test_score_meds.py` (pipeline); `test_score_patient.py` (pipeline); `test_score_safety_net.py` (pipeline); `test_score_step2_advice.py` (pipeline); `test_scorer_w4_baseline.py` (pipeline); `test_status.py` (pipeline, review, status, changed by this PR); `test_template_trace.py` (infra/template.yaml, pipeline); `test_trace_meta_deadline.py` (pipeline); `test_trace_store.py` (pipeline); `test_w10_a9_checks.py` (pipeline, review, ledger, changed by this PR); `test_worked_example.py` (src/generate/README.md, pipeline, changed by this PR); `test_worker.py` (evals/run_pipeline_eval.py, infra/template.yaml, pipeline, status, changed by this PR); `test_ws7_client.py` (evals/run_pipeline_eval.py, src/canary/app.py); `test_ws7_compare.py` (pipeline); `test_ws7_entry.py` (evals/run_pipeline_eval.py, src/canary/app.py, pipeline, ledger); `test_ws7_ledger.py` (evals/run_pipeline_eval.py, src/canary/app.py, ledger); `test_ws7_manifest.py` (src/canary/app.py, pipeline, ledger); `test_ws7_publish.py` (ledger); `test_ws7_reserve.py` (evals/run_pipeline_eval.py, pipeline, ledger, changed by this PR); `test_ws7_store.py` (ledger); `test_ws7_summary.py` (evals/run_pipeline_eval.py, src/canary/app.py, pipeline, ledger).
+- **The five reconciliation tests P2's set deselected** read only evals/gold and evals/scenarios. They ran here: 5 passed.
+
+**The worked-example test**, run alone in a git-archive export: 2 passed. The file's other 95 tests need the saved batch, which the export does not hold, and did not run there.
+
+**The SPA, at 207bcd6:**
+- `npm test`: 26 files, `1246 passed (1246)`.
+- `npx tsc --noEmit`: passed.
+- `npm run build`: passed, with the same >500 kB chunk warning.
+
+**Fixtures.** Written again from the review function after findings 6 and 10 (`REVIEW_FIXTURES_WRITE=1 ... tests/test_review_view_fixtures.py`). At the head that file builds them the same: it passed in the focused set.
+
+**Other checks:**
+- `python src/canary/build_scenarios.py --check`: current (18 scenarios).
+- `git diff --check c042fc9..HEAD` over src, tests, ui-spa, docs, evals/*.py, infra and CLAUDE.md: clean.
+- cfn-lint 1.61.0 (~/venv-cfnlint, run by Claude Code at b4a7631 on the three templates, `--non-zero-exit-code error`): exit 0, six W3002 and six W3005, the same as at c042fc9 (run on `git show` copies).
+- pipeline_version, computed from the checkout at c195523 and unchanged since: `9f3f35d7fe084424925677372c19f626d53a6d31f48b83c3235c559386195216`.
+
+**Mutation checks.**
+- How they ran: a scratch script (not in the repository), one mutation at a time, in a git-archive export of 207bcd6 holding none of the three protected folders, with ui-spa/node_modules linked in.
+- Each mutation's replaced text occurs exactly once. The named test runs unmutated first as a control, and must pass. The file is restored from the bytes read before, and its sha256 is checked. "Caught" means the named test failed, by its exit status.
+- One mutation (finding 9) was checked by hand: it fails on the assertion (two review reads, one expected).
+  - F4: no second ttl check (src/status/app.py): caught.
+  - CI: orchestrate keeps its own quote bound (src/generate/pipeline/orchestrate.py): caught.
+  - CI: the line-id pattern back to \d (src/generate/pipeline/validate.py): caught.
+  - F6: a quote shown whether or not its citation verified (src/generate/review_app.py): caught.
+  - F6: a line out of range not left out (src/generate/review_app.py): caught.
+  - F10: the duplicate check never worked out again (src/generate/review_app.py): caught.
+  - F5: the earlier medication warnings not kept (src/generate/review_render.py): caught.
+  - F2: the stored kinds ignored (src/generate/pipeline/assemble.py): caught.
+  - F2: classified on the quotes that may leave only (src/generate/pipeline/assemble.py): caught.
+  - F3: a citation to a flagged line verifies (src/generate/pipeline/reconcile.py): caught.
+  - F3: 5a runs without step 1's flags (src/generate/pipeline/reconcile.py): caught.
+  - F7: typed text compared to the letter (ui-spa/src/review/drafts.ts): caught.
+  - F8: a copy failure kept by the panel only (ui-spa/src/review/DocumentPanel.tsx): caught.
+  - F9: the read checks the expiry only (ui-spa/src/review/ReviewScreen.tsx): caught.
+  - F1: an unanswered decision holds nothing (ui-spa/src/review/drafts.ts): caught.
+  - F1: a 201 does not clear the hold (ui-spa/src/review/ReviewScreen.tsx): caught.
+  - F1: a newer view does not settle an unknown outcome (ui-spa/src/review/ReviewScreen.tsx): caught.
+  - F1: a refusal heard by a screen that has gone asks for nothing (ui-spa/src/review/ReviewScreen.tsx): caught.
+- Finding 11 has no mutation: it changes documentation only, and no test pins the Description string.
+
+**Synthetic-data scan of round 1.** The scan covered round 1's added lines in src, tests, ui-spa, infra, docs, evals/*.py and CLAUDE.md, and its 25 commit messages. It searched for NHS-number, postcode, email, phone, titled-name, date-of-birth, record-number and hospital or ward patterns. Every hit was a false positive: an epoch ttl in a test, pytest decorators and the co-author line. The data are invented (medicines such as "plorbitide", markers such as "OVERRIDE_DOSE_QQ"). A pattern scan cannot prove absence.
+
+**Not run here:** the full Python suite, the 13 tests and 177 skips above, `tests/test_eval_checks.py`, a real browser, AWS and Bedrock. They run in CI and on Shina's machine.
+
+### Checks before the push (CLAUDE.md (h)), at 114767c
+
+The PR's files are written out in full in the commands (zsh does not split a variable).
+
+1. `git rev-parse --verify -q 'feat/agentic-pipeline^{commit}'` printed c042fc9464b256981a43e9e861e09aca6b7bbdbb (exit 0).
+2. `git diff --name-only feat/agentic-pipeline..HEAD -- <the 86 files>` printed exactly these 86 files (exit 0): CLAUDE.md, README.md, docs/W10-REVIEW-FIXES.md, docs/WS7-ENTRYPOINT.md, docs/adr/ADR-011-ws7-scheduled-eval.md, docs/adr/ADR-013-review-gate.md, docs/adr/ADR-015-ledger-recovery.md, docs/adr/README.md, evals/run_pipeline_eval.py, infra/template.yaml, infra/web-template.yaml, src/canary/app.py, src/generate/README.md, src/generate/pipeline/assemble.py, src/generate/pipeline/orchestrate.py, src/generate/pipeline/reconcile.py, src/generate/pipeline/render.py, src/generate/pipeline/route.py, src/generate/pipeline/safety_net.py, src/generate/pipeline/validate.py, src/generate/review_app.py, src/generate/review_render.py, src/ledger/app.py, src/status/app.py, tests/conftest.py, tests/test_canary.py, tests/test_handler_source.py, tests/test_ledger_recovery.py, tests/test_pipeline_assemble.py, tests/test_pipeline_orchestrate.py, tests/test_pipeline_reconcile.py, tests/test_release_integrity.py, tests/test_review.py, tests/test_review_accounting.py, tests/test_review_blocks.py, tests/test_review_messages.py, tests/test_review_provenance.py, tests/test_review_render.py, tests/test_review_values.py, tests/test_status.py, tests/test_w10_a9_checks.py, tests/test_worked_example.py, tests/test_worker.py, tests/test_ws7_reserve.py, ui-spa/README.md, ui-spa/src/App.tsx, ui-spa/src/amplify-config.ts, ui-spa/src/api.ts, ui-spa/src/components/GenerateForm.tsx, ui-spa/src/components/JobStatus.tsx, ui-spa/src/components/generate.test.tsx, ui-spa/src/deadline.ts, ui-spa/src/deadlines.test.tsx, ui-spa/src/review/AdviceUnit.tsx, ui-spa/src/review/DocumentPanel.tsx, ui-spa/src/review/MedicinesUnit.tsx, ui-spa/src/review/ReviewScreen.tsx, ui-spa/src/review/UnsentText.tsx, ui-spa/src/review/codex1.test.tsx, ui-spa/src/review/codexPr34.test.tsx, ui-spa/src/review/combined.test.tsx, ui-spa/src/review/corrections.test.tsx, ui-spa/src/review/drafts.test.ts, ui-spa/src/review/drafts.ts, ui-spa/src/review/finalNavigation.test.tsx, ui-spa/src/review/gate.test.tsx, ui-spa/src/review/hidden.ts, ui-spa/src/review/integrity.test.tsx, ui-spa/src/review/messages.json, ui-spa/src/review/pendingChanges.test.tsx, ui-spa/src/review/recheck1.test.tsx, ui-spa/src/review/recheck2.test.tsx, ui-spa/src/review/release.ts, ui-spa/src/review/review.test.tsx, ui-spa/src/review/text.test.ts, ui-spa/src/review/text.ts, ui-spa/src/review/types.ts, ui-spa/src/review/unanswered.test.tsx, ui-spa/src/review/validate.ts, ui-spa/src/review/values.test.tsx, ui-spa/src/session.test.tsx, ui-spa/src/session.tsx, ui-spa/src/test/fixtures/review-views.json, ui-spa/src/test/harness.tsx, ui-spa/src/test/session.ts, ui-spa/src/test/setup.ts.
+3. `git diff --quiet feat/agentic-pipeline..HEAD -- . ':(exclude)<each of the 86>'` exited 0 and printed nothing.
+
+Also checked:
+- No commit message from c042fc9 to HEAD contains "skip" or "no ci" in any case: `git log --format=%B feat/agentic-pipeline..HEAD | grep -i -c -E 'skip|no ci'` printed 0.
+- The six scorer files, the R1 paths, docs/WS4-HAZARD-LOG.md and docs/WS4-SAFETY-CASE.md are unchanged since c042fc9, and docs/WS4-RELEASE-LOG.md and docs/WS4-CSO-DECISION-LOG.md are not on the branch: `git diff --name-only c042fc9..HEAD -- <those paths, written out>` printed nothing.
+- `git diff --check` over the PR's text files is clean (How it was tested).

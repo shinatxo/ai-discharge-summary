@@ -105,6 +105,33 @@ ADR-013, "Codex round 1 on PR #34", holds the rules and the sentences, ruled in 
   citations could not be found in the notes (decision 45). A citation with any id that is not a line id is
   left out whole.
 
+### After Codex re-check 1 on PR #34 (19 December 2026)
+
+ADR-013, "Codex re-check 1 on PR #34", holds the rule and the sentences (decisions 47 and 48). It
+replaces round 1's unanswered-decision paragraph above.
+
+- **One rule, kept in `src/review/holds.ts`.** Every decision sent has its own record (`JobDrafts.holds`),
+  which only its own answer removes, heard by whichever screen hears it. While any record is unsettled,
+  or any unit carries a mark, nothing that could finish the review is sent (the document being decided is
+  not held by its own mark). A refused decision, or one whose answer said nothing and a newer view then
+  passed, marks its unit, an accept and a typed change included; a later decision on that unit answered
+  201, wherever heard, or "Dismiss this correction" clears it. Every change is announced, and each
+  mounted review screen of the generation draws itself again whole: a Dismiss frees the held controls at
+  once, and a copy failure heard by a panel that has gone reaches the screen now shown.
+- **What shows.** "An earlier decision on this review has not been answered yet..." only while a decision
+  has no answer at all; "An earlier decision may still take effect..." while one was answered with
+  nothing and no newer view has been seen (its Try again is disabled while the screen is busy). The
+  medicines list's sentence now says "...whether your last decision was saved..." (R-E). Dismiss beside a
+  refused medicines change leaves an open editor's rows as they are; the pending-changes rule then holds.
+- **Set-aside text.** Only a change as the server would release or clean it is set aside, so an old letter
+  with a space added never replaces a displaced correction (and an editor closed on such text sets
+  nothing aside).
+- **Duplicates while editing.** With the medicines editor open, "This medicine is in the list more than
+  once." describes the editor's rows (removed rows out, added and renamed rows in, names compared as 5a
+  compares them); once saved, the server's check stands.
+- **Tests.** `recheck34.test.tsx` reproduces each finding; `sequence.test.tsx` drives two generations
+  through 156 short sequences and 300 seeded longer ones and checks the rule after every step.
+
 ### Controls and safeguards
 
 `docs/adr/ADR-013-review-gate.md` holds the decisions; "The SPA, as built" there is the summary.

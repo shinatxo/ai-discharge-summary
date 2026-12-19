@@ -106,7 +106,9 @@ examples. The deployed Lambda still needs a timing check.
 - The first two branches change the pipeline. The combined `pipeline_version` is
   `932a9705645b960f17329ebac71b59c6b7a20679f6598cfb718ee3ca2f6b65b7`. Codex round 1 on
   PR #34 changes it again, to
-  `9f3f35d7fe084424925677372c19f626d53a6d31f48b83c3235c559386195216` (ADR-013).
+  `9f3f35d7fe084424925677372c19f626d53a6d31f48b83c3235c559386195216` (ADR-013), and
+  Codex re-check 1 (re-check 3, a contradiction's kind decided on step 2's output) to
+  `0112cca0ed270c7fbf8ca2a153221898c1b55d98a10709b6d4ab39e58c5a83db`.
   An earlier WS7 baseline does not apply automatically. The frozen scorer files
   are unchanged. Invalid templates can now render differently.
 - Check real account switching, background expiry, clipboard denial, print

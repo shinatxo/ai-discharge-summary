@@ -2546,6 +2546,9 @@ Codex reviewed the W10 integration candidate at `eaadfa1` and said "Do not merge
 one P3 finding. The rulings are Shina's (author/CSO), decision 44 of 18 Dec 2026. Each finding was first
 reproduced as a failing test.
 
+*(This rule is replaced by the one in "Codex re-check 1 on PR #34" below, decisions 47 and 48 of 19 Dec
+2026; the text here records round 1 as it was built.)*
+
 **An unanswered decision holds finishing (finding 1; the 8 Dec rule: the design changes).** This class
 came back for the fourth time: whole-gate finding 3, two blocker-3 findings (TI-W10-03, `c0e023a`), then
 `5f9eda2` and `e59fd94`. The hold had been made from text set aside, so a decision with nothing typed (a
@@ -2595,7 +2598,9 @@ Decision 45 (19 Dec 2026, TI-W10-31) adds the two that round 1 left open, word f
   decisions with nothing typed are now decided again after a known refusal or an unclear outcome, like
   the other units.
 
-**Pipeline (findings 2 and 3).** A contradiction's kind is decided once, on everything step 2 wrote and
+**Pipeline (findings 2 and 3).** *(The first sentence was not true: the kind was decided on step 3's
+output, after step 3 had cleared every quote over 200 characters. Corrected in "Codex re-check 1 on PR
+#34" below.)* A contradiction's kind is decided once, on everything step 2 wrote and
 before anything is withheld (`assemble.contradiction_kinds`), and the worker stores the decision (fact id
 to kind, no text) as `contradiction_kinds` in the units; the review's re-render uses it, because the
 scrubbed facts cannot give it again. 5a now requires step 1's flags: a citation that names a flagged line
@@ -2625,6 +2630,83 @@ before it is sent.
 
 **Recorded, not fixed (finding 12, P3, pre-existing).** An edit to only the GP letter's unlabelled opening
 is recorded as `sections_changed=["header"]`; the generated opening's layout position should decide it.
+
+These change clinical behaviour (the pipeline and the review gate). Each needs a hazard-log entry in the
+v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 1 on PR #34 (19 Dec 2026)
+
+Codex re-checked `114767c` and said "Do not merge": three P1, six P2 and one P3 finding. The rulings are
+Shina's (author/CSO), decisions 47 and 48 of 19 Dec 2026. Each finding was first reproduced as a failing
+test.
+
+**Finding 1's class, as the rule the code keeps (re-checks 1, 2, 7, 8 and 9; decision 47).** The class
+came back for the fifth time: a second request on a unit replaced the first one's record (re-check 1), a
+refused medicines change lost its hold when a refresh dropped its editor (re-check 2), a 201 heard by a
+screen that had gone left its unit marked (re-check 7), a Dismiss left the held controls as they were
+(re-check 8), and an unclear answer claimed a write a newer view had already ruled out (re-check 9). The
+rule replaces round 1's, and `ui-spa/src/review/holds.ts` is the only code that writes what it keeps:
+
+- (a) Every decision this tab sends has its own record, kept with the generation for the life of the tab.
+  No other request replaces it, and nothing removes it but its own answer, heard by whichever screen hears
+  it: a 201, a 410, or a refusal this app knows (which marks the unit). An answer that does not say whether
+  the decision was recorded leaves the outcome unknown until a view at a revision beyond the one it was
+  sent at: one read later, one already seen when the answer settles, or a 201's own view.
+- (b) While any record is unsettled, no decision that could finish the review is sent.
+- (c) A unit whose last decision was refused, or whose outcome a newer view left unclear, carries a mark:
+  every such decision, an accept and a typed change included (decision 48, R-B), and an unknown outcome
+  settled by a newer view marks its unit even where that view shows the decision as sent. Only a later
+  decision on that unit answered 201, wherever it is heard, or "Dismiss this correction", clears it. No
+  refresh, editor close, second request, document switch or navigation does. While any unit carries a
+  mark, nothing that could finish the review is sent, except the decision on the marked document itself:
+  deciding it is how its mark is cleared ("Decide it again", below). Decision 46's "stay" exception is
+  withdrawn: a medicines change refused with "stay" is marked whether or not its editor stays open.
+- (d) Every change to a record, a mark or the clipboard warning is announced to every mounted review
+  screen of the generation, which draws itself again whole.
+- What it replaces: the per-unit record (`JobDrafts.unanswered`), the decide-again flags (`redecide`) and
+  their two exceptions, `finishing` (a decision that could finish the review is now a record marked final;
+  the read-only screen and the read that waits for it are unchanged), the "submitted" hold on set-aside text
+  (the mark holds instead; the text is still set aside with its caption), and the panel's own copy notice.
+  The text of a decision whose screen was left is still kept apart (`inFlight`): its record can be removed
+  by its answer before any screen opens to set that text aside.
+
+Which existing sentence shows where (decision 48, R-C; no sentence is new):
+
+- "An earlier decision on this review has not been answered yet. …" only while a decision has had no
+  answer at all;
+- "An earlier decision may still take effect. …" while a decision's answer said nothing and no newer view
+  has been seen; the held final controls then say nothing more, and the sentence shows while the screen is
+  busy too, with Try again disabled;
+- a refused or unclear typed change or accept shows the unit's own decide-again sentence and, on the held
+  final control, "Check {units}: …", where it used to show the set-aside text's sentences;
+- where a refusal's own sentence is on the unit, it is the one alert there, with "Dismiss this correction"
+  beside it. On the medicines list that button clears the list's mark and nothing else: an open editor
+  keeps its rows, and the pending-changes rule then holds finishing until they are confirmed or discarded;
+- while the medicines editor is open, "This medicine is in the list more than once." describes the
+  editor's rows (below).
+
+The medicines list's decide-again sentence (decision 48, R-E), word for word: "Check the medicines list
+above to see whether your last decision was saved. Confirm the list again, or dismiss the correction,
+before finishing." It replaces "… your last change was saved. …", which was not true after a plain
+confirmation.
+
+**A contradiction's kind is decided on what step 2 wrote (re-check 3; decision 48, R-A).** Round 1
+decided it on step 3's output, and step 3 clears every quote over 200 characters, raw or after NFC
+normalisation, so an instruction or resuscitation in such a quote was never seen and the row printed
+step 2's value. The orchestrator now decides it once, right after step 3, on step 2's output grouped as
+step 3 groups it, with step 3's result used only to say whether a row may quote. The same map goes to 8a
+(the optional input key `contradiction_kinds`), to 8b's rebuild of 8a and its block check, and to storage;
+the review's re-render uses the stored map. Without the key, 8a classifies the facts it is given: the eval
+replay tools (`evals/score_assemble.py`, `evals/replay_orchestrate.py`) are unchanged, and since their
+records hold step 3's output and nothing from step 2, they classify only what step 3 left. A test reads
+every call under `src/` to code that classifies or takes the map and fails if any omits it.
+`pipeline_version` becomes `0112cca0ed270c7fbf8ca2a153221898c1b55d98a10709b6d4ab39e58c5a83db`.
+
+**The screen (re-checks 4 to 6).** Text is set aside only when it is a change as the server would release
+it (a document) or clean it (the advice), so no-change text never replaces a set-aside correction. While
+the medicines editor is open, the duplicate check describes its rows: removed rows out, added and renamed
+rows in, names compared as 5a compares them (`d["drug"].strip().lower()`). A copy failure heard by a panel
+that has gone reaches whichever review screen of the generation is mounted.
 
 These change clinical behaviour (the pipeline and the review gate). Each needs a hazard-log entry in the
 v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case addendum.

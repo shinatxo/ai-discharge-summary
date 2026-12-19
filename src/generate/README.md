@@ -214,6 +214,16 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   citation carries `quote_state` and its entry `cites_omitted` (a quote only where its citation verified;
   one the notes cannot place is left out); `duplicate_drug` is worked out for the list as it now stands.
   The worker's 5a step needs step 1's flags: a citation to a flagged line is never verified.
+- **Codex re-check 1 on PR #34** (ADR-013): the orchestrator decides each contradiction's kind once,
+  right after step 3, on step 2's output as it wrote it (step 3 clears a quote over 200 characters, raw
+  or after NFC, before anything else could see it), with step 3's result used only to say whether a row
+  may quote. The same map goes to 8a as its optional input key `contradiction_kinds`, to 8b's rebuild of
+  8a and its block check, and to the units; every call under `src/` passes it
+  (tests/test_contradiction_map_calls.py). **The eval replay tools' limit:** `evals/score_assemble.py`
+  and `evals/replay_orchestrate.py` build 8a's input from saved batch records, which keep step 2's call
+  block and step 3's validated facts and nothing of step 2's output (`evals/run_pipeline_eval.py`
+  stores `{"call": ...}` for step 2). They pass no map, so 8a classifies the facts they give it: step
+  3's output, with any over-long quote already cleared.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

@@ -2,10 +2,12 @@
 
 Moved here from PR #34's description, word for word, on 19 Dec 2026 (decision 47): the description had
 reached 64,266 of GitHub's 65,536 characters. The first two sections record PR 1 of the integration
-candidate, before Codex round 1, at `a18b36c` and `eaadfa1`. The last three record Codex round 1 and
+candidate, before Codex round 1, at `a18b36c` and `eaadfa1`. The next three record Codex round 1 and
 decision 45's items, at `207bcd6` and `114767c`: they moved too, so that the description, with Codex
-re-check 1 added, stays under 60,000 characters. The findings of every round, and re-check 1's own
-records, stay in the description.
+re-check 1 added, stays under 60,000 characters. The last two, Codex round 1's "What the plan said and
+what was built" and "The CI failure: ruled, option A (decision 44)", moved the same day (decision 49), so
+that the description stays under 60,000 characters with decision 49's records added. The findings of
+every round, and re-check 1's own records, stay in the description.
 
 ### Before Codex round 1 (PR 1, at a18b36c)
 
@@ -179,3 +181,32 @@ Also checked:
 - No commit message from c042fc9 to HEAD contains "skip" or "no ci" in any case: `git log --format=%B feat/agentic-pipeline..HEAD | grep -i -c -E 'skip|no ci'` printed 0.
 - The six scorer files, the R1 paths, docs/WS4-HAZARD-LOG.md and docs/WS4-SAFETY-CASE.md are unchanged since c042fc9, and docs/WS4-RELEASE-LOG.md and docs/WS4-CSO-DECISION-LOG.md are not on the branch: `git diff --name-only c042fc9..HEAD -- <those paths, written out>` printed nothing.
 - `git diff --check` over the PR's text files is clean (How it was tested).
+
+### What the plan said and what was built
+
+- **Finding 1.** The plan said the record would replace `inFlight` and `finishing`. It sits beside them instead: `finishing` keeps the lock for a final decision, and `inFlight` keeps typed text to set aside on return.
+- **Finding 2.** The plan said the worker would store the fact ids of the rows classified flagged. It stores the kind of every row, which also keeps the resuscitation rule's decision.
+  - Units without it are a `rerender_mismatch`, not `render_failed` as planned.
+  - Its test is in tests/test_review_provenance.py, not a new file.
+- **Ruled as built (decision 45, item 4).**
+  - F6a is used only for `quote_not_found`, and "(no quote kept)" for every other citation that can be placed but did not verify.
+  - The clipboard warning shows with every released document of the generation until a copy works.
+  - The one line in evals/run_pipeline_eval.py.
+  - The existing tests changed this round, as listed under each finding.
+  - Finding 10's first-of-two was in the plan.
+
+### The CI failure: ruled, option A (decision 44)
+
+- **The failing assertion.** `tests/test_worked_example.py::test_frozen_rules_match_the_current_producer` failed at line 639: `validate._LINE_ID` is now `^L[0-9]{3}$`, and the frozen rule is `^L\d{3}$`. Behind it, line 648 fails too: orchestrate no longer has its own `QUOTE_MAX_CHARS`. Every other assertion holds.
+- **The commit.** Both differences come from c418253 (the P2 line).
+- **What the checker says should happen.** evals/check_worked_example.py says a difference fails the test and prompts a review, and the frozen rules are never updated automatically.
+- **Options given.**
+  - A: record the reviewed differences in the test;
+  - B: put the old pattern text back in the producer;
+  - C: a new worked example, which needs Bedrock spend and the author's yes;
+  - D: mark the test as an expected failure.
+- **The ruling: A (7957f4b).**
+  - The test records the two differences by name, dated 18 Dec 2026 (decision 44), and pins each exactly as it now is. Every other comparison stays strict.
+  - The frozen rules and RULES_PIPELINE_VERSION do not change: the committed worked example still shows the rules of its own pipeline (d3df2826…).
+  - Option C waits for the pipeline baseline batch after the last W10 pipeline PR, as one spend decision.
+- **Results.** In a git-archive export: 2 passed. The file's other 95 tests need the saved batch, which the export does not hold, and did not run there; CI runs them.

@@ -25,7 +25,10 @@ import type { DocKey, ReviewView, UnitKey } from './types';
  * After every step it checks (b) and the frozen screen (at each decision the server receives), (c) on every
  * unit the screen shows, and that H1, H2 and H5 each show exactly when the model makes them true.
  *
- * Seeded and deterministic (mulberry32, below; no dependency). A failure names its seed and its steps.
+ * Three parts (decisions 48 and 49), each deterministic (mulberry32, below; no dependency): every sequence of one
+ * or two core steps, from two starts; 300 runs of 12 steps drawn uniformly, seed 47; and 700 runs of 12 steps
+ * drawn with weights towards the class's states, seed 47 again. Each part runs every run, then says how many
+ * failed and which was first: its run, its step, what failed and its steps.
  */
 
 const H1 = M.screen.unanswered_waiting;
@@ -151,8 +154,9 @@ const name = (s: Step): string => {
   }
 };
 
-/** What the runs reached, counted over every check: a guard against a run that tests nothing. */
-const reached = { posts: 0, finishing: 0, h1: 0, h2: 0, h5: 0, marks: 0, outOfOrder: 0 };
+/** What the runs reached, counted over every check: a guard against a run that tests nothing. `ownMarked`: a
+ *  finishing decision sent on its own marked document, which (c) does not hold (decision 49). */
+const reached = { posts: 0, finishing: 0, ownMarked: 0, h1: 0, h2: 0, h5: 0, marks: 0, outOfOrder: 0 };
 
 const flush = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setTimeout(r, 0)); });
 
@@ -213,6 +217,7 @@ class Run {
     if (finishing && others.length > 0) this.problems.push(`(c): a finishing ${action} ${unit} sent while ${others.join(', ')} marked`);
     reached.posts += 1;
     if (finishing) reached.finishing += 1;
+    if (finishing && isDoc(unit) && job.marks.has(unit)) reached.ownMarked += 1;
     const record: Record_ = { n: job.next, unit, action, rev, final: finishing, outcome: 'waiting', mount: job.mount };
     job.next += 1;
     job.records.push(record);
@@ -466,12 +471,31 @@ const CORE: Step[] = [
   { kind: 'dismiss' },
 ];
 
-/** One step drawn from every kind of step, by the seed, weighted towards the class's states (decision 48, R-D;
- *  a uniform draw reached re-check 7's path, a marked unit decided again and its 201 heard after leaving, in
- *  none of 1,500 runs of 12 steps): decisions and answers are drawn more often; with a unit of the shown
- *  generation marked, a decision is on a marked unit half the time; a 201 is the likeliest answer, and the
- *  two that end a run (410, 401) the least likely. Every kind of step, unit, action and answer stays drawn. */
-function drawn(rand: () => number, r: Run): Step {
+/** The core sequences run from two starts: a clean one, and one where C, the last document, was confirmed and
+ *  refused, so it carries its mark. A finishing decision on its own marked document takes three steps (decide,
+ *  refused, decide again), and a core sequence has two at most (decision 49). */
+const STARTS: { name: string; steps: Step[] }[] = [
+  { name: 'clean', steps: [] },
+  { name: 'C refused', steps: [{ kind: 'decide', unit: 'part_c', action: 'accept' }, { kind: 'answer', reply: '409', pick: 'oldest' }] },
+];
+
+/** Random part one: one step drawn uniformly from every kind of step, by the seed (decision 48, R-D). */
+function drawnUniformly(rand: () => number): Step {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)];
+  const kinds = ['decide', 'answer', 'leave', 'tab', 'generation', 'editor', 'reread', 'try', 'dismiss'] as const;
+  const kind = pick(kinds);
+  if (kind === 'decide') return { kind, unit: pick(UNITS), action: pick(['accept', 'edit', 'reject'] as const) };
+  if (kind === 'answer') return { kind, reply: pick(['201', '409', '422', '410', '401', 'none'] as const), pick: Math.floor(rand() * 1000) };
+  if (kind === 'tab') return { kind, doc: pick(DOCS) };
+  return { kind } as Step;
+}
+
+/** Random part two: one step drawn from every kind of step, by the seed, weighted towards the class's states
+ *  (decision 48, R-D; a uniform draw reached re-check 7's path, a marked unit decided again and its 201 heard
+ *  after leaving, in none of 1,500 runs of 12 steps): decisions and answers are drawn more often; with a unit of
+ *  the shown generation marked, a decision is on a marked unit half the time; a 201 is the likeliest answer, and
+ *  the two that end a run (410, 401) the least likely. Every kind of step, unit, action and answer stays drawn. */
+function drawnWeighted(rand: () => number, r: Run): Step {
   const weighted = <T,>(xs: readonly (readonly [T, number])[]): T => {
     let x = rand() * xs.reduce((s, [, w]) => s + w, 0);
     for (const [v, w] of xs) { x -= w; if (x < 0) return v; }
@@ -493,58 +517,94 @@ function drawn(rand: () => number, r: Run): Step {
   return { kind } as Step;
 }
 
-/** One run: `next` gives step i, from the run's own state, or null at the end. */
-async function run(next: (r: Run, i: number) => Step | null, label: string): Promise<string[]> {
+interface Outcome { label: string; failedAt: number | null; problems: string[]; steps: Step[] }
+
+/** One run: `next` gives step i, from the run's own state, or null at the end. A run stops at its first
+ *  problem; a step that throws is a problem of that step. */
+async function run(next: (r: Run, i: number) => Step | null, label: string): Promise<Outcome> {
   // Each run is a fresh page: what the per-test setup does (setup.ts), done here for each of the many runs.
   cleanup();
   FakeBroadcastChannel.reset();
   const r = new Run();
-  await r.start();
-  r.check(`${label} at the start`);
   const steps: Step[] = [];
-  for (let i = 0; ; i += 1) {
-    const s = next(r, i);
-    if (!s) break;
-    steps.push(s);
-    await r.step(s);
-    if (r.ended) break;
-    r.check(`${label} after step ${i + 1} (${name(s)})`);
-    if (r.problems.length) break;
+  try {
+    await r.start();
+    r.check(`${label} at the start`);
+    for (let i = 0; r.problems.length === 0; i += 1) {
+      const s = next(r, i);
+      if (!s) break;
+      steps.push(s);
+      await r.step(s);
+      if (r.ended) break;
+      r.check(`${label} after step ${i + 1} (${name(s)})`);
+    }
+  } catch (e) {
+    r.problems.push(`${label}: step ${steps.length} threw: ${String(e instanceof Error ? e.message : e).split('\n')[0]}`);
   }
-  return r.problems.map((p) => `${p} — steps: ${steps.map(name).join(' / ')}`);
+  return { label, failedAt: r.problems.length ? steps.length : null, problems: r.problems, steps };
 }
 const fixed = (steps: Step[]) => (_r: Run, i: number) => steps[i] ?? null;
 
+/** A part's verdict, empty when no run failed; and its log line: its runs, how many failed, how long it took,
+ *  what it reached and, where one failed, the first (its run, its step, what failed and its steps). */
+function report(part: string, outcomes: Outcome[], started: number): string {
+  const failed = outcomes.filter((o) => o.failedAt !== null);
+  const first = failed[0];
+  const verdict = first
+    ? `${failed.length} of ${outcomes.length} runs failed; the first, ${first.label}, at step ${first.failedAt}: `
+      + `${first.problems.join('; ')} — steps: ${first.steps.map(name).join(' / ')}`
+    : '';
+  const seconds = ((performance.now() - started) / 1000).toFixed(1);
+  console.log(`${part}: ${outcomes.length} runs, ${failed.length} failed, ${seconds} s; reached ${JSON.stringify(reached)}`
+    + (verdict ? `; ${verdict}` : ''));
+  return verdict;
+}
+const resetReached = () => { for (const k of Object.keys(reached) as (keyof typeof reached)[]) reached[k] = 0; };
+
 export const SEED = 47;
-export const RANDOM_RUNS = 700;
+export const UNIFORM_RUNS = 300;
+export const WEIGHTED_RUNS = 700;
 export const RANDOM_LENGTH = 12;
 
-describe('finding 1\u2019s class, through sequences of steps (decision 48, R-D)', () => {
-  it('every sequence of one or two of the twelve core steps keeps (b) and (c), and H1, H2 and H5 exactly when true', async () => {
-    const problems: string[] = [];
-    for (const k of Object.keys(reached) as (keyof typeof reached)[]) reached[k] = 0;
-    let count = 0;
-    for (const a of CORE) {
-      problems.push(...await run(fixed([a]), `core ${++count}`));
-      for (const b of CORE) problems.push(...await run(fixed([a, b]), `core ${++count}`));
+describe('finding 1\u2019s class, through sequences of steps (decisions 48 and 49)', () => {
+  it('core: every sequence of one or two of the twelve core steps, from a clean start and from C refused, keeps (b) and (c), and H1, H2 and H5 exactly when true', async () => {
+    const started = performance.now();
+    resetReached();
+    const outcomes: Outcome[] = [];
+    for (const start of STARTS) {
+      for (const a of CORE) {
+        outcomes.push(await run(fixed([...start.steps, a]), `core ${outcomes.length + 1} (${start.name})`));
+        for (const b of CORE) outcomes.push(await run(fixed([...start.steps, a, b]), `core ${outcomes.length + 1} (${start.name})`));
+      }
     }
-    expect(count).toBe(156);
-    expect(problems).toEqual([]);
+    expect(outcomes.length).toBe(2 * 156);
+    expect(report('core', outcomes, started)).toBe('');
     // The runs reached every state the checks are about.
     for (const [what, n] of Object.entries(reached)) if (what !== 'outOfOrder') expect(n, what).toBeGreaterThan(0);
-    console.log(`core sequences reached: ${JSON.stringify(reached)}`);
   }, 600_000);
 
-  it(`${RANDOM_RUNS} sequences of ${RANDOM_LENGTH} steps drawn from every step, seed ${SEED}`, async () => {
+  it(`random part one: ${UNIFORM_RUNS} sequences of ${RANDOM_LENGTH} steps drawn uniformly from every step, seed ${SEED}`, async () => {
+    const started = performance.now();
     const rand = mulberry32(SEED);
-    const problems: string[] = [];
-    for (const k of Object.keys(reached) as (keyof typeof reached)[]) reached[k] = 0;
-    for (let i = 0; i < RANDOM_RUNS; i += 1) {
-      problems.push(...await run((r, step) => (step < RANDOM_LENGTH ? drawn(rand, r) : null), `seed ${SEED}, run ${i + 1}`));
-      if (problems.length > 5) break;
+    resetReached();
+    const outcomes: Outcome[] = [];
+    for (let i = 0; i < UNIFORM_RUNS; i += 1) {
+      const steps = Array.from({ length: RANDOM_LENGTH }, () => drawnUniformly(rand));
+      outcomes.push(await run(fixed(steps), `uniform run ${i + 1}`));
     }
-    expect(problems).toEqual([]);
-    for (const n of Object.values(reached)) expect(n).toBeGreaterThan(0);
-    console.log(`sequence runs reached: ${JSON.stringify(reached)}`);
+    expect(report('random part one (uniform)', outcomes, started)).toBe('');
+    for (const [what, n] of Object.entries(reached)) expect(n, what).toBeGreaterThan(0);
+  }, 1_800_000);
+
+  it(`random part two: ${WEIGHTED_RUNS} sequences of ${RANDOM_LENGTH} steps drawn with weights from every step, seed ${SEED}`, async () => {
+    const started = performance.now();
+    const rand = mulberry32(SEED);
+    resetReached();
+    const outcomes: Outcome[] = [];
+    for (let i = 0; i < WEIGHTED_RUNS; i += 1) {
+      outcomes.push(await run((r, step) => (step < RANDOM_LENGTH ? drawnWeighted(rand, r) : null), `weighted run ${i + 1}`));
+    }
+    expect(report('random part two (weighted)', outcomes, started)).toBe('');
+    for (const [what, n] of Object.entries(reached)) expect(n, what).toBeGreaterThan(0);
   }, 1_800_000);
 });

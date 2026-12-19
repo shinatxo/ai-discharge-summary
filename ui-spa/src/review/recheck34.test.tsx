@@ -247,6 +247,62 @@ describe('re-check 9: an unclear answer to a request a newer view has passed is 
   });
 });
 
+describe('decision 49, (c): the marked last document\u2019s own decision is sent, and another unit\u2019s mark holds it', () => {
+  /** Confirm C, the last document, where its controls let it be confirmed; how many decisions were sent. Each is
+   *  refused (409, stale), and the screen's read after the refusal is waited for. */
+  async function confirmC(api: FakeApi): Promise<number> {
+    await openTab(TITLES.part_c);
+    const before = api.posts().length;
+    const reads = api.gets('/review').length;
+    const area = controls('part_c');
+    const tick = within(area).getByRole('checkbox', { name: M.screen.attest_document }) as HTMLInputElement;
+    if (!tick.disabled && !tick.checked) fireEvent.click(tick);
+    const confirm = button(area, M.buttons.confirm_document);
+    if (!confirm.disabled) fireEvent.click(confirm);
+    await settle();
+    const sent = api.posts().length - before;
+    if (sent) await waitFor(() => expect(api.gets('/review').length).toBeGreaterThan(reads));
+    await settle();
+    return sent;
+  }
+  const markedC = () => region(TITLES.part_c).querySelector(':scope > .redecide');
+  const comeBackAfterLeaving = async () => {
+    leave();
+    await comeBack();
+    await settle();
+  };
+
+  it('C confirmed and refused: C is sent again; with B refused too, C is held (H5); both after leaving and returning', async () => {
+    const view = viewOf('two_documents_decided');
+    const api = await openReview(view);
+    api.onPostReview = () => STALE;
+    expect(await confirmC(api)).toBe(1);
+    expect(markedC()).not.toBeNull();
+    // Only C is marked: its own decision is sent (deciding it is how its mark clears), here and after returning.
+    expect(await confirmC(api)).toBe(1);
+    await comeBackAfterLeaving();
+    await openTab(TITLES.part_c);
+    expect(markedC()).not.toBeNull();
+    expect(await confirmC(api)).toBe(1);
+    // B rejected and refused as well: B's mark holds C, both ways, and C says why; here and after returning.
+    await openTab(TITLES.part_b);
+    const reads = api.gets('/review').length;
+    click(controls('part_b'), M.buttons.reject);
+    await waitFor(() => expect(api.gets('/review').length).toBeGreaterThan(reads));
+    await settle();
+    expect(await finishFromC(api)).toBe(0);
+    expect(within(controls('part_c')).getByRole('alert').textContent).toContain(H5('the GP letter'));
+    await comeBackAfterLeaving();
+    expect(await finishFromC(api)).toBe(0);
+    expect(within(controls('part_c')).getByRole('alert').textContent).toContain(H5('the GP letter'));
+    expect(markedC()).not.toBeNull();
+    // B's correction dismissed: C's own decision is sent again.
+    await openTab(TITLES.part_b);
+    dismissIfOffered(region(TITLES.part_b));
+    expect(await confirmC(api)).toBe(1);
+  });
+});
+
 describe('re-check 4: closing an editor never replaces set-aside text with text that is no change (finding 7\u2019s class)', () => {
   it.each([['a space', ' '], ['a line break', '\n'], ['spaces and line breaks', '  \n\n']])(
     'the displaced two-day GP correction survives the old letter with %s added and its editor closed', async (_name, tail) => {

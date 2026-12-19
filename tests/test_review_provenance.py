@@ -273,3 +273,19 @@ def test_a_medicine_only_a_flagged_line_supports_needs_its_own_confirmation(
         status, v = post(app, v, doc, "accept")
         assert status == 201, (doc, v)
     assert v["finalised"] and "Plorbitide" in v["units"]["part_a"]["final_text"]
+
+
+# Decision 45 (TI-W10-29): an entry whose ONLY citation mixes a line of the notes with an id that is not one
+# (out of range, or withheld by the scrub) is left out whole, and counted, so the screen says that the
+# draft's citations could not be found. The rule is kept from finding 6; this pins it for the sole case.
+@pytest.mark.parametrize("lines", [["L005", "L999"], ["L005", "L5-EXAMPLE"]])
+def test_a_sole_mixed_citation_is_left_out_whole_and_counted(gate, lines):
+    cite = verify_cite({"lines": lines, "quote": "MIXED_CITATION_QUOTE"}, F.LINES)
+    assert cite["reason"] in ("line_out_of_range", "malformed_line_id")
+    entries = _clean_entries("amoxicillin")
+    entries[0]["discharge_cites"], entries[0]["dh_cites"] = [cite], []
+    entries[0]["citation_status"], entries[0]["reason"] = "citation_unverified", cite["reason"]
+    app, _ = gate(recon=_recon("listed", entries))
+    got = view(app)["units"][U5A]["entries"][0]
+    assert (got["cites"], got["cites_omitted"]) == ([], 1)
+    assert "MIXED_CITATION_QUOTE" not in json.dumps(view(app))

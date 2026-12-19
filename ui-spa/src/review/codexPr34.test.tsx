@@ -17,9 +17,12 @@ const medicines = () => screen.getByRole('region', { name: M.medicines.heading }
 const entryText = (i: number) => medicines().querySelectorAll('.entry')[i].textContent ?? '';
 type Loose = Record<string, unknown>;
 
-// The wording ruled on 18 Dec 2026 (decision 44), to the letter.
+// The wording ruled on 18 Dec 2026 (decision 44), to the letter. NOT_FOUND replaces decision 44's
+// "None of the lines the draft cited for this entry is in the notes.", which was not true of a citation
+// with one line of the notes and one id that is not (decision 45, 19 Dec 2026; TI-W10-29).
 const NOT_MATCHED = "Discharge medicines, notes line L005 (the draft's quote did not match, so it is not shown)";
-const NONE_IN_NOTES = 'None of the lines the draft cited for this entry is in the notes. Check the entry against the notes.';
+const NOT_FOUND = "The draft's citations for this entry could not be found in the notes, so none is shown. Check the entry against the notes.";
+const OLD_F6B = 'None of the lines the draft cited for this entry is in the notes.';
 const NONE_CITED = 'The draft cited no line of the notes for this entry.';
 
 /** The view with every entry's citations given here, so nothing depends on the fixture's own. */
@@ -46,18 +49,29 @@ describe('finding 6: a quote is the draft\u2019s evidence only if its own citati
     expect(entryText(0)).toContain('Discharge medicines, notes line L005: "amoxicillin 500mg TDS 5/7"');
     expect(entryText(0)).toContain(NOT_MATCHED);
     expect(entryText(0)).toContain('Drug history, notes line L004 (no quote kept)');
-    expect(entryText(0)).not.toContain(NONE_IN_NOTES);
-    expect(entryText(1)).toContain(NONE_IN_NOTES);
+    expect(entryText(0)).not.toContain(NOT_FOUND);
+    expect(entryText(1)).toContain(NOT_FOUND);
     expect(entryText(1)).not.toContain(NONE_CITED);
     expect(entryText(2)).toContain(NONE_CITED);
-    expect(entryText(2)).not.toContain(NONE_IN_NOTES);
+    expect(entryText(2)).not.toContain(NOT_FOUND);
+    expect(document.body.textContent).not.toContain(OLD_F6B);
   });
 
   it('6.2 a citation this screen cannot place counts as left out, not as no citation', async () => {
     await openReview(withCites([[[{ role: 'discharge', lines: ['[withheld]'], quote: null, quote_state: 'not_kept' }], 0]]));
-    expect(entryText(0)).toContain(NONE_IN_NOTES);
+    expect(entryText(0)).toContain(NOT_FOUND);
     expect(entryText(0)).not.toContain(NONE_CITED);
   });
+
+  // Decision 45 (TI-W10-29): a sole citation with one line of the notes and one id that is not is still
+  // left out whole, and the sentence shown says only that its citations could not be found.
+  it.each([['L005', '[withheld]'], ['L005', 'L5-EXAMPLE']])(
+    '6.4 a sole mixed citation (%s, %s) is left out whole, with the sentence that is true of it', async (good, bad) => {
+      await openReview(withCites([[[{ role: 'discharge', lines: [good, bad], quote: null, quote_state: 'not_kept' }], 0]]));
+      expect(entryText(0)).toContain(NOT_FOUND);
+      expect(entryText(0)).not.toContain(OLD_F6B);
+      expect(entryText(0)).not.toContain(`notes line ${good}`);
+    });
 
   it('6.3 a view that pairs a quote with a citation that did not match is not shown at all', async () => {
     const view = withCites([[[{ role: 'discharge', lines: ['L005'], quote: 'INVENTED-QUOTE-QQ', quote_state: 'did_not_match' }], 0]]);

@@ -25,6 +25,9 @@ const H1 = 'An earlier decision on this review has not been answered yet. Nothin
 const H2 = 'An earlier decision may still take effect. You can keep working, but nothing that would finish the review can be sent until Try again shows a newer version of the review. If it stays unchanged, start a new generation.';
 const H3 = 'Check the medicines list above to see whether your last change was saved. Confirm the list again, or dismiss the correction, before finishing.';
 const H4 = 'Check this document to see whether your last decision was saved. Decide it again, or dismiss the correction, before finishing.';
+// Decision 45 (19 Dec 2026), to the letter. {units} as the screen names them, joined as listOfDocs joins.
+const H5 = (units: string) => `Check ${units}: your last decision there may not have been saved. Decide again, or dismiss the correction, before finishing.`;
+const H6 = 'Check the safety-net advice above to see whether your last decision was saved. Decide it again, or dismiss the correction, before finishing.';
 
 const region = (name: string) => screen.getByRole('region', { name });
 const controls = (doc: DocKey) => region(TITLES[doc]).querySelector(':scope > .controls') as HTMLElement;
@@ -229,6 +232,83 @@ describe('a known refusal heard by the screen that sent it', () => {
     click(controls('part_b'), M.buttons.confirm_document);
     await waitFor(() => expect(api.posts()).toHaveLength(2));
     await settle();
+    expect(await finishFromC(api)).toBe(1);
+  });
+});
+
+// Decision 45 (TI-W10-31): finding 1's two open items. H5 says, beside a held final control, which other unit
+// must be decided again; the advice's decisions with nothing typed are decided again too, with H6 under it.
+describe('the units to decide again are named, and the advice is one of them', () => {
+  /** Reject the safety-net advice (nothing typed), and hold its answer until the test gives it. */
+  async function rejectAdviceUnanswered(): Promise<{ api: FakeApi; view: ReviewView; answer: (reply: Reply) => Promise<void> }> {
+    const view = viewOf('two_documents_decided');
+    const api = await openReview(view);
+    const held = deferred();
+    api.onPostReview = () => held.promise;
+    click(region(M.advice.heading), M.buttons.reject);
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    expect(api.posts()[0].body).toMatchObject({ unit: 'select_safety_net', action: 'reject' });
+    api.onPostReview = () => ({ status: 201, body: view });
+    return { api, view, answer: async (reply) => act(async () => held.resolve(reply)) };
+  }
+
+  it.each([
+    ['the medicines list', removeMedicineUnanswered],
+    ['the safety-net advice', rejectAdviceUnanswered],
+    ['the GP letter', rejectBUnanswered],
+  ])('H5 names %s on C\u2019s held controls after its decision was refused', async (name, start) => {
+    const { api, answer } = await start();
+    await leaveAndReturn();
+    await answer({ status: 409, body: { ok: false, error: 'stale' } });
+    await settle();
+    expect(await finishFromC(api)).toBe(0);
+    expect(within(controls('part_c')).getByRole('alert').textContent).toContain(H5(name));
+  });
+
+  it('a refused rejection of the advice: H6 under it, and finishing held until the correction is dismissed', async () => {
+    const { api, answer } = await rejectAdviceUnanswered();
+    await leaveAndReturn();
+    await answer({ status: 409, body: { ok: false, error: 'stale' } });
+    await settle();
+    expect(await finishFromC(api)).toBe(0);
+    await openTab(TITLES.part_a);
+    const advice = region(M.advice.heading);
+    expect(advice.textContent).toContain(H6);
+    click(advice, M.buttons.discard_aside);
+    expect(await finishFromC(api)).toBe(1);
+  });
+
+  it('the same, until the advice is decided again', async () => {
+    const { api, view, answer } = await rejectAdviceUnanswered();
+    await leaveAndReturn();
+    await answer({ status: 409, body: { ok: false, error: 'stale' } });
+    await settle();
+    expect(await finishFromC(api)).toBe(0);
+    await openTab(TITLES.part_a);
+    api.onPostReview = () => ({ status: 201, body: { ...structuredClone(view), review_rev: view.review_rev + 1 } });
+    const advice = region(M.advice.heading);
+    fireEvent.click(within(advice).getByRole('checkbox', { name: M.screen.attest_advice }));
+    click(advice, M.buttons.confirm_advice);
+    await waitFor(() => expect(api.posts()).toHaveLength(3));
+    await settle();
+    expect(await finishFromC(api)).toBe(1);
+  });
+
+  it('an unclear outcome for the advice, then a newer view: H6, and finishing held until dismissed', async () => {
+    const { api, view, answer } = await rejectAdviceUnanswered();
+    await leaveAndReturn();
+    await answer('network');
+    await settle();
+    expect(await finishFromC(api)).toBe(0);
+    api.views[view.job_id] = { ...structuredClone(view), review_rev: view.review_rev + 1 };
+    const h2 = screen.getAllByRole('alert').find((a) => a.textContent?.includes(H2)) as HTMLElement;
+    fireEvent.click(within(h2).getByRole('button', { name: M.buttons.try_again }));
+    await settle();
+    expect(await finishFromC(api)).toBe(0);
+    await openTab(TITLES.part_a);
+    const advice = region(M.advice.heading);
+    expect(advice.textContent).toContain(H6);
+    click(advice, M.buttons.discard_aside);
     expect(await finishFromC(api)).toBe(1);
   });
 });

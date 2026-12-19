@@ -1,0 +1,529 @@
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { FakeBroadcastChannel } from '../test/channel';
+import { TITLES, fixtures, generate, startApp, viewOf } from '../test/harness';
+import type { FakeApi, Reply } from '../test/harness';
+import { M, fmt, listOfUnits } from './text';
+import { DOCS, UNIT_5A, UNIT_5B } from './types';
+import type { DocKey, ReviewView, UnitKey } from './types';
+
+/**
+ * FINDING 1'S CLASS, DRIVEN AS SEQUENCES (Codex re-check 1 on PR #34; decisions 47 and 48, R-D).
+ *
+ * Two invented generations are open. The test is the server: it keeps each generation's review state, answers
+ * every read at once from it, and holds every decision until a step answers it. It keeps its own model of the
+ * rule, from what it sent and received, never from the screen's state:
+ *   (a) a record for every decision sent, removed only by its own answer; an answer that said nothing is
+ *       settled by any view beyond the revision the decision was sent at (a read, or a 201's own view);
+ *   (b) nothing that could finish the review is sent while a record is unsettled (finishing is review_app's
+ *       flip rule, `_flips`, applied to the server's own state at the decision's revision);
+ *   (c) a refused or unclear decision marks its unit, until a later decision on it is answered 201 or the
+ *       mark is dismissed; nothing that could finish the review is sent while a unit is marked, except the
+ *       decision on the marked document itself, which is how its mark is cleared;
+ *   and nothing at all is sent while a decision that could finish the review is unsettled.
+ * After every step it checks (b) and the frozen screen (at each decision the server receives), (c) on every
+ * unit the screen shows, and that H1, H2 and H5 each show exactly when the model makes them true.
+ *
+ * Seeded and deterministic (mulberry32, below; no dependency). A failure names its seed and its steps.
+ */
+
+const H1 = M.screen.unanswered_waiting;
+const H2 = M.screen.unanswered_unknown;
+const UNITS: UnitKey[] = [UNIT_5A, UNIT_5B, ...DOCS];
+const LABELS = ['BED-4-ZZ', 'BED-9-QQ'] as const;
+const OTHER_JOB = '01HZZZAAAAAAAAAAAAAAAAAA05';
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// --- the server -----------------------------------------------------------------------------------------------
+
+type Recorded = 'accepted_unchanged' | 'edited' | 'rejected';
+type Action = 'accept' | 'edit' | 'reject';
+interface State {
+  rev: number;
+  units: Record<UnitKey, { action: Recorded; seq: number } | null>;
+  finalText: Record<DocKey, string | null>;
+  finalised: boolean;
+  /** How many step edits: each one renders the documents again (their hashes move). */
+  rendered: number;
+}
+
+const isDoc = (u: UnitKey): u is DocKey => (DOCS as readonly string[]).includes(u);
+const stepsDecided = (u: State['units']) => [UNIT_5A, UNIT_5B].every((s) => u[s as UnitKey] && u[s as UnitKey]?.action !== 'rejected');
+/** review_app._flips: both step units decided and not rejected, all three documents decided, one not rejected. */
+const flips = (u: State['units']) => stepsDecided(u) && DOCS.every((d) => u[d]) && DOCS.some((d) => u[d]?.action !== 'rejected');
+
+function apply(s: State, unit: UnitKey, action: Action, edit: unknown, base: ReviewView): State {
+  const n = structuredClone(s);
+  n.rev += 1;
+  n.units[unit] = { action: action === 'accept' ? 'accepted_unchanged' : action === 'edit' ? 'edited' : 'rejected',
+    seq: (s.units[unit]?.seq ?? 0) + 1 };
+  if (isDoc(unit)) {
+    const text = (edit as { text?: string } | undefined)?.text;
+    n.finalText[unit] = action === 'reject' ? null : action === 'edit' && typeof text === 'string' ? text
+      : base.units[unit].final_text ?? base.units[unit].text;
+  } else if (action === 'reject') {
+    for (const d of DOCS) { n.units[d] = null; n.finalText[d] = null; }
+  } else if (action === 'edit') {
+    for (const d of DOCS) if (n.units[d]?.action === 'edited') { n.units[d] = null; n.finalText[d] = null; }
+    n.rendered += 1;
+  }
+  n.finalised = flips(n.units);
+  return n;
+}
+
+const shifted = (sha: string, by: number) => sha.slice(0, 60) + (parseInt(sha.slice(60), 16) ^ by).toString(16).padStart(4, '0');
+
+function viewAt(job: Job, s: State): ReviewView {
+  const v = structuredClone(job.base);
+  v.review_rev = s.rev;
+  v.finalised = s.finalised;
+  v.finalised_at = s.finalised ? '2026-12-04T10:20:00+00:00' : null;
+  v.documents_open = !s.finalised && stepsDecided(s.units);
+  for (const u of UNITS) v.units[u].state = s.units[u] ? { ...(s.units[u] as { action: Recorded; seq: number }) } : null;
+  v.units[UNIT_5A].sha256 = shifted(job.base.units[UNIT_5A].sha256, s.rendered);
+  for (const d of DOCS) {
+    const recorded = s.units[d];
+    v.units[d].final_text = recorded && recorded.action !== 'rejected' ? s.finalText[d] : null;
+    v.units[d].can_release = s.finalised && v.units[d].final_text !== null;
+    v.units[d].sha256 = shifted(job.base.units[d].sha256, s.rendered);
+  }
+  return v;
+}
+
+// --- the model of the rule ------------------------------------------------------------------------------------
+
+interface Record_ { n: number; unit: UnitKey; action: Action; rev: number; final: boolean; outcome: 'waiting' | 'unknown'; mount: number }
+interface Job {
+  id: string;
+  label: string;
+  base: ReviewView;
+  server: State;
+  history: Map<number, State>;
+  /** Which opening of this generation's review screen is the current one. */
+  mount: number;
+  /** The revision the review screen now shows, or null while it shows none. */
+  screenRev: number | null;
+  records: Record_[];
+  marks: Map<UnitKey, number>;
+  recorded: Map<UnitKey, number>;
+  seen: number;
+  next: number;
+}
+
+function mark(job: Job, r: Record_): void {
+  if ((job.recorded.get(r.unit) ?? 0) > r.n) return;
+  job.marks.set(r.unit, Math.max(job.marks.get(r.unit) ?? 0, r.n));
+}
+function drop(job: Job, r: Record_): void {
+  job.records.splice(job.records.indexOf(r), 1);
+}
+function settleUnknown(job: Job, rev: number): void {
+  for (const r of job.records.filter((x) => x.outcome === 'unknown' && rev > x.rev)) { drop(job, r); mark(job, r); }
+}
+
+// --- one run --------------------------------------------------------------------------------------------------
+
+interface Held { job: Job; record: Record_; body: Record<string, unknown>; resolve: (reply: Reply) => void }
+type Answer = '201' | '409' | '422' | '410' | '401' | 'none';
+type Step =
+  | { kind: 'decide'; unit: UnitKey; action: Action }
+  | { kind: 'answer'; reply: Answer; pick: 'oldest' | number }
+  | { kind: 'leave' } | { kind: 'tab'; doc: DocKey } | { kind: 'generation' } | { kind: 'editor' }
+  | { kind: 'reread' } | { kind: 'try' } | { kind: 'dismiss' };
+
+const name = (s: Step): string => {
+  switch (s.kind) {
+    case 'decide': return `${s.action} ${s.unit}`;
+    case 'answer': return `answer ${s.pick === 'oldest' ? 'the oldest' : `#${s.pick}`} ${s.reply}`;
+    case 'tab': return `show ${s.doc}`;
+    default: return s.kind;
+  }
+};
+
+/** What the runs reached, counted over every check: a guard against a run that tests nothing. */
+const reached = { posts: 0, finishing: 0, h1: 0, h2: 0, h5: 0, marks: 0, outOfOrder: 0 };
+
+const flush = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setTimeout(r, 0)); });
+
+class Run {
+  api!: FakeApi;
+  jobs: Job[] = [];
+  current = 0;
+  held: Held[] = [];
+  problems: string[] = [];
+  ended = false;
+  edits = 0;
+
+  async start(): Promise<void> {
+    const one = viewOf('two_documents_decided');
+    const two = viewOf('two_documents_decided');
+    two.job_id = OTHER_JOB;
+    this.api = startApp();
+    for (const [i, view] of [one, two].entries()) {
+      const units = Object.fromEntries(UNITS.map((u) => [u, view.units[u].state ? { ...view.units[u].state } : null])) as State['units'];
+      const finalText = Object.fromEntries(DOCS.map((d) => [d, view.units[d].final_text])) as State['finalText'];
+      const server: State = { rev: view.review_rev, units, finalText, finalised: false, rendered: 0 };
+      this.jobs.push({ id: view.job_id, label: LABELS[i], base: view, server, history: new Map([[server.rev, server]]),
+        mount: 0, screenRev: null, records: [], marks: new Map(), recorded: new Map(), seen: -1, next: 1 });
+      this.api.queue(view);
+    }
+    this.api.onGetReview = (jobId) => this.read(jobId);
+    this.api.onPostReview = (jobId, body) => this.post(jobId, body);
+    for (const job of this.jobs) {
+      if (job !== this.jobs[0]) fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+      job.mount += 1;
+      job.screenRev = null;
+      await generate(job.label);
+      await screen.findByRole('tablist');
+    }
+    await this.open(0);
+  }
+
+  job(id: string): Job { return this.jobs.find((j) => j.id === id) as Job; }
+
+  read(jobId: string): Reply {
+    const job = this.job(jobId);
+    job.seen = Math.max(job.seen, job.server.rev);
+    settleUnknown(job, job.server.rev);
+    if (this.jobs[this.current] === job) job.screenRev = Math.max(job.screenRev ?? -1, job.server.rev);
+    return { status: 200, body: viewAt(job, job.server) };
+  }
+
+  post(jobId: string, body: Record<string, unknown>): Promise<Reply> {
+    const job = this.job(jobId);
+    const unit = body.unit as UnitKey;
+    const action = body.action as Action;
+    const rev = body.review_rev as number;
+    const at = job.history.get(rev);
+    const finishing = !!at && !at.finalised && flips(apply(at, unit, action, body.edit, job.base).units);
+    const others = [...job.marks.keys()].filter((u) => !(isDoc(unit) && u === unit));
+    if (job.records.some((r) => r.final)) this.problems.push(`sent ${action} ${unit} while a decision that could finish is unsettled`);
+    if (finishing && job.records.length > 0) this.problems.push(`(b): a finishing ${action} ${unit} sent over ${job.records.length} unsettled`);
+    if (finishing && others.length > 0) this.problems.push(`(c): a finishing ${action} ${unit} sent while ${others.join(', ')} marked`);
+    reached.posts += 1;
+    if (finishing) reached.finishing += 1;
+    const record: Record_ = { n: job.next, unit, action, rev, final: finishing, outcome: 'waiting', mount: job.mount };
+    job.next += 1;
+    job.records.push(record);
+    return new Promise<Reply>((resolve) => { this.held.push({ job, record, body, resolve }); });
+  }
+
+  async open(i: number): Promise<void> {
+    const job = this.jobs[i];
+    this.current = i;
+    job.mount += 1;
+    job.screenRev = null;
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: new RegExp(job.label) }));
+    await flush();
+  }
+
+  // --- the steps ---------------------------------------------------------------------------------------------
+
+  async step(s: Step): Promise<void> {
+    if (s.kind === 'decide') await this.decide(s.unit, s.action);
+    else if (s.kind === 'answer') await this.answer(s.reply, s.pick);
+    else if (s.kind === 'leave') {
+      const another = screen.queryByRole('button', { name: M.buttons.another });
+      if (another) { fireEvent.click(another); await flush(); await this.open(this.current); }
+    } else if (s.kind === 'tab') this.showTab(s.doc);
+    else if (s.kind === 'generation') {
+      const another = screen.queryByRole('button', { name: M.buttons.another });
+      if (another) fireEvent.click(another);
+      await this.open(1 - this.current);
+    } else if (s.kind === 'editor') {
+      const doc = this.tab();
+      const area = doc && this.controls(doc);
+      const toggle = area && within(area).queryAllByRole('button')
+        .find((b) => b.textContent === M.buttons.edit_document || b.textContent === M.buttons.close_editor) as HTMLButtonElement | undefined;
+      if (toggle && !toggle.disabled) fireEvent.click(toggle);
+    } else if (s.kind === 'reread') {
+      // Another writer moves the revision on (an accept of PART A, as by another tab). The screen's own reads
+      // (on opening, after a refused or unanswered decision, Try again) then see a newer view.
+      const job = this.jobs[this.current];
+      if (!job.server.finalised && job.server.units.part_a) {
+        const next = structuredClone(job.server);
+        next.rev += 1;
+        job.server = next;
+        job.history.set(next.rev, next);
+      }
+    } else if (s.kind === 'try') {
+      const b = screen.queryAllByRole('button', { name: M.buttons.try_again }).find((x) => !(x as HTMLButtonElement).disabled);
+      if (b) fireEvent.click(b);
+    } else if (s.kind === 'dismiss') this.dismiss();
+    await flush();
+  }
+
+  tab(): DocKey | null {
+    const t = screen.queryAllByRole('tab').find((x) => x.getAttribute('aria-selected') === 'true');
+    return (DOCS.find((d) => TITLES[d] === t?.textContent) ?? null) as DocKey | null;
+  }
+
+  showTab(doc: DocKey): void {
+    const t = screen.queryAllByRole('tab').find((x) => x.textContent === TITLES[doc]) as HTMLButtonElement | undefined;
+    if (t && !t.disabled) fireEvent.click(t);
+  }
+
+  region(doc: DocKey): HTMLElement | null { return screen.queryByRole('region', { name: TITLES[doc] }); }
+  controls(doc: DocKey): HTMLElement | null { return this.region(doc)?.querySelector(':scope > .controls') ?? null; }
+  stepArea(unit: UnitKey): HTMLElement | null {
+    return screen.queryByRole('region', { name: unit === UNIT_5A ? M.medicines.heading : M.advice.heading });
+  }
+
+  press(area: HTMLElement | null, label: string): boolean {
+    const b = area && within(area).queryAllByRole('button', { name: label })[0] as HTMLButtonElement | undefined;
+    if (!b || b.disabled) return false;
+    fireEvent.click(b);
+    return true;
+  }
+
+  attest(area: HTMLElement | null, label: string): void {
+    const t = area && within(area).queryAllByRole('checkbox', { name: label })[0] as HTMLInputElement | undefined;
+    if (t && !t.disabled && !t.checked) fireEvent.click(t);
+  }
+
+  async decide(unit: UnitKey, action: Action): Promise<void> {
+    this.edits += 1;
+    if (isDoc(unit)) {
+      this.showTab(unit);
+      const area = this.controls(unit);
+      if (!area) return;
+      if (action === 'reject') { this.press(area, M.buttons.reject); return; }
+      if (action === 'edit') {
+        this.press(area, M.buttons.edit_document);
+        const box = within(this.region(unit) as HTMLElement).queryByRole('textbox', { name: TITLES[unit] }) as HTMLTextAreaElement | null;
+        if (!box || box.disabled) return;
+        fireEvent.change(box, { target: { value: `${box.value}\nSEQUENCE-EDIT-${this.edits}` } });
+      }
+      this.attest(area, M.screen.attest_document);
+      this.press(area, M.buttons.confirm_document);
+      return;
+    }
+    this.showTab('part_a');
+    const area = this.stepArea(unit);
+    if (!area) return;
+    if (action === 'reject') { this.press(area, M.buttons.reject); return; }
+    if (action === 'edit') {
+      if (unit === UNIT_5A) {
+        this.press(area, M.buttons.edit_medicines);
+        const dose = within(area).queryAllByRole('textbox', { name: M.medicines.fields.dose })[0] as HTMLInputElement | undefined;
+        if (!dose || dose.disabled) return;
+        fireEvent.change(dose, { target: { value: `${this.edits}mg` } });
+      } else {
+        this.press(area, M.buttons.edit_advice);
+        const box = within(area).queryByLabelText(M.advice.box_label) as HTMLTextAreaElement | null;
+        if (!box || box.disabled) return;
+        fireEvent.change(box, { target: { value: `Return if the cough gets worse (${this.edits}).` } });
+      }
+    }
+    this.attest(area, unit === UNIT_5A ? M.screen.attest_medicines : M.screen.attest_advice);
+    this.press(area, unit === UNIT_5A ? M.buttons.confirm_medicines : M.buttons.confirm_advice);
+    const go = screen.queryByRole('button', { name: M.buttons.lost_go }) as HTMLButtonElement | null;
+    if (go && !go.disabled) fireEvent.click(go);
+  }
+
+  async answer(kind: Answer, pick: 'oldest' | number): Promise<void> {
+    if (this.held.length === 0) return;
+    const at = pick === 'oldest' ? 0 : pick % this.held.length;
+    if (at > 0) reached.outOfOrder += 1;
+    const [h] = this.held.splice(at, 1);
+    const { job, record } = h;
+    let reply: Reply;
+    if (kind === '201' && job.server.rev === record.rev && !job.server.finalised) {
+      const next = apply(job.server, record.unit, record.action, h.body.edit, job.base);
+      job.server = next;
+      job.history.set(next.rev, next);
+      reply = { status: 201, body: viewAt(job, next) };
+      drop(job, record);
+      job.recorded.set(record.unit, Math.max(job.recorded.get(record.unit) ?? 0, record.n));
+      if ((job.marks.get(record.unit) ?? Infinity) < record.n) job.marks.delete(record.unit);
+      job.seen = Math.max(job.seen, next.rev);
+      settleUnknown(job, next.rev);
+      if (this.jobs[this.current] === job && job.mount === record.mount) job.screenRev = Math.max(job.screenRev ?? -1, next.rev);
+    } else if (kind === '201' || kind === '409') {
+      reply = { status: 409, body: fixtures.refusals.stale };
+      drop(job, record);
+      mark(job, record);
+    } else if (kind === '422') {
+      const edit = { [UNIT_5A]: fixtures.refusals.edit_invalid_field, [UNIT_5B]: fixtures.refusals.edit_invalid_advice };
+      reply = record.action === 'edit'
+        ? { status: 422, body: (edit as Record<string, unknown>)[record.unit] ?? fixtures.refusals.edit_invalid_text }
+        : { status: 409, body: { ok: false, error: 'unit_order' } };
+      drop(job, record);
+      mark(job, record);
+    } else if (kind === '410') {
+      reply = { status: 410, body: fixtures.refusals.outputs_unavailable };
+      this.ended = true;
+    } else if (kind === '401') {
+      reply = { status: 401, body: { ok: false, error: 'unauthenticated' } };
+      this.ended = true;
+    } else {
+      reply = 'network';
+      record.outcome = 'unknown';
+      if (job.seen > record.rev) { drop(job, record); mark(job, record); }
+    }
+    await act(async () => h.resolve(reply));
+  }
+
+  dismiss(): void {
+    const doc = this.tab();
+    if (!doc) return;
+    const places: [UnitKey, HTMLElement | null][] = doc === 'part_a'
+      ? [[UNIT_5A, this.stepArea(UNIT_5A)], [UNIT_5B, this.stepArea(UNIT_5B)], ['part_a', this.region('part_a')]]
+      : [[doc, this.region(doc)]];
+    for (const [unit, area] of places) {
+      const b = area?.querySelector(unit === doc && isDoc(unit) ? ':scope > .redecide button' : '.redecide button') as HTMLButtonElement | null;
+      if (b && !b.disabled) {
+        fireEvent.click(b);
+        this.jobs[this.current].marks.delete(unit);
+        return;
+      }
+    }
+    // Otherwise a set-aside correction's own Dismiss, where one is offered.
+    const aside = screen.queryAllByRole('button', { name: M.buttons.discard_aside })
+      .find((b) => b.closest('.unsent') && !(b as HTMLButtonElement).disabled);
+    if (aside) fireEvent.click(aside);
+  }
+
+  // --- what must hold after every step --------------------------------------------------------------------------
+
+  /** Check what the screen shows on each document's tab it lets the clinician open (switching documents is
+   *  no change of any hold), then show the one that was shown. */
+  check(where: string): void {
+    if (this.ended) return;
+    const was = this.tab();
+    if (!was) return;
+    for (const doc of DOCS) {
+      this.showTab(doc);
+      if (this.tab() === doc) this.checkTab(where, doc);
+    }
+    this.showTab(was);
+  }
+
+  checkTab(where: string, doc: DocKey): void {
+    const job = this.jobs[this.current];
+    const view = job.screenRev === null ? null : job.history.get(job.screenRev) ?? null;   // the state it shows
+    if (!view) return;
+    const final = job.records.some((r) => r.final);
+    // (c) on every unit shown.
+    const shown: [UnitKey, HTMLElement | null][] = doc === 'part_a'
+      ? [[UNIT_5A, this.stepArea(UNIT_5A)], [UNIT_5B, this.stepArea(UNIT_5B)], ['part_a', this.region('part_a')]]
+      : [[doc, this.region(doc)]];
+    if (!view.finalised) {
+      for (const [unit, area] of shown) {
+        if (!area) continue;
+        const has = !!area.querySelector(isDoc(unit) ? ':scope > .redecide' : '.redecide');
+        if (has !== job.marks.has(unit)) this.problems.push(`${where}: ${unit} ${has ? 'shows' : 'lacks'} its mark`);
+        if (has) reached.marks += 1;
+      }
+    }
+    // H1, H2 and H5, each exactly when the model makes it true.
+    const controls = this.controls(doc);
+    const rendered = !view.finalised && stepsDecided(view.units);
+    const last = DOCS.filter((d) => d !== doc).every((d) => view.units[d] !== null);
+    const said = controls?.querySelector(':scope > [role="alert"]')?.textContent ?? '';
+    const h1 = rendered && last && job.records.some((r) => r.outcome === 'waiting');
+    if (said.includes(H1) !== h1) this.problems.push(`${where}: H1 ${h1 ? 'missing' : 'shown'} on ${doc}`);
+    const marked = rendered && last ? UNITS.filter((u) => job.marks.has(u) && u !== doc) : [];
+    const h5 = marked.length ? fmt(M.screen.redecide_elsewhere, { units: listOfUnits(marked) }) : null;
+    const h5Shown = [...(controls?.querySelectorAll(':scope > [role="alert"] p') ?? [])]
+      .map((p) => p.textContent ?? '').filter((t) => t.includes('your last decision there may not have been saved'));
+    if (JSON.stringify(h5Shown) !== JSON.stringify(h5 ? [h5] : [])) this.problems.push(`${where}: H5 ${JSON.stringify(h5Shown)} on ${doc}, not ${h5}`);
+    const h2 = !view.finalised && !final && job.records.some((r) => r.outcome === 'unknown' && !r.final);
+    const h2Shown = screen.queryAllByText(H2).length > 0;
+    if (h2Shown !== h2) this.problems.push(`${where}: H2 ${h2 ? 'missing' : 'shown'}`);
+    reached.h1 += Number(h1);
+    reached.h2 += Number(h2);
+    reached.h5 += Number(!!h5);
+  }
+}
+
+// --- the sequences --------------------------------------------------------------------------------------------
+
+/** The twelve core steps: every sequence of length 1 or 2 over them is run (12 + 144 = 156 sequences). */
+const CORE: Step[] = [
+  { kind: 'decide', unit: 'part_b', action: 'reject' },
+  { kind: 'decide', unit: 'part_b', action: 'edit' },
+  { kind: 'decide', unit: 'part_c', action: 'accept' },
+  { kind: 'decide', unit: 'part_c', action: 'reject' },
+  { kind: 'decide', unit: UNIT_5A, action: 'edit' },
+  { kind: 'answer', reply: '201', pick: 'oldest' },
+  { kind: 'answer', reply: '409', pick: 'oldest' },
+  { kind: 'answer', reply: '422', pick: 'oldest' },
+  { kind: 'answer', reply: 'none', pick: 'oldest' },
+  { kind: 'leave' },
+  { kind: 'try' },
+  { kind: 'dismiss' },
+];
+
+/** One step drawn from every kind of step, by the seed. */
+function drawn(rand: () => number): Step {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)];
+  const kinds = ['decide', 'answer', 'leave', 'tab', 'generation', 'editor', 'reread', 'try', 'dismiss'] as const;
+  const kind = pick(kinds);
+  if (kind === 'decide') return { kind, unit: pick(UNITS), action: pick(['accept', 'edit', 'reject'] as const) };
+  if (kind === 'answer') return { kind, reply: pick(['201', '409', '422', '410', '401', 'none'] as const), pick: Math.floor(rand() * 1000) };
+  if (kind === 'tab') return { kind, doc: pick(DOCS) };
+  return { kind } as Step;
+}
+
+async function run(steps: Step[], label: string): Promise<string[]> {
+  // Each run is a fresh page: what the per-test setup does (setup.ts), done here for each of the many runs.
+  cleanup();
+  FakeBroadcastChannel.reset();
+  const r = new Run();
+  await r.start();
+  r.check(`${label} at the start`);
+  for (const [i, s] of steps.entries()) {
+    await r.step(s);
+    if (r.ended) break;
+    r.check(`${label} after step ${i + 1} (${name(s)})`);
+    if (r.problems.length) break;
+  }
+  return r.problems.map((p) => `${p} — steps: ${steps.map(name).join(' / ')}`);
+}
+
+export const SEED = 47;
+export const RANDOM_RUNS = 300;
+export const RANDOM_LENGTH = 12;
+
+describe('finding 1\u2019s class, through sequences of steps (decision 48, R-D)', () => {
+  it('every sequence of one or two of the twelve core steps keeps (b) and (c), and H1, H2 and H5 exactly when true', async () => {
+    const problems: string[] = [];
+    for (const k of Object.keys(reached) as (keyof typeof reached)[]) reached[k] = 0;
+    let count = 0;
+    for (const a of CORE) {
+      problems.push(...await run([a], `core ${++count}`));
+      for (const b of CORE) problems.push(...await run([a, b], `core ${++count}`));
+    }
+    expect(count).toBe(156);
+    expect(problems).toEqual([]);
+    // The runs reached every state the checks are about.
+    for (const [what, n] of Object.entries(reached)) if (what !== 'outOfOrder') expect(n, what).toBeGreaterThan(0);
+    console.log(`core sequences reached: ${JSON.stringify(reached)}`);
+  }, 600_000);
+
+  it(`${RANDOM_RUNS} sequences of ${RANDOM_LENGTH} steps drawn from every step, seed ${SEED}`, async () => {
+    const rand = mulberry32(SEED);
+    const problems: string[] = [];
+    for (const k of Object.keys(reached) as (keyof typeof reached)[]) reached[k] = 0;
+    for (let i = 0; i < RANDOM_RUNS; i += 1) {
+      const steps = Array.from({ length: RANDOM_LENGTH }, () => drawn(rand));
+      problems.push(...await run(steps, `seed ${SEED}, run ${i + 1}`));
+      if (problems.length > 5) break;
+    }
+    expect(problems).toEqual([]);
+    for (const n of Object.values(reached)) expect(n).toBeGreaterThan(0);
+    console.log(`sequence runs reached: ${JSON.stringify(reached)}`);
+  }, 1_800_000);
+});

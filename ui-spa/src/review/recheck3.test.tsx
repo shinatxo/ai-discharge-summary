@@ -215,7 +215,10 @@ describe('W3 (findings 3 and 5): only typed changes are set aside, and never as 
     expect(document.body.textContent).not.toContain('It was not saved');
   });
 
-  it('W3.2 a document\'s editor closed on text the view holds for it, as the server stores it: captioned as typed', async () => {
+  // Codex re-check 1 on PR #34, re-check 4 (decision 48): what is set aside is asked by typedChanged, the
+  // way the server would release a document or clean the advice. Text the server would store as the view
+  // holds it is no change, so it sets nothing aside (until 114767c it was set aside, captioned as typed).
+  it('W3.2 a document\'s editor closed on text the view holds for it, as the server stores it: nothing set aside', async () => {
     const view = viewOf('two_documents_decided');
     await openReview(view);
     await openTab(TITLES.part_b);
@@ -223,17 +226,17 @@ describe('W3 (findings 3 and 5): only typed changes are set aside, and never as 
     fireEvent.click(button(own('part_b'), 'Edit document'));
     fireEvent.change(editor('part_b'), { target: { value: typed } });
     fireEvent.click(button(own('part_b'), 'Close editor'));
-    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
+    expect(aside(panel('part_b'))).toEqual(NONE);
   });
 
-  it('W3.2 the advice editor closed on the advice the view holds, with space typed round it: captioned as typed', async () => {
+  it('W3.2 the advice editor closed on the advice the view holds, with space typed round it: nothing set aside', async () => {
     const view = viewOf('steps_decided');
     await openReview(view);
     const typed = `  ${view.units[UNIT_5B].advice_text}  \n`;
     fireEvent.click(button(advice(), 'Edit advice'));
     fireEvent.change(adviceBox(), { target: { value: typed } });
     fireEvent.click(button(advice(), 'Close editor'));
-    expect(aside(advice())).toEqual({ caption: TYPED, text: typed });
+    expect(aside(advice())).toEqual(NONE);
   });
 
   it('W3.3 an editor closed on other text: captioned as typed, as every aside (since re-check 5, decision C; it was "It was not saved.") (a document; the advice)', async () => {

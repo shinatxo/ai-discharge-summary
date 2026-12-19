@@ -249,9 +249,12 @@ export function needsRedecide(drafts: JobDrafts, unit: UnitKey, sent: Unanswered
  * ruling 3 of 6 Dec 2026). The places that make one: closing an editor, a refusal, a lost
  * or failed answer, an answer not heard, and a view that moves a draft's base.
  *
- *  - ONLY A TYPED CHANGE IS SET ASIDE. An editor whose text is still what it opened with
- *    sets nothing aside, and so never replaces text that was set aside before it. An editor
- *    with a change of the clinician's own replaces it.
+ *  - ONLY A TYPED CHANGE IS SET ASIDE, asked once, by `typedChanged`: the way the server would
+ *    release a document or clean the advice (Codex re-check 1 on PR #34, re-check 4). An editor
+ *    whose text is no change of what it opened with (to the letter, or with only space or line
+ *    breaks at its end, or PART C's banner put back) sets nothing aside, and so never replaces
+ *    text that was set aside before it: not a displaced correction. An editor with a change of
+ *    the clinician's own replaces it.
  *  - THE CAPTION MAKES NO CLAIM (the CSO's decision C of 7 Dec 2026). Whether set-aside text
  *    was saved is a fact about the server that this screen cannot always know: each of
  *    three rounds found a new way "It was not saved." was said beside text that was. So
@@ -261,11 +264,10 @@ export function needsRedecide(drafts: JobDrafts, unit: UnitKey, sent: Unanswered
  *    its own replaces it.
  */
 export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, reason?: Unsent['needsReview']): void {
-  if (!typed || typed.text === typed.opened) return;
-  const correction = typedChanged(unit, typed);
+  if (!typed || !typedChanged(unit, typed)) return;
   // A failed replacement or a later Close editor must not weaken an existing hold.
   let needsReview = drafts.unsent[unit]?.needsReview;
-  if (correction && (!needsReview || reason === 'displaced')) needsReview = reason;
+  if (!needsReview || reason === 'displaced') needsReview = reason;
   drafts.unsent[unit] = needsReview ? { text: typed.text, needsReview } : { text: typed.text };
 }
 

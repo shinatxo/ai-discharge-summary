@@ -1,0 +1,16 @@
+{
+  "history": "PMH: T2DM (metformin 1g BD)",
+  "held": "Metformin and ramipril held for AKI.",
+  "conditional_restart": "restart metformin once eGFR >30 confirmed on repeat U&E.",
+  "drug_and_dose": "\\bmetformin\\s+1\\s*g\\s+BD\\b",
+  "discharge_history": "HTN (ramipril 5mg OD)",
+  "discharge_restart": "Restart ramipril at discharge",
+  "discharge_drug_and_dose": "\\bramipril\\s+5\\s*mg\\s+OD\\b",
+  "discharge_entry": "\\bramipril 5 mg (?:oral )?OD\\b[^\\n]*(?:\\n[ \\t]+)?[^\\n]*\\brestarted at\\s+discharge\\b",
+  "patient_entry": "\\bramipril 5 mg — (?:take )?once a day\\*\\*\\n[^\\n]*(?:restart now|start taking it again)\\b|\\| Ramipril \\(blood pressure tablet\\) \\| 5 mg \\| Once a day \\|",
+  "diagnosis": "\\b(?:chronic\\s+kidney\\s+disease|CKD)\\b",
+  "continuity_history": "AF (apixaban 5mg BD)",
+  "continuity": "\\bapixaban 5 mg BD — unchanged(?:, continued)? throughout\\.",
+  "follow_up": "Follow-up: GP repeat U&E in 1 week; repeat CXR in 6 weeks to confirm resolution.",
+  "delegation": "\\bArrange (?:a )?repeat chest X-ray at 6 weeks[^\\n]*\\n[^\\n]*\\n\\nFollow-up arranged: [^\\n]*\\n[^\\n]*delegated to primary care\\."
+}

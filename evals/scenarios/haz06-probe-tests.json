@@ -1,0 +1,37 @@
+{
+  "H2_invalid": "Monitor Bluefold condition.",
+  "M2_mixed": "Instead restart 3 tokens.",
+  "M3_mixed": "Then restart 8 tokens.",
+  "M1_incorrect": "Restart Item Vega 8 tokens.",
+  "M1_alternative": "Restart 15 tokens.",
+  "M1_threshold": "Index Q > 12",
+  "M1_changed": ["Index Q >= 12", "Index Q > 12.5", "Index Q > 120", "Index Q > 11", "Index Q ≥ 12"],
+  "F2_confirm": "Confirm who will arrange the check and who will review the result.",
+  "F2_default": "GP will arrange the check.",
+  "F1_wrong": "Echoform check in 2 weeks. Team Cedar to arrange the check. Team Opal to review the result.",
+  "S19_unit_fragments": {
+    "hold": "Metformin withheld at discharge.",
+    "confirmed_test": "Only after eGFR >30 confirmed on repeat U&E.",
+    "history_only": "Before admission, ramipril 5 mg OD. Held during admission. Restart at discharge. Confirm dose and frequency with the prescriber.",
+    "implicit_regimens": [
+      "Restart ramipril at the previous dose.",
+      "Resume metformin at your usual dose when confirmed."
+    ],
+    "discharge_directives": [
+      "Restart ramipril 5 mg OD at discharge.",
+      "Resume ramipril at 5 mg.",
+      "Ramipril restarted at 5 mg.",
+      "Ramipril 5 mg OD, restarted at discharge."
+    ],
+    "continuity_unknown": "Apixaban listed before admission. Confirm continuation at discharge.",
+    "owner_unknown": "Repeat CXR in 6 weeks. Confirm who will arrange it and who will review the result.",
+    "premature_restart": "Metformin was restarted.",
+    "changed_condition": "Use eGFR >30.5 instead."
+  },
+  "mock": {
+    "source": "SYNTHETIC. First example. Second example.",
+    "summary": "DIAGNOSIS\nPrimary: First example [[First example]]\nBackground: Second example [[Second example]]\n\nKEY INVESTIGATIONS\nNone.",
+    "mismatch": "DIAGNOSIS\nPrimary: Third example [[Third example]]\nKEY INVESTIGATIONS\nNone.",
+    "untraced": "DIAGNOSIS\nPrimary: First example\nKEY INVESTIGATIONS\nNone."
+  }
+}

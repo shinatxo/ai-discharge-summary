@@ -5,7 +5,7 @@ import { useSession } from '../session';
 import { baseOf, bodyOf, canEditDocument, documentDecision, partCBlocked, setAside } from './drafts';
 import type { Outgoing } from './MedicinesUnit';
 import { copyText, downloadText, printText } from './release';
-import { M, blockName, docTitle, fmt, listOfDocs } from './text';
+import { M, blockName, docTitle, fmt, listOfDocs, listOfUnits } from './text';
 import { UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, DocumentUnit, JobDrafts, ReviewView, StepKey } from './types';
 import { UnsentText } from './UnsentText';
@@ -192,7 +192,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
   const decided = d.state !== null && d.state.action !== 'rejected' && d.final_text !== null;
   const shown = decided ? (d.final_text as string) : d.text;
   const blocked = doc === 'part_c' && partCBlocked(view);
-  const { last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, unanswered, heldElsewhere, holdConfirm, holdReject }
+  const { last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, unanswered, redecided, heldElsewhere, holdConfirm, holdReject }
     = documentDecision(view, drafts, doc);
 
   // The steps edit shared drafts. A change invalidates a document tick immediately,
@@ -330,6 +330,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
               {displaced.length > 0 && <p>{fmt(M.screen.displaced_documents, { documents: listOfDocs(displaced) })}</p>}
               {displacedAdvice && <p>{M.screen.displaced_advice}</p>}
               {unanswered && <p>{M.screen.unanswered_waiting}</p>}
+              {redecided.length > 0 && <p>{fmt(M.screen.redecide_elsewhere, { units: listOfUnits(redecided) })}</p>}
             </div>
           )}
           {finalOnReject && !holdConfirm && <p className="last-decision">{M.screen.last_decision}</p>}

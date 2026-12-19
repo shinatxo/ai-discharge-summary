@@ -237,11 +237,10 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
 
 /** Finding 1: a decision whose answer was a refusal, or whose outcome a newer view left unclear. One
  *  that carried a typed change is set aside as typed (`unsent`, "submitted"); one that only confirms
- *  changes nothing to check; any other (a rejection, a medicines change, an edit resent unchanged) is
- *  decided again or dismissed before the review can finish. The advice has no sentence of its own for
- *  this, so only its typed edits are held so (ADR-013, PR #34 round 1). */
+ *  changes nothing to check; any other (a rejection, a medicines change, an edit resent unchanged), the
+ *  advice's included (decision 45, H6), is decided again or dismissed before the review can finish. */
 export function needsRedecide(drafts: JobDrafts, unit: UnitKey, sent: Unanswered): void {
-  if (sent.typedChange || sent.action === 'accept' || unit === UNIT_5B) return;
+  if (sent.typedChange || sent.action === 'accept') return;
   drafts.redecide[unit] = true;
 }
 

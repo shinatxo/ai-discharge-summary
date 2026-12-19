@@ -39,7 +39,7 @@ interface Props {
  * hidden character other than a line break is drawn as its control picture (hidden.ts), so
  * that it can be seen and taken out.
  */
-export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onTextChanged, onDecide }: Props) {
+export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, refusal, onTouch, onTextChanged, onDecide }: Props) {
   const unit = view.units[UNIT_5B];
   const [text, setTextState] = useState<string | null>(() => drafts.advice?.text ?? null);
   const [attested, setAttested] = useState(false);
@@ -108,6 +108,18 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, onT
       <p className="pinned">
         <strong>{M.advice.pinned_label}</strong>: {unit.pinned_line} <span className="muted">{M.advice.pinned_fixed}</span>
       </p>
+      {/* Decision 45 (H6): directly under the advice, so "above" is the advice. Beside its own refusal
+          sentence it shows only the control. */}
+      {drafts.redecide[UNIT_5B] && !view.finalised && (
+        <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
+          {!refusal && <p>{M.advice.redecide}</p>}
+          <button type="button" className="secondary" disabled={locked || busy} onClick={() => {
+            delete drafts.redecide[UNIT_5B];
+            redraw((n) => n + 1);
+            touched(false);
+          }}>{M.buttons.discard_aside}</button>
+        </div>
+      )}
 
       <UnsentText unsent={drafts.unsent[UNIT_5B]} busy={busy} onDismiss={() => {
         redraw((n) => n + 1);

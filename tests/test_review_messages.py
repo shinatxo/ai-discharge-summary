@@ -514,7 +514,8 @@ def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
              "field_chars", "advice_chars", "document_chars", "notes_chars", "medicine_entries",
              "fields", "held", "them",          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
              "name",                            # Codex round 1 on PR #25: "{name} (entry {n})"
-             "before", "after"}                 # W10 PR B2: S9's two neighbours
+             "before", "after",                 # W10 PR B2: S9's two neighbours
+             "units"}                           # decision 45 (PR #34): H5's units to decide again
     composed = 0
 
     def walk(node, path):

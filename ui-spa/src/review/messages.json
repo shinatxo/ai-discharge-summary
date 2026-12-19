@@ -108,6 +108,8 @@
     "unanswered_waiting": "An earlier decision on this review has not been answered yet. Nothing that would finish the review can be sent until it is.",
     "unanswered_unknown": "An earlier decision may still take effect. You can keep working, but nothing that would finish the review can be sent until Try again shows a newer version of the review. If it stays unchanged, start a new generation.",
     "redecide_document": "Check this document to see whether your last decision was saved. Decide it again, or dismiss the correction, before finishing.",
+    "redecide_elsewhere": "Check {units}: your last decision there may not have been saved. Decide again, or dismiss the correction, before finishing.",
+    "unit_names": { "reconcile_medications": "the medicines list", "select_safety_net": "the safety-net advice" },
     "pending_medicines": "The medicines list has unsaved changes. In the discharge summary, select Confirm medicines or use Discard changes and undo any changes to entry ticks before finishing.",
     "pending_advice": "The safety-net advice has unsaved changes. In the discharge summary, select Confirm advice or use Close editor to set the changes aside before finishing.",
     "pending_documents": "You have unsaved changes to {documents}. Confirm the changes there or use Close editor to set them aside before finishing.",
@@ -207,6 +209,7 @@
   },
   "advice": {
     "heading": "Safety-net advice",
+    "redecide": "Check the safety-net advice above to see whether your last decision was saved. Decide it again, or dismiss the correction, before finishing.",
     "box_label": "Advice for this patient",
     "hint": "Up to {advice_chars} characters. No tabs, square brackets or braces, and none of the wording this system adds to flag something for you. No line may look like a heading: words in capitals followed by a colon or standing alone on a line, or a line that starts \"Safety net\" or \"Patient advice\".",
     "empty": "The draft has no additional advice. Check the notes before keeping only the standard seek-help line.",

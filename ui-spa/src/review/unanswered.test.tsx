@@ -289,7 +289,7 @@ describe('the units to decide again are named, and the advice is one of them', (
     const advice = region(M.advice.heading);
     fireEvent.click(within(advice).getByRole('checkbox', { name: M.screen.attest_advice }));
     click(advice, M.buttons.confirm_advice);
-    await waitFor(() => expect(api.posts()).toHaveLength(3));
+    await waitFor(() => expect(api.posts()).toHaveLength(2));         // the refused rejection, then this
     await settle();
     expect(await finishFromC(api)).toBe(1);
   });

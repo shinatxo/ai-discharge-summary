@@ -20,10 +20,10 @@ import type { DocKey, ReviewView } from './types';
  * confirming C finishes the review.
  */
 
-// The wording ruled on 18 Dec 2026 (decision 44), to the letter.
+// The wording ruled on 18 Dec 2026 (decision 44), to the letter; H3 as decision 48 (R-E) words it.
 const H1 = 'An earlier decision on this review has not been answered yet. Nothing that would finish the review can be sent until it is.';
 const H2 = 'An earlier decision may still take effect. You can keep working, but nothing that would finish the review can be sent until Try again shows a newer version of the review. If it stays unchanged, start a new generation.';
-const H3 = 'Check the medicines list above to see whether your last change was saved. Confirm the list again, or dismiss the correction, before finishing.';
+const H3 = 'Check the medicines list above to see whether your last decision was saved. Confirm the list again, or dismiss the correction, before finishing.';
 const H4 = 'Check this document to see whether your last decision was saved. Decide it again, or dismiss the correction, before finishing.';
 // Decision 45 (19 Dec 2026), to the letter. {units} as the screen names them, joined as listOfDocs joins.
 const H5 = (units: string) => `Check ${units}: your last decision there may not have been saved. Decide again, or dismiss the correction, before finishing.`;

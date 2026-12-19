@@ -168,7 +168,7 @@
     "hint_fields": "Up to {field_chars} characters in each box. No tabs, square brackets or braces, and none of the wording this system adds to flag something for you.",
     "hint_previous": "Shown as \"(was …)\" when the medicine is increased, decreased or changed.",
     "marked_entry": "This entry is marked. Check it against the notes, then confirm, change or remove it.",
-    "redecide": "Check the medicines list above to see whether your last change was saved. Confirm the list again, or dismiss the correction, before finishing.",
+    "redecide": "Check the medicines list above to see whether your last decision was saved. Confirm the list again, or dismiss the correction, before finishing.",
     "restored": "These values match the original marked entry. Check them against the notes, then confirm, change or remove this entry.",
     "full": "The list has reached the limit of {medicine_entries} entries. Remove an entry before adding or restoring another.",
     "marked_entry_not_typable": "This entry is marked. Check it against the notes, then change it or remove it.",

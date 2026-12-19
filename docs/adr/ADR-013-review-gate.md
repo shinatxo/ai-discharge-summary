@@ -2559,11 +2559,14 @@ screen was left and opened again. The rule now:
   and lives with the generation, which the app keeps for the life of the tab. A reload loses it: then
   only the server's revision check guards (decision 19, Part 3c, open, not built here).
 - It clears only on that request's answer, heard by whichever screen sent it. A 201 or a 410 ends it. A
-  known refusal ends it; if the screen that sent it has gone, nobody saw the refusal's sentence, so the
-  unit is decided again or dismissed before finishing. Any other answer leaves the outcome unknown until
-  a view beyond the revision it was sent at (Try again, or any later read); the unit is then decided
-  again or dismissed. A decision that carried typed text is set aside as typed, as before (`c0e023a`); a
-  plain confirmation needs nothing further.
+  known refusal ends it, and the unit is decided again or dismissed before finishing, whichever screen
+  heard it (decision 45, 19 Dec 2026, TI-W10-30; round 1 had done this only when the screen that sent it
+  had gone). Any other answer leaves the outcome unknown until a view beyond the revision it was sent at
+  (Try again, or any later read); the unit is then decided again or dismissed. A decision that carried
+  typed text is set aside as typed, as before (`c0e023a`); a plain confirmation needs nothing further; a
+  medicines list refused with "stay" stays in its open editor on that screen, where the pending-changes
+  rule holds finishing for it. Where the unit's refusal sentence is on screen, it is the one alert there:
+  the sentences below are not added beside it, only "Dismiss this correction".
 - The server cannot refuse the race cheaply: both requests carry the same `review_rev`, and the
   conditional write rightly lets one of them win. Only the tab knows that the first was sent. A server
   guard would need a request id from the client, a stored record of it and a new refusal with its own
@@ -2581,9 +2584,16 @@ The four sentences (decision 44), word for word:
 - on a document: "Check this document to see whether your last decision was saved. Decide it again, or
   dismiss the correction, before finishing."
 
-Not covered by a sentence: the advice's own decisions with nothing typed are held while unanswered, but
-no "decide again" mark follows them (no sentence was ruled for it); and a held document's controls say
-nothing of another unit that must be decided again (that unit's own panel says it).
+Decision 45 (19 Dec 2026, TI-W10-31) adds the two that round 1 left open, word for word:
+
+- beside a held final control while another unit must be decided again: "Check {units}: your last
+  decision there may not have been saved. Decide again, or dismiss the correction, before finishing."
+  {units} names the medicines list, the safety-net advice and each document as the screen does in its
+  other sentences ("the GP letter"), joined as the screen joins documents;
+- directly under the safety-net advice: "Check the safety-net advice above to see whether your last
+  decision was saved. Decide it again, or dismiss the correction, before finishing." The advice's
+  decisions with nothing typed are now decided again after a known refusal or an unclear outcome, like
+  the other units.
 
 **Pipeline (findings 2 and 3).** A contradiction's kind is decided once, on everything step 2 wrote and
 before anything is withheld (`assemble.contradiction_kinds`), and the worker stores the decision (fact id

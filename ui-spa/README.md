@@ -88,7 +88,10 @@ ADR-013, "Codex round 1 on PR #34", holds the rules and the sentences, ruled in 
   another document, an editor and typed text do not touch it; a reload loses it. Its own answer clears
   it, in whichever screen hears it. An answer that says nothing keeps it, with "An earlier decision may
   still take effect..." and Try again; a view beyond its revision then asks for the unit to be decided
-  again or the correction dismissed, under the medicines list or on the document.
+  again or the correction dismissed, under the medicines list, under the safety-net advice or on the
+  document. A known refusal asks the same, whichever screen heard it; where its own sentence is shown,
+  only the Dismiss control is added. A held final control names the units to decide again ("Check
+  {units}: ...", decision 45).
 - **Typed text is compared as the server releases it** (`releaseText`, `typedChanged` in `drafts.ts`):
   PART C without its banner, the end cut to one line break. Space added at the end of an old letter does
   not replace a displaced correction.

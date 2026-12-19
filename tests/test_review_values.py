@@ -772,9 +772,10 @@ def test_every_exclusion_names_a_string_that_exists_to_the_letter_has_a_reason_a
         found.update(strings_of(label, module_level_names(path), vars(module)))
         assert written_in_definitions(label, path) == {}       # (the two files' definitions are run with no string)
     excluded = RR.excluded_strings()
-    # 268 since Codex round 1 on PR #34, finding 2: assemble.CONTRADICTION_KINDS adds four keys.
-    assert len(found) == 268 and sum(on_the_list(text) for text in found.values()) == 25
-    assert len(excluded) == 268 - 25
+    # 268 since Codex round 1 on PR #34, finding 2: assemble.CONTRADICTION_KINDS adds four keys. 269 since
+    # re-check 3: assemble.KINDS_KEY, 8a's and 8b's optional input key for the decided map (decision 48, R-A).
+    assert len(found) == 269 and sum(on_the_list(text) for text in found.values()) == 25
+    assert len(excluded) == 269 - 25
     for place, (value, reason) in excluded.items():
         assert isinstance(reason, str) and len(reason) >= 20, place
         assert found.get(place) == value, f"an exclusion for no string, or not to the letter: {place}"

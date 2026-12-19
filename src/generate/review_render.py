@@ -366,6 +366,7 @@ FLAG_WORDING_EXCLUDED = {
     "assemble.CONTRADICTION_KINDS": (_KEY, {
         "0": "resus_pointer", "1": "flagged", "2": "quotes", "3": "value_unverified",
     }),
+    "assemble.KINDS_KEY": (_KEY, {"": "contradiction_kinds"}),
     "assemble.INPUT_KEYS_8A": (_KEY, {
         "composition": "composition", "facts": "facts", "flags": "flags", "generated_on": "generated_on",
         "language": "language", "reconciliation": "reconciliation", "resus": "resus", "safety_net": "safety_net",

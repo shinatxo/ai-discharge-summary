@@ -129,6 +129,44 @@ describe('re-check 2: a refused medicine removal keeps its hold when a refresh d
   });
 });
 
+describe('decision 48, R-C (3): Dismiss beside a refused medicines change leaves the open editor as it is', () => {
+  it('a 422 with the editor open: Dismiss clears the list\u2019s mark only; its rows stay, and their pending change holds C', async () => {
+    const api = await openReview(viewOf('two_documents_decided'));
+    api.onPostReview = () => ({ status: 422, body: fixtures.refusals.edit_invalid_field });
+    const meds = () => region(M.medicines.heading);
+    click(meds(), M.buttons.edit_medicines);
+    fireEvent.click(within(meds()).getAllByRole('button', { name: M.buttons.remove_entry })[0]);
+    const dose = () => within(meds()).getAllByRole('textbox', { name: M.medicines.fields.dose })[0] as HTMLInputElement;
+    change(dose(), 'SYNTHETIC-DOSE 1mg');
+    fireEvent.click(within(meds()).getByRole('checkbox', { name: M.screen.attest_medicines }));
+    click(meds(), M.buttons.confirm_medicines);
+    fireEvent.click(await screen.findByRole('button', { name: M.buttons.lost_go }));
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    await settle();
+    // The refusal's own sentence is the one alert on the list, with Dismiss beside it (decision 45).
+    expect(within(meds()).getAllByRole('alert')).toHaveLength(1);
+    await openTab(TITLES.part_c);
+    expect(within(controls('part_c')).getByRole('alert').textContent).toContain(H5('the medicines list'));
+    await openTab(TITLES.part_a);
+    click(meds(), M.buttons.discard_aside);
+    // The editor is still open, with the entry still removed and the dose still as typed.
+    expect(button(meds(), M.buttons.discard_changes)).toBeTruthy();
+    expect(meds().querySelectorAll('.entry-removed')).toHaveLength(1);
+    expect(dose().value).toBe('SYNTHETIC-DOSE 1mg');
+    expect(within(meds()).queryByRole('button', { name: M.buttons.discard_aside })).toBeNull();
+    // C is held now by the pending change, and says so; H5 has gone.
+    api.onPostReview = () => STALE;
+    expect(await finishFromC(api)).toBe(0);
+    const said = within(controls('part_c')).getByRole('alert').textContent;
+    expect(said).toContain(M.screen.pending_medicines);
+    expect(said).not.toContain(H5('the medicines list'));
+    // Discarding the changes frees C.
+    await openTab(TITLES.part_a);
+    click(meds(), M.buttons.discard_changes);
+    expect(await finishFromC(api)).toBe(1);
+  });
+});
+
 describe('re-check 7: a decision made again and answered 201 after leaving clears its mark (finding 1, (c))', () => {
   it('B rejected and refused, rejected again, left before the 201: on return nothing asks for B again', async () => {
     const view = viewOf('two_documents_decided');

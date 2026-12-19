@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { adviceChanged, needsResolution, setAside, unitBaseOf } from './drafts';
 import { shown, typed, visibleDirection } from './hidden';
+import * as H from './holds';
 import type { Outgoing } from './MedicinesUnit';
 import { M, fmt, LIMIT_VARS } from './text';
 import { UNIT_5B } from './types';
@@ -110,20 +111,19 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, ref
       </p>
       {/* Decision 45 (H6): directly under the advice, so "above" is the advice. Beside its own refusal
           sentence it shows only the control. */}
-      {drafts.redecide[UNIT_5B] && !view.finalised && (
+      {H.marked(drafts, UNIT_5B) && !view.finalised && (
         <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
           {!refusal && <p>{M.advice.redecide}</p>}
           <button type="button" className="secondary" disabled={locked || busy} onClick={() => {
-            delete drafts.redecide[UNIT_5B];
-            redraw((n) => n + 1);
             touched(false);
+            H.dismiss(drafts, UNIT_5B);
           }}>{M.buttons.discard_aside}</button>
         </div>
       )}
 
       <UnsentText unsent={drafts.unsent[UNIT_5B]} busy={busy} onDismiss={() => {
-        redraw((n) => n + 1);
         touched(true);
+        H.announce(drafts);           // (d) a hold ended: every held control is worked out again
       }} />
 
       {notice && <p className="error" role="alert">{notice}</p>}

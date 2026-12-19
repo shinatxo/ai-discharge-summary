@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { useSession } from '../session';
 import { baseOf, bodyOf, canEditDocument, documentDecision, partCBlocked, setAside } from './drafts';
+import * as H from './holds';
 import type { Outgoing } from './MedicinesUnit';
 import { copyText, downloadText, printText } from './release';
 import { M, blockName, docTitle, fmt, listOfDocs, listOfUnits } from './text';
@@ -17,8 +18,6 @@ interface Props {
   view: ReviewView;
   checkOpen: () => boolean;
   drafts: JobDrafts;
-  /** A copy failed, or worked after one failed: the screen shows the generation's state again. */
-  onCopyState: () => void;
   busy: boolean;
   notice: string | null;
   /** `notice` is a refusal's sentence (decision 45): a unit to decide again shows no second alert. */
@@ -76,8 +75,8 @@ function segmentsOf(shown: string, d: DocumentUnit): Segment[] {
 
 /** The session can change after the last server answer. A later check also has
  * to belong to this exact document panel, still open on the same generation. */
-function ReleasedDocument({ doc, text, checkOpen, drafts, onCopyState }: {
-  doc: DocKey; text: string; checkOpen: () => boolean; drafts: JobDrafts; onCopyState: () => void;
+function ReleasedDocument({ doc, text, checkOpen, drafts }: {
+  doc: DocKey; text: string; checkOpen: () => boolean; drafts: JobDrafts;
 }) {
   const session = useSession();
   const output = useRef<HTMLPreElement>(null);
@@ -95,19 +94,15 @@ function ReleasedDocument({ doc, text, checkOpen, drafts, onCopyState }: {
       if (action === 'copy') {
         await copyText(text);
         // This document is on the clipboard now: an earlier failure no longer describes it.
-        if (drafts.copyFailed) {
-          delete drafts.copyFailed;
-          onCopyState();
-        }
+        H.setCopyFailed(drafts, false);
       } else if (action === 'download') downloadText(text, M.documents[doc].file);
       else printText(element);
     } catch {
       // A failed copy is kept with the generation, so the warning outlives this panel: the answer
-      // can come after another document is shown or the review is left (finding 8).
-      if (action === 'copy') {
-        drafts.copyFailed = true;
-        onCopyState();
-      } else setError(M.screen.release_failed);
+      // can come after another document is shown or the review is left and opened again, and it
+      // reaches whichever screen of the generation is mounted then (finding 8; re-check 6).
+      if (action === 'copy') H.setCopyFailed(drafts, true);
+      else setError(M.screen.release_failed);
     } finally {
       setBusy(false);
     }
@@ -147,7 +142,7 @@ function ReleasedDocument({ doc, text, checkOpen, drafts, onCopyState }: {
  *    editor is drawn BELOW the two step units, never in their place.
  *  - Any change to what is shown clears the attestation tick.
  */
-export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasReset, renderUnit, onTouch, onTextChanged, onDecide, checkOpen, onCopyState }: Props) {
+export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasReset, renderUnit, onTouch, onTextChanged, onDecide, checkOpen }: Props) {
   const d = view.units[doc];
   const base = bodyOf(d);
   const editable = canEditDocument(view, doc);
@@ -169,7 +164,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
           <>
             {doc === 'part_b' && summaryRejected && <p className="warn">{M.screen.gp_only}</p>}
           <ReleasedDocument key={`${view.job_id}:${view.review_rev}:${doc}`} doc={doc} text={finalText} checkOpen={checkOpen}
-            drafts={drafts} onCopyState={onCopyState} />
+            drafts={drafts} />
           </>
         ) : (
           <p className="error" role="alert">{M.screen.release_missing}</p>
@@ -194,6 +189,9 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
   const blocked = doc === 'part_c' && partCBlocked(view);
   const { last, finalOnReject, medicines, advice, documents, displaced, displacedAdvice, unanswered, redecided, heldElsewhere, holdConfirm, holdReject }
     = documentDecision(view, drafts, doc);
+  // A held control says why where it can. A decision answered with nothing has no sentence here: H2 says it.
+  const saysWhy = medicines || advice || documents.length > 0 || displaced.length > 0 || displacedAdvice || unanswered
+    || redecided.length > 0;
 
   // The steps edit shared drafts. A change invalidates a document tick immediately,
   // and the controls must also update when the clinician puts the original value back.
@@ -301,19 +299,18 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
       )}
 
       <UnsentText unsent={drafts.unsent[doc]} busy={busy} onDismiss={() => {
-        redraw((n) => n + 1);
         touched();
+        H.announce(drafts);           // (d) a hold ended: every held control is worked out again
       }} />
       {notice && <p className="error" role="alert">{notice}</p>}
       {/* Finding 1: this document's last decision was refused, or a newer view left it unclear. Beside its
           own refusal sentence it shows only the control (decision 45); otherwise H4 says what to do. */}
-      {drafts.redecide[doc] && !view.finalised && (
+      {H.marked(drafts, doc) && !view.finalised && (
         <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
           {!refusal && <p>{M.screen.redecide_document}</p>}
           <button type="button" className="secondary" disabled={busy} onClick={() => {
-            delete drafts.redecide[doc];
-            redraw((n) => n + 1);
             touched();
+            H.dismiss(drafts, doc);
           }}>{M.buttons.discard_aside}</button>
         </div>
       )}
@@ -322,7 +319,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
         <div className="controls">
           {((doc === 'part_b' && summaryRejected) || (doc === 'part_a' && letterApproved)
             || (doc === 'part_c' && summaryRejected && letterApproved)) && <p className="warn">{M.screen.gp_only}</p>}
-          {heldElsewhere && (
+          {heldElsewhere && saysWhy && (
             <div className="warn" role="alert">
               {medicines && <p>{M.screen.pending_medicines}</p>}
               {advice && <p>{M.screen.pending_advice}</p>}

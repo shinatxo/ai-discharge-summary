@@ -35,6 +35,8 @@ const tick = (within_: HTMLElement, name: string) => within(within_).getByRole('
 const own = (doc: DocKey) => panel(doc).querySelector(':scope > .controls') as HTMLElement;
 const editor = (doc: DocKey) => within(panel(doc)).getByRole('textbox', { name: TITLES[doc] }) as HTMLTextAreaElement;
 const adviceBox = () => within(advice()).getByLabelText('Advice for this patient') as HTMLTextAreaElement;
+/** Every alert in `area`, by its sentence, in the order shown (decision 48; Codex re-check 1, re-check 10). */
+const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
 const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const body = (api: FakeApi, i = 0) => api.posts()[i].body as Record<string, unknown> & { edit?: Record<string, unknown> };
 const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent ?? '');
@@ -310,15 +312,17 @@ describe('T3 (finding 3): "recorded" is never said, whatever the view shows', ()
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    return within(panel('part_a')).getByRole('alert').textContent;
+    return alertsIn(panel('part_a'));
   }
 
+  // Decision 48 (R-B): the newer view leaves the accept's outcome unclear, so A is also to be decided again (H4).
   it('T3.3 an accept, and the view shows the generated text accepted: still cannot tell', async () => {
-    expect(await lostAcceptOfA(() => undefined)).toBe(LOST.unknown);
+    expect(await lostAcceptOfA(() => undefined)).toEqual([LOST.unknown, M.screen.redecide_document]);
   });
 
   it('T3.4 an accept, and the view shows OTHER text as the final text: cannot tell', async () => {
-    expect(await lostAcceptOfA((v) => { v.units.part_a.final_text = `${v.units.part_a.final_text}Something added.\n`; })).toBe(LOST.unknown);
+    expect(await lostAcceptOfA((v) => { v.units.part_a.final_text = `${v.units.part_a.final_text}Something added.\n`; }))
+      .toEqual([LOST.unknown, M.screen.redecide_document]);
   });
 
   async function lostList(ticked: number[], change: (v: ReviewView) => void) {
@@ -338,9 +342,11 @@ describe('T3 (finding 3): "recorded" is never said, whatever the view shows', ()
     await settle();
     // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
     // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said.
-    const alerts = within(medicines()).getAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent);
-    expect(alerts).toContain(M.medicines.redecide);
-    return alerts.find((text) => text !== M.medicines.redecide);
+    // Exactly these two alerts (Codex re-check 1, re-check 10): a recorded-success alert beside them fails the test.
+    const alerts = alertsIn(medicines());
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toBe(M.medicines.redecide);
+    return alerts[1];
   }
 
   it('T3.5 a list with three entries confirmed, and the view shows those three confirmed: still cannot tell', async () => {
@@ -439,7 +445,8 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
     await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-ONE-AA'));
     await screen.findByRole('tablist');
     await openTab(TITLES.part_b);
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST.unknown);
+    // The return's read shows a newer revision: B is also to be decided again (decision 48, R-B).
+    expect(alertsIn(panel('part_b'))).toEqual([LOST.unknown, M.screen.redecide_document]);
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);
     nothingSaysNotRecorded();
     expect(document.body.textContent).not.toContain('was recorded');

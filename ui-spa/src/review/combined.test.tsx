@@ -164,8 +164,10 @@ describe('P2 deadlines and expiry meet the blocker line holds', () => {
     expect(api.gets()).toHaveLength(2);
     expect(region(TITLES.part_b).querySelector('.unsent')?.textContent).toContain('2 days');
     await tab(TITLES.part_c);
-    expect(within(controls('part_c')).getByRole('alert').textContent)
-      .toContain(fmt(M.screen.displaced_documents, { documents: 'the GP letter' }));
+    // The correction's answer said nothing and the revision has not moved: its record holds both final actions
+    // (decision 47 (b)); H2 says why above, and nothing on C's controls (decision 48, R-C (1) and (4)).
+    expect(within(controls('part_c')).queryByRole('alert')).toBeNull();
+    expect(screen.getByText(M.screen.unanswered_unknown)).toBeTruthy();
     expectHeld('part_c');
     expect(api.posts()).toHaveLength(1);
   });

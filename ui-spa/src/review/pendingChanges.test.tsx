@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { TITLES, deferred, fixtures, openReview, openTab, viewOf } from '../test/harness';
@@ -87,8 +87,9 @@ describe('a final decision cannot silently discard another change', () => {
     const correction = box.value.replace('1 week', '2 days');
     expect(correction).not.toBe(box.value);
     change(box, correction);
+    const first = deferred();
     api.onPostReview = () => {
-      if (outcome === 'unheard') return deferred().promise;
+      if (outcome === 'unheard') return first.promise;
       if (outcome === 'stale') return { status: 409, body: fixtures.refusals.stale };
       return 'network';
     };
@@ -117,6 +118,13 @@ describe('a final decision cannot silently discard another change', () => {
     await waitFor(() => expect(screen.queryByText(M.screen.unsent_unknown)).toBeNull());
     expect(api.posts()[1].body).toMatchObject({ unit: 'part_b', edit: { text: view.units.part_b.final_text } });
     await openTab(TITLES.part_c);
+    if (outcome === 'unheard') {
+      // Decision 47 (a): the first request keeps its own record until its own answer, so finishing stays held
+      // (H1). Its answer then settles it; a refusal older than B's 201 marks nothing.
+      expectHeld('part_c', M.screen.unanswered_waiting);
+      await act(async () => first.resolve({ status: 409, body: fixtures.refusals.stale }));
+      await openTab(TITLES.part_c);
+    }
     expect(tick('part_c').disabled).toBe(false);
     expect(button(controls('part_c'), M.buttons.reject).disabled).toBe(false);
   });
@@ -132,7 +140,11 @@ describe('a final decision cannot silently discard another change', () => {
     fireEvent.click(screen.getByRole('button', { name: M.buttons.lost_go }));
     await screen.findByText(M.screen.unsent_unknown);
     await openTab(TITLES.part_c);
-    expectHeld('part_c', M.screen.displaced_advice);
+    // Its answer said nothing and the revision has not moved: held, with no sentence here; H2 says why above
+    // (decision 48, R-C (1) and (4); until then the advice's set-aside text held it, as displaced_advice said).
+    expectHeld('part_c');
+    expect(within(controls('part_c')).queryByRole('alert')).toBeNull();
+    expect(screen.getByText(M.screen.unanswered_unknown)).toBeTruthy();
     expect(api.posts()).toHaveLength(1);
     await openTab(TITLES.part_a);
     const checked = structuredClone(view);
@@ -199,15 +211,23 @@ describe('a final decision cannot silently discard another change', () => {
     await openTab(TITLES.part_a);
     expect(button(advice(), M.buttons.reject).disabled).toBe(true);
     click(advice(), M.buttons.discard_aside);
-    // Codex round 1 on PR #34, finding 1: the medicines decision itself has no answer, so finishing stays
-    // held until Try again shows a newer version of the review.
+    // Codex round 1 on PR #34, finding 1: the medicines decision itself was answered with nothing, so finishing
+    // stays held until Try again shows a newer version of the review: H2 above, no sentence here (R-C (4)).
     await openTab(TITLES.part_c);
-    expectHeld('part_c', M.screen.unanswered_waiting);
+    expectHeld('part_c');
+    expect(within(controls('part_c')).queryByRole('alert')).toBeNull();
     const newer = structuredClone(view);
     newer.review_rev = 5;
     api.views[view.job_id] = newer;
     fireEvent.click(screen.getByRole('button', { name: M.buttons.try_again }));
-    await waitFor(() => expect(tick('part_c').disabled).toBe(false));
+    // The newer view settles it and marks the list, accept or not (decision 48, R-B): H5 until it is dismissed.
+    await waitFor(() => expect(within(controls('part_c')).getByRole('alert').textContent)
+      .toContain(fmt(M.screen.redecide_elsewhere, { units: 'the medicines list' })));
+    expectHeld('part_c');
+    await openTab(TITLES.part_a);
+    click(medicines(), M.buttons.discard_aside);
+    await openTab(TITLES.part_c);
+    expect(tick('part_c').disabled).toBe(false);
     expect(api.posts()).toHaveLength(1);
   });
 

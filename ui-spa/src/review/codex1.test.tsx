@@ -38,6 +38,11 @@ const adviceBox = () => within(advice()).getByLabelText('Advice for this patient
 const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const body = (api: FakeApi, i = 0) => api.posts()[i].body as Record<string, unknown> & { edit?: Record<string, unknown> };
 const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent ?? '');
+/** Every alert in `area`, by its sentence, in the order shown. Decision 48 (R-B, 19 Dec 2026): a decision refused,
+ *  or answered with nothing and then passed by a newer view, marks its unit, so the unit's decide-again sentence
+ *  stands with what the screen says of the answer. Codex re-check 1, re-check 10: each test names every alert. */
+const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
+const H4 = M.screen.redecide_document;
 const ULID_A = '01HZZZAAAAAAAAAAAAAAAAAAA1';
 
 const LOST_UNKNOWN = 'The connection failed. The screen shows what is recorded. Check it before you make the change again.';
@@ -783,7 +788,7 @@ describe('B7 (finding 7): a superseded answer changes nothing', () => {
     expect(within(panel('part_b')).queryByRole('textbox', { name: TITLES.part_b })).toBeNull();
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toContain('FIRST-TEXT');
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
-    expect(within(panel('part_b')).queryByRole('alert')).toBeNull();
+    expect(alertsIn(panel('part_b'))).toEqual([H4]);     // the refusal was heard elsewhere: B is to be decided again (R-B)
   });
 
   it('B7.8 a read answered after the clinician left and came back changes no draft typed since', async () => {
@@ -962,7 +967,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
   // wrote what it shows. The same sequences now end in "cannot tell", with the typed text kept.
   it('C8.2 the view holds the text that was sent: still "cannot tell", the typed text is kept, and nothing is called unsaved', async () => {
     const { typed } = await lostDocumentEdit((a) => B_FINAL(a), 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);          // decision 48 (R-B): and H4
     expect(document.body.textContent).not.toContain('It was not saved');
     expect(document.body.textContent).not.toContain('was not recorded');
     expect(document.body.textContent).not.toContain('was recorded');
@@ -973,12 +978,12 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
 
   it('C8.2b the same with space at the end of what was typed: still "cannot tell"', async () => {
     await lostDocumentEdit((a) => `${B_FINAL(a).trimEnd()}  \n\n`, 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);          // decision 48 (R-B): and H4
   });
 
   it('C8.3 something was recorded but not this text: "cannot tell", and the typed text is kept with no claim about it', async () => {
     const { typed } = await lostDocumentEdit((a) => B_FINAL(a).replace('improving on treatment', 'SOMETHING-ELSE'), 'two_documents_decided');
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST_UNKNOWN);
+    expect(alertsIn(panel('part_b'))).toEqual([LOST_UNKNOWN, H4]);          // decision 48 (R-B): and H4
     expect(document.body.textContent).not.toContain('It was not saved');
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);      // ruling 3
@@ -1042,7 +1047,9 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     api.onPostReview = () => 'network';
     api.views[view.job_id] = later(view, 'one_document_decided');
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
-    await waitFor(() => expect(within(panel('part_a')).getByRole('alert').textContent).toBe(LOST_UNKNOWN));
+    await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
+    await settle();
+    expect(alertsIn(panel('part_a'))).toEqual([LOST_UNKNOWN, H4]);            // decision 48 (R-B): an accept too
   });
 
   it('C8.6b a medicines list, and the view shows that list: still "cannot tell"', async () => {
@@ -1058,9 +1065,11 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     api.views[view.job_id] = recorded;
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
-    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said.
-    await waitFor(() => expect(within(medicines()).getAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent))
-      .toEqual(expect.arrayContaining([LOST_UNKNOWN, M.medicines.redecide])));
+    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said. Exactly these
+    // two (Codex re-check 1, re-check 10: a recorded-success alert beside them must fail this test).
+    await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
+    await settle();
+    expect(alertsIn(medicines())).toEqual([M.medicines.redecide, LOST_UNKNOWN]);
   });
 
   it('C8.7 the refreshed view is finalised: the sentence and the typed text are still on screen', async () => {
@@ -1156,22 +1165,22 @@ describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lo
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
     expect(api.posts()).toHaveLength(1);
-    return within(panel('part_b')).getByRole('alert').textContent;
+    return alertsIn(panel('part_b'));
   }
   const bFinal = (after: ReviewView) => after.units.part_b.final_text as string;
 
   it.each(FAILURES)('%s, and the view holds what was sent: still cannot tell, the text captioned as typed', async (_name, reply) => {
-    expect(await failedEdit(reply, bFinal, 'two_documents_decided')).toBe(FAILED.unknown);
+    expect(await failedEdit(reply, bFinal, 'two_documents_decided')).toEqual([FAILED.unknown, H4]);     // R-B
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
   it.each(FAILURES)('%s, and the revision did not move: cannot tell, the text captioned as typed', async (_name, reply) => {
-    expect(await failedEdit(reply, bFinal, null)).toBe(FAILED.unknown);
+    expect(await failedEdit(reply, bFinal, null)).toEqual([FAILED.unknown]);          // not settled: H2 says it above
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
   it.each(FAILURES)('%s, and something else was recorded: cannot tell, the text captioned as typed', async (_name, reply) => {
-    expect(await failedEdit(reply, (a) => bFinal(a).replace('improving', 'SOMETHING-ELSE'), 'two_documents_decided')).toBe(FAILED.unknown);
+    expect(await failedEdit(reply, (a) => bFinal(a).replace('improving', 'SOMETHING-ELSE'), 'two_documents_decided')).toEqual([FAILED.unknown, H4]);
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);
   });
 
@@ -1193,7 +1202,9 @@ describe('C8.11 (ruling 6): a decision the server failed is as uncertain as a lo
   });
 
   it('a refusal the server gave a known code for keeps its own sentence: stale is not "the server did not answer clearly"', async () => {
-    expect(await failedEdit({ status: 409, body: fixtures.refusals.stale }, bFinal, null)).toBe(M.review.by_status['409'].stale.text);
+    expect(await failedEdit({ status: 409, body: fixtures.refusals.stale }, bFinal, null)).toEqual([M.review.by_status['409'].stale.text]);
+    // B is marked (decision 48, R-B); beside its own refusal sentence it shows only Dismiss (decision 45).
+    expect(within(panel('part_b')).getAllByRole('button', { name: M.buttons.discard_aside })).toHaveLength(1);
   });
 });
 

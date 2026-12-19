@@ -4,6 +4,7 @@ import {
   DUPLICATE_DRUG, listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, rowsNamedTwice, snapshotOf, unitBaseOf,
 } from './drafts';
 import { shown, typed, visibleDirection } from './hidden';
+import * as H from './holds';
 import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
@@ -82,7 +83,6 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
     ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unitBaseOf(view, UNIT_5A) });
   const [draft, setDraftState] = useState<MedicinesDraft>(() => drafts.medicines ?? pristine());
   const [attested, setAttested] = useState(false);
-  const [, redraw] = useState(0);
   const editing = draft.editing;
   const full = draft.rows.filter((r) => !r.removed).length >= M.limits.medicine_entries;
   /** The view's own ticks: each entry it records as confirmed, by what it was confirmed with. */
@@ -305,14 +305,15 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           );
         })}
       </ol>
-      {/* Codex round 1 on PR #34, finding 1: directly under the list, so "above" is the list. */}
-      {drafts.redecide[UNIT_5A] && !view.finalised && (
+      {/* Finding 1's class: directly under the list, so "above" is the list. Dismiss clears the list's mark and
+          nothing else: an open editor keeps its rows, and the pending-changes rule then holds finishing for
+          them until they are confirmed or discarded (decision 48, R-C (3)). */}
+      {H.marked(drafts, UNIT_5A) && !view.finalised && (
         <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
           {!refusal && <p>{M.medicines.redecide}</p>}
           <button type="button" className="secondary" disabled={off} onClick={() => {
-            delete drafts.redecide[UNIT_5A];
-            redraw((n) => n + 1);
             onTouch(false);
+            H.dismiss(drafts, UNIT_5A);
           }}>{M.buttons.discard_aside}</button>
         </div>
       )}

@@ -199,34 +199,47 @@ export interface InFlight {
  *  `saved: 'no' | 'unknown'`, to choose between two captions. */
 export interface Unsent {
   text: string;
-  /** An automatically closed editor requires dismissal or a replacement.
-   *  A submitted correction with no clear outcome requires a fresh decision
-   *  on its own unit before another unit can release the previous version. */
-  needsReview?: 'displaced' | 'submitted';
+  /** An automatically closed editor requires dismissal or a replacement. (Until decision 48 a submitted
+   *  correction with no clear outcome was held here as "submitted"; its unit's mark holds it now.) */
+  needsReview?: 'displaced';
 }
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
  *  job id, never shown or sent under another). There is no draft that is not on screen:
  *  a draft is in an open editor, or it has been set aside into `unsent`, or it is gone. */
-/**
- * A DECISION THIS TAB SENT AND HAS NOT HEARD ANSWERED (Codex round 1 on PR #34, finding 1; the 8 Dec rule:
- * the design, not the path). One per unit, made at dispatch for every decision that cannot itself finish
- * the review (one that can is `finishing`). While one is open, no decision that could finish the review is
- * sent, whatever happens to typed text, an editor, the document shown or the screen. It lives in JobDrafts,
- * which the app keeps for the life of the tab: leaving the review and returning keeps it; a reload loses
- * it (decision 19, Part 3c, open).
- */
-export interface Unanswered {
-  /** The review_rev the decision was sent at: a view beyond it shows the write can no longer happen. */
-  revision: number;
+/** Finding 1's class (decisions 47 and 48): the records and marks `holds.ts` keeps, and nothing else writes.
+ *  The rule they keep is written there. */
+/** One decision sent and not yet settled. */
+export interface Sent {
+  /** The tab's number for this request, in the order the requests were sent. */
+  n: number;
+  unit: UnitKey;
   action: string;
-  /** "waiting": no answer yet. "unknown": an answer that did not say whether it was recorded (none came,
-   *  the server failed, it could not be read, or a 401 after dispatch). */
+  /** The review_rev it was sent at: a view beyond it shows the write can no longer happen. */
+  revision: number;
+  /** It could finish the review (documentDecision). While it is unsettled the screen is read-only. */
+  final: boolean;
+  /** "waiting": no answer yet. "unknown": an answer came that did not say whether it was recorded. */
   outcome: 'waiting' | 'unknown';
-  /** The decision carried a typed change: that text is set aside for a fresh decision instead. */
-  typedChange: boolean;
-  /** Resolves when the answer comes, heard by whichever screen sent it. */
-  settled: Promise<void>;
+  /** Resolves when its answer comes, whichever screen hears it; true when that answer (a 410) ended the review. */
+  settled: Promise<boolean>;
+  settle: (ended: boolean) => void;
+}
+
+export interface Holds {
+  sent: Sent[];
+  /** A unit's mark, by the number of the request whose refusal or unclear outcome set it. */
+  marks: Partial<Record<UnitKey, number>>;
+  /** The newest request on each unit answered 201. An older request's refusal does not mark the unit. */
+  recorded: Partial<Record<UnitKey, number>>;
+  /** The newest review_rev any screen of this generation has seen. */
+  seen: number;
+  next: number;
+  listeners: Set<() => void>;
+}
+
+export function emptyHolds(): Holds {
+  return { sent: [], marks: {}, recorded: {}, seen: -1, next: 1, listeners: new Set() };
 }
 
 export interface JobDrafts {
@@ -236,21 +249,15 @@ export interface JobDrafts {
   unsent: Partial<Record<UnitKey, Unsent>>;
   recovery: Partial<Record<UnitKey, Recovery>>;
   inFlight: Partial<Record<UnitKey, InFlight>>;
-  /** Finding 1: the decisions sent and not heard answered. */
-  unanswered: Partial<Record<UnitKey, Unanswered>>;
-  /** Finding 1: a unit whose last decision was refused, or whose outcome a newer view left unclear, and
-   *  which carried no typed change: decided again or dismissed before the review can finish. */
-  redecide: Partial<Record<UnitKey, true>>;
-  /** A decision that could release documents. Wait for the request on return.
-   *  If its outcome is uncertain, keep the original revision read-only.
-   *  `waiting` resolves true when the answer was a 410: the review has ended,
-   *  and a screen waiting for the answer does not read it again. */
-  finishing?: { revision: number; waiting?: Promise<boolean> };
+  /** Finding 1's class: every decision sent and not settled, and every unit's mark (holds.ts). A decision
+   *  that could finish the review is one of them (`final`): until it settles the screen is read-only, and a
+   *  screen that opens meanwhile waits for its answer before it reads the review. */
+  holds: Holds;
   /** A copy to the clipboard failed and none has worked since (Codex round 1 on PR #34, finding 8).
    *  Kept with the generation, not the panel: the clipboard is one for every document. */
   copyFailed?: true;
 }
 
 export function emptyDrafts(): JobDrafts {
-  return { documents: {}, unsent: {}, recovery: {}, inFlight: {}, unanswered: {}, redecide: {} };
+  return { documents: {}, unsent: {}, recovery: {}, inFlight: {}, holds: emptyHolds() };
 }

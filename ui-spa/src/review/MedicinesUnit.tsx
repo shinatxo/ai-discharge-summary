@@ -28,6 +28,8 @@ interface Props {
   locked: boolean;
   busy: boolean;
   notice: string | null;
+  /** `notice` is a refusal's sentence (decision 45): a list to decide again shows no second alert. */
+  refusal: boolean;
   /** Something on screen changed: a decision waiting to be sent is no longer what is shown. */
   onTouch: (changed: boolean) => void;
   /** The medicines list on the screen changed: a field, a tick, an entry removed, added or put
@@ -72,7 +74,7 @@ interface Props {
  * compared to the letter: the view gives a held field as the draft wrote it, so the same
  * text typed again without a tab at its end is a change, and is sent as one.
  */
-export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, onTouch, onListChanged, onDecide }: Props) {
+export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, refusal, onTouch, onListChanged, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
   const pristine = (): MedicinesDraft =>
     ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unitBaseOf(view, UNIT_5A) });
@@ -298,8 +300,8 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
       </ol>
       {/* Codex round 1 on PR #34, finding 1: directly under the list, so "above" is the list. */}
       {drafts.redecide[UNIT_5A] && !view.finalised && (
-        <div className="warn redecide" role="alert">
-          <p>{M.medicines.redecide}</p>
+        <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
+          {!refusal && <p>{M.medicines.redecide}</p>}
           <button type="button" className="secondary" disabled={off} onClick={() => {
             delete drafts.redecide[UNIT_5A];
             redraw((n) => n + 1);

@@ -21,6 +21,8 @@ interface Props {
   onCopyState: () => void;
   busy: boolean;
   notice: string | null;
+  /** `notice` is a refusal's sentence (decision 45): a unit to decide again shows no second alert. */
+  refusal: boolean;
   /** A step change removed this document's decision (ADR-013 decision 6): which kind. */
   wasReset: 'confirmed' | 'rejected' | null;
   /** PART A only: the two step units, drawn where their blocks sit in the text. */
@@ -145,7 +147,7 @@ function ReleasedDocument({ doc, text, checkOpen, drafts, onCopyState }: {
  *    editor is drawn BELOW the two step units, never in their place.
  *  - Any change to what is shown clears the attestation tick.
  */
-export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, renderUnit, onTouch, onTextChanged, onDecide, checkOpen, onCopyState }: Props) {
+export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasReset, renderUnit, onTouch, onTextChanged, onDecide, checkOpen, onCopyState }: Props) {
   const d = view.units[doc];
   const base = bodyOf(d);
   const editable = canEditDocument(view, doc);
@@ -302,10 +304,12 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
         redraw((n) => n + 1);
         touched();
       }} />
-      {/* Finding 1: this document's last decision was refused, or a newer view left it unclear. */}
+      {notice && <p className="error" role="alert">{notice}</p>}
+      {/* Finding 1: this document's last decision was refused, or a newer view left it unclear. Beside its
+          own refusal sentence it shows only the control (decision 45); otherwise H4 says what to do. */}
       {drafts.redecide[doc] && !view.finalised && (
-        <div className="warn redecide" role="alert">
-          <p>{M.screen.redecide_document}</p>
+        <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
+          {!refusal && <p>{M.screen.redecide_document}</p>}
           <button type="button" className="secondary" disabled={busy} onClick={() => {
             delete drafts.redecide[doc];
             redraw((n) => n + 1);
@@ -313,8 +317,6 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, wasReset, rende
           }}>{M.buttons.discard_aside}</button>
         </div>
       )}
-
-      {notice && <p className="error" role="alert">{notice}</p>}
 
       {view.documents_open && (
         <div className="controls">

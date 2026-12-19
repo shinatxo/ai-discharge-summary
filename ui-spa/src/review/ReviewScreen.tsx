@@ -341,15 +341,19 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       release(answer.kind === 'refused' && answer.status === 410);
     }
     // Finding 1: the answer settles this decision's record, whichever screen hears it. A 201 or a 410
-    // ends it. A known refusal ends it; heard by a screen that has gone, nobody saw its sentence, so the
-    // unit is decided again or dismissed before finishing (this screen shows the refusal itself). Any other
-    // answer leaves the outcome unknown until a view beyond the revision it was sent at.
+    // ends it. A known refusal ends it, and the unit is decided again or dismissed before finishing,
+    // whichever screen heard it (decision 45, TI-W10-30). Any other answer leaves the outcome unknown
+    // until a view beyond the revision it was sent at.
     if (sent && drafts.unanswered[out.unit] === sent) {
       if (answer.kind === 'ok' || (answer.kind === 'refused' && answer.status === 410)) {
         delete drafts.unanswered[out.unit];
       } else if (answer.kind === 'refused' && answer.status !== 401 && isRefusal(answer.status, answer.code)) {
         delete drafts.unanswered[out.unit];
-        if (life.current !== mine) needsRedecide(drafts, out.unit, sent);
+        // A medicines list refused with "stay" stays in its open editor on this screen, as a typed change
+        // stays set aside: the pending-changes rule holds finishing for it, and nothing is added.
+        const kept = life.current === mine && out.unit === UNIT_5A && out.action === 'edit'
+          && reviewMessage(answer.status, answer.code, answer.detail, out.ctx).after === 'stay';
+        if (!kept) needsRedecide(drafts, out.unit, sent);
       } else {
         sent.outcome = 'unknown';
       }
@@ -487,6 +491,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     return r ? recoverySays(r) : null;
   };
   const noticeFor = (unit: UnitKey) => (view.finalised ? null : sayFor(unit));
+  /** The unit's sentence on screen is a refusal's (decision 45): it is the one alert there, and a unit to
+   *  decide again shows only its Dismiss control beside it. */
+  const refusalShown = (unit: UnitKey) => !view.finalised
+    && ((notice !== null && notice.unit === unit) || drafts.recovery[unit]?.kind === 'refused');
   const said = (Object.keys(drafts.recovery) as UnitKey[]).filter((u) => drafts.recovery[u]).map((u) => sayFor(u) as string);
   if (notice && !drafts.recovery[notice.unit]) said.push(notice.text);
   const completed = view.completed_at ? Date.parse(view.completed_at) : NaN;
@@ -500,11 +508,11 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
 
   const renderUnit = (unit: StepKey, blockLines: string[], onStepTouch: (changed: boolean) => void) => (unit === UNIT_5A ? (
     <MedicinesUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
-      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} onTouch={onStepTouch} onListChanged={listChanged}
+      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} refusal={refusalShown(UNIT_5A)} onTouch={onStepTouch} onListChanged={listChanged}
       onDecide={decide} />
   ) : (
     <AdviceUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
-      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} onTouch={onStepTouch}
+      locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} refusal={refusalShown(UNIT_5B)} onTouch={onStepTouch}
       onTextChanged={() => textChanged(UNIT_5B)} onDecide={decide} />
   ));
 
@@ -576,7 +584,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       </div>
       <DocumentPanel
         key={`${tab}:${viewNo}`}
-        doc={tab} view={view} drafts={drafts} busy={frozen} notice={noticeFor(tab)}
+        doc={tab} view={view} drafts={drafts} busy={frozen} notice={noticeFor(tab)} refusal={refusalShown(tab)}
         checkOpen={checkOpen}
         wasReset={wasReset[tab] ?? null}
         renderUnit={tab === 'part_a' ? renderUnit : undefined}

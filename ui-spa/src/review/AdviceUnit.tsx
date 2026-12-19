@@ -15,6 +15,8 @@ interface Props {
   locked: boolean;
   busy: boolean;
   notice: string | null;
+  /** `notice` is a refusal's sentence (decision 45). */
+  refusal: boolean;
   onTouch: (changed: boolean) => void;
   onTextChanged: () => void;
   onDecide: (out: Outgoing) => void;

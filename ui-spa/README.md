@@ -130,7 +130,9 @@ replaces round 1's unanswered-decision paragraph above.
   once." describes the editor's rows (removed rows out, added and renamed rows in, names compared as 5a
   compares them); once saved, the server's check stands.
 - **Tests.** `recheck34.test.tsx` reproduces each finding; `sequence.test.tsx` drives two generations
-  through 156 short sequences and 300 seeded longer ones and checks the rule after every step.
+  through every sequence of one or two of twelve core steps, from a clean start and from the last document
+  refused (312), then 300 runs of 12 steps drawn uniformly and 700 drawn with weights towards the rule's
+  states (seed 47 for each), and checks the rule after every step.
 
 ### Controls and safeguards
 

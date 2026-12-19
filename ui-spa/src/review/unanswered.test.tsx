@@ -193,3 +193,42 @@ describe('finding 1: no decision that could finish the review is sent over an un
     expect(await finishFromC(api)).toBe(1);
   });
 });
+
+// Decision 45 (TI-W10-30): a known refusal holds finishing whichever screen heard it. Heard by the screen
+// that sent it, its own sentence stays on the unit, as the one alert there, and the unit is decided again
+// or the correction dismissed before the review can finish.
+describe('a known refusal heard by the screen that sent it', () => {
+  async function rejectBRefusedHere(): Promise<{ api: FakeApi; view: ReviewView }> {
+    const view = viewOf('two_documents_decided');
+    const api = await openReview(view);
+    api.onPostReview = () => ({ status: 409, body: { ok: false, error: 'stale' } });
+    await openTab(TITLES.part_b);
+    click(controls('part_b'), M.buttons.reject);
+    await waitFor(() => expect(api.gets('/review')).toHaveLength(2));    // the one read after the refusal
+    await settle();
+    return { api, view };
+  }
+
+  it('B rejected and refused while it is shown: C stays held until the correction is dismissed', async () => {
+    const { api } = await rejectBRefusedHere();
+    expect(await finishFromC(api)).toBe(0);
+    await openTab(TITLES.part_b);
+    const alerts = within(region(TITLES.part_b)).getAllByRole('alert');
+    expect(alerts).toHaveLength(1);                                     // its own sentence, not H4 beside it
+    expect(alerts[0].textContent).not.toContain(H4);
+    click(region(TITLES.part_b), M.buttons.discard_aside);
+    expect(await finishFromC(api)).toBe(1);
+  });
+
+  it('the same, until B is decided again', async () => {
+    const { api, view } = await rejectBRefusedHere();
+    expect(await finishFromC(api)).toBe(0);
+    await openTab(TITLES.part_b);
+    api.onPostReview = () => ({ status: 201, body: { ...structuredClone(view), review_rev: view.review_rev + 1 } });
+    fireEvent.click(within(controls('part_b')).getByRole('checkbox', { name: M.screen.attest_document }));
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(api.posts()).toHaveLength(2));
+    await settle();
+    expect(await finishFromC(api)).toBe(1);
+  });
+});

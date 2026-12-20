@@ -175,7 +175,8 @@ It stops habits, not an adversary:
 - a script written with the Write tool and then run;
 - programs the session starts: test fixtures, npm scripts, and `npm run build`, which empties
   `ui-spa/dist`;
-- a disguised delete: variables, base64, getattr, a name split by quotes (`r''m`), git aliases;
+- a disguised delete: variables, base64, getattr, a name split inside another language's string
+  (Python's `'r' 'm'`), git aliases;
 - overwrites that are not deletes: `>`, `cp`, `mv`, `sed -i`, `git checkout --`, `git restore`,
   `git reset --hard`, `git stash drop`, and the Write and Edit tools;
 - other programs' move options (`zip -m`, `7z -sdel`) and gzip's default, which replace a file as

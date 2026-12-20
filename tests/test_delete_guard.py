@@ -24,7 +24,6 @@ exist.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import os
 import re
@@ -540,7 +539,8 @@ def test_no_reads_and_no_network_in_the_source(script):
         assert word not in text, word
 
 
-# The managed-settings hook, and what install.sh and uninstall.sh check.
+# The managed-settings hook. What install.sh and uninstall.sh pin and check is in
+# tests/test_delete_guard_installers.py.
 
 HOOK_COMMAND = f"\"$HOME/.venvs/discharge-313/bin/python\" -I -S '{INSTALLED}/bash_guard.py' || exit 2"
 
@@ -553,36 +553,6 @@ def test_managed_settings_hold_the_hook_and_nothing_else():
     assert entry["hooks"] == [
         {"type": "command", "command": HOOK_COMMAND, "timeout": 10, "onFailure": "block"}
     ]
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def constants(script: Path) -> dict:
-    return dict(re.findall(r"^([A-Z_]+_SHA)=([0-9a-f]{64})$", script.read_text(), re.M))
-
-
-def test_install_checks_every_file_it_installs():
-    found = constants(TOOL / "install.sh")
-    assert found["GUARD_SHA"] == sha256(GUARD)
-    assert found["DELETE_SHA"] == sha256(DELETE)
-    assert found["MANAGED_SHA"] == sha256(TOOL / "managed-settings.json")
-    assert found["UNINSTALL_SHA"] == sha256(TOOL / "uninstall.sh")
-    assert found["POLICY_C_SHA"] == sha256(TOOL / "policy-c.awk")
-    assert set(found) == {"GUARD_SHA", "DELETE_SHA", "MANAGED_SHA", "UNINSTALL_SHA",
-                          "POLICY_C_SHA", "OLD_POLICY_SHA", "NEW_POLICY_SHA"}
-
-
-def test_uninstall_checks_what_install_wrote():
-    install, uninstall = constants(TOOL / "install.sh"), constants(TOOL / "uninstall.sh")
-    assert set(uninstall) == {"MANAGED_SHA", "OLD_POLICY_SHA", "NEW_POLICY_SHA"}
-    assert all(uninstall[k] == install[k] for k in uninstall)
-
-
-@pytest.mark.parametrize("name", ["install.sh", "uninstall.sh", "managed-settings.json"])
-def test_every_file_names_the_same_install_folder(name):
-    assert INSTALLED in (TOOL / name).read_text()
 
 
 # Option (c) and decision 53, on an invented stand-in for the policy.

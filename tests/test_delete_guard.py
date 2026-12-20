@@ -1,10 +1,13 @@
-"""The delete guard, tools/delete-guard/bash_guard.py (decision 51, 20 Dec 2026).
+"""The delete guard, tools/delete-guard/bash_guard.py (decisions 51 and 54, 20 Dec 2026).
 
 THE CLASS: a Bash or Monitor command whose own text, heredocs and quoted
 strings included, runs or calls something that removes a file or a folder,
-other than the delete script; and a git commit reached other than through &&
-(option (b)). The guard refuses the class with exit 2, naming the rule and the
-delete script on stderr, and lets every ordinary command through with exit 0.
+other than the delete script and a plain git rm; and a git commit reached other
+than through && (option (b)), in any shell text the command runs. The guard
+refuses the class with exit 2, naming the rule and the delete script on stderr,
+and lets every ordinary command through with exit 0. Input it cannot read, a
+command it cannot split into shell words, and a call that names no usable
+folder are refused too.
 
 Each row is fed to the guard the way the harness feeds it: a PreToolUse JSON
 object on stdin, to a separate `python -I -S` process, without starting a
@@ -12,12 +15,15 @@ session. Decision 49's four deletes are written in the forms its record names
 (three `rm -f "$S/..."` and the working-tree `rm -f`), not copied from a
 session record.
 
-The files under tools/delete-guard/ are found at test time, so this file
-collects before they exist.
+The guard decides scope by file identity, so the home folder and the project
+folders here are real folders under pytest's temp folder. The files under
+tools/delete-guard/ are found at test time, so this file collects before they
+exist.
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -35,22 +41,47 @@ DELETE = TOOL / "delete.py"
 INSTALLED = "/Library/Application Support/ClaudeCode/discharge-guard"
 DELETE_COMMAND = f"~/.venvs/discharge-313/bin/python -I -S '{INSTALLED}/delete.py' PATH..."
 
-# A home folder that is never created: the guard only resolves these paths.
-HOME = "/home-of-the-delete-guard-tests"
-REPO = f"{HOME}/Projects/ai-discharge-summary"
-REVIEW = f"{HOME}/Projects/ai-discharge-review"
-ELSEWHERE = f"{HOME}/Projects/another-project"
+# The places a call can name, under the home folder the fixture makes.
+PLACES = {
+    "repo": "Projects/ai-discharge-summary",
+    "review": "Projects/ai-discharge-review",
+    "elsewhere": "Projects/another-project",
+    "repo-old": "Projects/ai-discharge-summary-old",      # a name that only starts the same
+}
+HOME: dict = {}
 
 
-def call(command, tool="Bash", cwd=REPO, transcript=f"{HOME}/transcript.jsonl"):
+@pytest.fixture(scope="module", autouse=True)
+def home(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("home")
+    for rel in ("repo/ui-spa", "repo/docs", "repo/evals", "repo/.claude/worktrees/w1",
+                "review", "elsewhere", "repo-old"):
+        head, _, tail = rel.partition("/")
+        (folder / PLACES[head] / tail).mkdir(parents=True, exist_ok=True)
+    (folder / PLACES["elsewhere"] / "link-to-repo").symlink_to(folder / PLACES["repo"])
+    (folder / "CaseProbe").mkdir()
+    HOME.update(path=str(folder), case_insensitive=(folder / "caseprobe").exists())
+    yield HOME
+    HOME.clear()
+
+
+def where(name):
+    """The real path of a named place, such as "repo" or "repo/ui-spa"."""
+    if name is None:
+        return None
+    head, _, tail = name.partition("/")
+    return os.path.join(HOME["path"], PLACES[head], tail) if tail else os.path.join(HOME["path"], PLACES[head])
+
+
+def call(command, tool="Bash", cwd="repo", transcript=None):
     """A PreToolUse input, shaped as the hooks reference shows it."""
     tool_input = {} if command is None else {"command": command}
     if tool == "Bash" and command is not None:
         tool_input["description"] = "a row of the delete guard's table"
     return {
         "session_id": "delete-guard-test",
-        "transcript_path": transcript,
-        "cwd": cwd,
+        "transcript_path": transcript or f"{HOME['path']}/transcript.jsonl",
+        "cwd": where(cwd),
         "permission_mode": "auto",
         "hook_event_name": "PreToolUse",
         "tool_name": tool,
@@ -60,13 +91,13 @@ def call(command, tool="Bash", cwd=REPO, transcript=f"{HOME}/transcript.jsonl"):
 
 
 def env_for(project):
-    env = {"HOME": HOME, "PATH": os.environ.get("PATH", "")}
+    env = {"HOME": HOME["path"], "PATH": os.environ.get("PATH", "")}
     if project is not None:
-        env["CLAUDE_PROJECT_DIR"] = project
+        env["CLAUDE_PROJECT_DIR"] = where(project)
     return env
 
 
-def run_guard(stdin: str, project: str | None = REPO):
+def run_guard(stdin: str, project: str | None = "repo"):
     assert GUARD.is_file(), f"the guard is missing: {GUARD}"
     done = subprocess.run(
         [sys.executable, "-I", "-S", str(GUARD)],
@@ -75,7 +106,7 @@ def run_guard(stdin: str, project: str | None = REPO):
     return done.returncode, done.stderr
 
 
-def guard(command, project=REPO, **kw):
+def guard(command, project="repo", **kw):
     return run_guard(json.dumps(call(command, **kw)), project)
 
 
@@ -89,7 +120,7 @@ REFUSED = [
     # Decision 43 (18 Dec): rm -rf on an unguarded target; the ":?" form is refused too.
     ("R1", 'rm -rf "$S/$v"'),
     ("R1", 'rm -rf "${S:?}/${v:?}"'),
-    # R1: a deleting program as a command, in every form.
+    # R1: a deleting program's name anywhere in the text, in every form.
     ("R1", 'rmdir "$S/empty"'),
     ("R1", 'unlink "$S/file"'),
     ("R1", r"\rm x"),
@@ -127,21 +158,43 @@ REFUSED = [
     ("R1", "perl -e 'unlink \"x\"'"),
     ("R1", "python -c \"import subprocess; subprocess.run(['rm', 'x'])\""),
     ("R1", "python -c \"import os; os.system('rm -rf x')\""),
+    # Codex round 1, finding 5: R1 lost command positions. Position-free now.
+    ("R1", "find . -name '*.tmp' -type f -exec rm {} +"),
+    ("R1", "xargs -I{} -P 4 rm -f {}"),
+    ("R1", "2>/dev/null rm x"),
+    ("R1", "eval rm x"),
+    ("R1", ">log.txt rm x"),
+    ("R1", "parallel rm ::: a b"),
+    ("R1", "chronic rm -rf x"),
+    ("R1", "watch -n 5 'rm x'"),
+    ("R1", r"r\m x"),                                   # escaped: the shell word is still rm
+    ("R1", "'r'm x"),
+    # A message that names one of R1's words is refused (decision 55): commit it with -F.
+    ("R1", "git add CLAUDE.md tests/test_delete_guard.py && git commit -m \"$(cat <<'EOF'\n"
+           "Decision 49: the round-2 build ran four rm calls; this records them.\n\n"
+           "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\""),
     # R2: find's -delete.
     ("R2", "find \"$S\" -name '*.pyc' -delete"),
     ("R2", "find . -delete"),
-    # R3: git clean, with or without git options before it.
+    # R3: git clean and git worktree remove, with or without git options before them.
     ("R3", "git clean -fdx"),
     ("R3", "git -C ui-spa clean -n"),
     ("R3", "git -c core.quotepath=off clean -f"),
     ("R3", "git --no-pager clean -fd"),
     ("R3", "git worktree remove ../wt"),
     ("R3", "git worktree remove --force .claude/worktrees/w1"),
+    # Finding 6: quoted -C folders and line continuations.
+    ("R3", "git -C 'work tree' clean -fd"),
+    ("R3", "git -C 'work tree' worktree remove ../wt"),
+    ("R3", 'git -C "a b" -c x=y clean -n'),
+    ("R3", "git \\\n  clean -fd"),
+    ("R3", "sh -c 'git -C \"a b\" clean -fd'"),
     # R4: a program's own deleting options.
     ("R4", "rsync -a --delete src/ dst/"),
     ("R4", "rsync -a --delete-after src/ dst/"),
     ("R4", "rsync -a --remove-source-files a b"),
     ("R4", "tar -cf a.tar --remove-files x"),
+    ("R4", "rsync -a --remove-sent-files a b"),               # finding 10
     # R5: deleting calls written into the command, heredocs included.
     ("R5", "python - <<'EOF'\nimport shutil\nshutil.rmtree('/private/tmp/claude-501/x')\nEOF"),
     ("R5", "python -c \"import os; os.remove('x')\""),
@@ -160,11 +213,20 @@ REFUSED = [
     ("R5", "node -e \"const fsp = require('fs/promises'); fsp.rm('d')\""),
     ("R5", "ruby -e 'File.delete(\"x\")'"),
     ("R5", "ruby -rfileutils -e 'FileUtils.rm_rf(\"d\")'"),
+    # Finding 9, and the matching forms of R5's names.
+    ("R5", "python - <<'EOF'\nfrom os import (\n    path,\n    remove,\n)\nremove('x')\nEOF"),
+    ("R5", "perl -MFile::Path=remove_tree -e 'remove_tree(\"d\")'"),
+    ("R5", "ruby -rfileutils -e 'FileUtils.remove_entry(\"d\")'"),
+    ("R5", "ruby -rfileutils -e 'FileUtils.remove_dir(\"d\")'"),
+    ("R5", "ruby -rfileutils -e 'FileUtils::rm_rf(\"d\")'"),
+    ("R5", "ruby -e 'Dir.delete(\"d\")'"),
+    # The Node named import is caught by R1's word rm, which comes first.
+    ("R1", "node -e \"const { rm, readFile } = require('fs'); rm('d', () => {})\""),
+    ("R1", "node --input-type=module -e \"import { rm, readFile } from 'node:fs/promises'; await rm('d')\""),
     # RG: git rm beyond its plain form.
     ("RG", "git rm -f docs/old.md"),
     ("RG", "git rm --force docs/old.md"),
     ("RG", "git rm -rf docs/old"),
-    ("RG", "git -C ui-spa rm -f src/x.ts"),
     ("RG", "git rm -r evals"),
     ("RG", "git rm -r --cached evals/runs"),
     ("RG", "git rm docs/_local/note.md"),
@@ -176,6 +238,32 @@ REFUSED = [
     ("RG", "git rm /Users/someone/x"),
     ("RG", 'git rm "$f"'),
     ("RG", "git rm --pathspec-from-file=list.txt"),
+    # Finding 6: a forced git rm across continued lines.
+    ("RG", "git rm \\\n  -f x"),
+    ("RG", "git rm -r \\\n  docs/_local"),
+    # Finding 7 and decision 55: paths normalised, case-folded; the whole folder is broad.
+    ("RG", "git rm -r ./"),
+    ("RG", "git rm -r -- ."),
+    ("RG", "git rm ''"),
+    ("RG", "git rm -r docs/./_local"),
+    ("RG", "git rm -r docs/_local/"),
+    ("RG", "git rm -r ./docs//_local"),
+    ("RG", "git rm -r DOCS/_Local"),
+    ("RG", "git rm -r Evals"),
+    ("RG", "git rm -r docs/{_local,x}"),
+    ("RG", "cd docs && git rm -r _local"),
+    ("RG", "export GIT_WORK_TREE=/x; git rm a"),
+    ("RG", "git rm"),
+    ("RG", "git rm --cached"),
+    # A git rm that is not written as plain git rm leaves its rm to R1: after a -C (decision
+    # 54: the folder it acts in is not resolved), under another command, or inside a string.
+    ("R1", "git -C ui-spa rm -f src/x.ts"),
+    ("R1", "git -C docs rm -r _local"),
+    ("R1", r"git -C work\ tree rm -f x"),
+    ("R1", "git -C 'work tree' rm file"),
+    ("R1", "GIT_WORK_TREE=/x git rm a"),
+    ("R1", "ls | xargs git rm"),
+    ("R1", "sh -c 'git rm x'"),
     # R6, option (b): a git commit reached other than through &&.
     ("R6", "pytest -q; git commit -m x"),
     ("R6", "pytest -q || git commit -m x"),
@@ -186,6 +274,22 @@ REFUSED = [
     ("R6", "git add x; git -C . commit -m x"),
     ("R6", "pytest -q; git commit --amend --no-edit"),
     ("R6", "cat > \"$S/msg.txt\" <<'EOF'\nIt's a message.\nEOF\ngit commit -F \"$S/msg.txt\""),
+    ("R6", "true; git -C 'work tree' commit -m x"),
+    # Finding 8: shell text the command runs.
+    ("R6", "sh -c 'false; git commit -m x'"),
+    ("R6", "bash -lc 'true; git commit -m x'"),
+    ("R6", "bash -o pipefail -c 'a | git commit -m x'"),
+    ("R6", "eval 'false; git commit -m x'"),
+    ("R6", 'echo "$(false; git commit -m x)"'),
+    ("R6", 'echo "`false; git commit -m x`"'),
+    ("R6", "sh <<'EOF'\nfalse\ngit commit -m x\nEOF"),
+    ("R6", "cat <<'EOF' | bash\ntrue; git commit -m x\nEOF"),
+    ("R6", "false; sh -c 'git commit -m x'"),
+    # A command the guard cannot split into shell words.
+    ("input", "echo 'an open quote"),
+    ("input", 'echo "an open quote'),
+    ("input", "echo $(true"),
+    ("input", "cat <<EOF\na heredoc with no closing line"),
 ]
 
 # Ordinary commands from the PR #34 sessions, as the prompt, CLAUDE.md and the
@@ -201,20 +305,33 @@ PASSES = [
     "git push -u origin task/delete-guard",
     "git -C ui-spa log --oneline -1",
     "git worktree list",
-    "git add CLAUDE.md tests/test_delete_guard.py && git commit -m \"$(cat <<'EOF'\n"
-    "Decision 49: the round-2 build ran four rm calls; this records them.\n\n"
-    "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"",
     "git add CLAUDE.md &&\n  git commit -q -m 'Docs: one line'",
     "git commit -m 'Docs: a commit with nothing before it'",
     "git commit -m \"$(cat <<'EOF'\nSubject\n\nBody; with a semicolon | and a pipe.\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF'\nSay \"hi\"; it's fine.\nEOF\n)\"",
     "git commit -q -F \"$S/message.txt\"",
+    # Decision 55: a message that names one of R1's words, written to the temp folder first.
+    "git add CLAUDE.md && git commit -q -F /private/tmp/claude-501/commit-message.txt",
     "pytest -q 2>&1 && git commit -m x",
     "cd ui-spa && npx vitest run src/review/gate.test.tsx && cd .. && git add ui-spa/src/x.ts && git commit -m x",
     "git commit -m 'Confirm the arm and the form'",
+    # Finding 8: a commit that is first or after && in the text it runs in; message heredocs.
+    "true && sh -c 'git commit -m x'",
+    "git add x && git commit -F - <<'EOF'\nSubject\n\nfalse; git commit is prose here.\nEOF",
+    "cat > \"$S/m.txt\" <<'EOF'\nrun the tests; then git commit\nEOF",
+    # Plain git rm, finding 17's forms included.
     "git rm docs/old-note.md",
     "git rm -q -- docs/old-note.md",
     "git rm -r --cached docs/old",
     "git rm -n docs/old-note.md",
+    "command git rm docs/x",
+    "git rm -- -draft",
+    "git rm docs/old-note.md 2>/dev/null",
+    # Decision 55: R1's words joined to an underscore, a dot or a hyphen are not hits.
+    "cat docs/rm_notes.md",
+    "ls src/_rm",
+    "echo trash_file",
+    "docker run --rm alpine true",
     "git archive HEAD -- src tests ':(glob)evals/*.py' | tar -x -C \"$S/copy\"",
     "PYTHONDONTWRITEBYTECODE=1 ~/.venvs/discharge-313/bin/python -m pytest -p no:cacheprovider -q tests/test_status.py",
     "REVIEW_FIXTURES_WRITE=1 ~/.venvs/discharge-313/bin/python -m pytest -p no:cacheprovider -q tests/test_review_view_fixtures.py",
@@ -253,12 +370,33 @@ def test_passes(command):
     assert (code, err) == (0, "")
 
 
+@pytest.mark.parametrize("cwd,command,refused", [
+    ("repo/docs", "git rm -r _local", True),
+    ("repo/evals", "git rm -r Runs", True),
+    ("repo/docs", "git rm -r .", True),
+    ("repo/docs", "git rm old-note.md", False),
+    ("repo/ui-spa", "git rm src/x.ts", False),
+])
+def test_git_rm_is_judged_from_the_working_folder(cwd, command, refused):
+    """Finding 7: a pathspec is joined to the session's working folder before the
+    protected names are checked."""
+    code, err = guard(command, cwd=cwd)
+    assert (code == 2) is refused, err
+    if refused:
+        assert "refused, RG:" in err, err
+
+
 def test_a_delete_refusal_names_the_delete_script_and_the_temp_folder():
     code, err = guard("rm -rf x")
     root = os.path.realpath(f"/tmp/claude-{os.getuid()}")
     assert code == 2
     assert DELETE_COMMAND in err and f"only inside {root}" in err
     assert "ask Shina" in err and "Do not route it another way." in err
+
+
+def test_an_r1_refusal_says_how_to_commit_a_message_that_names_the_word():
+    code, err = guard("git commit -m 'drop the rm calls'")
+    assert code == 2 and "refused, R1:" in err and "git commit -F" in err, err
 
 
 def test_a_commit_refusal_says_how_to_chain_it():
@@ -269,17 +407,42 @@ def test_a_commit_refusal_says_how_to_chain_it():
 @pytest.mark.parametrize(
     "stdin",
     ["", "not json", "[]", json.dumps({"tool_name": "Bash"}),
-     json.dumps(call(None)), json.dumps({**call("ls"), "tool_input": {"command": 123}})],
+     "NO-COMMAND", "COMMAND-NOT-TEXT"],
     ids=["empty", "not-json", "a-list", "no-tool-input", "no-command", "command-not-text"],
 )
 def test_input_it_cannot_read_is_refused(stdin):
+    if stdin == "NO-COMMAND":
+        stdin = json.dumps(call(None))
+    elif stdin == "COMMAND-NOT-TEXT":
+        stdin = json.dumps({**call("ls"), "tool_input": {"command": 123}})
     code, err = run_guard(stdin)
     assert code == 2 and "could not read" in err, err
 
 
 def test_unreadable_input_is_refused_even_outside_the_scope():
     """With no readable input, the guard cannot tell where it is: it refuses."""
-    assert run_guard("not json", project=ELSEWHERE)[0] == 2
+    assert run_guard("not json", project="elsewhere")[0] == 2
+
+
+def test_a_command_that_is_not_text_is_refused_outside_the_scope_too():
+    """Finding 11: the input is checked before the scope."""
+    stdin = json.dumps({**call("ls", cwd="elsewhere"), "tool_input": {"command": 123}})
+    code, err = run_guard(stdin, project="elsewhere")
+    assert code == 2 and "could not read" in err, err
+
+
+@pytest.mark.parametrize("cwd", ["MISSING", "", 123, None, "relative/folder"],
+                         ids=["missing", "empty", "a-number", "null", "relative"])
+def test_a_call_that_names_no_usable_folder_is_refused(cwd):
+    """Finding 11: no CLAUDE_PROJECT_DIR, and no usable cwd: the guard cannot tell
+    where the command runs, so it refuses."""
+    data = call("rm x")
+    if cwd == "MISSING":
+        del data["cwd"]
+    else:
+        data["cwd"] = cwd
+    code, err = run_guard(json.dumps(data), project=None)
+    assert code == 2 and "cannot tell where" in err, err
 
 
 def test_monitor_commands_are_checked_too():
@@ -294,15 +457,17 @@ def test_a_websocket_monitor_runs_no_shell_and_passes():
 @pytest.mark.parametrize(
     "project,cwd,refused",
     [
-        (REPO, REPO, True),
-        (REVIEW, REVIEW, True),
-        (ELSEWHERE, REPO, True),                       # either place in scope is enough
-        (REPO, ELSEWHERE, True),
-        (None, f"{REPO}/ui-spa", True),
-        (f"{REPO}/.claude/worktrees/w1", f"{REPO}/.claude/worktrees/w1", True),
-        (ELSEWHERE, ELSEWHERE, False),
-        (None, ELSEWHERE, False),
-        (f"{REPO}-old", f"{REPO}-old", False),          # a name that only starts the same
+        ("repo", "repo", True),
+        ("review", "review", True),
+        ("elsewhere", "repo", True),                       # either place in scope is enough
+        ("repo", "elsewhere", True),
+        (None, "repo/ui-spa", True),
+        ("repo/.claude/worktrees/w1", "repo/.claude/worktrees/w1", True),
+        (None, "repo/not-made-yet", True),                 # its folder is inside
+        (None, "elsewhere/link-to-repo", True),            # a link into the repository
+        ("elsewhere", "elsewhere", False),
+        (None, "elsewhere", False),
+        ("repo-old", "repo-old", False),
     ],
 )
 def test_scope(project, cwd, refused):
@@ -310,8 +475,29 @@ def test_scope(project, cwd, refused):
     assert code == (2 if refused else 0)
 
 
+@pytest.mark.parametrize("project,cwd", [(None, "MIXED"), ("MIXED", "elsewhere")],
+                         ids=["cwd", "project"])
+def test_another_spelling_of_the_project_folder_is_in_scope(project, cwd):
+    """Finding 15: on a case-insensitive volume, a mixed-case spelling is the same
+    folder. The guard compares file identity, so it is inside the scope."""
+    if not HOME["case_insensitive"]:
+        pytest.skip("this volume is case-sensitive: the mixed-case spelling is another folder")
+    mixed = os.path.join(HOME["path"], "projects", "AI-Discharge-Summary")
+    data = call("rm -rf x", cwd=None if cwd == "MIXED" else cwd)
+    if cwd == "MIXED":
+        data["cwd"] = mixed
+    env = env_for(None)
+    if project == "MIXED":
+        env["CLAUDE_PROJECT_DIR"] = mixed
+    done = subprocess.run([sys.executable, "-I", "-S", str(GUARD)], input=json.dumps(data),
+                          capture_output=True, text=True, env=env, timeout=60)
+    assert done.returncode == 2, done.stderr
+
+
 AUDIT = r"""
-import __future__, json, os, pkgutil, re, runpy, sys   # runpy imports pkgutil lazily: not the guard's
+import __future__, json, os, pkgutil, re, runpy, shlex, sys
+# The standard-library modules the guard imports are loaded first: loading code
+# is the interpreter's work, not the guard reading a file.
 seen, code = [], None
 WATCH = ("open", "os.listdir", "os.scandir", "socket.connect", "socket.getaddrinfo",
          "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn")
@@ -327,7 +513,8 @@ print(json.dumps({"code": code, "seen": [s for s in seen if s[1] != sys.argv[1]]
 """
 
 
-@pytest.mark.parametrize("command,code", [("rm -rf x", 2), ("git log --oneline -1", 0)])
+@pytest.mark.parametrize("command,code", [("rm -rf x", 2), ("git log --oneline -1", 0),
+                                          ("git rm docs/old-note.md", 0)])
 def test_it_opens_no_file_and_starts_nothing(tmp_path, command, code):
     """Decision 43: the input names the session transcript; the guard never opens it,
     nor any other file, and starts no process and no connection (audit hooks)."""
@@ -337,7 +524,7 @@ def test_it_opens_no_file_and_starts_nothing(tmp_path, command, code):
     done = subprocess.run(
         [sys.executable, "-I", "-S", "-c", AUDIT, str(GUARD)],
         input=json.dumps(call(command, transcript=str(transcript))),
-        capture_output=True, text=True, env=env_for(REPO), timeout=60,
+        capture_output=True, text=True, env=env_for("repo"), timeout=60,
     )
     report = json.loads(done.stdout)
     assert report == {"code": code, "seen": []}, done.stderr
@@ -345,8 +532,11 @@ def test_it_opens_no_file_and_starts_nothing(tmp_path, command, code):
 
 @pytest.mark.parametrize("script", [GUARD, DELETE], ids=["bash_guard.py", "delete.py"])
 def test_no_reads_and_no_network_in_the_source(script):
+    """No file is read: no built-in open (delete.py's os.open opens folders, to hold
+    them), and no network or process."""
     text = script.read_text()
-    for word in ("open(", "socket", "urllib", "subprocess", "transcript", "http"):
+    assert not re.search(r"(?<![\w.])open\(|fdopen|read_text|read_bytes", text)
+    for word in ("socket", "urllib", "subprocess", "transcript", "http"):
         assert word not in text, word
 
 
@@ -395,6 +585,8 @@ def test_every_file_names_the_same_install_folder(name):
     assert INSTALLED in (TOOL / name).read_text()
 
 
+# Option (c) and decision 53, on an invented stand-in for the policy.
+
 DENY_WRITE = [
     "      ],",
     '      "denyWrite": [',
@@ -404,10 +596,10 @@ DENY_WRITE = [
     "      ]",
 ]
 
-
 # Decision 53: Edit() denies for the guard's interpreter, after the policy's last
 # Edit() deny for the protected folders (line 41): the venv (G1's C7), and the
 # Homebrew Python 3.13 its link resolves into, the opt link and the Cellar folder.
+LINE_28 = "      ]"
 LINE_41 = '      "Edit(~/Projects/ai-discharge-summary/docs/_local/**)",'
 INTERPRETER_DENIES = [
     '      "Edit(~/.venvs/discharge-313/**)",',
@@ -416,15 +608,24 @@ INTERPRETER_DENIES = [
 ]
 
 
-def stand_in(length=50):
-    """An invented stand-in for the policy: line 28 closes its denyRead list, and
-    line 41 is its last Edit() deny for the protected folders."""
-    lines = [f"line {n}" for n in range(1, length + 1)]
-    if length >= 28:
-        lines[27] = "      ]"
-    if length >= 41:
-        lines[40] = LINE_41
-    return lines
+def stand_in(length=None):
+    """An invented stand-in for the policy, valid JSON: line 28 closes its denyRead
+    list and line 41 is its last Edit() deny for the protected folders. Nothing in
+    it is copied from the real policy."""
+    lines = ["{", '  "disableAllHooks": true,', '  "sandbox": {', '    "filesystem": {',
+             '      "denyRead": [']
+    lines += [f'        "~/invented/read-{n}",' for n in range(6, 27)]
+    lines += ['        "~/invented/read-27"', LINE_28, "    }", "  },", '  "permissions": {',
+              '    "deny": [']
+    lines += [f'      "Read(~/invented/deny-{n}/**)",' for n in range(33, 41)]
+    lines += [LINE_41, '      "mcp__*"', "    ]", "  }", "}"]
+    return lines if length is None else lines[:length]
+
+
+def test_the_stand_in_is_valid_json_with_the_two_lines_in_place():
+    lines = stand_in()
+    json.loads("\n".join(lines))
+    assert (lines[27], lines[40]) == (LINE_28, LINE_41)
 
 
 def awk(tmp_path, lines):
@@ -436,23 +637,44 @@ def awk(tmp_path, lines):
     return done.returncode, done.stdout.splitlines()
 
 
+def rule(line: str) -> str:
+    return json.loads(line.strip().rstrip(","))
+
+
 def test_option_c_adds_the_write_block_and_the_interpreter_denies_and_nothing_else(tmp_path):
     lines = stand_in()
     code, out = awk(tmp_path, lines)
     assert code == 0
     assert out == lines[:27] + DENY_WRITE + lines[28:41] + INTERPRETER_DENIES + lines[41:]
+    before, after = json.loads("\n".join(lines)), json.loads("\n".join(out))
+    expected = copy.deepcopy(before)
+    expected["sandbox"]["filesystem"]["denyWrite"] = [rule(line) for line in DENY_WRITE[2:5]]
+    deny = expected["permissions"]["deny"]
+    at = deny.index(rule(LINE_41)) + 1
+    deny[at:at] = [rule(line) for line in INTERPRETER_DENIES]
+    assert after == expected
 
 
 @pytest.mark.parametrize("deny", INTERPRETER_DENIES, ids=["venv", "opt-link", "cellar"])
 def test_each_interpreter_deny_is_present_after_option_c(tmp_path, deny):
     code, out = awk(tmp_path, stand_in())
     assert code == 0 and out.count(deny) == 1
+    assert rule(deny) in json.loads("\n".join(out))["permissions"]["deny"]
 
 
-def test_the_venv_deny_covers_the_interpreter_the_hook_runs():
-    venv = "~/.venvs/discharge-313/"
-    assert HOOK_COMMAND.startswith('"$HOME/.venvs/discharge-313/bin/python"')
-    assert INTERPRETER_DENIES[0] == f'      "Edit({venv}**)",'
+def test_the_interpreter_the_hook_runs_is_covered_by_an_edit_deny(tmp_path):
+    """Finding 19: from the real hook and the real policy change, not from constants
+    in this file. The hook runs "$HOME/<path>"; some Edit(~/<folder>/**) rule that
+    policy-c.awk adds must cover <path>."""
+    hook = json.loads((TOOL / "managed-settings.json").read_text())
+    command = hook["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    interpreter = re.match(r'"\$HOME/([^"]+)"', command).group(1)
+    code, out = awk(tmp_path, stand_in())
+    assert code == 0
+    added = set(json.loads("\n".join(out))["permissions"]["deny"]) - set(
+        json.loads("\n".join(stand_in()))["permissions"]["deny"])
+    folders = [m.group(1) for r in added if (m := re.fullmatch(r"Edit\(~/(.+)/\*\*\)", r))]
+    assert any(interpreter.startswith(folder + "/") for folder in folders), (interpreter, folders)
 
 
 @pytest.mark.parametrize("line28", ["      ],", "    },", "line 28"])

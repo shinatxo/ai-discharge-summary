@@ -1,22 +1,39 @@
-"""The delete script (decision 51, 20 Dec 2026): the one way a Claude Code
-session deletes files in this repository's work.
+"""The delete script (decisions 51, 54 and 55, 20 Dec 2026): the one way a
+Claude Code session deletes files in this repository's work.
 
     ~/.venvs/discharge-313/bin/python -I -S \\
         '/Library/Application Support/ClaudeCode/discharge-guard/delete.py' PATH...
 
-It deletes a path only when the path, and where its links lead, lie strictly
-inside Claude Code's temp folder: /tmp/claude-<uid> with links resolved (on
-Shina's Mac /private/tmp/claude-501). The folder comes from the uid, never
-from TMPDIR, an argument or a flag.
+The temp folder is /tmp/claude-<uid>, with /tmp itself resolved (on Shina's
+Mac /private/tmp/claude-501) and nothing else: it must be a real folder, not a
+link, owned by this user. It comes from the uid, never from TMPDIR, an argument
+or a flag. A path is taken as given, or from the working folder if relative;
+a leading /tmp is the one link resolved in it.
 
-It refuses no argument, an empty argument, the temp folder itself, anything
-outside it or led out of it by a link, anything at, above or inside a .git
-entry (a working tree or a clone), anything at or inside the three protected
-folders, Claude Code's own folders in the temp folder, and a path that does
-not exist. It checks every argument first: one refusal and nothing is
-deleted. A folder goes with shutil.rmtree, which removes a link inside it as
-a link and never follows it; where rmtree cannot promise that, the script
-refuses to run. It prints each path it deletes.
+It deletes a path only when it lies strictly inside the temp folder and is
+reached from it through real folders only. It refuses:
+  no argument, an empty argument, the temp folder itself, anything outside it;
+  a path with a .. part, or with a link anywhere in it, the argument itself
+    included (a link inside a folder it deletes is removed as a link);
+  anything at, above or inside a .git entry (a working tree or a clone);
+  anything at or inside the three protected folders, or holding one;
+  Claude Code's own folders in the temp folder;
+  a path that does not exist, and a folder it cannot read all of.
+Names are compared case-folded, as the Mac's volume compares them.
+
+It checks every argument first, holding open each folder it went through
+(opened with O_NOFOLLOW from the folder above it) and noting each entry's
+device, inode and type. Then it checks every entry again at the folder it
+holds: one refusal, or one change, and nothing is deleted. Only then does it
+remove, each entry by name inside the folder it holds (unlink, or
+shutil.rmtree with dir_fd, which removes a link inside a folder as a link and
+never follows it), so nothing is reached through the path again. Where rmtree
+cannot promise that, the script refuses to run. It prints each path it deletes.
+
+The limit: a change made while the removals run. If an entry it has not yet
+removed changes, it stops there and says what it deleted before. What is inside
+a folder can change between the check and the removal; rmtree still never
+leaves that folder.
 
 It runs as a Bash command, so the sandbox's write rules apply on top.
 No network, no state, no log.
@@ -26,70 +43,188 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import sys
 
 PROTECTED = (("evals", "runs"), ("evals", "calibration"), ("docs", "_local"))
 OWN_FOLDERS = ("bash-edit-diff", "plugin-tool-staging")   # and every name starting "-"
+FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
 
 
-def temp_root() -> str:
-    return os.path.realpath(f"/tmp/claude-{os.getuid()}")
+class Refused(Exception):
+    """Why a path may not be deleted."""
 
 
-def inside(path: str, root: str) -> bool:
-    return path.startswith(root + os.sep)
+class Held:
+    """A checked entry: the folder that holds it, held open, and what it was."""
+
+    def __init__(self, arg, rest, root, parent, st):
+        self.arg, self.rest, self.parent = arg, rest, parent
+        self.shown = os.path.join(root, *rest)
+        self.what = (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode))
+        self.folder = stat.S_ISDIR(st.st_mode)
+
+    def unchanged(self) -> bool:
+        try:
+            st = os.lstat(self.rest[-1], dir_fd=self.parent)
+        except OSError:
+            return False
+        return (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode)) == self.what
+
+    def missing(self) -> bool:
+        try:
+            os.lstat(self.rest[-1], dir_fd=self.parent)
+        except FileNotFoundError:
+            return True
+        return False
+
+
+def temp_root(tmp: str = "/tmp") -> str:
+    return os.path.join(os.path.realpath(tmp), f"claude-{os.getuid()}")
+
+
+def parts_below(arg: str, root: str) -> list[str]:
+    """The parts of arg's path below root, read from the text alone."""
+    if not arg:
+        raise Refused("an empty argument")
+    path = arg if os.path.isabs(arg) else os.path.join(os.getcwd(), arg)
+    if path == "/tmp" or path.startswith("/tmp/"):
+        path = os.path.realpath("/tmp") + path[4:]
+    parts = [p for p in path.split("/") if p not in ("", ".")]
+    if ".." in parts:
+        raise Refused("a .. in the path")
+    top = [p for p in root.split("/") if p]
+    if parts[:len(top)] != top:
+        raise Refused("outside the temp folder")
+    if len(parts) == len(top):
+        raise Refused("the temp folder itself")
+    return parts[len(top):]
 
 
 def has_protected(parts: list[str]) -> bool:
-    return any(tuple(parts[i:i + 2]) in PROTECTED for i in range(len(parts) - 1))
+    folded = [p.casefold() for p in parts]
+    return any(tuple(folded[i:i + 2]) in PROTECTED for i in range(len(folded) - 1))
 
 
-def location(arg: str) -> str:
-    """Where the entry itself is: its folder's links resolved, not its own."""
-    path = os.path.abspath(arg)
-    return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+def holds_git(fd: int) -> bool:
+    with os.scandir(fd) as entries:
+        return any(entry.name.casefold() == ".git" for entry in entries)
 
 
-def refusal(arg: str, root: str) -> str | None:
-    """Why arg may not be deleted, or None when it may."""
-    if not arg:
-        return "an empty argument"
-    entry, real = location(arg), os.path.realpath(arg)
-    if root in (entry, real):
-        return "the temp folder itself"
-    if not inside(entry, root):
-        return "outside the temp folder"
-    if not inside(real, root):
-        return "a link that leads out of the temp folder"
-    if not os.path.lexists(entry):
-        return "no such path"
-    first = entry[len(root) + 1:].split(os.sep)[0]
+def open_root(root: str) -> int:
+    try:
+        st = os.lstat(root)
+    except FileNotFoundError:
+        raise Refused("the temp folder is missing") from None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise Refused("the temp folder is not a real folder")
+    if st.st_uid != os.getuid():
+        raise Refused("the temp folder is not owned by this user")
+    fd = os.open(root, FOLDER)
+    if os.path.samestat(os.fstat(fd), st):
+        return fd
+    os.close(fd)
+    raise Refused("the temp folder changed while it was opened")
+
+
+def walk(parent: int, name: str, st, rest: list[str]) -> None:
+    """Refuse a folder that holds a .git entry or a protected folder, or that the
+    walk cannot read all of."""
+    fd = os.open(name, FOLDER, dir_fd=parent)
+    try:
+        if not os.path.samestat(os.fstat(fd), st):
+            raise Refused("it changed while it was checked")
+
+        def unreadable(error):
+            raise Refused(f"a folder it cannot read ({error.filename or error})")
+
+        reached = False
+        for here, folders, files, _ in os.fwalk(".", dir_fd=fd, follow_symlinks=False,
+                                                onerror=unreadable):
+            reached = True
+            if any(n.casefold() == ".git" for n in folders + files):
+                raise Refused("a folder that holds a git working tree")
+            base = rest + [p for p in here.split("/") if p not in ("", ".")]
+            if any(has_protected(base + [f]) for f in folders):
+                raise Refused("a folder that holds a protected folder")
+        if not reached:
+            raise Refused("a folder it cannot read")
+    finally:
+        os.close(fd)
+
+
+def check(arg: str, root: str, root_fd: int) -> Held:
+    rest = parts_below(arg, root)
+    first = rest[0].casefold()
     if first.startswith("-") or first in OWN_FOLDERS:
-        return "one of Claude Code's own folders"
-    for path in (entry, real):
-        parts = path.split(os.sep)
-        if ".git" in parts:
-            return "a .git folder or file"
-        if has_protected(parts):
-            return "a protected folder"
-    folder = os.path.dirname(entry)
-    while folder == root or inside(folder, root):
-        if os.path.lexists(os.path.join(folder, ".git")):
-            return "inside a git working tree"
-        if folder == root:
-            break
-        folder = os.path.dirname(folder)
-    if os.path.isdir(entry) and not os.path.islink(entry):
-        for here, folders, files in os.walk(entry):
-            if ".git" in folders or ".git" in files:
-                return "a folder that holds a git working tree"
-            if any(has_protected(here.split(os.sep) + [f]) for f in folders):
-                return "a folder that holds a protected folder"
-    return None
+        raise Refused("one of Claude Code's own folders")
+    if ".git" in (p.casefold() for p in rest):
+        raise Refused("a .git folder or file")
+    if has_protected(rest):
+        raise Refused("a protected folder")
+    fd = os.dup(root_fd)
+    try:
+        if holds_git(fd):
+            raise Refused("inside a git working tree")
+        for part in rest[:-1]:
+            try:
+                st = os.lstat(part, dir_fd=fd)
+            except FileNotFoundError:
+                raise Refused("no such path") from None
+            if stat.S_ISLNK(st.st_mode):
+                raise Refused("a link in its path")
+            if not stat.S_ISDIR(st.st_mode):
+                raise Refused("no such path")
+            below = os.open(part, FOLDER, dir_fd=fd)
+            os.close(fd)
+            fd = below
+            if not os.path.samestat(os.fstat(fd), st):
+                raise Refused("it changed while it was checked")
+            if holds_git(fd):
+                raise Refused("inside a git working tree")
+        try:
+            st = os.lstat(rest[-1], dir_fd=fd)
+        except FileNotFoundError:
+            raise Refused("no such path") from None
+        if stat.S_ISLNK(st.st_mode):
+            raise Refused("a link (no link is deleted on its own: delete the folder that holds it)")
+        if stat.S_ISDIR(st.st_mode):
+            walk(fd, rest[-1], st, rest)
+        return Held(arg, rest, root, fd, st)
+    except Refused:
+        os.close(fd)
+        raise
+    except OSError as error:
+        os.close(fd)
+        raise Refused(f"a folder it cannot read ({error.strerror})") from None
+
+
+def recheck(held: list[Held]) -> list[tuple[str, str]]:
+    """Decision 55: every held entry, checked again before any is removed."""
+    return [(h.arg, "it changed after the check") for h in held if not h.unchanged()]
+
+
+def remove(held: list[Held]) -> int:
+    done: list[Held] = []
+    for h in held:
+        if not h.unchanged():
+            if h.missing() and any(d.folder and h.rest[:len(d.rest)] == d.rest for d in done):
+                print(f"already gone with its folder: {h.shown}")
+                continue
+            print(f"delete.py: stopped: {h.shown} changed while the removals ran. "
+                  f"Deleted before it: {', '.join(d.shown for d in done) or 'nothing'}",
+                  file=sys.stderr)
+            return 2
+        if h.folder:
+            shutil.rmtree(h.rest[-1], dir_fd=h.parent)
+        else:
+            os.unlink(h.rest[-1], dir_fd=h.parent)
+        print(f"deleted {h.shown}")
+        done.append(h)
+    return 0
 
 
 def main(argv: list[str], root: str | None = None) -> int:
-    root = root or temp_root()
     if not shutil.rmtree.avoids_symlink_attacks:
         print("delete.py: refused: shutil.rmtree here can follow links; nothing was deleted",
               file=sys.stderr)
@@ -97,23 +232,32 @@ def main(argv: list[str], root: str | None = None) -> int:
     if not argv:
         print("delete.py: refused: no path given. Usage: delete.py PATH...", file=sys.stderr)
         return 2
-    refused = [(arg, why) for arg in argv if (why := refusal(arg, root))]
-    if refused:
-        for arg, why in refused:
-            print(f"delete.py: refused {arg!r}: {why}", file=sys.stderr)
-        print("delete.py: nothing was deleted", file=sys.stderr)
+    root = root or temp_root()
+    try:
+        root_fd = open_root(root)
+    except Refused as why:
+        print(f"delete.py: refused: {why}; nothing was deleted", file=sys.stderr)
         return 2
-    for arg in argv:
-        entry = location(arg)
-        if not os.path.lexists(entry):
-            print(f"already gone with its folder: {entry}")
-        elif os.path.isdir(entry) and not os.path.islink(entry):
-            shutil.rmtree(entry)
-            print(f"deleted {entry}")
-        else:
-            os.unlink(entry)
-            print(f"deleted {entry}")
-    return 0
+    held: list[Held] = []
+    try:
+        refused = []
+        for arg in argv:
+            try:
+                held.append(check(arg, root, root_fd))
+            except Refused as why:
+                refused.append((arg, str(why)))
+        if not refused:
+            refused = recheck(held)
+        if refused:
+            for arg, why in refused:
+                print(f"delete.py: refused {arg!r}: {why}", file=sys.stderr)
+            print("delete.py: nothing was deleted", file=sys.stderr)
+            return 2
+        return remove(held)
+    finally:
+        for h in held:
+            os.close(h.parent)
+        os.close(root_fd)
 
 
 if __name__ == "__main__":

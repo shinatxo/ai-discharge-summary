@@ -135,10 +135,13 @@ REFUSED = [
     ("R3", "git -C ui-spa clean -n"),
     ("R3", "git -c core.quotepath=off clean -f"),
     ("R3", "git --no-pager clean -fd"),
-    # R4: rsync's deleting options.
+    ("R3", "git worktree remove ../wt"),
+    ("R3", "git worktree remove --force .claude/worktrees/w1"),
+    # R4: a program's own deleting options.
     ("R4", "rsync -a --delete src/ dst/"),
     ("R4", "rsync -a --delete-after src/ dst/"),
     ("R4", "rsync -a --remove-source-files a b"),
+    ("R4", "tar -cf a.tar --remove-files x"),
     # R5: deleting calls written into the command, heredocs included.
     ("R5", "python - <<'EOF'\nimport shutil\nshutil.rmtree('/private/tmp/claude-501/x')\nEOF"),
     ("R5", "python -c \"import os; os.remove('x')\""),
@@ -197,6 +200,7 @@ PASSES = [
     "git switch -q task/delete-guard 2>/dev/null",
     "git push -u origin task/delete-guard",
     "git -C ui-spa log --oneline -1",
+    "git worktree list",
     "git add CLAUDE.md tests/test_delete_guard.py && git commit -m \"$(cat <<'EOF'\n"
     "Decision 49: the round-2 build ran four rm calls; this records them.\n\n"
     "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"",
@@ -307,7 +311,7 @@ def test_scope(project, cwd, refused):
 
 
 AUDIT = r"""
-import __future__, json, os, re, runpy, sys
+import __future__, json, os, pkgutil, re, runpy, sys   # runpy imports pkgutil lazily: not the guard's
 seen, code = [], None
 WATCH = ("open", "os.listdir", "os.scandir", "socket.connect", "socket.getaddrinfo",
          "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn")

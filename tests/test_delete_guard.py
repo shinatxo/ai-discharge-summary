@@ -1,0 +1,429 @@
+"""The delete guard, tools/delete-guard/bash_guard.py (decision 51, 20 Dec 2026).
+
+THE CLASS: a Bash or Monitor command whose own text, heredocs and quoted
+strings included, runs or calls something that removes a file or a folder,
+other than the delete script; and a git commit reached other than through &&
+(option (b)). The guard refuses the class with exit 2, naming the rule and the
+delete script on stderr, and lets every ordinary command through with exit 0.
+
+Each row is fed to the guard the way the harness feeds it: a PreToolUse JSON
+object on stdin, to a separate `python -I -S` process, without starting a
+session. Decision 49's four deletes are written in the forms its record names
+(three `rm -f "$S/..."` and the working-tree `rm -f`), not copied from a
+session record.
+
+The files under tools/delete-guard/ are found at test time, so this file
+collects before they exist.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "tools" / "delete-guard"
+GUARD = TOOL / "bash_guard.py"
+DELETE = TOOL / "delete.py"
+INSTALLED = "/Library/Application Support/ClaudeCode/discharge-guard"
+DELETE_COMMAND = f"~/.venvs/discharge-313/bin/python -I -S '{INSTALLED}/delete.py' PATH..."
+
+# A home folder that is never created: the guard only resolves these paths.
+HOME = "/home-of-the-delete-guard-tests"
+REPO = f"{HOME}/Projects/ai-discharge-summary"
+REVIEW = f"{HOME}/Projects/ai-discharge-review"
+ELSEWHERE = f"{HOME}/Projects/another-project"
+
+
+def call(command, tool="Bash", cwd=REPO, transcript=f"{HOME}/transcript.jsonl"):
+    """A PreToolUse input, shaped as the hooks reference shows it."""
+    tool_input = {} if command is None else {"command": command}
+    if tool == "Bash" and command is not None:
+        tool_input["description"] = "a row of the delete guard's table"
+    return {
+        "session_id": "delete-guard-test",
+        "transcript_path": transcript,
+        "cwd": cwd,
+        "permission_mode": "auto",
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": tool_input,
+        "tool_use_id": "toolu_delete_guard_test",
+    }
+
+
+def env_for(project):
+    env = {"HOME": HOME, "PATH": os.environ.get("PATH", "")}
+    if project is not None:
+        env["CLAUDE_PROJECT_DIR"] = project
+    return env
+
+
+def run_guard(stdin: str, project: str | None = REPO):
+    assert GUARD.is_file(), f"the guard is missing: {GUARD}"
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", str(GUARD)],
+        input=stdin, capture_output=True, text=True, env=env_for(project), timeout=60,
+    )
+    return done.returncode, done.stderr
+
+
+def guard(command, project=REPO, **kw):
+    return run_guard(json.dumps(call(command, **kw)), project)
+
+
+# (rule, command): every row must be refused, and the refusal must quote the rule.
+REFUSED = [
+    # Decision 49 (19 Dec): round 2's four deletes.
+    ("R1", 'rm -f "$S/mutation-run.log"'),
+    ("R1", 'rm -f "$S/vitest-before.txt" "$S/vitest-after.txt"'),
+    ("R1", 'rm -f "$S/sequence-draw.json"'),
+    ("R1", "cd ui-spa && rm -f src/review/zz_debug.test.tsx"),
+    # Decision 43 (18 Dec): rm -rf on an unguarded target; the ":?" form is refused too.
+    ("R1", 'rm -rf "$S/$v"'),
+    ("R1", 'rm -rf "${S:?}/${v:?}"'),
+    # R1: a deleting program as a command, in every form.
+    ("R1", 'rmdir "$S/empty"'),
+    ("R1", 'unlink "$S/file"'),
+    ("R1", r"\rm x"),
+    ("R1", "/bin/rm x"),
+    ("R1", '"rm" -f x'),
+    ("R1", "command rm x"),
+    ("R1", "sudo rm -rf x"),
+    ("R1", "env FOO=1 rm x"),
+    ("R1", "FOO=bar rm -rf tmp/"),
+    ("R1", "nohup rm x &"),
+    ("R1", "timeout 10 rm x"),
+    ("R1", "caffeinate -i -t 3600 rm -rf x"),
+    ("R1", "ls | xargs rm"),
+    ("R1", r"printf 'a\0' | xargs -0 rm -f"),
+    ("R1", "find . -name '*.tmp' -exec rm {} +"),
+    ("R1", r"find . -type d -empty -execdir rmdir {} \;"),
+    ("R1", "sh -c 'rm -rf x'"),
+    ("R1", 'bash -c "rm x"'),
+    ("R1", 'eval "rm x"'),
+    ("R1", "true; rm x"),
+    ("R1", "true && rm x"),
+    ("R1", "true || rm x"),
+    ("R1", "(rm x)"),
+    ("R1", "{ rm x; }"),
+    ("R1", "echo $(rm x)"),
+    ("R1", "echo `rm x`"),
+    ("R1", "if true; then rm x; fi"),
+    ("R1", 'for f in a b; do rm "$f"; done'),
+    ("R1", "true\nrm x"),
+    ("R1", "rm \\\n  -rf x"),
+    ("R1", "shred -u x"),
+    ("R1", "srm x"),
+    ("R1", "trash x"),
+    ("R1", "npx rimraf dist"),
+    ("R1", "perl -e 'unlink \"x\"'"),
+    ("R1", "python -c \"import subprocess; subprocess.run(['rm', 'x'])\""),
+    ("R1", "python -c \"import os; os.system('rm -rf x')\""),
+    # R2: find's -delete.
+    ("R2", "find \"$S\" -name '*.pyc' -delete"),
+    ("R2", "find . -delete"),
+    # R3: git clean, with or without git options before it.
+    ("R3", "git clean -fdx"),
+    ("R3", "git -C ui-spa clean -n"),
+    ("R3", "git -c core.quotepath=off clean -f"),
+    ("R3", "git --no-pager clean -fd"),
+    # R4: rsync's deleting options.
+    ("R4", "rsync -a --delete src/ dst/"),
+    ("R4", "rsync -a --delete-after src/ dst/"),
+    ("R4", "rsync -a --remove-source-files a b"),
+    # R5: deleting calls written into the command, heredocs included.
+    ("R5", "python - <<'EOF'\nimport shutil\nshutil.rmtree('/private/tmp/claude-501/x')\nEOF"),
+    ("R5", "python -c \"import os; os.remove('x')\""),
+    ("R5", "python -c \"import os; os.unlink('x')\""),
+    ("R5", "python -c \"import os; os.rmdir('d')\""),
+    ("R5", "python -c \"import os; os.removedirs('a/b')\""),
+    ("R5", "python - <<'EOF'\nfrom pathlib import Path\nPath('x').unlink(missing_ok=True)\nEOF"),
+    ("R5", "python - <<'EOF'\nfrom pathlib import Path\nPath('d').rmdir()\nEOF"),
+    ("R5", "python - <<'EOF'\nfrom os import remove\nremove('x')\nEOF"),
+    ("R5", "python - <<'EOF'\nfrom shutil import rmtree as gone\ngone('d')\nEOF"),
+    ("R5", "node -e \"require('fs').rmSync('d', {recursive: true})\""),
+    ("R5", "node -e \"require('fs').unlinkSync('f')\""),
+    ("R5", "node -e \"require('fs').rmdirSync('d')\""),
+    ("R5", "node -e \"require('fs').promises.rm('d')\""),
+    ("R5", "node -e \"require('fs').rm('d', () => {})\""),
+    ("R5", "node -e \"const fsp = require('fs/promises'); fsp.rm('d')\""),
+    ("R5", "ruby -e 'File.delete(\"x\")'"),
+    ("R5", "ruby -rfileutils -e 'FileUtils.rm_rf(\"d\")'"),
+    # RG: git rm beyond its plain form.
+    ("RG", "git rm -f docs/old.md"),
+    ("RG", "git rm --force docs/old.md"),
+    ("RG", "git rm -rf docs/old"),
+    ("RG", "git -C ui-spa rm -f src/x.ts"),
+    ("RG", "git rm -r evals"),
+    ("RG", "git rm -r --cached evals/runs"),
+    ("RG", "git rm docs/_local/note.md"),
+    ("RG", "git rm -r docs"),
+    ("RG", "git rm -r ."),
+    ("RG", "git rm 'docs/*.md'"),
+    ("RG", "git rm ':(glob)docs/*.md'"),
+    ("RG", "git rm ../elsewhere/x"),
+    ("RG", "git rm /Users/someone/x"),
+    ("RG", 'git rm "$f"'),
+    ("RG", "git rm --pathspec-from-file=list.txt"),
+    # R6, option (b): a git commit reached other than through &&.
+    ("R6", "pytest -q; git commit -m x"),
+    ("R6", "pytest -q || git commit -m x"),
+    ("R6", "pytest -q | tail -3 && git commit -m x"),
+    ("R6", "pytest -q & git commit -m x"),
+    ("R6", "pytest -q\ngit commit -m x"),
+    ("R6", "a; b && git commit -m x"),
+    ("R6", "git add x; git -C . commit -m x"),
+    ("R6", "pytest -q; git commit --amend --no-edit"),
+    ("R6", "cat > \"$S/msg.txt\" <<'EOF'\nIt's a message.\nEOF\ngit commit -F \"$S/msg.txt\""),
+]
+
+# Ordinary commands from the PR #34 sessions, as the prompt, CLAUDE.md and the
+# memory index name them: every row must pass.
+PASSES = [
+    "git rev-parse --verify -q 'feat/agentic-pipeline^{commit}'",
+    "git diff --name-only feat/agentic-pipeline..HEAD -- CLAUDE.md tools/delete-guard/bash_guard.py",
+    "git diff --quiet feat/agentic-pipeline..HEAD -- . ':(exclude)CLAUDE.md' ':(exclude)tools/delete-guard/bash_guard.py'",
+    "git diff --numstat c042fc9..HEAD -- CLAUDE.md",
+    "git log --oneline -5 -- ui-spa/src",
+    "git show HEAD:CLAUDE.md | sed -n '150,180p'",
+    "git switch -q task/delete-guard 2>/dev/null",
+    "git push -u origin task/delete-guard",
+    "git -C ui-spa log --oneline -1",
+    "git add CLAUDE.md tests/test_delete_guard.py && git commit -m \"$(cat <<'EOF'\n"
+    "Decision 49: the round-2 build ran four rm calls; this records them.\n\n"
+    "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"",
+    "git add CLAUDE.md &&\n  git commit -q -m 'Docs: one line'",
+    "git commit -m 'Docs: a commit with nothing before it'",
+    "git commit -m \"$(cat <<'EOF'\nSubject\n\nBody; with a semicolon | and a pipe.\nEOF\n)\"",
+    "git commit -q -F \"$S/message.txt\"",
+    "pytest -q 2>&1 && git commit -m x",
+    "cd ui-spa && npx vitest run src/review/gate.test.tsx && cd .. && git add ui-spa/src/x.ts && git commit -m x",
+    "git commit -m 'Confirm the arm and the form'",
+    "git rm docs/old-note.md",
+    "git rm -q -- docs/old-note.md",
+    "git rm -r --cached docs/old",
+    "git rm -n docs/old-note.md",
+    "git archive HEAD -- src tests ':(glob)evals/*.py' | tar -x -C \"$S/copy\"",
+    "PYTHONDONTWRITEBYTECODE=1 ~/.venvs/discharge-313/bin/python -m pytest -p no:cacheprovider -q tests/test_status.py",
+    "REVIEW_FIXTURES_WRITE=1 ~/.venvs/discharge-313/bin/python -m pytest -p no:cacheprovider -q tests/test_review_view_fixtures.py",
+    "caffeinate -i -t 3600 ~/.venvs/discharge-313/bin/python -m pytest -p no:cacheprovider -q tests/test_ws7_runner.py",
+    "cd ui-spa && npx vitest run src/review/gate.test.tsx",
+    "cd ui-spa && npx tsc -b",
+    "cd ui-spa && npm run build",
+    "cd ui-spa && npm test 2>&1 | tail -20",
+    "sed -i '' 's/old words/new words/' docs/WS7-RUNBOOK.md",
+    "~/.venvs/discharge-313/bin/python - <<'EOF'\nfrom pathlib import Path\n"
+    "p = Path('docs/x.md')\np.write_text(p.read_text().replace('a', 'b'))\nEOF",
+    "~/.venvs/discharge-313/bin/python - <<'EOF'\nimport json\n"
+    "with open('ui-spa/src/review/fixtures/view.json') as f:\n    print(len(json.load(f)))\nEOF",
+    "~/venv-cfnlint/bin/cfn-lint --non-zero-exit-code error infra/template.yaml infra/web-template.yaml infra/eval-template.yaml",
+    "~/.venvs/discharge-313/bin/python src/canary/build_scenarios.py --check",
+    "shasum -a 256 tools/delete-guard/install.sh",
+    "S=$(mktemp -d \"$TMPDIR/dg.XXXX\") && echo \"$S\"",
+    "mkdir -p \"$S/copy/tests\" && cp tests/test_delete_guard.py \"$S/copy/tests/\"",
+    "mv \"$S/a.txt\" \"$S/b.txt\"",
+    "lsof -i :5173",
+    "grep -n 'warm' CLAUDE.md",
+    f"~/.venvs/discharge-313/bin/python -I -S '{INSTALLED}/delete.py' \"$S/copy\"",
+]
+
+
+@pytest.mark.parametrize("rule,command", REFUSED, ids=[f"{r}:{c[:40]}" for r, c in REFUSED])
+def test_refused(rule, command):
+    code, err = guard(command)
+    assert code == 2, err
+    assert f"refused, {rule}:" in err, err
+
+
+@pytest.mark.parametrize("command", PASSES, ids=[c[:50] for c in PASSES])
+def test_passes(command):
+    code, err = guard(command)
+    assert (code, err) == (0, "")
+
+
+def test_a_delete_refusal_names_the_delete_script_and_the_temp_folder():
+    code, err = guard("rm -rf x")
+    root = os.path.realpath(f"/tmp/claude-{os.getuid()}")
+    assert code == 2
+    assert DELETE_COMMAND in err and f"only inside {root}" in err
+    assert "ask Shina" in err and "Do not route it another way." in err
+
+
+def test_a_commit_refusal_says_how_to_chain_it():
+    code, err = guard("pytest -q; git commit -m x")
+    assert code == 2 and "after && only" in err and "Do not route it another way." in err
+
+
+@pytest.mark.parametrize(
+    "stdin",
+    ["", "not json", "[]", json.dumps({"tool_name": "Bash"}),
+     json.dumps(call(None)), json.dumps({**call("ls"), "tool_input": {"command": 123}})],
+    ids=["empty", "not-json", "a-list", "no-tool-input", "no-command", "command-not-text"],
+)
+def test_input_it_cannot_read_is_refused(stdin):
+    code, err = run_guard(stdin)
+    assert code == 2 and "could not read" in err, err
+
+
+def test_unreadable_input_is_refused_even_outside_the_scope():
+    """With no readable input, the guard cannot tell where it is: it refuses."""
+    assert run_guard("not json", project=ELSEWHERE)[0] == 2
+
+
+def test_monitor_commands_are_checked_too():
+    assert guard("rm -rf x", tool="Monitor")[0] == 2
+    assert guard("tail -f build.log | grep --line-buffered ERROR", tool="Monitor") == (0, "")
+
+
+def test_a_websocket_monitor_runs_no_shell_and_passes():
+    assert guard(None, tool="Monitor") == (0, "")
+
+
+@pytest.mark.parametrize(
+    "project,cwd,refused",
+    [
+        (REPO, REPO, True),
+        (REVIEW, REVIEW, True),
+        (ELSEWHERE, REPO, True),                       # either place in scope is enough
+        (REPO, ELSEWHERE, True),
+        (None, f"{REPO}/ui-spa", True),
+        (f"{REPO}/.claude/worktrees/w1", f"{REPO}/.claude/worktrees/w1", True),
+        (ELSEWHERE, ELSEWHERE, False),
+        (None, ELSEWHERE, False),
+        (f"{REPO}-old", f"{REPO}-old", False),          # a name that only starts the same
+    ],
+)
+def test_scope(project, cwd, refused):
+    code, _ = guard("rm -rf x", project=project, cwd=cwd)
+    assert code == (2 if refused else 0)
+
+
+AUDIT = r"""
+import __future__, json, os, re, runpy, sys
+seen, code = [], None
+WATCH = ("open", "os.listdir", "os.scandir", "socket.connect", "socket.getaddrinfo",
+         "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn")
+def note(event, args):
+    if event in WATCH:
+        seen.append([event, str(args[0]) if args else ""])
+sys.addaudithook(note)
+try:
+    runpy.run_path(sys.argv[1], run_name="__main__")
+except SystemExit as stop:
+    code = stop.code
+print(json.dumps({"code": code, "seen": [s for s in seen if s[1] != sys.argv[1]]}))
+"""
+
+
+@pytest.mark.parametrize("command,code", [("rm -rf x", 2), ("git log --oneline -1", 0)])
+def test_it_opens_no_file_and_starts_nothing(tmp_path, command, code):
+    """Decision 43: the input names the session transcript; the guard never opens it,
+    nor any other file, and starts no process and no connection (audit hooks)."""
+    assert GUARD.is_file(), f"the guard is missing: {GUARD}"
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text("{}\n")
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", AUDIT, str(GUARD)],
+        input=json.dumps(call(command, transcript=str(transcript))),
+        capture_output=True, text=True, env=env_for(REPO), timeout=60,
+    )
+    report = json.loads(done.stdout)
+    assert report == {"code": code, "seen": []}, done.stderr
+
+
+@pytest.mark.parametrize("script", [GUARD, DELETE], ids=["bash_guard.py", "delete.py"])
+def test_no_reads_and_no_network_in_the_source(script):
+    text = script.read_text()
+    for word in ("open(", "socket", "urllib", "subprocess", "transcript", "http"):
+        assert word not in text, word
+
+
+# The managed-settings hook, and what install.sh and uninstall.sh check.
+
+HOOK_COMMAND = f"\"$HOME/.venvs/discharge-313/bin/python\" -I -S '{INSTALLED}/bash_guard.py' || exit 2"
+
+
+def test_managed_settings_hold_the_hook_and_nothing_else():
+    data = json.loads((TOOL / "managed-settings.json").read_text())
+    assert list(data) == ["hooks"] and list(data["hooks"]) == ["PreToolUse"]
+    [entry] = data["hooks"]["PreToolUse"]
+    assert entry["matcher"] == "Bash|Monitor" and set(entry) == {"matcher", "hooks"}
+    assert entry["hooks"] == [
+        {"type": "command", "command": HOOK_COMMAND, "timeout": 10, "onFailure": "block"}
+    ]
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def constants(script: Path) -> dict:
+    return dict(re.findall(r"^([A-Z_]+_SHA)=([0-9a-f]{64})$", script.read_text(), re.M))
+
+
+def test_install_checks_every_file_it_installs():
+    found = constants(TOOL / "install.sh")
+    assert found["GUARD_SHA"] == sha256(GUARD)
+    assert found["DELETE_SHA"] == sha256(DELETE)
+    assert found["MANAGED_SHA"] == sha256(TOOL / "managed-settings.json")
+    assert found["UNINSTALL_SHA"] == sha256(TOOL / "uninstall.sh")
+    assert found["POLICY_C_SHA"] == sha256(TOOL / "policy-c.awk")
+    assert set(found) == {"GUARD_SHA", "DELETE_SHA", "MANAGED_SHA", "UNINSTALL_SHA",
+                          "POLICY_C_SHA", "OLD_POLICY_SHA", "NEW_POLICY_SHA"}
+
+
+def test_uninstall_checks_what_install_wrote():
+    install, uninstall = constants(TOOL / "install.sh"), constants(TOOL / "uninstall.sh")
+    assert set(uninstall) == {"MANAGED_SHA", "OLD_POLICY_SHA", "NEW_POLICY_SHA"}
+    assert all(uninstall[k] == install[k] for k in uninstall)
+
+
+@pytest.mark.parametrize("name", ["install.sh", "uninstall.sh", "managed-settings.json"])
+def test_every_file_names_the_same_install_folder(name):
+    assert INSTALLED in (TOOL / name).read_text()
+
+
+DENY_WRITE = [
+    "      ],",
+    '      "denyWrite": [',
+    '        "~/Projects/ai-discharge-summary/evals/runs",',
+    '        "~/Projects/ai-discharge-summary/evals/calibration",',
+    '        "~/Projects/ai-discharge-summary/docs/_local"',
+    "      ]",
+]
+
+
+def awk(tmp_path, lines):
+    assert (TOOL / "policy-c.awk").is_file(), "policy-c.awk is missing"   # or a stop would pass vacuously
+    policy = tmp_path / "policy.json"
+    policy.write_text("".join(f"{line}\n" for line in lines))
+    done = subprocess.run(["awk", "-f", str(TOOL / "policy-c.awk"), str(policy)],
+                          capture_output=True, text=True, timeout=60)
+    return done.returncode, done.stdout.splitlines()
+
+
+def test_option_c_adds_the_write_block_at_line_28_and_nothing_else(tmp_path):
+    """An invented stand-in for the policy: line 28 closes its denyRead list."""
+    lines = [f"line {n}" for n in range(1, 31)]
+    lines[27] = "      ]"
+    code, out = awk(tmp_path, lines)
+    assert code == 0 and out == lines[:27] + DENY_WRITE + lines[28:]
+
+
+@pytest.mark.parametrize("line28", ["      ],", "    },", "line 28"])
+def test_option_c_stops_when_line_28_is_not_the_reviewed_one(tmp_path, line28):
+    lines = [f"line {n}" for n in range(1, 31)]
+    lines[27] = line28
+    assert awk(tmp_path, lines)[0] != 0
+
+
+def test_option_c_stops_on_a_short_file(tmp_path):
+    assert awk(tmp_path, [f"line {n}" for n in range(1, 20)])[0] != 0

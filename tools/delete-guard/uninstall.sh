@@ -7,7 +7,7 @@ set -eu
 
 MANAGED_SHA=5af43f5bf5ad538cf970ad8e04ee1d9ea198ff51a34caae4be53893143f213f8
 OLD_POLICY_SHA=4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242
-NEW_POLICY_SHA=57a9e7f740454720b1e0f64c82a794dfdfe12aed4567e50c968058822167f4eb
+NEW_POLICY_SHA=11ed1f4cbcfd4316a42117125bf792a558d4d42ce66f9798b13205ea5cccc74c
 
 dest="/Library/Application Support/ClaudeCode"
 guard="/Library/Application Support/ClaudeCode/discharge-guard"

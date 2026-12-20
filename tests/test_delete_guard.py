@@ -405,6 +405,28 @@ DENY_WRITE = [
 ]
 
 
+# Decision 53: Edit() denies for the guard's interpreter, after the policy's last
+# Edit() deny for the protected folders (line 41): the venv (G1's C7), and the
+# Homebrew Python 3.13 its link resolves into, the opt link and the Cellar folder.
+LINE_41 = '      "Edit(~/Projects/ai-discharge-summary/docs/_local/**)",'
+INTERPRETER_DENIES = [
+    '      "Edit(~/.venvs/discharge-313/**)",',
+    '      "Edit(//opt/homebrew/opt/python@3.13/**)",',
+    '      "Edit(//opt/homebrew/Cellar/python@3.13/**)",',
+]
+
+
+def stand_in(length=50):
+    """An invented stand-in for the policy: line 28 closes its denyRead list, and
+    line 41 is its last Edit() deny for the protected folders."""
+    lines = [f"line {n}" for n in range(1, length + 1)]
+    if length >= 28:
+        lines[27] = "      ]"
+    if length >= 41:
+        lines[40] = LINE_41
+    return lines
+
+
 def awk(tmp_path, lines):
     assert (TOOL / "policy-c.awk").is_file(), "policy-c.awk is missing"   # or a stop would pass vacuously
     policy = tmp_path / "policy.json"
@@ -414,20 +436,39 @@ def awk(tmp_path, lines):
     return done.returncode, done.stdout.splitlines()
 
 
-def test_option_c_adds_the_write_block_at_line_28_and_nothing_else(tmp_path):
-    """An invented stand-in for the policy: line 28 closes its denyRead list."""
-    lines = [f"line {n}" for n in range(1, 31)]
-    lines[27] = "      ]"
+def test_option_c_adds_the_write_block_and_the_interpreter_denies_and_nothing_else(tmp_path):
+    lines = stand_in()
     code, out = awk(tmp_path, lines)
-    assert code == 0 and out == lines[:27] + DENY_WRITE + lines[28:]
+    assert code == 0
+    assert out == lines[:27] + DENY_WRITE + lines[28:41] + INTERPRETER_DENIES + lines[41:]
+
+
+@pytest.mark.parametrize("deny", INTERPRETER_DENIES, ids=["venv", "opt-link", "cellar"])
+def test_each_interpreter_deny_is_present_after_option_c(tmp_path, deny):
+    code, out = awk(tmp_path, stand_in())
+    assert code == 0 and out.count(deny) == 1
+
+
+def test_the_venv_deny_covers_the_interpreter_the_hook_runs():
+    venv = "~/.venvs/discharge-313/"
+    assert HOOK_COMMAND.startswith('"$HOME/.venvs/discharge-313/bin/python"')
+    assert INTERPRETER_DENIES[0] == f'      "Edit({venv}**)",'
 
 
 @pytest.mark.parametrize("line28", ["      ],", "    },", "line 28"])
 def test_option_c_stops_when_line_28_is_not_the_reviewed_one(tmp_path, line28):
-    lines = [f"line {n}" for n in range(1, 31)]
+    lines = stand_in()
     lines[27] = line28
     assert awk(tmp_path, lines)[0] != 0
 
 
-def test_option_c_stops_on_a_short_file(tmp_path):
-    assert awk(tmp_path, [f"line {n}" for n in range(1, 20)])[0] != 0
+@pytest.mark.parametrize("line41", ['      "mcp__*",', LINE_41.rstrip(","), "line 41"])
+def test_option_c_stops_when_line_41_is_not_the_reviewed_one(tmp_path, line41):
+    lines = stand_in()
+    lines[40] = line41
+    assert awk(tmp_path, lines)[0] != 0
+
+
+@pytest.mark.parametrize("length", [19, 30], ids=["before-28", "before-41"])
+def test_option_c_stops_on_a_short_file(tmp_path, length):
+    assert awk(tmp_path, stand_in(length))[0] != 0

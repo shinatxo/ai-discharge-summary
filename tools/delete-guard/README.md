@@ -20,8 +20,12 @@ so it applies on every branch and in every worktree from the first session after
 - `managed-settings.json` holds the hook and nothing else. The hook has `"onFailure": "block"`, a
   10 s timeout and `|| exit 2`, so a crash or a timeout refuses rather than lets through.
   `onFailure` needs Claude Code v2.1.295 or later.
-- `policy-c.awk` is option (c): G1's write block (its C1). It adds `denyWrite` for the three
-  protected folders to `~/.claude/discharge-policy.json`.
+- `policy-c.awk` is the policy change, applied to `~/.claude/discharge-policy.json`. It makes two
+  additions:
+  - option (c), G1's write block (its C1): `denyWrite` for the three protected folders;
+  - decision 53's `Edit()` denies for the guard's interpreter. One covers the venv (G1's C7).
+    The others cover the Homebrew Python 3.13 its link resolves into: the opt link and the
+    Cellar folder.
 - `install.sh` and `uninstall.sh` are the scripts Shina runs. A Claude session never runs them.
 
 ## Where it is installed, and why there
@@ -47,13 +51,28 @@ The venv's `python` is a link to Homebrew's Python 3.13, under `/opt/homebrew`.
 
 What stops a session from changing the venv or that interpreter:
 
+- Decision 53's three `Edit()` deny rules in the policy:
+  - `Edit(~/.venvs/discharge-313/**)`;
+  - `Edit(//opt/homebrew/opt/python@3.13/**)`;
+  - `Edit(//opt/homebrew/Cellar/python@3.13/**)`.
+
+  In the permission syntax, `~/` is the home folder and `//` an absolute path; a single `/`
+  would anchor at the policy's own folder. What these rules cover:
+  - Edit rules cover every built-in tool that edits files.
+  - Since v2.1.268 a deny applies at both a link's path and its real path.
+  - The sandbox applies `Edit()` denies to Bash's writes too.
 - Bash: the sandbox lets Bash write only inside the repository, the temp folder and a few tool
   folders. Neither `~/.venvs` nor `/opt/homebrew` is among them.
 - `-I -S`: loads no site-packages, no `.pth` file and no `PYTHON*` variable. Only the interpreter
   and its standard library run.
-- The Write and Edit tools: they reach those folders only through the permission check, because
-  both lie outside the working folders. No deny rule covers them, since the managed file holds
-  only the hook.
+
+What they do not stop:
+
+- Shina's own commands, such as `brew upgrade`. These run outside a session. After a patch
+  upgrade, the guard runs on a Python it was not tested with. After a removal, it fails closed.
+- Programs outside Claude Code sessions.
+- An edit to the policy itself. In a session, Bash cannot write the policy: the sandbox
+  write-denies it. The Write and Edit tools reach it only through the permission check.
 
 If the venv moves, every Bash command in the two folders is refused until it is back. That is
 fail closed.

@@ -4,8 +4,9 @@
 # sha256 first. It changes two things:
 #   1. /Library/Application Support/ClaudeCode/ (root-owned): managed-settings.json,
 #      which holds the hook and nothing else, and the folder discharge-guard/;
-#   2. ~/.claude/discharge-policy.json: option (c), the denyWrite block for the
-#      three protected folders. The old policy is kept beside it as
+#   2. ~/.claude/discharge-policy.json (policy-c.awk): option (c), the denyWrite
+#      block for the three protected folders, and decision 53's Edit() denies
+#      for the guard's interpreter. The old policy is kept beside it as
 #      discharge-policy.json.pre-guard.
 # Every check comes before any change, and a failed check stops it.
 # uninstall.sh, installed with the guard, takes away only what this put there.
@@ -13,11 +14,11 @@ set -eu
 
 GUARD_SHA=12370e17cb41eacde0f696f5fc6e5f928a4b82d51a7141543c9adcd30bdd9929
 DELETE_SHA=e2628c4dd2d0e27e7be0c7be2bfbd939d58872a005ef991d7974e86722e691f2
-UNINSTALL_SHA=5be8f233efd6208030de8c12607294ed37957b31861585c62ae37c79654314a7
+UNINSTALL_SHA=a99b5b3a78dda4e47321542eb95914529761957054eaa4e8036394510cd3c7dd
 MANAGED_SHA=5af43f5bf5ad538cf970ad8e04ee1d9ea198ff51a34caae4be53893143f213f8
-POLICY_C_SHA=63d5c4d8afc6b418ba76ff9208c5dc0e5ed77d155c121420d5c7ca74ca00d2df
+POLICY_C_SHA=4b5e8331e879dc07c0186671872879e25745418b0f7ba9f0558c372c96893f15
 OLD_POLICY_SHA=4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242
-NEW_POLICY_SHA=57a9e7f740454720b1e0f64c82a794dfdfe12aed4567e50c968058822167f4eb
+NEW_POLICY_SHA=11ed1f4cbcfd4316a42117125bf792a558d4d42ce66f9798b13205ea5cccc74c
 
 here=$(cd "$(dirname "$0")" && pwd)
 dest="/Library/Application Support/ClaudeCode"

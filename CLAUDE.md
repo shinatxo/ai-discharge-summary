@@ -208,6 +208,23 @@ What this means for Claude Code:
 - `docs/WS4-RELEASE-LOG.md` is on `main` only, until the W11 merge. Refer to it by name; do not
   create it on this branch.
 
+## h3) Deletes
+
+Decided by Shina (author/CSO) on 20 Dec 2026 (decision 51), after decisions 43, 45 and 49. The
+rule holds whether or not the guard is installed.
+
+- Claude deletes files only with the delete script, and only inside Claude Code's temp folder
+  (`/tmp/claude-<uid>`, on Shina's Mac `/private/tmp/claude-501`):
+  `~/.venvs/discharge-313/bin/python -I -S '/Library/Application Support/ClaudeCode/discharge-guard/delete.py' PATH...`
+  Until it is installed, that means no deletes at all: leave scratch files in place and list them.
+- A tracked file goes with plain `git rm`: no `-f`, no protected folder, no broad pathspec.
+- Shina does any other delete.
+- A `git commit` comes first in its command or after `&&` only, never after `;`, `||`, `&`, `|`
+  or a bare line break.
+- The delete guard (`tools/delete-guard/`, a managed-settings hook that Shina installs) refuses
+  everything else before it runs. A refusal is never routed around: not with another tool, a
+  script, a wrapper or a subagent. Tell Shina instead.
+
 ## i) No spend, no deploys
 
 No AWS deploy, no Bedrock call and no command that costs money without Shina's explicit yes in

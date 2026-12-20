@@ -1,30 +1,40 @@
-"""The delete guard (decision 51, 20 Dec 2026): a PreToolUse hook for Claude
-Code's Bash and Monitor tools, installed in managed settings (README.md).
+"""The delete guard (decisions 51 and 54, 20 Dec 2026): a PreToolUse hook for
+Claude Code's Bash and Monitor tools, installed in managed settings (README.md).
 
 Claude Code feeds it the tool call as JSON on stdin. It exits 0 to let the
 command run, or 2 to refuse it, with the reason on stderr for the session to
 read. A crash refuses too: the hook blocks on failure ("onFailure": "block"),
 and its command ends in "|| exit 2".
 
-It acts only when the session's project folder or working folder is inside
-SCOPE, and lets everything through elsewhere.
+It checks the input first, wherever the call comes from: a call it cannot
+read, a command that is not text, or a call that names neither a project folder
+nor a working folder as an absolute path is refused. Then it acts only when the
+project folder or the working folder is inside SCOPE, judged by file identity:
+the place, or one of its ancestors, is the same folder (device and inode) as a
+scope folder, so another spelling of the same folder is inside too. Elsewhere
+it lets everything through.
 
 What it refuses, in the order it checks (the refusal quotes the rule):
-  R1  rm, rmdir, unlink, srm, shred, trash or rimraf as a command;
+  R1  the word rm, rmdir, unlink, srm, shred, trash or rimraf anywhere in the
+      text, and any shell word that is one of them once quotes and escapes are
+      removed. A word has no letter, digit, underscore, dot or hyphen beside
+      it. The one exception is the rm of a plain git rm, which RG checks;
   R2  find's -delete;
   R3  git clean, and git worktree remove;
-  R4  rsync's --delete options, and --remove-source-files or --remove-files
-      (rsync, tar);
+  R4  rsync's --delete options, and --remove-source-files, --remove-sent-files
+      or --remove-files (rsync, tar);
   R5  a deleting call written into the command (Python, Node, Perl, Ruby);
-  RG  git rm beyond its plain form: -f, --force or any other option outside
-      GIT_RM_OPTIONS, a protected folder, or a broad pathspec;
-  R6  a git commit reached other than through && (option (b)).
-It reads the whole text, heredocs and quoted strings included, so prose that
-names a deleting call is refused too. It stops habits, not an adversary: a
+  RG  git rm beyond its plain form (plain_git_rm says what that is);
+  R6  a git commit reached other than through && (option (b)), in any shell
+      text the command runs.
+R1, R2, R4, R5 and R3's first check read the whole text, heredocs, comments and
+quoted strings included, so prose that names a deleting call is refused too.
+R3's second check, RG and R6 read shell words (layers() says how). A command it
+cannot split into shell words is refused. It stops habits, not an adversary: a
 disguised delete gets past it, and the sandbox's write rules hold then.
 
-It reads stdin and its environment and nothing else: no file, no network, no
-state.
+It reads stdin and its environment, and looks up folders' identity (stat) to
+decide the scope. It opens no file, and has no network and no state.
 """
 
 from __future__ import annotations
@@ -32,41 +42,80 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 
 SCOPE = ("~/Projects/ai-discharge-summary", "~/Projects/ai-discharge-review")
 INSTALLED = "/Library/Application Support/ClaudeCode/discharge-guard"
 DELETE_COMMAND = f"~/.venvs/discharge-313/bin/python -I -S '{INSTALLED}/delete.py' PATH..."
-PROTECTED = ("evals/runs", "evals/calibration", "docs/_local")
+PROTECTED = (("evals", "runs"), ("evals", "calibration"), ("docs", "_local"))
+HOLDERS = ("evals", "docs")             # a folder by one of these names holds a protected folder
 
-# R1 cuts the text into pieces at every shell separator and every quote, so a
-# command inside quotes (sh -c 'rm x') starts a piece of its own, and looks at
-# the first word of each piece.
-PIECE_EDGES = re.compile(r"[;&|(){}\n`'\"!]")
-ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
-DELETERS = {"rm", "rmdir", "unlink", "srm", "shred", "trash", "rimraf"}
-# Words that run what comes after them: a deleter anywhere after one is refused.
-WRAPPERS = {
-    "if", "then", "else", "elif", "do", "while", "until", "time", "exec", "command",
-    "builtin", "nohup", "sudo", "doas", "env", "nice", "timeout", "caffeinate",
-    "xargs", "find", "-exec", "-execdir", "-ok", "-okdir", "npx", "watch", "stdbuf",
-}
+DELETERS = ("rm", "rmdir", "unlink", "srm", "shred", "trash", "rimraf")
+DELETER = re.compile(r"(?<![\w.-])(?:" + "|".join(DELETERS) + r")(?![\w.-])")
+# The rm of a plain git rm, written as such at the start of a top-level command.
+PLAIN_RM = re.compile(r"(?:(?!GIT_)[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*(?:command[ \t]+)?git[ \t]+(rm)(?![\w.-])")
+CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 
 FIND_DELETE = re.compile(r"(?<![\w-])-delete(?![\w-])")
-# git, then any options, then the subcommand.
+# git, then any options, then the subcommand, read from the raw text.
 GIT = r"\bgit(?:\s+(?:-C|-c|--git-dir|--work-tree|--namespace)\s+\S+|\s+-[\w-]+(?:=\S*)?)*\s+"
 GIT_CLEAN = re.compile(GIT + r"(?:clean|worktree\s+remove)\b")
 RSYNC = re.compile(r"\brsync\b")
 RSYNC_DELETING = re.compile(r"--(?:del\b|delete[\w-]*)")
-REMOVE_FILES = re.compile(r"--remove-(?:source-)?files\b")
+REMOVE_FILES = re.compile(r"--remove-(?:source-|sent-)?files\b")
 CALLS = re.compile(
-    r"\b(?:unlink|unlinkSync|rmdir|rmdirSync|rmtree|removedirs|rmSync|rimraf)\b"
-    r"|\bos\.remove\b|\bfs\.rm\b|\.rm\s*\(|\bpromises\.rm\b|\bFile\.delete\b|\bFileUtils\.rm"
+    r"\b(?:unlink|unlinkSync|rmdir|rmdirSync|rmtree|removedirs|rmSync|rimraf|remove_tree)\b"
+    r"|\bos\.remove\b|\bfs\.rm\b|\.rm\s*\(|\bpromises\.rm\b|\bFile\.delete\b|\bDir\.delete\b"
+    r"|\bFileUtils(?:\.|::)(?:rm|remove)"
     r"|\bfrom\s+os\s+import\b[^\n]*\bremove\b"
+    r"|\bfrom\s+os\s+import\s*\([^)]*\bremove\b"
 )
-GIT_RM = re.compile(GIT + r"rm\b([^;&|\n)]*)")
-GIT_RM_OPTIONS = {"-r", "-q", "-n", "--cached", "--quiet", "--dry-run", "--ignore-unmatch", "--sparse", "--"}
-GIT_COMMIT = re.compile(GIT + r"commit\b")
+
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+CHANGES_FOLDER = ("cd", "pushd", "popd")
+OPERATORS = ("&&", "||", "|&", ";;", "|", ";", "&", "(", ")")
+# The separators that let a command run whether or not what came before it passed.
+BAD = {";": ";", "|": "|", "||": "||", "&": "&", "|&": "|&", ";;": ";;", "\n": "a line break"}
+HEREDOC = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[^\s;&|<>()'\"\\])+)")
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+SUB = "$__SUB__"                       # stands in for a command substitution among the words
+LAYERS = 20                            # shell texts inside shell texts, at most
+
+# git's own options before the subcommand.
+GIT_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--attr-source"}
+GIT_EQUALS = GIT_VALUE | {"--config-env", "--exec-path", "--list-cmds"}
+GIT_FLAGS = {"-p", "-P", "--paginate", "--no-pager", "--bare", "--no-replace-objects",
+             "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs",
+             "--no-optional-locks", "--no-advice", "--exec-path", "--html-path", "--man-path",
+             "--info-path", "--version", "-v", "--help", "-h"}
+GIT_RM_OPTIONS = {"-r", "-q", "-n", "--cached", "--quiet", "--dry-run", "--ignore-unmatch", "--sparse"}
+
+
+class Unreadable(Exception):
+    """A command the guard cannot split into shell words."""
+
+
+class Command:
+    """One simple command: where it is in its text, the separators before it there,
+    its words, and the texts it hands on (substitutions and heredoc bodies)."""
+
+    def __init__(self, before):
+        self.before = list(before)
+        self.start = self.end = None
+        self.flat = []                  # its text, each substitution replaced by SUB
+        self.subs = []
+        self.heredocs = []              # (body, quoted delimiter)
+        self.words = []
+        self.plain_rm = None            # the index of a plain git rm's rm among the words
+
+
+class Layer:
+    """A shell text that runs: the command itself, or a text it hands to a shell.
+    `outer` is the first separator other than && before it in the texts around it."""
+
+    def __init__(self, text, top, outer, commands):
+        self.text, self.top, self.outer, self.commands = text, top, outer, commands
 
 
 def name(word: str) -> str:
@@ -74,123 +123,377 @@ def name(word: str) -> str:
     return word.lstrip("\\").rsplit("/", 1)[-1]
 
 
-def r1(text: str) -> str | None:
-    for piece in PIECE_EDGES.split(text):
-        words = piece.split()
-        while words and ASSIGNMENT.match(words[0]):
-            words.pop(0)
-        if not words:
-            continue
-        first = name(words[0])
-        if first in DELETERS:
-            return first
-        if first in WRAPPERS:
-            for word in words[1:]:
-                if name(word) in DELETERS:
-                    return f"{name(word)} after {first}"
-    return None
+def heredoc_body(text, i, delimiter, tabs):
+    j = i
+    while True:
+        end = text.find("\n", j)
+        line = text[j:] if end < 0 else text[j:end]
+        if (line.lstrip("\t") if tabs else line).strip(" \t") == delimiter:
+            return text[i:j], len(text) if end < 0 else end + 1
+        if end < 0:
+            raise Unreadable("a heredoc without its closing line")
+        j = end + 1
 
 
-def broad(path: str) -> bool:
-    return (not path or path in (".", "..") or path.startswith((":", "/", "~"))
-            or any(c in path for c in "*?[$`") or ".." in path.split("/"))
+def substitution(text, i, closer):
+    """The text of a $( ) or ` ` that starts at i, and where it ends."""
+    _, end = scan(text, i, closer)
+    return text[i:end - 1], end
 
 
-def protected(path: str) -> bool:
-    p = path.removeprefix("./").rstrip("/")
-    return any(p == f or p.startswith(f + "/") or f.startswith(p + "/") for f in PROTECTED)
+def scan(text, i=0, closer=None):
+    """Split text, from i, into simple commands, up to closer (")" for $( ), "`" for
+    backticks) or the end. Quotes, escapes, comments and heredocs are skipped over
+    as the shell reads them; a heredoc's body goes to its command."""
+    commands, seps, pending, depth, n = [], [], [], 0, len(text)
+    cur = Command(seps)
 
+    def add(piece, at):
+        if cur.start is None and not piece.isspace():
+            cur.start = at
+        cur.flat.append(piece)
 
-def git_rm(text: str) -> str | None:
-    for match in GIT_RM.finditer(text):
-        for arg in match.group(1).split():
-            arg = arg.strip("'\"")
-            if arg in GIT_RM_OPTIONS or re.fullmatch(r"-[rqn]+", arg):
-                continue
-            if arg.startswith("-"):
-                return f"git rm {arg}"
-            if broad(arg):
-                return f"git rm {arg}, a broad pathspec"
-            if protected(arg):
-                return f"git rm {arg}, a protected folder"
-    return None
+    def finish(at, sep):
+        nonlocal cur
+        if cur.start is not None:
+            cur.end = at
+            commands.append(cur)
+        if sep is not None:
+            seps.append(sep)
+        cur = Command(seps)
 
-
-def separators(text: str) -> tuple[list[str], bool]:
-    """The separators between commands in text, outside quotes and heredocs, and
-    whether text ends inside a quote. A line break counts only after a command:
-    a line break after && is still &&."""
-    found, quote, i, start = [], None, 0, 0     # start: where the current command began
-    while i < len(text):
+    while i < n:
         c = text[i]
-        if quote:
-            if c == "\\" and quote == '"':
-                i += 2
-                continue
-            if c == quote:
-                quote = None
-            i += 1
-            continue
-        if c == "\\":                            # an escaped character, or a line continuation
+        if c == "\\":
+            add(text[i:i + 2], i)
             i += 2
-            continue
-        if c in "'\"":
-            quote = c
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|("):
-            end = text.find("\n", i)             # a comment: up to the line break
-            i = len(text) if end < 0 else end
-            continue
+        elif c == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                raise Unreadable("an open quote")
+            add(text[i:end + 1], i)
+            i = end + 1
+        elif text.startswith("$'", i):
+            j = i + 2
+            while j < n and text[j] != "'":
+                j += 2 if text[j] == "\\" else 1
+            if j >= n:
+                raise Unreadable("an open quote")
+            add("'$ANSI'", i)
+            i = j + 1
+        elif c == '"':
+            j, parts = i + 1, ['"']
+            while j < n and text[j] != '"':
+                if text[j] == "\\":
+                    parts.append(text[j:j + 2])
+                    j += 2
+                elif text.startswith("$(", j) or text[j] == "`":
+                    sub, j = substitution(text, j + (2 if text[j] == "$" else 1),
+                                          ")" if text[j] == "$" else "`")
+                    cur.subs.append(sub)
+                    parts.append(SUB)
+                else:
+                    parts.append(text[j])
+                    j += 1
+            if j >= n:
+                raise Unreadable("an open quote")
+            add("".join(parts) + '"', i)
+            i = j + 1
+        elif closer == ")" and c == ")" and depth == 0 or closer == "`" and c == "`":
+            if pending:
+                raise Unreadable("a heredoc without its closing line")
+            finish(i, None)
+            return commands, i + 1
+        elif text.startswith("$(", i) or c == "`":
+            at = i
+            sub, i = substitution(text, i + (2 if c == "$" else 1), ")" if c == "$" else "`")
+            cur.subs.append(sub)
+            add(SUB, at)
+        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
         elif text.startswith("<<<", i):
+            add("<<<", i)
             i += 3
-            continue
         elif text.startswith("<<", i):
-            heredoc = re.match(r"<<-?\s*(['\"]?)(\w+)\1", text[i:])
-            if heredoc:                          # skip its body, up to the closing word
-                body = text.find("\n", i)
-                closing = re.compile(rf"^[ \t]*{heredoc.group(2)}[ \t]*$", re.M)
-                done = closing.search(text, body + 1) if body >= 0 else None
-                i = len(text) if done is None else done.end()
-                continue
-        elif text.startswith(("&&", "||"), i):
-            found.append(text[i:i + 2])
-            i += 2
-            start = i
+            m = HEREDOC.match(text, i)
+            if not m:
+                raise Unreadable("a heredoc without a delimiter")
+            word = m.group(2)
+            pending.append((re.sub(r"[\"'\\]", "", word), bool(re.search(r"[\"'\\]", word)),
+                            m.group(1) == "-", cur))
+            add("<< HEREDOC", i)
+            i = m.end()
+        elif c == "\n":
+            if cur.start is not None:
+                finish(i, "\n")
+            i += 1
+            for delimiter, quoted, tabs, owner in pending:
+                body, i = heredoc_body(text, i, delimiter, tabs)
+                owner.heredocs.append((body, quoted))
+            pending = []
+        else:
+            op = next((o for o in OPERATORS if text.startswith(o, i)), None)
+            if op == "&" and (i > 0 and text[i - 1] in "<>" or text.startswith("&>", i)):
+                op = None                               # >&, <& and &>: a redirection
+            if op == "|" and i > 0 and text[i - 1] == ">":
+                op = None                               # >|
+            if op:
+                depth += {"(": 1, ")": -1}.get(op, 0)
+                finish(i, op)
+                i += len(op)
+            else:
+                add(c, i)
+                i += 1
+    if closer:
+        raise Unreadable("an open $( or `")
+    if pending:
+        raise Unreadable("a heredoc without its closing line")
+    finish(n, None)
+    return commands, n
+
+
+def split_words(flat: str) -> list[str]:
+    """A simple command's shell words, without its redirections."""
+    lex = shlex.shlex(flat, posix=True, punctuation_chars=True)
+    lex.whitespace_split, lex.commenters = True, ""
+    try:
+        tokens = list(lex)
+    except ValueError as error:
+        raise Unreadable(str(error)) from None
+    words, skip = [], False
+    for token in tokens:
+        if skip:
+            skip = False
+        elif token and set(token) <= set("<>&|"):       # a redirection, its target and its descriptor
+            if words and words[-1].isdigit():
+                words.pop()
+            skip = True
+        else:
+            words.append(token)
+    return words
+
+
+def expansions(body: str) -> list[str]:
+    """The command substitutions in a heredoc body whose delimiter is not quoted."""
+    found, j = [], 0
+    while j < len(body):
+        if body[j] == "\\":
+            j += 2
+        elif body.startswith("$(", j) or body[j] == "`":
+            sub, j = substitution(body, j + (2 if body[j] == "$" else 1), ")" if body[j] == "$" else "`")
+            found.append(sub)
+        else:
+            j += 1
+    return found
+
+
+def shell_strings(words: list[str]):
+    """The texts a command hands to a shell: sh -c, bash -c (and the like), eval."""
+    for k, word in enumerate(words):
+        if name(word) == "eval" and k + 1 < len(words):
+            yield " ".join(words[k + 1:])
+        if name(word) in SHELLS:
+            m = k + 1
+            while m < len(words):
+                option = words[m]
+                if option in ("-o", "+o", "-O", "+O"):
+                    m += 2
+                elif re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", option):
+                    if m + 1 < len(words):
+                        yield words[m + 1]
+                    break
+                elif option.startswith(("-", "+")):
+                    m += 1
+                else:
+                    break
+
+
+def feeds_a_shell(commands: list[Command], index: int) -> bool:
+    """Whether a heredoc's command, or the pipeline it starts, runs a shell."""
+    group = [commands[index]]
+    for later in commands[index + 1:]:
+        if not later.before or later.before[-1] not in ("|", "|&"):
+            break
+        group.append(later)
+    return any(name(w) in SHELLS for c in group for w in c.words)
+
+
+def first_bad(seps) -> str | None:
+    return next((BAD[s] for s in seps if s in BAD), None)
+
+
+def layers(text: str, top: bool = True, outer: str | None = None, depth: int = 0) -> list[Layer]:
+    """The shell texts the command runs: the command itself; each $( ) and ` `
+    (in double quotes, and in a heredoc whose delimiter is not quoted, too); the
+    strings it hands to sh -c, bash -c and the like, and to eval; and heredocs fed
+    to a shell. Other quoted strings and heredocs (a message for git commit -F,
+    or cat > file) are data."""
+    if depth > LAYERS:
+        raise Unreadable("too many shell texts inside one another")
+    commands, _ = scan(text)
+    for cmd in commands:
+        cmd.words = split_words("".join(cmd.flat))
+    found = [Layer(text, top, outer, commands)]
+    for index, cmd in enumerate(commands):
+        around = outer or first_bad(cmd.before)
+        inner = list(cmd.subs) + list(shell_strings(cmd.words))
+        for body, quoted in cmd.heredocs:
+            if feeds_a_shell(commands, index):
+                inner.append(body)
+            elif not quoted:
+                inner += expansions(body)
+        for sub in inner:
+            found += layers(sub, False, around, depth + 1)
+    return found
+
+
+def command_word(words: list[str]) -> int:
+    k = 0
+    while k < len(words) and ASSIGNMENT.match(words[k]):
+        k += 1
+    return k
+
+
+def gits(words: list[str]):
+    """Each git among the words: its place, its own options, the first option the
+    guard does not know, and where its subcommand is."""
+    for k, word in enumerate(words):
+        if name(word) != "git":
             continue
-        elif c in ";|":
-            found.append(c)
-            start = i + 1
-        elif c == "&":
-            if not ((i > 0 and text[i - 1] in "<>") or text[i + 1:i + 2] == ">"):   # not 2>&1
-                found.append(c)
-                start = i + 1
-        elif c == "\n" and text[start:i].strip():
-            found.append("a line break")
-            start = i + 1
-        i += 1
-    return found, quote is not None
+        j, options, unknown = k + 1, [], None
+        while j < len(words) and words[j].startswith("-") and words[j] != "-":
+            option = words[j]
+            options.append(option)
+            if option in GIT_VALUE:
+                j += 2
+                continue
+            if "=" in option and option.split("=", 1)[0] in GIT_EQUALS or option in GIT_FLAGS:
+                j += 1
+                continue
+            unknown = unknown or option
+            j += 1
+        yield k, options, unknown, j
 
 
-def commit_chain(text: str) -> str | None:
-    for match in GIT_COMMIT.finditer(text):
-        found, quoted = separators(text[:match.start()])
-        if quoted:
-            continue                             # "git commit" inside a quoted string is prose
-        other = [s for s in found if s != "&&"]
-        if other:
-            return f"{other[0]} before git commit"
+def r1(text: str, found: list[Layer] | None) -> str | None:
+    exempt = []
+    if found:
+        for cmd in found[0].commands:
+            m = PLAIN_RM.match(text, cmd.start, cmd.end)
+            k = command_word(cmd.words)
+            k += k < len(cmd.words) and cmd.words[k] == "command"
+            if m and cmd.words[k:k + 2] == ["git", "rm"]:
+                exempt.append(m.span(1))
+                cmd.plain_rm = k + 1
+    for m in DELETER.finditer(text):
+        if not any(a <= m.start() < b for a, b in exempt):
+            return m.group(0)
+    for layer in found or ():
+        for cmd in layer.commands:
+            for index, word in enumerate(cmd.words):
+                if name(word) in DELETERS and index != cmd.plain_rm:
+                    return name(word)
     return None
 
 
-def check(text: str) -> tuple[str, str] | None:
+def pathspec(path: str, cwd: str) -> str | None:
+    """Why a git rm pathspec is not plain, or None."""
+    if not path or path.startswith(("/", "~", ":")) or any(c in path for c in "*?[]{}$`\\!"):
+        return "a broad pathspec"
+    parts = path.split("/")
+    if ".." in parts:
+        return "a broad pathspec"
+    parts = [p for p in parts if p not in ("", ".")]
+    if not parts:
+        return "a broad pathspec: the whole working folder"
+    where = [p.casefold() for p in cwd.split("/") if p] + [p.casefold() for p in parts]
+    if any(tuple(where[n:n + 2]) in PROTECTED for n in range(len(where) - 1)) or where[-1] in HOLDERS:
+        return "a protected folder"
+    return None
+
+
+def plain_git_rm(layer: Layer, index: int, k: int, options: list[str], args: list[str],
+                 cwd: str | None) -> str | None:
+    """Why a git rm is not plain, or None. Plain: written at the start of a top-level
+    command (after plain assignments or `command`), no git option before rm and no
+    GIT_ variable, no cd, pushd or popd before it in the command, only the options
+    in GIT_RM_OPTIONS, and at least one pathspec, each inside the working folder
+    and clear of the protected folders."""
+    if not layer.top:
+        return "git rm inside a text the command hands to a shell"
+    words = layer.commands[index].words
+    start = command_word(words)
+    start += start < len(words) and words[start] == "command"
+    if k != start:
+        return "git rm run by another command"
+    if any(re.match(r"GIT_\w*=", w) for c in layer.commands[:index + 1] for w in c.words):
+        return "git rm with a GIT_ variable set"
+    if options:
+        return f"git {options[0]} before rm"
+    for earlier in layer.commands[:index]:
+        first = earlier.words[command_word(earlier.words):][:1]
+        if first and name(first[0]) in CHANGES_FOLDER:
+            return f"git rm after {name(first[0])}"
+    paths, ended = [], False
+    for arg in args:
+        if not ended and arg == "--":
+            ended = True
+        elif not ended and arg.startswith("-") and arg != "-":
+            if not (arg in GIT_RM_OPTIONS or re.fullmatch(r"-[rqn]+", arg)):
+                return f"git rm {arg}"
+        else:
+            paths.append(arg)
+    if not paths:
+        return "git rm with no path: its paths would come from elsewhere"
+    if cwd is None:
+        return "git rm where the guard cannot tell the working folder"
+    for path in paths:
+        why = pathspec(path, cwd)
+        if why:
+            return f"git rm {path or repr(path)}, {why}"
+    return None
+
+
+def parsed(found: list[Layer], cwd: str | None) -> tuple[str, str] | None:
+    """R3's second check, RG and R6, on the shell words of every layer."""
+    for layer in found:
+        for index, cmd in enumerate(layer.commands):
+            for k, options, unknown, j in gits(cmd.words):
+                rest = cmd.words[j:]
+                sub = rest[0] if rest else None
+                hit = next((w for w in rest if w in ("rm", "clean", "worktree", "commit")), None)
+                if unknown and hit:
+                    return ({"rm": "RG", "commit": "R6"}.get(hit, "R3"),
+                            f"git {unknown}, an option the guard does not know, before {hit}")
+                if sub == "clean" or sub == "worktree" and "remove" in rest[1:]:
+                    return "R3", "git clean" if sub == "clean" else "git worktree remove"
+                if sub == "rm":
+                    why = plain_git_rm(layer, index, k, options, rest[1:], cwd)
+                    if why:
+                        return "RG", why
+                if sub == "commit":
+                    bad = layer.outer or first_bad(cmd.before)
+                    if bad:
+                        return "R6", f"{bad} before git commit"
+    return None
+
+
+def check(command: str, cwd: str | None = None) -> tuple[str, str] | None:
     """The rule a command breaks, and how, or None."""
-    found = r1(text)
-    if found:
-        return "R1", found
+    text = CONTINUATION.sub(r"\1", command)
+    try:
+        found, error = layers(text), None
+    except Unreadable as problem:
+        found, error = None, str(problem)
+    word = r1(text, found)
+    if word:
+        return "R1", word
     if FIND_DELETE.search(text):
         return "R2", "find -delete"
-    found = GIT_CLEAN.search(text)
-    if found:
-        return "R3", " ".join(found.group(0).split())
+    clean = GIT_CLEAN.search(text)
+    if clean:
+        return "R3", " ".join(clean.group(0).split())
     deleting = RSYNC_DELETING.search(text)
     if deleting and RSYNC.search(text):
         return "R4", f"rsync {deleting.group(0)}"
@@ -199,38 +502,53 @@ def check(text: str) -> tuple[str, str] | None:
         return "R4", deleting.group(0)
     call = CALLS.search(text)
     if call:
-        return "R5", call.group(0).strip()
-    found = git_rm(text)
-    if found:
-        return "RG", found
-    found = commit_chain(text)
-    if found:
-        return "R6", found
-    return None
+        return "R5", " ".join(call.group(0).split())[:60]
+    if found is None:
+        return "input", f"the guard could not split this command into shell words: {error}"
+    return parsed(found, cwd)
 
 
-def in_scope(call: dict, env) -> bool:
-    roots = [os.path.realpath(os.path.expanduser(s)) for s in SCOPE]
-    for place in (env.get("CLAUDE_PROJECT_DIR"), call.get("cwd")):
-        if isinstance(place, str) and place:
-            real = os.path.realpath(place)
-            if any(real == r or real.startswith(r + os.sep) for r in roots):
-                return True
+def identity(path: str):
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return st.st_dev, st.st_ino
+
+
+def in_scope(places: list[str]) -> bool:
+    roots = {i for i in (identity(os.path.expanduser(s)) for s in SCOPE) if i}
+    for place in places:
+        for path in (place, os.path.realpath(place)):
+            while True:
+                if identity(path) in roots:
+                    return True
+                parent = os.path.dirname(path)
+                if parent == path:
+                    break
+                path = parent
     return False
+
+
+def usable(place) -> bool:
+    return isinstance(place, str) and os.path.isabs(place)
 
 
 def decide(call, env) -> tuple[str, str] | None:
     """The refusal for one tool call, or None to let it run."""
     if not isinstance(call, dict) or not isinstance(call.get("tool_input"), dict):
         return "input", "the guard could not read this tool call"
-    if not in_scope(call, env):
-        return None
     command = call["tool_input"].get("command")
     if command is None and call.get("tool_name") == "Monitor":
         return None                              # a WebSocket monitor: no shell runs
     if not isinstance(command, str):
         return "input", "the guard could not read this command"
-    return check(command)
+    places = [p for p in (env.get("CLAUDE_PROJECT_DIR"), call.get("cwd")) if usable(p)]
+    if not places:
+        return "input", "the guard cannot tell where this command runs"
+    if not in_scope(places):
+        return None
+    return check(command, call["cwd"] if usable(call.get("cwd")) else None)
 
 
 def refusal(rule: str, detail: str) -> str:
@@ -239,10 +557,14 @@ def refusal(rule: str, detail: str) -> str:
         return head + ("A git commit comes first in its command, or after && only, so that it "
                        "runs only when everything before it passed. Do not route it another way.\n")
     root = os.path.realpath(f"/tmp/claude-{os.getuid()}")
-    return head + (f"Deletes go only through the delete script, and only inside {root}:\n"
+    text = head + (f"Deletes go only through the delete script, and only inside {root}:\n"
                    f"  {DELETE_COMMAND}\n"
                    "A tracked file goes with plain git rm. For anything else, ask Shina. "
                    "Do not route it another way.\n")
+    if rule == "R1":
+        text += (f"A commit message that names {detail}: write it with the Write tool to a file "
+                 f"in {root}, then run git commit -F with that file's path.\n")
+    return text
 
 
 def main() -> int:

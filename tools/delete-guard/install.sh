@@ -12,7 +12,7 @@
 # uninstall.sh, installed with the guard, takes away only what this put there.
 set -eu
 
-GUARD_SHA=12370e17cb41eacde0f696f5fc6e5f928a4b82d51a7141543c9adcd30bdd9929
+GUARD_SHA=b31b87ef75b252945acac2e1f67a6ad6da63d2e87d487ef4d3f7f2b0507de1e7
 DELETE_SHA=e2628c4dd2d0e27e7be0c7be2bfbd939d58872a005ef991d7974e86722e691f2
 UNINSTALL_SHA=a99b5b3a78dda4e47321542eb95914529761957054eaa4e8036394510cd3c7dd
 MANAGED_SHA=5af43f5bf5ad538cf970ad8e04ee1d9ea198ff51a34caae4be53893143f213f8

@@ -75,8 +75,10 @@ function segmentsOf(shown: string, d: DocumentUnit): Segment[] {
 
 /** The session can change after the last server answer. A later check also has
  * to belong to this exact document panel, still open on the same generation. */
-function ReleasedDocument({ doc, text, checkOpen, drafts }: {
+function ReleasedDocument({ doc, text, checkOpen, drafts, held }: {
   doc: DocKey; text: string; checkOpen: () => boolean; drafts: JobDrafts;
+  /** The screen is held (a read is being answered): Copy, Download and Print wait too (re-check 2, finding 7). */
+  held: boolean;
 }) {
   const session = useSession();
   const output = useRef<HTMLPreElement>(null);
@@ -112,7 +114,7 @@ function ReleasedDocument({ doc, text, checkOpen, drafts }: {
     <>
       <div className="controls">
         {(['copy', 'download', 'print'] as const).map((action) => (
-          <button key={action} type="button" className="primary" disabled={busy}
+          <button key={action} type="button" className="primary" disabled={busy || held}
             onClick={() => void release(action)}>{M.buttons[action]}</button>
         ))}
       </div>
@@ -164,7 +166,7 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
           <>
             {doc === 'part_b' && summaryRejected && <p className="warn">{M.screen.gp_only}</p>}
           <ReleasedDocument key={`${view.job_id}:${view.review_rev}:${doc}`} doc={doc} text={finalText} checkOpen={checkOpen}
-            drafts={drafts} />
+            drafts={drafts} held={busy} />
           </>
         ) : (
           <p className="error" role="alert">{M.screen.release_missing}</p>

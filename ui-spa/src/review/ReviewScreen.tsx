@@ -425,7 +425,11 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
 
   const meds = view.units[UNIT_5A];
   const advice = view.units[UNIT_5B];
-  const frozen = busy || pending !== null || !!final;
+  // Finding 7's class (Codex re-check 2 on PR #34): while a read is answered or the lost-edits dialog waits, no
+  // control outside the dialog sends, reads or changes anything. `held` disables the reads (each Try again), and
+  // `frozen` every decision control, which a final decision with no answer holds as well.
+  const held = busy || pending !== null;
+  const frozen = held || !!final;
   /** What a stored, unsettled decision says: the refusal's own sentence, or that the screen
    *  cannot tell. It is the same on every later view, until the unit is decided again here. */
   const recoverySays = (r: Recovery): string => {
@@ -477,15 +481,15 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       {final && !busy && (
         <div className="warn" role="alert">
           <p>{M.screen.finish_unknown}</p>
-          <button type="button" className="secondary" onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
+          <button type="button" className="secondary" disabled={held} onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
         </div>
       )}
       {/* H2, exactly while it is true: a decision whose answer said nothing, and no view beyond the revision it
-          was sent at (holds.ts). Its Try again waits while this screen is busy. */}
+          was sent at (holds.ts). Its Try again waits while this screen is busy or the lost-edits dialog is open. */}
       {!final && !view.finalised && H.anyUnknown(drafts) && (
         <div className="warn" role="alert">
           <p>{M.screen.unanswered_unknown}</p>
-          <button type="button" className="secondary" disabled={busy} onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
+          <button type="button" className="secondary" disabled={held} onClick={() => void tryAgain()}>{M.buttons.try_again}</button>
         </div>
       )}
 

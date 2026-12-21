@@ -336,7 +336,88 @@ def test_each_escape_is_reported(name):
     assert findings(_planted(ESCAPES[name])), name
 
 
-def test_partner_the_map_passed_is_not_reported():
-    source = ("from .assemble import KINDS_KEY\nfrom .registry import run_step\n\ndef f(x, kinds):\n"
-              "    inp = {'facts': x, KINDS_KEY: kinds}\n    return run_step('assemble_clinical', inp)\n")
-    assert findings(_planted(source)) == []
+# --- Codex re-check 3 on PR #34, finding 4 (decision 60; the plan approved in decision 61) ---------------------------
+# CLASS: a step's name, a reference to 8a or 8b or to code that takes the map, or a value of the map, that the rules
+# neither read nor report. The rules of re-check 2 listed the shapes they knew, so any other shape passed.
+
+RUN = "from .registry import run_step\n\ndef f(x, kinds):\n"
+CALL = "    return run_step('assemble_clinical', inp)\n"
+ESCAPES_3 = {
+    # Codex's four named cases
+    "the runner imported under another name": "from .registry import run_step as go\n\ndef f(x):\n    return go('assemble_clinical', x)\n",
+    "STEPS.get": "from .registry import STEPS\n\ndef f(x):\n    return STEPS.get('assemble_clinical').fn(x)\n",
+    "a fully qualified call": "import generate.pipeline.assemble\n\ndef f(x):\n    return generate.pipeline.assemble.assemble_clinical(x)\n",
+    "a later spread gives None": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds, **{'contradiction_kinds': None}})\n",
+    # a step, its name or the runner, reached another way
+    "the registry under another name": "from .registry import STEPS as S\n\ndef f(x):\n    return S['assemble_patient'].fn(x)\n",
+    "a search of the registry's tuple": ("from .registry import _ALL_STEPS\n\ndef f(x):\n"
+                                         "    return next(s for s in _ALL_STEPS if s.name == 'assemble_clinical').fn(x)\n"),
+    "the runner in a variable": "from .registry import run_step\n\ndef f(x):\n    go = run_step\n    return go('assemble_clinical', x)\n",
+    "the name in a variable": "from .registry import run_step\n\ndef f(x):\n    name = 'assemble_clinical'\n    return run_step(name, x)\n",
+    "the name in a constant": "from .registry import run_step\n\nNAME = 'assemble_patient'\n\ndef f(x):\n    return run_step(NAME, x)\n",
+    "a star import": "from .assemble import *\n\ndef f(x):\n    return assemble_clinical(x)\n",
+    "the module's own dictionary": "from . import assemble as AS\n\ndef f(x):\n    return vars(AS)['assemble_clinical'](x)\n",
+    "a name after a starred argument": "from .registry import run_step\n\ndef f(a, x):\n    return run_step(*a, 'assemble_clinical', x)\n",
+    "a label of the orchestrator's, in another module": "def f(outs):\n    return outs['assemble_clinical']\n",
+    # the map, taken away or replaced after it was given
+    "a later key gives None": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds, 'contradiction_kinds': None})\n",
+    "a later spread nobody can read": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds, **x})\n",
+    "a later key nobody can read": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds, x: None})\n",
+    "a merge nobody can read": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds} | x)\n",
+    "None on one side of a condition": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds if x else None})\n",
+    "an empty map written out": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': {}, 'facts': x})\n",
+    "the map or an empty one": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds or {}})\n",
+    "a variable that may be None": RUN + "    m = None\n    if x:\n        m = kinds\n    return run_step('assemble_clinical', {'contradiction_kinds': m})\n",
+    "an item set to None": RUN + "    inp = {'contradiction_kinds': kinds}\n    inp['contradiction_kinds'] = None\n" + CALL,
+    "an item set by a key nobody can read": RUN + "    inp = {'contradiction_kinds': kinds}\n    inp[x] = None\n" + CALL,
+    "pop": RUN + "    inp = {'contradiction_kinds': kinds}\n    inp.pop('contradiction_kinds')\n" + CALL,
+    "del": RUN + "    inp = {'contradiction_kinds': kinds}\n    del inp['contradiction_kinds']\n" + CALL,
+    "clear": RUN + "    inp = {'contradiction_kinds': kinds}\n    inp.clear()\n" + CALL,
+    "update": RUN + "    inp = {'contradiction_kinds': kinds}\n    inp.update(contradiction_kinds=None)\n" + CALL,
+    "an update nobody can read": RUN + "    inp = {'contradiction_kinds': kinds}\n    inp.update(x)\n" + CALL,
+    "|=": RUN + "    inp = {'contradiction_kinds': kinds}\n    inp |= {'contradiction_kinds': None}\n" + CALL,
+    "taken away in one branch": RUN + "    inp = {'contradiction_kinds': kinds}\n    if x:\n        inp = {'facts': x}\n" + CALL,
+    "taken away later in a loop": (RUN + "    inp = {'contradiction_kinds': kinds}\n    for _ in x:\n        run_step('assemble_clinical', inp)\n"
+                                   "        inp.pop('contradiction_kinds')\n"),
+    "taken away through another name": RUN + "    inp = {'contradiction_kinds': kinds}\n    other = inp\n    other.pop('contradiction_kinds')\n" + CALL,
+    "handed to code that may change it": RUN + "    inp = {'contradiction_kinds': kinds}\n    x(inp)\n" + CALL,
+    "taken away in a nested function": (RUN + "    inp = {'contradiction_kinds': kinds}\n    def g():\n        inp.clear()\n    g()\n" + CALL),
+    # rule A: code that takes `kinds`
+    "a fully qualified call, kinds not passed": ("import generate.pipeline.assemble\n\ndef f(x):\n"
+                                                 "    return generate.pipeline.assemble.build_clinical(x)\n"),
+    "a star import, kinds not passed": "from .assemble import *\n\ndef f(x):\n    return build_clinical(x)\n",
+    "through the package, kinds not passed": "import pipeline\n\ndef f(x):\n    return pipeline.build_clinical(x)\n",
+    "a function that takes kinds, as a value": "from . import assemble as AS\n\ndef f(x):\n    build = AS.build_clinical\n    return build(x)\n",
+    "kinds None on one side of a condition": "from .assemble import build_clinical\n\ndef f(x, kinds):\n    return build_clinical(x, kinds if x else None)\n",
+    "kinds a variable that is None": "from .assemble import build_clinical\n\ndef f(x):\n    kinds = None\n    return build_clinical(x, kinds)\n",
+}
+
+NOT_REPORTED = {
+    "the map passed": ("from .assemble import KINDS_KEY\n" + RUN + "    inp = {'facts': x, KINDS_KEY: kinds}\n" + CALL),
+    "the runner under another name": "from .registry import run_step as go\n\ndef f(kinds):\n    return go('assemble_clinical', {'contradiction_kinds': kinds})\n",
+    "the runner in a variable": ("from .registry import run_step\n\ndef f(kinds):\n    go = run_step\n"
+                                 "    return go('assemble_clinical', {'contradiction_kinds': kinds})\n"),
+    "a fully qualified call": ("import generate.pipeline.assemble\n\ndef f(kinds):\n"
+                               "    return generate.pipeline.assemble.assemble_clinical({'contradiction_kinds': kinds})\n"),
+    "the map after a spread nobody can read": RUN + "    return run_step('assemble_clinical', {**x, 'contradiction_kinds': kinds})\n",
+    "a later key that is another key": RUN + "    return run_step('assemble_clinical', {'contradiction_kinds': kinds} | {'facts': None})\n",
+    "an item set to the map": RUN + "    inp = {'facts': x}\n    inp['contradiction_kinds'] = kinds\n" + CALL,
+    "an update that gives the map": RUN + "    inp = {'facts': x}\n    inp.update({'contradiction_kinds': kinds})\n" + CALL,
+    "dict() that gives the map": RUN + "    return run_step('assemble_clinical', dict({'facts': x}, contradiction_kinds=kinds))\n",
+    "the map in both branches": (RUN + "    if x:\n        inp = {'contradiction_kinds': kinds}\n    else:\n"
+                                 "        inp = {'facts': x, 'contradiction_kinds': kinds}\n" + CALL),
+    "None until the map is given": RUN + "    inp = None\n    while inp is None:\n        inp = {'contradiction_kinds': kinds}\n" + CALL,
+    "handed on to a pool": RUN + "    return x.submit(run_step, 'assemble_clinical', {'contradiction_kinds': kinds})\n",
+    "a function that takes kinds, given them": "from .assemble import build_clinical\n\ndef f(x, kinds):\n    return build_clinical(x, kinds)\n",
+    "another step": "from .registry import STEPS, run_step\n\ndef f(x):\n    return run_step('compose_clinical', x), STEPS['guard_input']\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(ESCAPES_3))
+def test_each_escape_of_re_check_3_is_reported(name):
+    assert findings(_planted(ESCAPES_3[name])), name
+
+
+@pytest.mark.parametrize("name", sorted(NOT_REPORTED))
+def test_partner_the_map_given_is_not_reported(name):
+    assert findings(_planted(NOT_REPORTED[name])) == [], name

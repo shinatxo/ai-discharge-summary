@@ -304,3 +304,180 @@ describe('re-check 2, finding 2: "the screen shows what is recorded" waits for t
     expect(textOf(TITLES.part_b)).toContain(H4);
   });
 });
+
+// ---- (ii) finding 3 -------------------------------------------------------------------------------------------------
+// CLASS: one correction on a unit held by two records that are resolved apart (the displaced flag on its set-aside
+// text, and the unit's mark), or settled differently by which screen hears its answer.
+
+const DISPLACED = M.screen.displaced_text;
+const CORRECTION = 'SYNTHETIC-GP-CORRECTION';
+const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
+const dismissals = (area: HTMLElement) => within(area).queryAllByRole('button', { name: M.buttons.discard_aside });
+const leave = () => fireEvent.click(screen.getByRole('button', { name: M.buttons.another }));
+const comeBack = async () => {
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: /BED-4-ZZ/ }));
+  await screen.findByRole('tablist');
+  await settle();
+};
+function step(view: ReviewView, change: (v: ReviewView) => void): ReviewView {
+  const next = structuredClone(view);
+  next.review_rev = view.review_rev + 1;
+  change(next);
+  return next;
+}
+const ADVICE = 'select_safety_net' as const;
+
+/** Codex's path: B's correction typed and left open; 5b rejected (B's editor closes: displaced) and confirmed again;
+ *  B's editor opened again and the same correction typed. Returns the views, the editor's text and the API. */
+async function displacedCorrectionRetyped() {
+  const base = viewOf('two_documents_decided');
+  const api = await openReview(base);
+  await openTab(TITLES.part_b);
+  click(controls('part_b'), M.buttons.edit_document);
+  const first = screen.getByRole('textbox', { name: TITLES.part_b }) as HTMLTextAreaElement;
+  change(first, `${first.value}\n${CORRECTION}`);
+  await openTab(TITLES.part_a);
+  const rejected = step(base, (v) => { v.units[ADVICE].state = { action: 'rejected', seq: 2 }; v.documents_open = false; });
+  const again = step(rejected, (v) => { v.units[ADVICE].state = { action: 'accepted_unchanged', seq: 3 }; v.documents_open = true; });
+  api.onPostReview = () => ({ status: 201, body: rejected });
+  click(advice(), M.buttons.reject);
+  await waitFor(() => expect(api.posts()).toHaveLength(1));
+  await settle();
+  api.onPostReview = () => ({ status: 201, body: again });
+  fireEvent.click(within(advice()).getByRole('checkbox', { name: M.screen.attest_advice }));
+  click(advice(), M.buttons.confirm_advice);
+  await waitFor(() => expect(api.posts()).toHaveLength(2));
+  await settle();
+  await openTab(TITLES.part_b);
+  expect(alertsIn(region(TITLES.part_b))).toEqual([DISPLACED]);           // the correction, displaced
+  click(controls('part_b'), M.buttons.edit_document);
+  const box = screen.getByRole('textbox', { name: TITLES.part_b }) as HTMLTextAreaElement;
+  change(box, `${box.value}\n${CORRECTION}`);
+  fireEvent.click(within(controls('part_b')).getByRole('checkbox', { name: M.screen.attest_document }));
+  return { api, base, again, typed: box.value };
+}
+async function finishFromC(api: FakeApi): Promise<number> {
+  await openTab(TITLES.part_c);
+  const before = api.posts().length;
+  api.onPostReview = () => new Promise(() => undefined);
+  const tick = within(controls('part_c')).getByRole('checkbox', { name: M.screen.attest_document }) as HTMLInputElement;
+  if (!tick.disabled) fireEvent.click(tick);
+  const confirm = button(controls('part_c'), M.buttons.confirm_document);
+  if (!confirm.disabled) fireEvent.click(confirm);
+  await settle();
+  return api.posts().length - before;
+}
+
+describe('re-check 2, finding 3: one correction carries one hold, with one alert and one Dismiss', () => {
+  it('Codex\u2019s path, resubmitted and refused 409 stale: the refusal\u2019s own sentence is the one alert; one Dismiss frees C', async () => {
+    const { api, again } = await displacedCorrectionRetyped();
+    api.onPostReview = () => STALE;
+    api.views[again.job_id] = listReconfirmedElsewhere(again);
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(api.posts()).toHaveLength(3));
+    await settle();
+    const b = region(TITLES.part_b);
+    expect(alertsIn(b)).toEqual([BY['409'].stale.text]);                    // decision 58, ruling 2: no displaced_text
+    expect(dismissals(b)).toHaveLength(1);
+    fireEvent.click(dismissals(b)[0]);
+    await settle();
+    expect(dismissals(region(TITLES.part_b))).toHaveLength(0);
+    expect(alertsIn(region(TITLES.part_b))).not.toContain(DISPLACED);
+    expect(await finishFromC(api)).toBe(1);
+  });
+
+  it('the same answered with nothing and passed by a newer view: displaced_text is the one alert about it, never H4; one Dismiss', async () => {
+    const { api, again } = await displacedCorrectionRetyped();
+    api.onPostReview = () => 'network';
+    api.views[again.job_id] = listReconfirmedElsewhere(again);
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(api.posts()).toHaveLength(3));
+    await settle();
+    const b = region(TITLES.part_b);
+    expect(alertsIn(b)).toEqual([DISPLACED, M.review.lost.unknown]);
+    expect(dismissals(b)).toHaveLength(1);
+    fireEvent.click(dismissals(b)[0]);
+    await settle();
+    expect(dismissals(region(TITLES.part_b))).toHaveLength(0);
+    expect(await finishFromC(api)).toBe(1);
+  });
+
+  it('partner: with both holds, an unchanged resubmission is still held until the Dismiss', async () => {
+    const { api, again } = await displacedCorrectionRetyped();
+    api.onPostReview = () => STALE;
+    api.views[again.job_id] = listReconfirmedElsewhere(again);
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(api.posts()).toHaveLength(3));
+    await settle();
+    click(controls('part_b'), M.buttons.edit_document);
+    fireEvent.click(within(controls('part_b')).getByRole('checkbox', { name: M.screen.attest_document }));
+    expect(button(controls('part_b'), M.buttons.confirm_document).disabled).toBe(true);
+  });
+
+  it('the safety-net advice: a displaced correction resubmitted and refused shows one alert and one Dismiss', async () => {
+    const view = viewOf('two_documents_decided');
+    const api = await openReview(view);
+    click(advice(), M.buttons.edit_advice);
+    change(within(advice()).getByLabelText(M.advice.box_label), 'Return if the SYNTHETIC cough gets worse.');
+    api.onPostReview = () => STALE;
+    await openTab(TITLES.part_b);
+    click(controls('part_b'), M.buttons.reject);                            // refused: every open editor is set aside
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    await settle();
+    await openTab(TITLES.part_a);
+    expect(alertsIn(advice())).toEqual([DISPLACED]);
+    click(advice(), M.buttons.edit_advice);
+    change(within(advice()).getByLabelText(M.advice.box_label), 'Return if the SYNTHETIC cough gets worse.');
+    fireEvent.click(within(advice()).getByRole('checkbox', { name: M.screen.attest_advice }));
+    click(advice(), M.buttons.confirm_advice);
+    fireEvent.click(await screen.findByRole('button', { name: M.buttons.lost_go }));
+    await waitFor(() => expect(api.posts()).toHaveLength(2));
+    await settle();
+    expect(alertsIn(advice())).toEqual([BY['409'].stale.text]);
+    expect(dismissals(advice())).toHaveLength(1);
+  });
+});
+
+describe('re-check 2, finding 3 (the case Codex left aside): a 201 heard after leaving settles the correction it saved', () => {
+  it('left before the answer, returned after it: the saved correction is not held again', async () => {
+    const { api, again, typed } = await displacedCorrectionRetyped();
+    const answer = deferred();
+    api.onPostReview = () => answer.promise;
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(api.posts()).toHaveLength(3));
+    leave();
+    await settle();
+    const saved = step(again, (v) => { v.units.part_b.state = { action: 'edited', seq: 2 }; v.units.part_b.final_text = typed; });
+    api.views[again.job_id] = saved;
+    await act(async () => answer.resolve({ status: 201, body: saved }));
+    await settle();
+    await comeBack();
+    await openTab(TITLES.part_b);
+    expect(alertsIn(region(TITLES.part_b))).not.toContain(DISPLACED);
+    expect(dismissals(region(TITLES.part_b))).toHaveLength(0);
+    expect(await finishFromC(api)).toBe(1);
+  });
+
+  it('returned before the answer: the text stays aside until a view at the 201\u2019s revision is shown, then it goes', async () => {
+    const { api, again, typed } = await displacedCorrectionRetyped();
+    const answer = deferred();
+    api.onPostReview = () => answer.promise;
+    click(controls('part_b'), M.buttons.confirm_document);
+    await waitFor(() => expect(api.posts()).toHaveLength(3));
+    leave();
+    await settle();
+    await comeBack();                                                          // reads the view before the 201
+    await openTab(TITLES.part_b);
+    expect(region(TITLES.part_b).querySelector('.unsent pre')?.textContent).toBe(typed);   // kept: not yet shown saved
+    const saved = step(again, (v) => { v.units.part_b.state = { action: 'edited', seq: 2 }; v.units.part_b.final_text = typed; });
+    api.views[again.job_id] = saved;
+    await act(async () => answer.resolve({ status: 201, body: saved }));
+    await settle();
+    leave();
+    await settle();
+    await comeBack();
+    await openTab(TITLES.part_b);
+    expect(region(TITLES.part_b).querySelector('.unsent')).toBeNull();
+    expect(await finishFromC(api)).toBe(1);
+  });
+});

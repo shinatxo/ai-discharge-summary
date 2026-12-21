@@ -190,6 +190,35 @@ def test_8a_bad_input(mutate):
     assert code_of(run8a, inp) == "bad_input"
 
 
+# Codex re-check 2 on PR #34, finding 5 (decision 52; the plan approved in decision 58). 8a and 8b take the map the
+# orchestrator decided (ruling R-A), or no key at all, as the replay tools call them. A key that is there must hold a
+# map: anything else is bad_input, so a call that passes the key without the map fails closed (until now None meant
+# "classify the facts given").
+NOT_A_MAP = [None, [], "flagged", 0, True]
+
+
+@pytest.mark.parametrize("value", NOT_A_MAP)
+def test_8a_a_contradiction_kinds_key_that_is_not_a_map_is_bad_input(value):
+    assert code_of(run8a, make_inp(contradiction_kinds=value)) == "bad_input"
+
+
+@pytest.mark.parametrize("value", NOT_A_MAP)
+def test_8b_a_contradiction_kinds_key_that_is_not_a_map_is_bad_input(value):
+    inp = make_inp()
+    assert code_of(run8b, inp | {"contradiction_kinds": value}, clinical=run8a(inp)) == "bad_input"
+
+
+def test_without_the_key_8a_and_8b_classify_the_facts_given_as_the_replay_tools_rely_on():
+    inp = make_inp()
+    assert "contradiction_kinds" not in inp
+    assert run8b(inp, clinical=run8a(inp))["part_c"]
+
+
+def test_with_the_map_8a_and_8b_take_it():
+    inp = make_inp(contradiction_kinds={})
+    assert run8b(inp, clinical=run8a(inp))["part_c"]
+
+
 @pytest.mark.parametrize("lines", [{}, {"X1": "a"}, {"L001": 5}, {"L001": "   "}, ["L001"]])
 def test_8b_missing_or_malformed_notes_are_bad_input_never_empty(lines):
     assert code_of(run8b, make_inp(), lines=lines) == "bad_input"

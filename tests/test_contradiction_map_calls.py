@@ -20,6 +20,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 SRC = Path(__file__).resolve().parents[1] / "src"
 KEY = "contradiction_kinds"
 STEPS_TAKING_THE_MAP = {"assemble_clinical", "assemble_patient"}
@@ -96,9 +98,9 @@ def test_the_search_finds_the_code_that_takes_the_map():
         assert expected in found, expected
 
 
-def test_every_call_to_code_that_takes_the_map_passes_it():
-    trees = _modules()
-    takes = _takes_the_map(trees)
+def _missing_map_args(trees, takes=None) -> tuple[list[str], int]:
+    """Rule A over `trees`: each call to a function that takes `kinds` and does not pass it."""
+    takes = _takes_the_map(_modules()) if takes is None else takes
     missing, checked = [], 0
     for path, call, callee in _calls(trees):
         if callee not in takes:
@@ -111,6 +113,12 @@ def test_every_call_to_code_that_takes_the_map_passes_it():
         given = by_keyword + by_place
         if not given or any(_is_none(g) for g in given):
             missing.append(f"{path.relative_to(SRC)}:{call.lineno} {callee[1]}")
+    return missing, checked
+
+
+def test_every_call_to_code_that_takes_the_map_passes_it():
+    trees = _modules()
+    missing, checked = _missing_map_args(trees, _takes_the_map(trees))
     assert checked >= 8, checked          # the calls the search reaches: a guard against a search that finds none
     assert not missing, missing
 
@@ -168,8 +176,8 @@ def _runs_a_step(call: ast.Call) -> bool:
     return _name_of(call.func) in RUNNERS or any(_name_of(a) in RUNNERS for a in call.args)
 
 
-def test_every_call_that_runs_8a_or_8b_by_name_gives_it_the_map():
-    trees = _modules()
+def _missing_step_inputs(trees) -> tuple[list[str], int]:
+    """Rule B over `trees`: each call that runs 8a or 8b by name and does not give it the map."""
     missing, checked = [], 0
     for path, tree in trees.items():
         for fn in ast.walk(tree):
@@ -185,6 +193,11 @@ def test_every_call_that_runs_8a_or_8b_by_name_gives_it_the_map():
                         keys = _dict_keys(given, fn) if given is not None else None
                         if keys is None or KEY not in keys:
                             missing.append(f"{path.relative_to(SRC)}:{call.lineno} {a.value}")
+    return missing, checked
+
+
+def test_every_call_that_runs_8a_or_8b_by_name_gives_it_the_map():
+    missing, checked = _missing_step_inputs(_modules())
     assert checked >= 2, checked
     assert not missing, missing
 
@@ -194,3 +207,44 @@ def test_the_classifier_is_called_once_outside_its_module_in_the_orchestrator():
     outside = [(path.relative_to(SRC), call.lineno) for path, call, callee in _calls(trees)
                if callee == ("assemble", CLASSIFIER) and _module_name(path) != "assemble"]
     assert [str(p) for p, _ in outside] == ["generate/pipeline/orchestrate.py"], outside
+
+
+# --- Codex re-check 2 on PR #34, finding 5 (decision 52; the plan approved in decision 58) ---------------------------
+# CLASS: a path to 8a or 8b, or a value of the map, that the pin test does not read, so that its omission passes it.
+# Each escape Codex found, and the rest of the class, planted in an invented module: the rules must report each one.
+
+def findings(trees) -> list[str]:
+    """Everything the rules report over `trees`."""
+    return _missing_map_args(trees)[0] + _missing_step_inputs(trees)[0]
+
+
+def _planted(source: str) -> dict:
+    return {SRC / "generate" / "pipeline" / "planted_case.py": ast.parse(source)}
+
+
+ESCAPES = {
+    "a direct call through the module": "from . import assemble as AS\n\ndef f(inputs):\n    return AS.assemble_clinical(inputs)\n",
+    "a direct call through an alias": "from .assemble import assemble_patient as ap\n\ndef f(inputs):\n    return ap(inputs)\n",
+    "keyword dispatch": "from .registry import run_step\n\ndef f(inputs):\n    return run_step(name='assemble_clinical', input=inputs)\n",
+    "the key with None": ("from .assemble import KINDS_KEY\nfrom .registry import run_step\n\ndef f(inputs):\n"
+                          "    return run_step('assemble_clinical', inputs | {KINDS_KEY: None})\n"),
+    "the key with a value that is not a map": ("from .registry import run_step\n\ndef f(x):\n"
+                                               "    return run_step('assemble_patient', {'contradiction_kinds': [], 'facts': x})\n"),
+    "keyword dispatch with None": ("def f(r, x):\n"
+                                   "    return r.step(name='assemble_patient', input={'contradiction_kinds': None, 'facts': x})\n"),
+    "the step function passed on as a value": "from . import assemble as AS\n\nSTEP = AS.assemble_clinical\n",
+    "a registry lookup": "from .registry import STEPS\n\ndef f(x):\n    return STEPS['assemble_clinical'].fn(x)\n",
+    "getattr": "from . import assemble as AS\n\ndef f(x):\n    return getattr(AS, 'assemble_clinical')(x)\n",
+    "a function that takes kinds, given a list": "from .assemble import build_clinical\n\ndef f(x):\n    return build_clinical(x, [])\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(ESCAPES))
+def test_each_escape_is_reported(name):
+    assert findings(_planted(ESCAPES[name])), name
+
+
+def test_partner_the_map_passed_is_not_reported():
+    source = ("from .assemble import KINDS_KEY\nfrom .registry import run_step\n\ndef f(x, kinds):\n"
+              "    inp = {'facts': x, KINDS_KEY: kinds}\n    return run_step('assemble_clinical', inp)\n")
+    assert findings(_planted(source)) == []

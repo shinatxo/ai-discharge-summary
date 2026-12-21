@@ -229,6 +229,9 @@ describe('the duplicate check while editing names a pair as 5a does (re-check 5)
     ['ramipril\u001c', 'ramipril', true], ['\u0130nsulin', 'i\u0307nsulin', true], ['\u03a3\u0391\u03a3', '\u03c3\u03b1\u03c2', true],
     ['\u01c5aspirin', '\u01c6aspirin', true], ['Stra\u00dfe', 'strasse', false], ['\u216b', '\u217b', true],
     ['ramipril\u0085', 'ramipril', true], ['ramipril\ufeff', 'ramipril', false], ['  ', '\t', false],
+    // Codex re-check 2 on PR #34, finding 6: U+A7CB is unassigned in Python 3.13's Unicode (15.1); Unicode 16, and so
+    // Node 22's toLowerCase, lower-cases it to U+0264. Two names to the review API, and so two here.
+    ['QZ\ua7cb', 'QZ\u0264', false],
   ];
   const row = (key: string, drug: string, removed = false) => ({
     key, entry_id: null, drug, tag: 'new', dose: '', route: '', frequency: '', previous_dose: '', previous_frequency: '',
@@ -236,6 +239,13 @@ describe('the duplicate check while editing names a pair as 5a does (re-check 5)
   });
   it.each(PYTHON)('%j and %j: the same name to 5a is %s', (a, b, same) => {
     expect(rowsNamedTwice([row('x', a), row('y', b)])).toEqual(new Set(same ? ['x', 'y'] : []));
+  });
+  // Python 3.13's own answers, written by tests/build_review_views.py (`name_pairs`, `lower_cases`).
+  it.each(fixtures.name_pairs.map((p) => [p.a, p.b, p.same] as const))('%j and %j: Python 3.13 says the same name is %s', (a, b, same) => {
+    expect(rowsNamedTwice([row('x', a), row('y', b)])).toEqual(new Set(same ? ['x', 'y'] : []));
+  });
+  it('every character Python 3.13 lower-cases, and each final-sigma context, is the same name as its lower case there', () => {
+    for (const c of fixtures.lower_cases) expect(rowsNamedTwice([row('x', c.text), row('y', c.lower)])).toEqual(new Set(['x', 'y']));
   });
   it('a removed row is out, an added one is in', () => {
     expect(rowsNamedTwice([row('x', 'ramipril'), row('y', 'Ramipril', true)])).toEqual(new Set());

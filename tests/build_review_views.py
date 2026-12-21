@@ -207,6 +207,29 @@ def strip_code_points() -> list[int]:
     return [c for c in range(0x110000) if not 0xD800 <= c <= 0xDFFF and (chr(c) + "a" + chr(c)).strip() == "a"]
 
 
+# Codex re-check 2 on PR #34, finding 6: the contexts of str.lower's final-sigma rule, and the pair Node 22's Unicode 16
+# calls one name and Python 3.13's Unicode 15.1 two (U+A7CB, which 16 added, lower-cases to U+0264 there).
+SIGMA_CONTEXTS = ("\u03a3\u0391\u03a3", "\u0391\u03a3", "\u0391\u03a3 \u0391", "\u03a3", "\u0391\u03a3\u0391", "\u0391'\u03a3",
+                  "\u0391\u0301\u03a3", "\u0391\u03a3\u0301", "\u0391\u03a3\u0301\u0391", "1\u03a3", "\u0391\u03a31",
+                  "\u0391.\u03a3", "\u0391\u03a3.\u0391", "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3")
+UNICODE_16_PAIR = ("QZ\ua7cb", "QZ\u0264")
+
+
+def lower_cases() -> list[dict]:
+    """Python's own str.lower on: every character it changes, in one string; the final-sigma contexts; and the
+    Unicode 16 pair. The SPA's pyLower must give the same, to the letter (pyLower.test.ts)."""
+    every = " ".join(chr(c) for c in range(0x110000) if chr(c).lower() != chr(c))
+    return [{"text": t, "lower": t.lower()} for t in (every, *SIGMA_CONTEXTS, *UNICODE_16_PAIR)]
+
+
+def name_pairs() -> list[dict]:
+    """Two names, and whether 5a calls them one name (`strip().lower()`): the SPA's duplicate check must agree
+    (drafts.test.ts)."""
+    pairs = [UNICODE_16_PAIR, ("\u03a3\u0391\u03a3", "\u03c3\u03b1\u03c2"), ("\u0391\u03a3", "\u03b1\u03c3"),
+             ("\u0391'\u03a3", "\u03b1'\u03c2"), ("\u0130nsulin", "i\u0307nsulin"), (" Ramipril\u3000", "ramipril")]
+    return [{"a": a, "b": b, "same": a.strip().lower() == b.strip().lower()} for a, b in pairs]
+
+
 def notes_hash_cases() -> list[dict]:
     def case(name, notes):
         stripped = notes.strip()
@@ -616,6 +639,7 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         "views": views, "refusals": refusals, "released_final_sha256": released, "inputs": inputs,
         "sent": sent, "block_names": block_names(),
         "notes_hash_cases": notes_hash_cases(), "strip_code_points": strip_code_points(),
+        "lower_cases": lower_cases(), "name_pairs": name_pairs(),
         "normal_cases": {"documents": documents, "advice": advice, "fields": fields, "fields_refused": fields_refused},
     })
 

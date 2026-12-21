@@ -2768,9 +2768,11 @@ unsent.
   and the model is held to those views (the advice rejected and reconfirmed, C then rejected and finalised,
   the list rejected, a dose changed, the advice changed).
 - The core runs also start from the advice rejected and reconfirmed. That path is run to its end, held by a
-  record with no answer (H1) and by another unit's mark (H5).
+  record with no answer (H1) and by another unit's mark (H5). (Re-check 3: the first was never held by H1 on
+  C, and the model's numbers, actions and accepted texts were not review_app's. See below.)
 - The panel on screen is checked before any tab is switched. After a 410 or a 401 the run asserts the
-  screen's ending and that nothing more is sent.
+  screen's ending and that nothing more is sent. (Re-check 3: not where the generation that expired was off
+  the screen. See below.)
 - The SPA applies no reset of its own: no source file assigns a decision's `state` or `final_text`.
   ReviewScreen's `wasReset` (`take`) is a notice computed from two views, and `documentDecision` reads the
   view. So there is no M8 (decision 58, ruling 3).
@@ -2783,7 +2785,8 @@ unsent.
 Its input must carry `contradiction_kinds` with a value that is not a literal. Rule A refuses any literal,
 not only None. A new rule D reports any other reference to the two steps that could run them unread: either
 function as a value outside the registry's entry, a registry lookup, or getattr. Each escape is planted in an
-invented module and reported.
+invented module and reported. (Re-check 3 found others that passed: the rules listed the shapes they knew. See
+"Codex re-check 3 on PR #34" below.)
 A step named by a value computed at run time is not read. For that, 8a's input check (`_check_8a_input`,
 which 8b's rebuild also goes through) now refuses a `contradiction_kinds` key that is there and is not a
 map: bad_input. Until now None meant "classify the facts given". Without the key nothing changes, which
@@ -2810,6 +2813,76 @@ Node 22.13 (Unicode 16.0) called QZ\uA7CB and QZ\u0264 one name, and Python 3.13
 These change clinical behaviour (the review gate, and the pipeline through 8a's input check). Each needs a
 hazard-log entry in the v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case
 addendum.
+
+## Codex re-check 3 on PR #34 (21 Dec 2026)
+
+Codex re-checked `9848501` and said "Needs the listed fixes": no P1, seven P2 and three P3. It reproduced no
+release bypass. The rulings are Shina's (author/CSO): decision 60 of 21 Dec 2026, and decision 61 of the same
+day, which approved the plan and ruled its open points. Findings 1 to 3 and rulings 3 and 4 were first
+reproduced as failing tests (`ui-spa/src/review/recheck3pr34.test.tsx`). Findings 4 to 10 are about tests;
+each has a red commit, or a mutation that the old test passed.
+
+**A 201 settles the text it saved when it is heard (finding 1).** Re-check 2 settled that text only when a view
+was taken. If the saved revision was already on screen when the 201 came, no later view need ever come, and the
+hold on C stayed although nothing was unsaved. `settleSaved` (drafts.ts) now also runs on every answer the
+screen hears, against the view on screen, not the newest revision heard of. Text typed after that decision
+still stays.
+
+**A sentence about the screen is shown only while it is so on screen (findings 2 and 3; decision 61).**
+- "The screen (now) shows what is recorded" goes while the document shown holds a change that is not recorded,
+  and comes back when the change is undone (`locallyEdited`, drafts.ts). On the discharge summary the medicines
+  list and the advice count too, since they are shown there. A confirm tick does not count: it is a control, not
+  a recorded value. A change open in a document that is not shown does not count. The unit's mark is untouched.
+- "This editor closed while you were making a correction" was said while the editor was still open: the text
+  was set aside at once, and the editors closed only when the read was answered. They now close as the text is
+  set aside.
+- While a medicines row is being edited, three of the view's sentences about its boxes follow the boxes
+  (`stillTrueOf`, text.ts). A warning goes only when step 5a's own condition for it (reconcile.py:237-240) no
+  longer holds, blank as Python reads it: "the earlier dose is missing" stays while the change word is
+  Increased or Decreased and the earlier dose is blank; "An earlier dose or frequency is given" stays while one
+  is and the change word is none of Increased, Decreased and Changed. "Found in" names only the boxes that
+  still hold what the draft wrote. No warning appears that the view did not give. This matters because an entry
+  the clinician changed shows no checks once saved, so a warning dropped while still true would not come back.
+  The screen's rule is held to step 5a's own answers for 105 combinations (`row_checks` in the fixtures).
+- "Confirmed by you" stands in an entry's heading only while the row holds the values that were confirmed. It
+  comes back when the change is undone or the editor is closed. "Changed by you" and "Added by you" stay.
+- No sentence is new or reworded.
+
+**The pin test reports what it cannot read (finding 4).** `tests/test_contradiction_map_calls.py` is rewritten
+with the default turned round. Every reference under `src/` to the two functions, every literal name of the two
+steps, and every input they are given is read and carries the map, is one of the orchestrator's own counted
+labels, or is reported. It follows import and local aliases, star and dotted imports, and a dictionary as
+Python builds it: the last key wins, with later spreads, `|`, item assignment, `update`, `pop`, `del` and
+conditional values. 44 planted omissions are reported and 14 correct partners are not. Over `src/` it reads 13
+references and 2 step calls, and reports nothing. Two limits remain: a step name built at run time, and a map
+value that comes from outside the function. 8a refuses a value that is there and is not a map, but not a
+missing key, which the replay tools need.
+
+**The sequence test (findings 5 to 7).**
+- A named path says, at the step itself, which document is shown, how many decisions have been sent and whether
+  H1 or H5 is said. The H1 path now leaves and opens the review again while B has no answer, so C is really
+  shown and held.
+- The model records a decision as review_app does: one counter for each unit, kept through resets
+  (review_app.py:869, :879); "accepted_unchanged" or "edited" from the content, not the button (:823, :853); an
+  accepted document takes the text rendered now, and a rejection removes it (:850-852, :840). It is held to
+  seven more views of the real review function (`counted_*` in the fixtures), final texts included. "Another
+  writer" is now a real accept of the discharge summary, or no write where the server would refuse it or it
+  would finish the review.
+- The model does not follow a document's text after a step change (it moves the hash only), nor a medicines list
+  that is the draft's again.
+- After a 410 the generation it answers is opened again, whichever was on screen. Its row says Expired, the
+  screen says so and shows no document, and nothing more is asked for it.
+- The test is in three files, run side by side by vitest, each part with its seed, size, checks and counters
+  (decision 61, ruling 6). `src/test/sequence.ts` holds the server, the model, the steps and the checks.
+
+**The P3s (findings 8 to 10).** Three tests again assert, each on its own, that no false sentence, no alert and
+no open editor is there. The leak test looks for part of a quote as well as the whole. A stored citation is read
+where it is stored, not searched for in the form a document prints.
+
+No code under `src/` changes in this round, so `pipeline_version` stays
+`83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`. Findings 1 to 3 and decision 61's rulings 3
+and 4 change clinical behaviour (the review gate's screen). Each needs a hazard-log entry in the v2.0 drafts
+before W11; Shina (author/CSO) decides those and any safety case addendum.
 
 ## Considered and rejected
 

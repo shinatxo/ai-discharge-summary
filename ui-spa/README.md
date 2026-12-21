@@ -158,6 +158,28 @@ ADR-013, "Codex re-check 2 on PR #34", holds the decisions (52 and 58).
   rejected and reconfirmed, and that path runs to its end. It checks the panel on screen before switching
   tabs, and after a 410 or a 401 it checks the screen's ending and that nothing more is sent.
 
+### After Codex re-check 3 on PR #34 (21 December 2026)
+
+ADR-013, "Codex re-check 3 on PR #34", holds the decisions (60 and 61). No sentence is new or reworded.
+
+- **A 201 settles the text it saved when it is heard**, against the view on screen, as well as when a view is
+  taken (`settleSaved` in `drafts.ts`). A late 201 no longer leaves a hold that is not true.
+- **"The screen shows what is recorded" goes while the document shown holds a change that is not recorded**
+  (`locallyEdited`), and returns when the change is undone. On the discharge summary the list and the advice
+  count too. A confirm tick does not.
+- **Every open editor closes as its text is set aside**, not when the read after it is answered, so "This editor
+  closed" is true when it is said.
+- **An entry being edited.** "The earlier dose is missing", "An earlier dose or frequency is given" and "Found
+  in" follow the row's boxes (`stillTrueOf` in `text.ts`), by step 5a's own conditions. A warning that is still
+  true stays, and none appears that the view did not give. "Confirmed by you" shows in the heading only while
+  the row holds the confirmed values.
+- **Tests.** `recheck3pr34.test.tsx` reproduces each finding. The sequence test is in three files that vitest
+  runs side by side: `sequence.test.tsx` (the model held to the real review function, the named paths, the 468
+  core runs), `sequence.uniform.test.tsx` (300 runs) and `sequence.weighted.test.tsx` (700 runs), over
+  `src/test/sequence.ts`. Its model counts, names and stores a decision as review_app does (the `counted_*`
+  fixtures), a named path is checked at its own steps, and a generation that expired off the screen is opened
+  again and held to its ending.
+
 ### Controls and safeguards
 
 `docs/adr/ADR-013-review-gate.md` holds the decisions; "The SPA, as built" there is the summary.

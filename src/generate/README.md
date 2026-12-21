@@ -226,10 +226,14 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   3's output, with any over-long quote already cleared.
 - **Codex re-check 2 on PR #34** (ADR-013): a `contradiction_kinds` key that is there and is not a map
   is `bad_input` in 8a and in 8b's rebuild (`_check_8a_input`). Until then None meant "classify the facts
-  given", which a caller may now ask only by leaving the key out, as the replay tools do. The pin test
-  reads every direct call, every step-runner call by place or keyword, and every other reference to the
-  two steps. A step named by a value computed at run time is not read; the input check is what fails
-  closed there. `pipeline_version`: `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
+  given", which a caller may now ask only by leaving the key out, as the replay tools do.
+  `pipeline_version`: `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
+- **Codex re-check 3 on PR #34** (ADR-013): the pin test (tests/test_contradiction_map_calls.py) reports
+  whatever it cannot read. Every reference under `src/` to the two functions, every literal name of the
+  two steps and every input they are given is read and carries the map, is one of the orchestrator's
+  counted labels, or is reported. Not read: a step name built at run time, and a map value that comes from
+  outside the function. The input check refuses a value that is not a map; it does not refuse a missing key.
+  No code under `src/` changed.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

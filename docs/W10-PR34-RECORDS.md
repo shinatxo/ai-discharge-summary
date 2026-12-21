@@ -16,6 +16,12 @@ with every entry of the rounds before Codex re-check 2; and, from "How it was te
 99a11e6) and decision 49 (at f26903b)" and "Checks before the push (CLAUDE.md (h)), at f26903b". The first
 heading is the same as round 1's section above; the first of the two is PR 1's.
 
+Later on 21 Dec 2026 (decision 60) three more moved here, word for word, from the description as it was at
+`9848501` (its sixth version), so that it stays under 60,000 characters with Codex re-check 3 added. They are the
+last three sections below, in this order: "Disclosures", with re-check 2's entries (the section of the same name
+above holds the earlier rounds'); and, from "How it was tested", "Codex re-check 2 (at 9848501)" and "Checks before
+the push (CLAUDE.md (h)), at 9848501".
+
 ### Before Codex round 1 (PR 1, at a18b36c)
 
 All runs are local, on invented data, at a18b36c. eaadfa1 changes only ADR text.
@@ -338,3 +344,64 @@ The PR's files are written out in full in the commands (zsh does not split a var
 3. `git diff --quiet feat/agentic-pipeline..HEAD -- . ':(exclude)<each of the 95>'` exited 0 and printed nothing.
 
 Also: the six scorer files, the R1 paths, docs/WS4-HAZARD-LOG.md and docs/WS4-SAFETY-CASE.md are unchanged since c042fc9, and docs/WS4-RELEASE-LOG.md and docs/WS4-CSO-DECISION-LOG.md are not on the branch. `git log --format=%B feat/agentic-pipeline..HEAD | grep -i -c -E 'skip|no ci'` printed 1: 7ae256d's "skips", left as it is (decision 49); 0 for 99a11e6..HEAD.
+
+### Disclosures
+
+Every earlier round's entries moved word for word to [docs/W10-PR34-RECORDS.md](https://github.com/shinatxo/ai-discharge-summary/blob/98485013eb82236b3e51fd2d78a50becba1e0be3/docs/W10-PR34-RECORDS.md) (decision 58). This round's:
+
+- **This session (decision 58).** Started from ~/Projects/ai-discharge-summary with claude-discharge; the plan was made on task/delete-guard, reading f26903b with `git show` only; the build switched with `git switch -q task/w10-integration 2>/dev/null` and showed f26903b first. No session record or transcript was read. codex-pr34-recheck2-f26903b-reply.txt (74ddfac8…41a0) and PR34-body-f26903b-r5.md (e2d03e6c…39fa) were read after their hashes were checked.
+- **A refused command (plan step).** One `git grep` at f26903b had the pathspec `docs` without excluding docs/_local. The permission check refused it before it ran; it printed nothing. It was run again with the three folders excluded.
+- **Git and files.** One `git diff --stat -- ui-spa/src/test/fixtures/review-views.json` compared with the working tree (the banned form); it printed that file's line count only. One `python -I` import of the pin test wrote tests/__pycache__/test_contradiction_map_calls.cpython-313.pyc in the working tree (`-I` ignores PYTHONDONTWRITEBYTECODE); it is gitignored and left in place, as no file in the working tree may be deleted; later runs used `-B`. No delete was made. Every export, log and message file is left in the scratchpad and in /private/tmp/claude-501.
+- **The guard.** It refused one commit command, which had `git commit` after a line break (R6). The commit was run again as one `&&` chain, its message through `git commit -F`, as every commit of this round was.
+- **Red commits.** Each was made after its tests failed as expected, so it is not chained to them with `&&` (a red run exits 1); its counts were measured on that exact commit. Each fix commit followed its tests with `&&`.
+- **The SPA suite at each fix** ran without the sequence test; the sequence test ran alone on exports of 5a899ec, 84545a1 and 56257f0, on the working tree for f6c13a5, and in `npm test` at the head.
+- **Against the plan.** H5 names a unit with both holds, not the set-aside sentence (finding 3, above, with the reason). The plan named only (i)'s tests of the old timing; (ii)'s changes to drafts.test, recheck2 and round1b were not in it. Each is listed under its class.
+
+### Codex re-check 2 (at 9848501)
+
+Local runs, invented data. Every export left out the protected folders by pathspec, as in re-check 1's records.
+
+**Red, then green, by commit** (each red count measured on that commit):
+- (iii) bf760fb: recheck2pr34.test.tsx 2 failed, 3 passed → e6c042b: 5 passed.
+- (i) 075dd61: 11 failed, 7 passed → 5a899ec: 18 passed.
+- (ii) 16b2c70: 5 failed, 19 passed → 84545a1: 24 passed.
+- (vi) 7171233: drafts.test.ts 2 failed, 92 passed; tests/test_py_lower_table.py 5 failed → 3c7eacd: drafts.test.ts and pyLower.test.ts 112 passed; test_py_lower_table.py and test_review_view_fixtures.py 9 passed.
+- (v) 113c8ee: test_contradiction_map_calls.py 10 failed, 5 passed; test_pipeline_assemble.py's new tests 2 failed, 10 passed → e234db4: 16 passed; test_pipeline_assemble.py and test_review_values.py 1163 passed.
+- (iv) 56257f0: sequence.test.tsx 2 failed, 3 passed → f6c13a5: 5 passed.
+- Before each SPA fix commit, the suite without the sequence test: 1295, 1308, 1314, 1340 passed; `tsc --noEmit` clean.
+
+**Python, the focused set.** Re-check 1's 71 files, searched again for each path this round changes, and tests/test_py_lower_table.py: 72, alphabetical, in an export of 9848501: `5 failed, 8493 passed, 182 skipped in 857.52s`. The 5 failures are FileNotFoundError on a saved batch the export does not hold (test_pipeline_orchestrate's regeneration test; test_score_safety_net real_v07, 4), and the 182 skip themselves for the same reason, as at f26903b; CI runs them. Left out: test_eval_checks.py.
+
+**SPA at 9848501.** `npm test`: 30 files, `1350 passed (1350)`, 402.06 s. `npm run build`: passed (the same chunk warning). Fixtures rewritten with REVIEW_FIXTURES_WRITE=1 at 7171233 and 56257f0; test_review_view_fixtures passed in the set.
+
+**Sequence test.** Core: every sequence of one or two of 12 core steps from three starts (clean; C confirmed and refused; the advice rejected and reconfirmed): 468. Part one: 300 uniform runs; part two: 700 weighted runs; seed 47 each. Then the check against the real views and the two finishing paths. Alone at f6c13a5: 388.5 s (core 60.0, part one 99.3, part two 228.6); inside `npm test` at 9848501: 66.7, 100.5 and 231.7 s. At 5a899ec, with two starts: 32.7, 98.2 and 242.9 s. CI's SPA step took 12 minutes at f26903b (the author's figure). Each time is the part's own log line on this Mac, one run; no committed test reproduces it.
+
+**Mutations of the sequence test** (each in its own export of f6c13a5, three at a time, the sequence test alone; M1 to M6 written again from their sentences in 99a11e6's and 69be7a4's messages, M7 as ruled in decision 58; caught by exit status). Each fails it alone:
+- M1, a record per unit: part one run 47, step 8 (H1 missing on C), 2 failed; part two run 140, step 5 (H2 missing), 10.
+- M2, a 201 clears the mark only where its sender hears it: part two run 370, step 8 (A still marked), 2.
+- M3, decision 46's "stay": core 61, step 2 (the list unmarked), 3; part one run 101, step 12, 2; part two run 5, step 9, 15.
+- M4, Dismiss not announced: core 234, step 4, 18; part one run 15, step 4, 15; part two run 5, step 7, 34; the finishing paths.
+- M5, no check against the views seen: part one run 205, step 12, 2; part two run 697, step 12, 1.
+- M6, the marked document's own decision held: no run fails; each part's own-mark counter is 0 (38 / 1 / 16 unmutated).
+- M7, the model's reset rule as at f26903b: the check against the real views and the finishing paths fail (the sampled runs pass: the model agrees with itself).
+- No M8 (ruling 3). Part two's first catches of M3 and M4 differ from decision 49's table: its draw follows the model's state, which changed.
+
+**Mutations of the fixes** (each in its own export of 9848501, against its own tests; all caught): H2's Try again by `busy` again (2 failed, 22 passed); a notice on every view (6 failed); a recovery sentence at once (5 failed); Dismiss ending the mark only (2 failed); a 201 heard elsewhere settling nothing (2 failed); toLowerCase again (drafts.test.ts 2 failed, 97 passed); 8a's input check removed (test_pipeline_assemble.py 2 failed, 95 passed). The P3: the scrub mutant above.
+
+**Other checks.** build_scenarios.py --check: current (18). cfn-lint 1.61.0, three templates: exit 0, six W3002 and six W3005 (no template changed). `git diff --check f26903b..9848501` over src, tests, ui-spa and the changed docs: clean. Synthetic-data scan of this round's 1,617 added lines (the two generated files left out): pytest decorators only; a scan cannot prove absence. pipeline_version from an export of 9848501: `83ea9d4b…65fa3`.
+
+**Not run here:** the full Python suite, tests needing a saved batch, test_eval_checks.py, a browser, AWS, Bedrock.
+
+"Codex re-check 1 (at 99a11e6) and decision 49 (at f26903b)" moved word for word to [docs/W10-PR34-RECORDS.md](https://github.com/shinatxo/ai-discharge-summary/blob/98485013eb82236b3e51fd2d78a50becba1e0be3/docs/W10-PR34-RECORDS.md) (decision 58).
+
+### Checks before the push (CLAUDE.md (h)), at 9848501
+
+The PR's files are written out in full in the commands (zsh does not split a variable).
+
+1. `git rev-parse --verify -q 'feat/agentic-pipeline^{commit}'` printed c042fc9464b256981a43e9e861e09aca6b7bbdbb (exit 0).
+2. `git diff --name-only feat/agentic-pipeline..HEAD -- <the 102 files>` printed exactly these 102 (exit 0): re-check 1's 95, and tests/build_py_lower.py, tests/build_review_views.py, tests/test_py_lower_table.py, ui-spa/src/review/pyLower.json, ui-spa/src/review/pyLower.test.ts, ui-spa/src/review/pyLower.ts, ui-spa/src/review/recheck2pr34.test.tsx.
+3. `git diff --quiet feat/agentic-pipeline..HEAD -- . ':(exclude)<each of the 102>'` exited 0 and printed nothing.
+
+Also: the six scorer files, the R1 paths, docs/WS4-HAZARD-LOG.md and docs/WS4-SAFETY-CASE.md are unchanged since c042fc9, and docs/WS4-RELEASE-LOG.md is not on the branch. `git log --format=%B f26903b..HEAD | grep -i -c -E 'skip|no ci'` printed 0.
+
+"Checks before the push (CLAUDE.md (h)), at f26903b" moved word for word to [docs/W10-PR34-RECORDS.md](https://github.com/shinatxo/ai-discharge-summary/blob/98485013eb82236b3e51fd2d78a50becba1e0be3/docs/W10-PR34-RECORDS.md) (decision 58).

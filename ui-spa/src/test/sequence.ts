@@ -589,8 +589,10 @@ export function notHere(r: Run, want: Here): string[] {
 export const FINISHING_PATHS: { name: string; steps: Placed[] }[] = [
   { name: 'a record outstanding', steps: [...ADVICE_REJECTED_AND_RECONFIRMED,
     { kind: 'decide', unit: 'part_b', action: 'reject' },          // no answer yet
+    { kind: 'leave' },
     { kind: 'decide', unit: 'part_c', action: 'reject', here: { tab: 'part_c', posts: 3, h1: true, h5: false } },   // held (b), H1
     { kind: 'answer', reply: '201', pick: 'oldest' },
+    { kind: 'leave' },
     { kind: 'decide', unit: 'part_c', action: 'reject', here: { tab: 'part_c', posts: 4, h1: true, h5: false } },   // finishing: sent
     { kind: 'answer', reply: '201', pick: 'oldest' }] },
   { name: 'another unit marked', steps: [...ADVICE_REJECTED_AND_RECONFIRMED,

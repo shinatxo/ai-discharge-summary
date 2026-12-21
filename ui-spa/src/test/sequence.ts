@@ -284,6 +284,10 @@ export class Run {
 
   read(jobId: string): Reply {
     const job = this.job(jobId);
+    if (job.expired) {                       // the server has nothing left to give, and must not be asked
+      this.problems.push('read a generation after its 410');
+      return { status: 410, body: fixtures.refusals.outputs_unavailable };
+    }
     job.seen = Math.max(job.seen, job.server.rev);
     settleUnknown(job, job.server.rev);
     if (this.jobs[this.current] === job) job.screenRev = Math.max(job.screenRev ?? -1, job.server.rev);
@@ -511,15 +515,35 @@ export class Run {
     this.showTab(was);
   }
 
-  /** A run that ended on a 410 or a 401: the screen says so, and nothing more is sent for that review (a 410) or at
-   *  all (a 401), whatever is pressed after (Codex re-check 2 on PR #34, finding 4). */
+  /** A run that ended on a 410 or a 401: the screen says so, and nothing more is asked for that generation (a 410) or
+   *  at all (a 401), whatever is pressed after (Codex re-check 2 on PR #34, finding 4). A 410 is the ending of the
+   *  generation it answers, whichever is on screen: that one is opened again and held to it (re-check 3, finding 7). */
   async checkEnded(where: string): Promise<void> {
     const end = this.ending;
     if (!end) return;
-    const said = end.kind === '401' ? M.review.by_status['401'].unauthenticated.text : M.review.by_status['410'].outputs_unavailable.text;
-    const shown = end.kind === '401' || this.jobs[this.current] === end.job;
-    if (shown && !(document.body.textContent ?? '').includes(said)) this.problems.push(`${where}: no "${said}" after a ${end.kind}`);
-    if (shown && screen.queryByRole('tablist')) this.problems.push(`${where}: the review is still shown after a ${end.kind}`);
+    const asked = () => this.api.calls.filter((c) => end.kind === '401' || c.path.includes(end.job.id)).length;
+    const before = asked();
+    const away = this.jobs[this.current] !== end.job;
+    if (end.kind === '401' || !away) await this.heldToEnding(where, end.kind);
+    if (end.kind === '410') {
+      const another = screen.queryByRole('button', { name: M.buttons.another });
+      if (another) fireEvent.click(another);
+      this.current = this.jobs.indexOf(end.job);
+      // Its row no longer holds its label, so it is found by its place: the list is in the order of `jobs`.
+      const row = within(screen.getByRole('navigation')).getAllByRole('button')[this.current];
+      if (!(row.textContent ?? '').startsWith(M.screen.state_expired)) this.problems.push(`${where}: its row says "${row.textContent}" after a 410`);
+      fireEvent.click(row);
+      await flush();
+      await this.heldToEnding(`${where}, opened again`, end.kind);
+      if (away) reached.expiredAway += 1;
+    }
+    if (asked() !== before) this.problems.push(`${where}: ${asked() - before} request(s) after a ${end.kind}`);
+  }
+
+  async heldToEnding(where: string, kind: '410' | '401'): Promise<void> {
+    const said = kind === '401' ? M.review.by_status['401'].unauthenticated.text : M.review.by_status['410'].outputs_unavailable.text;
+    if (!(document.body.textContent ?? '').includes(said)) this.problems.push(`${where}: no "${said}" after a ${kind}`);
+    if (screen.queryByRole('tablist')) this.problems.push(`${where}: the review is still shown after a ${kind}`);
     for (const doc of DOCS) await this.decide(doc, 'reject');
     await this.decide(UNIT_5A, 'accept');
     await flush();

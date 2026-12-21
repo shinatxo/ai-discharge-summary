@@ -52,44 +52,88 @@ function mulberry32(seed: number): () => number {
 
 type Recorded = 'accepted_unchanged' | 'edited' | 'rejected';
 type Action = 'accept' | 'edit' | 'reject';
+/** A recorded decision, and what review_app binds it to: `text`, the document's text version it was decided on; `steps`,
+ *  the two step units' content versions then (an edited document's bound; B's accept reads the medicines'); `meds`, the
+ *  medicines' content version a confirmed advice decision was made against. */
+interface Decision { action: Recorded; seq: number; text?: number; steps?: [number, number]; meds?: number }
 interface State {
   rev: number;
-  units: Record<UnitKey, { action: Recorded; seq: number } | null>;
+  units: Record<UnitKey, Decision | null>;
   finalText: Record<DocKey, string | null>;
   finalised: boolean;
-  /** How many step edits: each one renders the documents again (their hashes move). */
-  rendered: number;
+  /** Each step unit's content version (a change moves its hash), and each document's text version. */
+  h5a: number;
+  h5b: number;
+  text: Record<DocKey, number>;
 }
 
 const isDoc = (u: UnitKey): u is DocKey => (DOCS as readonly string[]).includes(u);
 const stepsDecided = (u: State['units']) => [UNIT_5A, UNIT_5B].every((s) => u[s as UnitKey] && u[s as UnitKey]?.action !== 'rejected');
-/** review_app._flips: both step units decided and not rejected, all three documents decided, one not rejected. */
+/** review_app._flips (review_app.py:320-327): both step units decided and not rejected, all three documents decided,
+ *  one not rejected. */
 const flips = (u: State['units']) => stepsDecided(u) && DOCS.every((d) => u[d]) && DOCS.some((d) => u[d]?.action !== 'rejected');
+
+/** Which documents a step edit renders again: what the real review function did to their hashes (the fixtures),
+ *  a changed dose from two_documents_decided, and changed advice from before_step_edit. */
+const changedDocs = (a: ViewName, b: ViewName) => DOCS.filter((d) => viewOf(a).units[d].sha256 !== viewOf(b).units[d].sha256);
+const RERENDERS: Record<string, DocKey[]> = {
+  [UNIT_5A]: changedDocs('two_documents_decided', 'reset_medicines_changed'),
+  [UNIT_5B]: changedDocs('before_step_edit', 'after_step_edit'),
+};
+
+/** REVIEW_APP'S RESET RULE, transcribed as `flips` is (Codex re-check 2 on PR #34, finding 4): State.is_current
+ *  (review_app.py:457-467), which drop_stale (:469-473) applies to every decision after each step decision
+ *  (_decide_step, :826); a document decision (_decide_document, :835-856) drops nothing else. A decision stays while
+ *  its bound holds (decision_bound, :446-455): a document's, its own text; an edited document's, both step units'
+ *  content too; B's accept, the medicines' content too; the advice confirmed (the fixtures' advice is never empty), the
+ *  medicines' content too. A step rejection changes no content, so it keeps every decision. */
+function current(n: State, unit: UnitKey, d: Decision): boolean {
+  if (isDoc(unit)) {
+    if (d.text !== n.text[unit]) return false;
+    if (d.action === 'edited' && (d.steps?.[0] !== n.h5a || d.steps?.[1] !== n.h5b)) return false;
+    return !(unit === 'part_b' && d.action === 'accepted_unchanged' && d.steps?.[0] !== n.h5a);
+  }
+  return unit !== UNIT_5B || d.action === 'rejected' || d.meds === n.h5a;
+}
 
 function apply(s: State, unit: UnitKey, action: Action, edit: unknown, base: ReviewView): State {
   const n = structuredClone(s);
   n.rev += 1;
-  n.units[unit] = { action: action === 'accept' ? 'accepted_unchanged' : action === 'edit' ? 'edited' : 'rejected',
-    seq: (s.units[unit]?.seq ?? 0) + 1 };
+  const recorded: Recorded = action === 'accept' ? 'accepted_unchanged' : action === 'edit' ? 'edited' : 'rejected';
+  const seq = (s.units[unit]?.seq ?? 0) + 1;
   if (isDoc(unit)) {
+    n.units[unit] = { action: recorded, seq, text: n.text[unit], steps: [n.h5a, n.h5b] };
     const text = (edit as { text?: string } | undefined)?.text;
     n.finalText[unit] = action === 'reject' ? null : action === 'edit' && typeof text === 'string' ? text
       : base.units[unit].final_text ?? base.units[unit].text;
-  } else if (action === 'reject') {
-    for (const d of DOCS) { n.units[d] = null; n.finalText[d] = null; }
-  } else if (action === 'edit') {
-    for (const d of DOCS) if (n.units[d]?.action === 'edited') { n.units[d] = null; n.finalText[d] = null; }
-    n.rendered += 1;
+  } else {
+    if (action === 'edit') {
+      if (unit === UNIT_5A) n.h5a += 1;
+      else n.h5b += 1;
+      for (const d of RERENDERS[unit]) n.text[d] += 1;
+    }
+    n.units[unit] = { action: recorded, seq, meds: n.h5a };
+    for (const u of UNITS) {
+      const d = n.units[u];
+      if (d && !current(n, u, d)) {
+        n.units[u] = null;
+        if (isDoc(u)) n.finalText[u] = null;
+      }
+    }
   }
   n.finalised = flips(n.units);
   return n;
 }
 
-/** The server's state for a view of the fixtures: what start() begins from. */
+/** The server's state for a view of the fixtures: what start() begins from. Every decision it records was made on the
+ *  content it shows (version 0). */
 function stateOf(view: ReviewView): State {
-  const units = Object.fromEntries(UNITS.map((u) => [u, view.units[u].state ? { ...view.units[u].state } : null])) as State['units'];
+  const units = Object.fromEntries(UNITS.map((u) => {
+    const st = view.units[u].state;
+    return [u, st ? { action: st.action as Recorded, seq: st.seq, text: 0, steps: [0, 0], meds: 0 } : null];
+  })) as State['units'];
   const finalText = Object.fromEntries(DOCS.map((d) => [d, view.units[d].final_text])) as State['finalText'];
-  return { rev: view.review_rev, units, finalText, finalised: false, rendered: 0 };
+  return { rev: view.review_rev, units, finalText, finalised: false, h5a: 0, h5b: 0, text: { part_a: 0, part_b: 0, part_c: 0 } };
 }
 
 const shifted = (sha: string, by: number) => sha.slice(0, 60) + (parseInt(sha.slice(60), 16) ^ by).toString(16).padStart(4, '0');
@@ -100,13 +144,17 @@ function viewAt(job: Job, s: State): ReviewView {
   v.finalised = s.finalised;
   v.finalised_at = s.finalised ? '2026-12-04T10:20:00+00:00' : null;
   v.documents_open = !s.finalised && stepsDecided(s.units);
-  for (const u of UNITS) v.units[u].state = s.units[u] ? { ...(s.units[u] as { action: Recorded; seq: number }) } : null;
-  v.units[UNIT_5A].sha256 = shifted(job.base.units[UNIT_5A].sha256, s.rendered);
+  for (const u of UNITS) {
+    const d = s.units[u];
+    v.units[u].state = d ? { action: d.action, seq: d.seq } : null;
+  }
+  v.units[UNIT_5A].sha256 = shifted(job.base.units[UNIT_5A].sha256, s.h5a);
+  v.units[UNIT_5B].sha256 = shifted(job.base.units[UNIT_5B].sha256, s.h5b);
   for (const d of DOCS) {
     const recorded = s.units[d];
     v.units[d].final_text = recorded && recorded.action !== 'rejected' ? s.finalText[d] : null;
     v.units[d].can_release = s.finalised && v.units[d].final_text !== null;
-    v.units[d].sha256 = shifted(job.base.units[d].sha256, s.rendered);
+    v.units[d].sha256 = shifted(job.base.units[d].sha256, s.text[d]);
   }
   return v;
 }
@@ -661,7 +709,8 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
       expect(out.problems, path.name).toEqual([]);
       expect(out.finalised, path.name).toBe(true);
     }
-    expect(reached.finishing).toBeGreaterThan(0);
+    // Held on the way, as the paths say: by a record with no answer (H1) and by another unit's mark (H5).
+    expect([reached.finishing, reached.h1, reached.h5].every((n) => n > 0)).toBe(true);
   }, 120_000);
 });
 

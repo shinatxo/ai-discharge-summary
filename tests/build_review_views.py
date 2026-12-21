@@ -673,6 +673,31 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     retry("status_active_first_put_back", "none_required", (1, 2, 3), 409)
     retry("edit_invalid_first_put_back", "listed", (), 422, lambda rows_: rows_[3].update(dose="x" * (RR.MAX_FIELD_CHARS + 1)))
 
+    # Codex re-check 3 on PR #34, finding 6: what review_app records when a unit is decided again, from
+    # two_documents_decided. One counter per unit, kept when a reset drops its decision; "edited" or "accepted_unchanged"
+    # from the content and not from the button; and a document accepted is the text rendered now, never an earlier
+    # correction. The sequence test's model is held to these (sequence.test.tsx). Last, so that no job id above moves.
+    def two_decided(name):
+        job = seed(name, **RICH)
+        return job, edit_b(job, post(job, steps(job), "part_a", "accept"))
+
+    job, v = two_decided("counted_medicines")
+    listed = rows(v)
+    listed[0]["dose"] = "250mg"
+    v = post(job, v, U5A, "edit", {"discharge_status": v["units"][U5A]["discharge_status"], "entries": listed})
+    views["counted_advice_confirmed"] = v = post(job, v, U5B, "accept")
+    views["counted_medicines_confirmed"] = post(job, v, U5A, "accept")
+    job, v = two_decided("counted_letter")
+    views["counted_letter_rejected"] = v = post(job, v, "part_b", "reject")
+    views["counted_letter_accepted"] = post(job, v, "part_b", "accept")
+    job, v = two_decided("counted_letter_typed_back")
+    views["counted_letter_typed_back"] = post(job, v, "part_b", "edit", {"text": v["units"]["part_b"]["text"]})
+    job, v = two_decided("counted_advice")
+    drafted = v["units"][U5B]["advice_text"]
+    v = post(job, v, U5B, "edit", {"advice": "Come back if you feel worse."})
+    views["counted_advice_edited_confirmed"] = v = post(job, v, U5B, "accept")
+    views["counted_advice_typed_back"] = post(job, v, U5B, "edit", {"advice": drafted})
+
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "
                  "generation. Do not edit by hand.",

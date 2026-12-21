@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { viewOf } from '../test/harness';
-import { CORE, FINISHING_PATHS, STARTS, apply, decisions, fixed, reached, realView, report, resetReached, run, stateOf, viewAt } from '../test/sequence';
-import type { Job, Outcome, State } from '../test/sequence';
-import { UNIT_5A, UNIT_5B } from './types';
+import type { ViewName } from '../test/harness';
+import { CORE, FINISHING_PATHS, Run, STARTS, apply, decisions, fixed, reached, realView, report, resetReached, run, stateOf, viewAt } from '../test/sequence';
+import type { Action, Job, Outcome, State } from '../test/sequence';
+import { DOCS, UNIT_5A, UNIT_5B } from './types';
+import type { UnitKey } from './types';
 
 /** The core of the sequence test, and its model held to the real review function. test/sequence.ts says what the test is;
  *  the random parts are sequence.uniform.test.tsx and sequence.weighted.test.tsx. */
@@ -12,7 +14,8 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
   it('each step decision keeps and drops what the real review function keeps and drops, and the finishing path finishes', () => {
     const base = viewOf('two_documents_decided');
     const job = { base } as Job;
-    const modelled = (s: State) => ({ units: decisions(s.units), open: viewAt(job, s).documents_open, finalised: s.finalised });
+    const modelled = (s: State) => ({ units: decisions(s.units), finals: DOCS.map((d) => viewAt(job, s).units[d].final_text),
+      open: viewAt(job, s).documents_open, finalised: s.finalised });
     const start = stateOf(base);
     let s = apply(start, UNIT_5B, 'reject', undefined, base);
     expect(modelled(s)).toEqual(realView('reset_advice_rejected'));
@@ -23,6 +26,51 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
     expect(modelled(apply(start, UNIT_5A, 'reject', undefined, base))).toEqual(realView('reset_medicines_rejected'));
     expect(modelled(apply(start, UNIT_5A, 'edit', undefined, base))).toEqual(realView('reset_medicines_changed'));
     expect(modelled(apply(start, UNIT_5B, 'edit', undefined, base))).toEqual(realView('after_step_edit'));
+  });
+
+  // Codex re-check 3 on PR #34, finding 6. Each is a list of decisions from two_documents_decided, and after each the
+  // view the real review function answered with.
+  const DOSE = { discharge_status: 'listed', entries: [{ dose: '250mg' }] };
+  const base = viewOf('two_documents_decided');
+  const AGAIN: { name: string; steps: [UnitKey, Action, unknown, ViewName][] }[] = [
+    { name: 'a dose changed, the advice confirmed, the list confirmed: each counter goes on, and the list stays "edited"', steps: [
+      [UNIT_5A, 'edit', DOSE, 'reset_medicines_changed'], [UNIT_5B, 'accept', undefined, 'counted_advice_confirmed'],
+      [UNIT_5A, 'accept', undefined, 'counted_medicines_confirmed']] },
+    { name: 'the letter rejected, then accepted: the draft is accepted, not the correction it had', steps: [
+      ['part_b', 'reject', undefined, 'counted_letter_rejected'], ['part_b', 'accept', undefined, 'counted_letter_accepted']] },
+    { name: 'the letter typed back to the draft is accepted unchanged', steps: [
+      ['part_b', 'edit', { text: base.units.part_b.text }, 'counted_letter_typed_back']] },
+    { name: 'the advice changed, confirmed, and typed back to the draft', steps: [
+      [UNIT_5B, 'edit', { advice: 'Come back if you feel worse.' }, 'after_step_edit'],
+      [UNIT_5B, 'accept', undefined, 'counted_advice_edited_confirmed'],
+      [UNIT_5B, 'edit', { advice: base.units[UNIT_5B].advice_text }, 'counted_advice_typed_back']] },
+  ];
+  it.each(AGAIN)('decided again: $name', ({ steps }) => {
+    const job = { base } as Job;
+    let s = stateOf(base);
+    for (const [unit, action, edit, real] of steps) {
+      s = apply(s, unit, action, edit, base);
+      expect({ units: decisions(s.units), finals: DOCS.map((d) => viewAt(job, s).units[d].final_text),
+        open: viewAt(job, s).documents_open, finalised: s.finalised }, real).toEqual(realView(real));
+    }
+  });
+
+  it('another writer moves the revision on only by a decision review_app would take', async () => {
+    const r = new Run();
+    await r.start();
+    const job = r.jobs[0];
+    const start = job.server;
+    await r.step({ kind: 'reread' });
+    expect(decisions(job.server.units).part_a).toBe('accepted_unchanged:2');               // PART A accepted once more
+    // Refused by the server (unit_order), or the end of the review: there is no such write.
+    const rejected = apply(start, UNIT_5B, 'reject', undefined, base);
+    const last = { ...apply(start, 'part_c', 'reject', undefined, base), finalised: false };
+    last.units.part_a = null;
+    for (const state of [rejected, last]) {
+      job.server = state;
+      await r.step({ kind: 'reread' });
+      expect(job.server).toBe(state);
+    }
   });
 
   it('the finishing path through a step rejection, held by a record with no answer and by another unit\u2019s mark, then finished', async () => {

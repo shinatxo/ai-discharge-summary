@@ -289,6 +289,26 @@
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA11",
    "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
   },
+  "counted_advice": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA31",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
+  "counted_letter": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA29",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
+  "counted_letter_typed_back": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA30",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
+  "counted_medicines": {
+   "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA28",
+   "notes": "58F admitted with cough and fever.\nCXR: right lower lobe consolidation.\nTreated with oral amoxicillin.\nDH: ramipril 5mg OD, zyxoprine 10mg ON, paracetamol 1g QDS.\nTTO: amoxicillin 500mg TDS 5/7, ramipril 2.5mg OD.\nPlan: home today. GP to recheck U&E in 1 week.\nAdvised: return to A&E if breathing gets worse.\nNeeds a Polish interpreter for all discussions."
+  },
   "expired": {
    "input_sha256": "8e588d65421e9f6b12a18e40bd6ce4349fc338dc4c3a57ca5c739be32bf408a4",
    "job_id": "01HZZZAAAAAAAAAAAAAAAAAA17",
@@ -3660,6 +3680,2068 @@
      "state": {
       "action": "accepted_unchanged",
       "seq": 1
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "counted_advice_confirmed": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796467020,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA28",
+   "ok": true,
+   "review_rev": 6,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 33,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 48,
+       "start_line": 43
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "f2ce1b71c4d0f94467196bd3027f0d8ddacb1be12e317b8b18ad1c8b90fad5ad",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 250mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "902d5dccf09ff4c30a0996a0bc19838539567aa30fe1d94e98bf022e8ace5e2e",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 250mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
+     ],
+     "sha256": "a4530d785463cc2412414abb57947eb1d2cdda5b363bea679aba65b7973f08c3",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 250mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": true,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "edited",
+       "dose": "250mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
+         "role": "dh"
+        },
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "2.5mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "OD",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": "5mg",
+       "previous_frequency": null,
+       "route": null,
+       "tag": "decreased"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "10mg",
+       "drug": "zyxoprine",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "ON",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "1g",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.3",
+       "failsafe_reasons": [
+        "documented_cite_not_naming_drug"
+       ],
+       "frequency": "QDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "fa1d041630f165e9e734ddd5aabbb69f826307efc25d4a2a1df7e1762bc81b3b",
+     "state": {
+      "action": "edited",
+      "seq": 2
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 2
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "counted_advice_edited_confirmed": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796467560,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA31",
+   "ok": true,
+   "review_rev": 6,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 33,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 48,
+       "start_line": 43
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "55034ea36b1c40387a2113025b9650960f225d10f2453673dbaa868271a93529",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\nCome back if you feel worse.\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "0e40bdf7c7d4750c519c143f2b6875793b1228214782411654f2eaa590c95739",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\nCome back if you feel worse.\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
+     ],
+     "sha256": "1d259bdfbd3304cd9f2fccc507b7cb59b535e5a5300f0e3d0c6ff171e33b9958",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nCome back if you feel worse.\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": true,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
+         "role": "dh"
+        },
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "2.5mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "OD",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": "5mg",
+       "previous_frequency": null,
+       "route": null,
+       "tag": "decreased"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "10mg",
+       "drug": "zyxoprine",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "ON",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "1g",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.3",
+       "failsafe_reasons": [
+        "documented_cite_not_naming_drug"
+       ],
+       "frequency": "QDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "27bd8f261742fec28840f2488167cd19beb96995dd446bd70a3dd29e17a0b03a",
+     "state": {
+      "action": "edited",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "Come back if you feel worse.",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": true,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "dab8cac05d1f1ed81065ceab7f4259d9d0e46e94145fe107e070aca7dccc7cda",
+     "state": {
+      "action": "edited",
+      "seq": 3
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "counted_advice_typed_back": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796467560,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA31",
+   "ok": true,
+   "review_rev": 7,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 33,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 48,
+       "start_line": 43
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
+     ],
+     "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": true,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
+         "role": "dh"
+        },
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "2.5mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "OD",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": "5mg",
+       "previous_frequency": null,
+       "route": null,
+       "tag": "decreased"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "10mg",
+       "drug": "zyxoprine",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "ON",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "1g",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.3",
+       "failsafe_reasons": [
+        "documented_cite_not_naming_drug"
+       ],
+       "frequency": "QDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "27bd8f261742fec28840f2488167cd19beb96995dd446bd70a3dd29e17a0b03a",
+     "state": {
+      "action": "edited",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 4
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "counted_letter_accepted": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796467230,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA29",
+   "ok": true,
+   "review_rev": 6,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 33,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 48,
+       "start_line": 43
+      }
+     },
+     "can_release": false,
+     "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     },
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 3
+     },
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
+     ],
+     "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": true,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
+         "role": "dh"
+        },
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "2.5mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "OD",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": "5mg",
+       "previous_frequency": null,
+       "route": null,
+       "tag": "decreased"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "10mg",
+       "drug": "zyxoprine",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "ON",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "1g",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.3",
+       "failsafe_reasons": [
+        "documented_cite_not_naming_drug"
+       ],
+       "frequency": "QDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "27bd8f261742fec28840f2488167cd19beb96995dd446bd70a3dd29e17a0b03a",
+     "state": {
+      "action": "edited",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "counted_letter_rejected": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796467230,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA29",
+   "ok": true,
+   "review_rev": 5,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 33,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 48,
+       "start_line": 43
+      }
+     },
+     "can_release": false,
+     "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     },
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
+     "state": {
+      "action": "rejected",
+      "seq": 2
+     },
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
+     ],
+     "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": true,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
+         "role": "dh"
+        },
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "2.5mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "OD",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": "5mg",
+       "previous_frequency": null,
+       "route": null,
+       "tag": "decreased"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "10mg",
+       "drug": "zyxoprine",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "ON",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "1g",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.3",
+       "failsafe_reasons": [
+        "documented_cite_not_naming_drug"
+       ],
+       "frequency": "QDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "27bd8f261742fec28840f2488167cd19beb96995dd446bd70a3dd29e17a0b03a",
+     "state": {
+      "action": "edited",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "counted_letter_typed_back": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796467410,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA30",
+   "ok": true,
+   "review_rev": 5,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 33,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 48,
+       "start_line": 43
+      }
+     },
+     "can_release": false,
+     "final_text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "d84becb81e231bf966d395d30fc9f9df5f8557acb2f50aa411007547b1448238",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     },
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "b65dd87752db375030397e5c8395cf43c7f5d8beca730c64c172f4f712f80e45",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 2
+     },
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
+     ],
+     "sha256": "1826d0719cdd77ecbcb237f8620114605aae5c7d625beafa9d3dba7b148e9616",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 500mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": true,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": null,
+       "dose": "500mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
+         "role": "dh"
+        },
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "2.5mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "OD",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": "5mg",
+       "previous_frequency": null,
+       "route": null,
+       "tag": "decreased"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "10mg",
+       "drug": "zyxoprine",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "ON",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "1g",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.3",
+       "failsafe_reasons": [
+        "documented_cite_not_naming_drug"
+       ],
+       "frequency": "QDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "27bd8f261742fec28840f2488167cd19beb96995dd446bd70a3dd29e17a0b03a",
+     "state": {
+      "action": "edited",
+      "seq": 1
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 1
+     }
+    }
+   },
+   "warnings": [
+    {
+     "heading": "why_in_hospital",
+     "kind": "diagnosis_unreached",
+     "part": "C",
+     "sentence": null
+    }
+   ]
+  },
+  "counted_medicines_confirmed": {
+   "completed_at": "2026-12-04T10:01:00+00:00",
+   "documents_open": true,
+   "expires_at": 1796467020,
+   "finalised": false,
+   "finalised_at": null,
+   "generated_on": "2026-12-04",
+   "job_id": "01HZZZAAAAAAAAAAAAAAAAAA28",
+   "ok": true,
+   "review_rev": 7,
+   "units": {
+    "part_a": {
+     "blocks": {
+      "reconcile_medications": {
+       "end_line": 33,
+       "start_line": 28
+      },
+      "select_safety_net": {
+       "end_line": 48,
+       "start_line": 43
+      }
+     },
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "identifiers_line",
+       "end_line": 3,
+       "start_line": 2
+      },
+      {
+       "block": "language_line",
+       "end_line": 9,
+       "start_line": 8
+      },
+      {
+       "block": "contradictions",
+       "end_line": 12,
+       "start_line": 10
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 27,
+       "start_line": 25
+      },
+      {
+       "block": "medications",
+       "end_line": 33,
+       "start_line": 28
+      },
+      {
+       "block": "safety_net",
+       "end_line": 48,
+       "start_line": 43
+      },
+      {
+       "block": "held_back",
+       "end_line": 24,
+       "start_line": 22
+      }
+     ],
+     "sha256": "f2ce1b71c4d0f94467196bd3027f0d8ddacb1be12e317b8b18ad1c8b90fad5ad",
+     "state": null,
+     "text": "PART A \u2014 CLINICAL SUMMARY\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 250mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\n- Zyxoprine 10mg ON \u2014 CONTINUED\n- Paracetamol 1g QDS \u2014 CONTINUED\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_b": {
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "re_line",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "contradictions",
+       "end_line": 11,
+       "start_line": 9
+      },
+      {
+       "block": "resuscitation_status",
+       "end_line": 20,
+       "start_line": 18
+      },
+      {
+       "block": "medications",
+       "end_line": 25,
+       "start_line": 21
+      },
+      {
+       "block": "safety_net",
+       "end_line": 37,
+       "start_line": 32
+      },
+      {
+       "block": "sign_off",
+       "end_line": 40,
+       "start_line": 38
+      },
+      {
+       "block": "held_back",
+       "end_line": 28,
+       "start_line": 26
+      }
+     ],
+     "sha256": "902d5dccf09ff4c30a0996a0bc19838539567aa30fe1d94e98bf022e8ace5e2e",
+     "state": null,
+     "text": "PART B \u2014 LETTER TO THE GP\n\nDate: 2026-12-04\nDear Colleague,\nRe: patient identifiers not extracted \u2014 confirm from the patient record\nAdmitted Not documented \u00b7 Discharged Not documented \u00b7 Not documented\n\nA 58-year-old woman was admitted with cough and fever.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nADMISSION SUMMARY:\nCXR showed consolidation; an oral antibiotic was given.\n\nDIAGNOSIS:\nRight lower lobe pneumonia.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 250mg TDS \u2014 NEW\n- Ramipril 2.5mg OD \u2014 DECREASED (was 5mg)\nContinued unchanged: 2 medicines \u2014 full list in the discharge summary.\n\nGP ACTIONS:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nYours sincerely,\n[Responsible clinician \u2014 name, grade, contact \u2014 to be completed]\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "part_c": {
+     "banner": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]",
+     "can_release": false,
+     "final_text": null,
+     "required_blocks": [
+      {
+       "block": "translation_header",
+       "end_line": 5,
+       "start_line": 4
+      },
+      {
+       "block": "medications",
+       "end_line": 17,
+       "start_line": 12
+      },
+      {
+       "block": "pinned_line",
+       "end_line": 25,
+       "start_line": 24
+      },
+      {
+       "block": "safety_net",
+       "end_line": 25,
+       "start_line": 21
+      }
+     ],
+     "sha256": "a4530d785463cc2412414abb57947eb1d2cdda5b363bea679aba65b7973f08c3",
+     "state": null,
+     "text": "[DRAFT FOR CLINICIAN REVIEW \u2014 not checked for faithfulness to PART A. Read it against PART A and correct it before it is given. 1 review warning.]\n\nYour discharge information\n\nFOR TRANSLATION \u2014 do not hand to the patient untranslated. The notes record an interpreter or language need. Arrange a translated copy, or go through this leaflet with an interpreter, before it is given.\n\nWhy you were in hospital\nYou came in with a cough and a fever. You had a chest infection.\n\nWhat we did\nWe gave you antibiotic tablets.\n\nYour medicines\n- Amoxicillin 250mg three times a day \u2014 new medicine\n- Ramipril 2.5mg once a day \u2014 dose lowered (was 5mg)\n- Zyxoprine 10mg at night \u2014 keep taking as before\n- Paracetamol 1g four times a day \u2014 keep taking as before\n\nWhat happens next\nYour GP will check your blood test in 1 week.\n\nAdvice and getting help\nreturn to A&E if breathing gets worse\n\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n",
+     "text_label": "unreviewed_generated_draft"
+    },
+    "reconcile_medications": {
+     "discharge_status": "listed",
+     "edited": true,
+     "entries": [
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "amoxicillin 500mg TDS 5/7",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "edited",
+       "dose": "250mg",
+       "drug": "amoxicillin",
+       "entry_id": "reconciliation.0",
+       "failsafe_reasons": [],
+       "frequency": "TDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "new"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "ramipril 5mg OD",
+         "quote_state": "shown",
+         "role": "dh"
+        },
+        {
+         "lines": [
+          "L005"
+         ],
+         "quote": "ramipril 2.5mg OD",
+         "quote_state": "shown",
+         "role": "discharge"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "2.5mg",
+       "drug": "ramipril",
+       "entry_id": "reconciliation.1",
+       "failsafe_reasons": [],
+       "frequency": "OD",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": "5mg",
+       "previous_frequency": null,
+       "route": null,
+       "tag": "decreased"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "zyxoprine 10mg ON",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "10mg",
+       "drug": "zyxoprine",
+       "entry_id": "reconciliation.2",
+       "failsafe_reasons": [],
+       "frequency": "ON",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      },
+      {
+       "checks": [],
+       "cites": [
+        {
+         "lines": [
+          "L004"
+         ],
+         "quote": "paracetamol 1g QDS",
+         "quote_state": "shown",
+         "role": "dh"
+        }
+       ],
+       "cites_omitted": 0,
+       "clinician": "confirmed",
+       "dose": "1g",
+       "drug": "paracetamol",
+       "entry_id": "reconciliation.3",
+       "failsafe_reasons": [
+        "documented_cite_not_naming_drug"
+       ],
+       "frequency": "QDS",
+       "marks": [],
+       "not_typable_fields": [],
+       "previous_dose": null,
+       "previous_frequency": null,
+       "route": null,
+       "tag": "continued"
+      }
+     ],
+     "reconciliation_check": "ok",
+     "sha256": "fa1d041630f165e9e734ddd5aabbb69f826307efc25d4a2a1df7e1762bc81b3b",
+     "state": {
+      "action": "edited",
+      "seq": 3
+     },
+     "unresolved": []
+    },
+    "select_safety_net": {
+     "advice_text": "return to A&E if breathing gets worse",
+     "audience": "adult",
+     "can_confirm": true,
+     "edited": false,
+     "pinned_line": "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "route": "documented",
+     "sha256": "b3b1b894488119258c005e06bffef47dd6433bf656bd2a4ef59ed7654b082b9e",
+     "state": {
+      "action": "accepted_unchanged",
+      "seq": 2
      }
     }
    },

@@ -55,7 +55,7 @@ export function mulberry32(seed: number): () => number {
 // --- the server -----------------------------------------------------------------------------------------------
 
 type Recorded = 'accepted_unchanged' | 'edited' | 'rejected';
-type Action = 'accept' | 'edit' | 'reject';
+export type Action = 'accept' | 'edit' | 'reject';
 /** A recorded decision, and what review_app binds it to: `text`, the document's text version it was decided on; `steps`,
  *  the two step units' content versions then (an edited document's bound; B's accept reads the medicines'); `meds`, the
  *  medicines' content version a confirmed advice decision was made against. */
@@ -221,7 +221,7 @@ export const reached = { posts: 0, finishing: 0, ownMarked: 0, h1: 0, h2: 0, h5:
 
 const flush = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setTimeout(r, 0)); });
 
-class Run {
+export class Run {
   api!: FakeApi;
   jobs: Job[] = [];
   current = 0;
@@ -700,8 +700,8 @@ export const RANDOM_LENGTH = 12;
 export function decisions(units: Record<UnitKey, { action: string; seq: number } | null>): Record<string, string | null> {
   return Object.fromEntries(UNITS.map((u) => [u, units[u] ? `${units[u]?.action}:${units[u]?.seq}` : null]));
 }
-export function realView(name: ViewName): { units: Record<string, string | null>; open: boolean; finalised: boolean } {
+export function realView(name: ViewName): { units: Record<string, string | null>; finals: (string | null)[]; open: boolean; finalised: boolean } {
   const v = viewOf(name);
   return { units: decisions(Object.fromEntries(UNITS.map((u) => [u, v.units[u].state])) as Record<UnitKey, { action: string; seq: number } | null>),
-    open: v.documents_open, finalised: v.finalised };
+    finals: DOCS.map((d) => v.units[d].final_text), open: v.documents_open, finalised: v.finalised };
 }

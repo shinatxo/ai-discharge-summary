@@ -2699,7 +2699,9 @@ step 3 groups it, with step 3's result used only to say whether a row may quote.
 the review's re-render uses the stored map. Without the key, 8a classifies the facts it is given: the eval
 replay tools (`evals/score_assemble.py`, `evals/replay_orchestrate.py`) are unchanged, and since their
 records hold step 3's output and nothing from step 2, they classify only what step 3 left. A test reads
-every call under `src/` to code that classifies or takes the map and fails if any omits it.
+every call under `src/` to code that classifies or takes the map and fails if any omits it. (That was not
+true: Codex re-check 2 passed it with a direct call, keyword dispatch and an explicit None. See "Codex
+re-check 2 on PR #34" below.)
 `pipeline_version` becomes `0112cca0ed270c7fbf8ca2a153221898c1b55d98a10709b6d4ab39e58c5a83db`.
 
 **The screen (re-checks 4 to 6).** Text is set aside only when it is a change as the server would release
@@ -2710,6 +2712,104 @@ that has gone reaches whichever review screen of the generation is mounted.
 
 These change clinical behaviour (the pipeline and the review gate). Each needs a hazard-log entry in the
 v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 2 on PR #34 (20 and 21 Dec 2026)
+
+Codex re-checked `f26903b` and said "Needs the listed fixes": no P1, seven P2 and one P3. It reproduced no
+release bypass. The rulings are Shina's (author/CSO): decision 52 of 20 Dec 2026, and decision 58 of 21 Dec
+2026, which approved the plan and ruled its open points. Each finding was first reproduced as a failing test
+(`ui-spa/src/review/recheck2pr34.test.tsx` and the files named below).
+
+**A stored sentence shows only on the view it describes (findings 1 and 2).** A refusal's sentence was kept
+and drawn over whatever view was on screen. But every view taken, or read again, starts every unit again
+from the view, and a sentence kept with an answer was stored before the read that makes it true. So a dose
+refusal moved from ramipril to amoxicillin after Try again, "1 entry is still marked" outlived the ticks it
+described, and "The screen now shows what is recorded" stood over the old view while the read was answered.
+Now:
+- a refusal that describes its view is shown only on the view it was given on. Those are the list's and the
+  text's refusals (`describesTheList`, `describesTheText`), every 5b notice, and unit_order (decision 58,
+  ruling 1; text.ts `describesTheView`);
+- a sentence kept with an answer ("The screen (now) shows what is recorded", "This review is complete", the
+  lost and failed sentences) is shown only once a view read after that answer is on screen. It is not shown
+  while the read is answered, nor after a read that brought nothing newer (`Recovery.after`, `Holds.views`);
+- the unit's mark is untouched, so H3, H4 or H6 shows meanwhile. A sentence about the request alone ("It
+  was not saved", a limit) is unchanged.
+
+**One correction, one hold (finding 3).** A displaced correction typed again and refused, or left unclear,
+carried a displaced hold and a mark, each with its own alert and its own "Dismiss this correction", and
+either alone left C held.
+- Now the unit has one hold block. Beside its refusal's own sentence there is only the Dismiss (decision 58,
+  ruling 2, as decision 45 does with H4). Otherwise it says displaced_text, never H4 or H6 as well, above the
+  text it calls "below".
+- Its one Dismiss ends both holds. The displaced guard, which holds an unchanged resubmission, stays until
+  that Dismiss or a 201.
+- On another document's panel such a unit is named once, by H5, and not again as text set aside. (The plan
+  said "in displaced_documents"; H5 was kept because the sequence test holds H5 to its model, which has no
+  set-aside text.)
+- The case Codex left aside, a resubmission answered 201 after the screen was left: on return the saved text
+  was set aside again, still displaced. That hold was no longer true. A 201 heard by any screen now settles
+  its unit's set-aside text as the sending screen does, once a view at the 201's revision is taken. That is
+  the decision's own text, or text set aside before it was sent (`Holds.saved`, `Unsent.upTo`, drafts.ts
+  `settleSaved`). Text typed after that decision stays.
+
+**Nothing outside the lost-edits dialog acts while it is open (finding 7).** H2's Try again was disabled by
+`busy`, not by the dialog, so it sent a read whose view cancelled the waiting decision. The read controls
+(both Try again buttons) now take `held = busy || pending`, and Copy, Download and Print take the screen's
+hold. A search of every control in the screen and its panels found the rest already took `frozen`. The
+generation list, Start another generation and Sign out leave the screen, and the waiting decision goes
+unsent.
+
+**The sequence test's model is the server's (finding 4).**
+- On a step rejection the model cleared every document's decision; review_app keeps each decision that is
+  still current. Its `apply` now transcribes review_app's reset rule, as it does `_flips`: State.is_current
+  (review_app.py:457-467), which drop_stale (:469-473) applies after each step decision (_decide_step, :826).
+  _decide_document (:835-856) drops nothing else.
+- Which documents a step edit renders again is read from the real review function's views in the fixtures,
+  and the model is held to those views (the advice rejected and reconfirmed, C then rejected and finalised,
+  the list rejected, a dose changed, the advice changed).
+- The core runs also start from the advice rejected and reconfirmed. That path is run to its end, held by a
+  record with no answer (H1) and by another unit's mark (H5).
+- The panel on screen is checked before any tab is switched. After a 410 or a 401 the run asserts the
+  screen's ending and that nothing more is sent.
+- The SPA applies no reset of its own: no source file assigns a decision's `state` or `final_text`.
+  ReviewScreen's `wasReset` (`take`) is a notice computed from two views, and `documentDecision` reads the
+  view. So there is no M8 (decision 58, ruling 3).
+- Running the sequence test as its own CI job stays in Backlog 8 (ruling 4).
+
+**The pin test reads every path, and 8a fails closed (finding 5).** Rule B now reads:
+- every direct call of `assemble_clinical` or `assemble_patient` (by name, by an alias or through the module);
+- every step-runner call that names either step, by place or by keyword (`name=`, `input=`), or hands the
+  runner on.
+Its input must carry `contradiction_kinds` with a value that is not a literal. Rule A refuses any literal,
+not only None. A new rule D reports any other reference to the two steps that could run them unread: either
+function as a value outside the registry's entry, a registry lookup, or getattr. Each escape is planted in an
+invented module and reported.
+A step named by a value computed at run time is not read. For that, 8a's input check (`_check_8a_input`,
+which 8b's rebuild also goes through) now refuses a `contradiction_kinds` key that is there and is not a
+map: bad_input. Until now None meant "classify the facts given". Without the key nothing changes, which
+keeps the replay tools.
+The review function's own renders pass the stored map (review_render.py:1495, review_app.py:647). A stored
+value that is not a map is not refused there (decision 58, ruling 5). `generated()` re-renders the released
+documents and requires them byte for byte, or the review fails closed as rerender_mismatch
+(review_render.py:1488-1500).
+`pipeline_version` becomes `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
+
+**The P3 (finding 8).** The leak assertion looked for 150 q's, and the instruction quote holds 136 or 138, so
+a leak of it could not fail the test. It now looks for the whole quote, raw and in NFC, after checking that
+step 2 wrote it. A search of every absence assertion this PR adds found no other needle missing from its own
+input.
+
+**The duplicate check lower-cases as Python 3.13 does (finding 6).** toLowerCase uses the runtime's Unicode:
+Node 22.13 (Unicode 16.0) called QZ\uA7CB and QZ\u0264 one name, and Python 3.13 (15.1.0) two.
+- The SPA now lower-cases from `ui-spa/src/review/pyLower.json`, which `tests/build_py_lower.py` writes from
+  Python's own str.lower: the mapping, and the two sets its final-sigma rule reads.
+- `tests/test_py_lower_table.py` fails if the file is not this Python's own.
+- A search of every place the SPA mirrors a server comparison found no other that depends on the runtime's
+  Unicode.
+
+These change clinical behaviour (the review gate, and the pipeline through 8a's input check). Each needs a
+hazard-log entry in the v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case
+addendum.
 
 ## Considered and rejected
 

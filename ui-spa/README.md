@@ -134,6 +134,30 @@ replaces round 1's unanswered-decision paragraph above.
   refused (312), then 300 runs of 12 steps drawn uniformly and 700 drawn with weights towards the rule's
   states (seed 47 for each), and checks the rule after every step.
 
+### After Codex re-check 2 on PR #34 (21 December 2026)
+
+ADR-013, "Codex re-check 2 on PR #34", holds the decisions (52 and 58).
+
+- **A stored sentence shows only on the view it describes.** A refusal about the list or a text, every
+  advice notice and unit_order show only on the view they were given on: Try again, or any other view, starts
+  the units again, and the unit's mark shows H3, H4 or H6 instead. "The screen shows what is recorded" and
+  the other sentences kept with an answer wait for the view read after that answer; while the read is
+  answered, or after one that brought nothing newer, they are not shown.
+- **One correction, one hold.** A displaced correction that is also marked has one block: beside its refusal's
+  own sentence only "Dismiss this correction"; otherwise "This editor closed while you were making a
+  correction. ..." (never H4 or H6 as well). Its one Dismiss ends both holds. Elsewhere H5 names the unit, once.
+  A 201 heard after the screen was left settles the text it saved, once a view at its revision is shown.
+- **The lost-edits dialog holds everything outside it.** Both Try again buttons, and Copy, Download and Print,
+  wait while it is open, as every decision control already did.
+- **Duplicates are named as Python names them.** The editor's duplicate check lower-cases with
+  `src/review/pyLower.ts`, Python 3.13's own str.lower as data (`pyLower.json`, written by
+  `tests/build_py_lower.py`), never with the browser's toLowerCase.
+- **Tests.** `recheck2pr34.test.tsx` reproduces each finding; `pyLower.test.ts` holds pyLower to Python's
+  answers. `sequence.test.tsx`'s model applies review_app's reset rule, held to the real review function's
+  views (the `reset_*` fixtures). Its core runs from three starts (312 becomes 468), the last the advice
+  rejected and reconfirmed, and that path runs to its end. It checks the panel on screen before switching
+  tabs, and after a 410 or a 401 it checks the screen's ending and that nothing more is sent.
+
 ### Controls and safeguards
 
 `docs/adr/ADR-013-review-gate.md` holds the decisions; "The SPA, as built" there is the summary.

@@ -7,7 +7,14 @@ decision 45's items, at `207bcd6` and `114767c`: they moved too, so that the des
 re-check 1 added, stays under 60,000 characters. The last two, Codex round 1's "What the plan said and
 what was built" and "The CI failure: ruled, option A (decision 44)", moved the same day (decision 49), so
 that the description stays under 60,000 characters with decision 49's records added. The findings of
-every round, and re-check 1's own records, stay in the description.
+every round stay in the description; re-check 1's own records stayed there until decision 58.
+
+On 21 Dec 2026 (decision 58) four more sections moved here, word for word, from the description as it was at
+`f26903b` (its fifth version), so that it stays under 60,000 characters with Codex re-check 2 added. They are
+the last four sections below, in this order: PR 1's "What the plan said and what was built"; "Disclosures",
+with every entry of the rounds before Codex re-check 2; and, from "How it was tested", "Codex re-check 1 (at
+99a11e6) and decision 49 (at f26903b)" and "Checks before the push (CLAUDE.md (h)), at f26903b". The first
+heading is the same as round 1's section above; the first of the two is PR 1's.
 
 ### Before Codex round 1 (PR 1, at a18b36c)
 
@@ -210,3 +217,124 @@ Also checked:
   - The frozen rules and RULES_PIPELINE_VERSION do not change: the committed worked example still shows the rules of its own pipeline (d3df2826…).
   - Option C waits for the pipeline baseline batch after the last W10 pipeline PR, as one spend decision.
 - **Results.** In a git-archive export: 2 passed. The file's other 95 tests need the saved batch, which the export does not hold, and did not run there; CI runs them.
+
+### What the plan said and what was built
+
+- **I1, settle rule.** The plan proposed excluding a 410 from "settles the write". That change has no observable effect, because P2 drops the whole job on any 410, so it was not made. The ADR says only what the test shows.
+- **I1, re-check after the wait.** The planned re-check of expiry after the wait already exists: P2's checkOpen is getReview's canStart. PR 1's mutation M6 (docs/W10-PR34-RECORDS.md) shows the blocker line's own re-check is a second, independent guard.
+- **I1, App expiry.** The planned `delete held.finishing` in App's expiry path has no observable effect (the expired job's drafts leave the map and it cannot be reopened), so it was not made.
+- **A Dismiss test.** The planned test that Dismiss leaves P2's 5b refusal rule unchanged was not written. This paragraph said, from reading the code and not from a test, that a 5b refusal and a displaced 5b correction cannot be on screen together. That was wrong (corrected after Codex round 1). A Dismiss and a 5b refusal can coexist. Codex's reproduction kept the refusal correctly and sent no further decision.
+- **HAZ-11 correction.** The plan said no test used a REV# record. That was wrong: test_ledger_recovery.py already sends REV# rows from a real review. I4 adds the per-item, count and no-filter checks.
+
+### Disclosures
+
+- **The pipeline_version archives.** `git archive <commit> src/generate` was run for c042fc9, 9a069ae, e59fd94, 3c84a86 and a93d151, and the same command, in the throwaway clone, for the trial merge trees e7f2254 and bb64489.
+  - The pathspec was src/generate, not src/generate/pipeline/. So each archive also held the nine other files in src/generate:
+    - the worker and its trace store (app.py, trace_store.py);
+    - the review function's files (review_app.py, review_record.py, review_render.py);
+    - the two v1 prompts (system_prompt.md, patient_system_prompt.md);
+    - requirements.txt and README.md.
+  - Nothing came from evals/, docs/ or docs/_local.
+  - The archives were deleted before the build.
+  - pipeline_version reads only src/generate/pipeline/: its .py files, its prompts/ folder and schemas.py. So the values are unaffected. No archive was made after this; a later one would take that path only.
+- **The throwaway clone.** It was made with `git clone -q --shared --no-checkout`, so no files were checked out.
+  - Through alternates it could reach the whole object store, the protected folders' objects included. None were listed or read.
+  - `git merge-tree --write-tree` wrote tree objects into it, and PR #31's ref (a93d151) was fetched into it.
+  - The clone was deleted before the build.
+- **The merge's error output.** The `--no-ff` merge (86d865d) printed "Operation not permitted" lines naming files under evals/calibration/. They hold names only, no contents.
+  - 17 names reached this session, and its local transcript still holds them.
+  - The rest of the output went to a local tool-results file. It was not opened, and Shina deletes it.
+  - Later git commands sent stderr to /dev/null.
+  - Handled as on PR #11 (26-27 Nov): disclosed here.
+- **The folder this session started from.** The session started from the home folder, not ~/Projects/ai-discharge-summary.
+  - The first record in the session transcript (18 Dec, 07:19:51 UTC) gives the home folder as the working directory.
+  - The transcript, the tool-results file and the memory folder are in the ~/.claude/projects/ folder that Claude Code keeps for sessions started from the home folder.
+  - Commands reached the repository with `cd` or with absolute paths.
+  - The repository's own .claude/settings.local.json, which denies `mcp__*`, does not load when a session starts from the home folder. No MCP tool was used in this session.
+  - The read blocks on evals/runs/, evals/calibration/ and docs/_local/ name absolute paths, so they applied anyway. They are what refused the merge above.
+- **The session records (decision 43).** The PR 1 session read its own session transcript with scripts, which broke the author's ruling of 6 Dec 2026: never read Claude Code's own session records.
+  - The scripts printed: the working-folder field of each record; the session's own earlier commands and three of their results, with emails masked; its earlier disclosure text; the shape of the merge's error output (counts and line lengths, with the names withheld); and a count of the tools used.
+  - Nothing was saved to a file.
+  - Two statements above rest on those reads: the first record at 18 Dec, 07:19:51 UTC, and the 17 names.
+- **The unguarded deletes (decision 43).** The PR 1 session deleted its scratch folders with `rm -rf "$S/pv"` and similar targets, without the `"${S:?}/…"` guard the 6 Dec ruling asks for. In the round 1 session:
+  - the scratch exports were deleted with `rm -rf "${S:?}/${v:?}"`;
+  - two cfn-lint copies were deleted with `rm -rf "${TMPDIR:?}/${D##*/}"`, whose second part is not guarded (D was set in the same command);
+  - two scan files were deleted with `rm -f "$TMPDIR/added.txt" "$TMPDIR/msgs.txt"`, which is not guarded.
+- **PR 1 against the memory notes (decision 43).** Five rules were broken besides those two. Each is listed with what this round does about it.
+  - *The focused set.* The Python set was P2's recorded command plus tests/test_w10_a9_checks.py, not a search of tests/*.py for each changed path, and the body did not list the files.
+    - This missed tests/test_worked_example.py, whose frozen-rules test is the CI failure, and other files that name a changed pipeline module. It also left out five reconciliation tests that read only evals/gold and evals/scenarios; they run in a locked session and pass.
+    - This round takes the set by searching every test file for each changed path and lists it file by file (How it was tested).
+  - *Tests that read evals/runs.* The note names tests/test_worked_example.py and says to run it in a git-archive export. That was not done. This round runs it there.
+  - *Who decided what.* The body had no such section. It is added below.
+  - *Claims and figures.* The Dismiss paragraph stated a claim no test made, and Codex showed it false; it is corrected above. Three figures had no committed test:
+    - 4,512 added lines is now marked as counted in that session and not reproducible from the repository;
+    - 186.7 KB and fea9ba02… are removed, because nothing rests on them.
+  - *Fix the class.* c0e023a, 5f9eda2 and e59fd94 each closed one path, and the body had no class sentence for them. Finding 1 above has the class sentence and changes the design.
+- **This round's own slips** (the round 1 session).
+  - Two `git status` commands printed git's two "could not open directory" warnings, naming evals/calibration/ and evals/runs/, with no file names. The first had the three excludes but not `--untracked-files=no`; the second included `evals/*.py` in its paths.
+  - One `git diff -U0 HEAD -- ui-spa/src/test/fixtures/review-views.json`, which compares with the working tree. It printed fixture lines only. The git rule bans the form.
+  - tests/test_pipeline_orchestrate.py was run once without deselecting `test_regeneration_without_rerunning_8a_is_clinical_stale`, which reads a saved batch file under evals/runs/. The sandbox refused the read. Only the failed test's id was printed, with no path from the folder.
+  - To run the worked-example test at the plan step, two git-archive exports (of eaadfa1 and c042fc9) held all of src/generate and src/canary, which is more than the test needs. Neither held a protected folder. Both were deleted with the guarded `rm`.
+  - Three commit messages were corrected with `git commit --amend` before any push:
+    - the finding 6 fix's message (first d97da5b) held "no citation", which contains "no ci"; it was committed before the grep's result was acted on;
+    - the finding 10 fix's message (first 4360450) said one fixture entry changed when two did;
+    - the worker test's message (first a3622fc) said it had been run at 533c9e9 when it had been run with finding 3's changes uncommitted.
+  - From then on, each commit ran only if the grep found nothing.
+  - The finding 8 red commit (5ea5143) holds a test the type check refuses (a `Promise<void>` where `Promise<undefined>` is needed). Its fix commit corrects it, and `npm run build` passes at the head.
+  - tests/test_worker.py fails at 533c9e9 and 35e7000 (the stored units' new key) and passes from 08f7d79.
+- **This session's start (decision 40).** It was started from ~/Projects/ai-discharge-summary with claude-discharge. The author confirmed with /status that "Command line arguments" is a settings source. No session record or transcript was read. The memory notes discharge-summary-claims-and-figures.md and discharge-summary-session-environment.md were loaded, with the sha256 the author gave. The 14:35 report (claude-code-report-18dec-1435.txt, sha256 dda2f374…6973) was read after its hash was checked, and only for decision 43's disclosure.
+- **Decision 45's build (19 Dec 2026, this session).**
+  - Every delete in it carried the guard, `"${S:?}/${name:?}"`.
+  - One search command, `grep -n ... ui-spa/src -r --include=*.ts`, failed in zsh on its unquoted glob before it ran (ui-spa/src holds no protected folder). `git grep` was used instead.
+  - The item 3 red commit (86165d5) has one test that counted three requests where two are sent. Its fix commit corrects it.
+
+- **Codex re-check 1's session (19 Dec 2026).** Started from ~/Projects/ai-discharge-summary with claude-discharge; no session record read; deletes guarded but four: three `rm -f "$S/…"` on mutation result files (S set in the same command, no `:?`) and `rm -f src/review/zz_debug.test.tsx` (a throwaway debug test made in the working tree, never committed, deleted by its literal path); built from PR34-body-114767c-r2.md after its sha256 (1d8d1e27…dbd68) was checked.
+  - *Git and folders.* One command went into ui-spa/src/review by mistake and printed 17 sentences of messages.json there. A history batch exited 1: its last check, `git merge-base --is-ancestor c418253 c042fc9`, answered "not an ancestor". A `git grep` on HEAD excluded docs/_local; a `git ls-files -- 'docs/*REVIEW*'` glob and a `git status --short -- docs ...` took it in (they printed docs/W10-REVIEW-FIXES.md and five staged files). None read a protected folder.
+  - *A protected read attempted.* tests/test_pipeline_orchestrate.py ran once in the working tree without deselecting `test_regeneration_without_rerunning_8a_is_clinical_stale` (it reads evals/runs/ at line 617); it most likely reached the read, which the sandbox refuses. Only its FAILED line printed.
+  - *Commits ahead of their tests.* 7ae256d skipped test_review_values.py, which then failed (67); 9bcee2c went in after that run (chained with `;`); b3262d4 fixed it. e5de454 preceded its full SPA run (a `cd` failed); the run after passed but for the reproductions then red.
+  - *Messages.* 0fe31df's count said 28 passed for 27 (amended before any push; first 1a77f6d). 7ae256d's says "skips a None sentinel": not GitHub's marker, not the head or a merge; left as it is (decision 49).
+  - *Against the plan, ruled in decision 49.* Approved: `inFlight` kept, H2 while busy, W3.2 changed, round 1's records moved, the marked document's own decision not held (now shown by a counter and M6). Corrected: the weighted draw alone.
+- **Decision 49's build (this session).** No delete; every export and result file left in place (the push checks' list file was rewritten by their rerun). No Python file changed and no Python test reads a changed file: no pytest. Each commit followed its tests with `&&`. For the author's ruling: the core part also starts from C confirmed and refused (312): a finishing decision on its own marked document takes three steps, a core sequence two at most. Slips: a `git diff --check` of docs/W10-PR34-RECORDS.md against the working tree (the banned form; output discarded; 0ddc29e..f26903b is clean); a `diff` the sandbox refused (`cmp` used).
+- **The step-2 claim corrected.** Round 1's body said `contradiction_kinds` "decides each row's kind once, on every quote and line id step 2 wrote". It decided on step 3's output, after step 3 had cleared every quote over 200 characters (re-check 3).
+
+### Codex re-check 1 (at 99a11e6) and decision 49 (at f26903b)
+
+Local runs, invented data. Every export left out the protected folders by pathspec: `git archive <commit> -- . ':(exclude)evals/runs' ':(exclude)evals/calibration' ':(exclude)docs/_local' ':(exclude)ui-spa/node_modules'` (mutation exports: `-- ui-spa`, same excludes).
+
+**Python, the focused set.** Every tests/*.py searched for each changed path (assemble, orchestrate, review_render, review_fixture, messages.json, the changed tests, pipeline imports, ADR-013, the READMEs, docs/W10-REVIEW-FIXES.md): 71 files, alphabetical, in an export of 3970f99 (later commits change no file a test reads): `5 failed, 8464 passed, 182 skipped in 750.72s`. The 5 failures are FileNotFoundError on a saved batch the export does not hold (test_pipeline_orchestrate's regeneration test; test_score_safety_net real_v07, 4); the 182 skip themselves for the same reason. CI runs them. Left out: test_eval_checks.py (hangs in a locked session). The 71: tests/test_*.py: calibrate_verifier, cold_eval, contradiction_map_calls, dispatcher, gate_one_copy, handler_source, haz03_check, ledger_recovery, make_blind_sheets, make_patient_sheets, meds_wording_scorer, meds_wording, pipeline_assemble, pipeline_compose_patient, pipeline_compose, pipeline_extract, pipeline_guard, pipeline_meaning, pipeline_orchestrate, pipeline_reconcile, pipeline_render_patient, pipeline_render, pipeline_retrieve, pipeline_route, pipeline_safety_net, pipeline_schema, pipeline_validate, pipeline_verify_patient, pipeline_view, r1_check_cases, r1_freeze, r1_go_stop, r1_kf19_report, r1_locate_cases, release_integrity, render_coverage, render_offline, render_tables_approved, replay_orchestrate, rerun_5b_offline, review_accounting, review_blocks, review_messages, review_provenance, review_render, review_template, review_values, review_view_fixtures, review, run_judge, safety_net_gate, score_compose, score_patient, score_safety_net, scorer_w4_baseline, status, template_trace, trace_meta_deadline, trace_query, trace_store, w10_a9_checks, worked_example_committed, worked_example, worker, ws7_client, ws7_compare, ws7_entry, ws7_manifest, ws7_publish, ws7_reserve, ws7_summary.
+
+**Re-check 3 elsewhere.** The final tests on 114767c's source: 11 failed, 27 passed. On c042fc9's: the raw-201 cases fail on the row; the NFC cases fail earlier (no NFC bound there).
+
+**SPA at 0ddc29e** (f26903b changes only docs/W10-PR34-RECORDS.md). `npm test`: 28 files, `1293 passed (1293)` (99a11e6: 1291, before the named test and part two); `npx tsc -p tsconfig.json --noEmit` and `npm run build` passed in an export of 0ddc29e (same chunk warning). Fixtures unchanged (test_review_view_fixtures passed in the set).
+
+**Sequence test (decision 49).** Core: every sequence of one or two of 12 core steps (reject B, edit B, accept C, reject C, edit the list; answer the oldest 201, 409, 422, none; leave; Try again; Dismiss), from a clean start and from C confirmed and refused: 312. Part one: 300 runs of 12 steps drawn uniformly from every step, mulberry32(47) (decision 48). Part two: 700 runs of 12 steps weighted towards the class's states, its own mulberry32(47) (99a11e6). Every run runs; each part names its failures. Alone at 332f370: core 33 s, part one 101 s, part two 226 s (361 s); timeouts 600, 1,800 and 1,800 s; under npm test. Every counter is above 0 in every part; a finishing decision sent on its own marked document: 38 / 1 / 16 (core / one / two).
+
+**Mutations** (scratch scripts; one at a time in an export, each replacement exactly once, restored from the bytes read and checked by sha256; "caught" by exit status, after a passing control).
+- Python (export of 7ae256d): classify on step 3's output again: caught (8 failed). The pin test red with the map removed from 8b's check 3 (rule A) and from the 8a input (rule B): both caught.
+- Finding 1's class (decision 49): each mutation in its own export of 332f370, three at a time; the sequence test alone, then recheck34. A cell: first failing run, its step; runs failed. The sequence test alone fails with each.
+
+| Mutation | Core (312) | Part one (300) | Part two (700) | recheck34 |
+|---|---|---|---|---|
+| M1 a record per unit | none | run 47, step 8; 2 | run 140, step 5; 10 | 2 failed |
+| M2 a 201 clears the mark only where it was sent | none | none | run 370, step 8; 2 | 1 failed |
+| M3 "stay" put back | core 61, step 2; 2 | run 101, step 12; 2 | run 429, step 6; 3 | 2 failed |
+| M4 Dismiss not announced | none | run 15, step 4; 10 | run 5, step 11; 26 | 3 failed |
+| M5 no check against the views seen | none | run 205, step 12; 2 | run 697, step 12; 1 | 1 failed |
+| M6 the marked document's own decision held | counter 0 (38) | counter 0 (1) | counter 0 (16) | 1 failed (decision 49's) |
+
+- First catches (earliest part): M1 "reject part_a / generation / generation / reread / try / reject part_a / leave / answer #409 422" (H1 missing on C); M2 "answer #457 201 / accept part_a / reread / leave / answer #999 409 / reject part_a / leave / answer #83 201" (A still marked); M3 "edit the list / answer the oldest 422" (unmarked); M4 "accept the list / reread / answer #562 409 / dismiss" (still marked); M5 "… try / accept the list / leave / answer #913 none" (unmarked; H2 shown). Part two's first catches of M1, M2, M4, M5 are 99a11e6's. M6 fails no run, only each part's counter (unmutated in brackets).
+- Re-check 4 (setAside on `===`): drafts.test and recheck34, 9 failed. Re-check 5 (the server's check while editing), re-check 6 (the copy failure not announced): recheck34, 1 failed each. Re-check 10 (Codex's added success alert): C8.5, C8.6b, T3.5, T3.6, T3.7 failed. R-E (H3's old words): unanswered.test, 1 failed. All caught.
+
+**Other checks.** build_scenarios.py --check: current (18). cfn-lint 1.61.0, three templates: exit 0, six W3002 and six W3005 (no template changed). `git diff --check 114767c..HEAD` over src, tests, ui-spa and the changed docs: clean. Synthetic-data scan of this round's added lines and messages (2,167 lines; NHS-number, postcode, email, phone, titled-name, date-of-birth, record-number, hospital/ward patterns): false positives only (2^32 in the generator, pytest decorators, the co-author line); a scan cannot prove absence. pipeline_version from the checkout: `0112cca0…5a83db`.
+
+**Not run here:** the full Python suite, tests needing a saved batch, test_eval_checks.py, a browser, AWS, Bedrock.
+
+### Checks before the push (CLAUDE.md (h)), at f26903b
+
+The PR's files are written out in full in the commands (zsh does not split a variable).
+
+1. `git rev-parse --verify -q 'feat/agentic-pipeline^{commit}'` printed c042fc9464b256981a43e9e861e09aca6b7bbdbb (exit 0).
+2. `git diff --name-only feat/agentic-pipeline..HEAD -- <the 95 files>` printed exactly these 95 (exit 0): CLAUDE.md, README.md; docs/: W10-PR34-RECORDS.md, W10-REVIEW-FIXES.md, WS7-ENTRYPOINT.md; docs/adr/: ADR-011-ws7-scheduled-eval.md, ADR-013-review-gate.md, ADR-015-ledger-recovery.md, README.md; evals/: run_pipeline_eval.py; infra/: template.yaml, web-template.yaml; src/canary/: app.py; src/generate/: README.md, review_app.py, review_render.py; src/generate/pipeline/: assemble.py, orchestrate.py, reconcile.py, render.py, route.py, safety_net.py, validate.py; src/ledger/: app.py; src/status/: app.py; tests/: conftest.py, review_fixture.py, test_canary.py, test_contradiction_map_calls.py, test_handler_source.py, test_ledger_recovery.py, test_pipeline_assemble.py, test_pipeline_orchestrate.py, test_pipeline_reconcile.py, test_release_integrity.py, test_review.py, test_review_accounting.py, test_review_blocks.py, test_review_messages.py, test_review_provenance.py, test_review_render.py, test_review_values.py, test_status.py, test_w10_a9_checks.py, test_worked_example.py, test_worker.py, test_ws7_reserve.py; ui-spa/: README.md; ui-spa/src/: App.tsx, amplify-config.ts, api.ts, deadline.ts, deadlines.test.tsx, session.test.tsx, session.tsx; ui-spa/src/components/: GenerateForm.tsx, JobStatus.tsx, generate.test.tsx; ui-spa/src/review/: AdviceUnit.tsx, DocumentPanel.tsx, MedicinesUnit.tsx, ReviewScreen.tsx, UnsentText.tsx, codex1.test.tsx, codexPr34.test.tsx, combined.test.tsx, corrections.test.tsx, drafts.test.ts, drafts.ts, finalNavigation.test.tsx, gate.test.tsx, hidden.ts, holds.ts, integrity.test.tsx, messages.json, pendingChanges.test.tsx, recheck1.test.tsx, recheck1b.test.tsx, recheck2.test.tsx, recheck3.test.tsx, recheck34.test.tsx, release.ts, review.test.tsx, round1b.test.tsx, sequence.test.tsx, text.test.ts, text.ts, types.ts, unanswered.test.tsx, validate.ts, values.test.tsx; ui-spa/src/test/fixtures/: review-views.json; ui-spa/src/test/: harness.tsx, session.ts, setup.ts.
+3. `git diff --quiet feat/agentic-pipeline..HEAD -- . ':(exclude)<each of the 95>'` exited 0 and printed nothing.
+
+Also: the six scorer files, the R1 paths, docs/WS4-HAZARD-LOG.md and docs/WS4-SAFETY-CASE.md are unchanged since c042fc9, and docs/WS4-RELEASE-LOG.md and docs/WS4-CSO-DECISION-LOG.md are not on the branch. `git log --format=%B feat/agentic-pipeline..HEAD | grep -i -c -E 'skip|no ci'` printed 1: 7ae256d's "skips", left as it is (decision 49); 0 for 99a11e6..HEAD.

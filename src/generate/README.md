@@ -224,6 +224,12 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   block and step 3's validated facts and nothing of step 2's output (`evals/run_pipeline_eval.py`
   stores `{"call": ...}` for step 2). They pass no map, so 8a classifies the facts they give it: step
   3's output, with any over-long quote already cleared.
+- **Codex re-check 2 on PR #34** (ADR-013): a `contradiction_kinds` key that is there and is not a map
+  is `bad_input` in 8a and in 8b's rebuild (`_check_8a_input`). Until then None meant "classify the facts
+  given", which a caller may now ask only by leaving the key out, as the replay tools do. The pin test
+  reads every direct call, every step-runner call by place or keyword, and every other reference to the
+  two steps. A step named by a value computed at run time is not read; the input check is what fails
+  closed there. `pipeline_version`: `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).
 - **What goes where.** The audit table and the logs never carry text. The clinician's edits

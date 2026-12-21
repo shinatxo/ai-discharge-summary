@@ -108,7 +108,9 @@ examples. The deployed Lambda still needs a timing check.
   PR #34 changes it again, to
   `9f3f35d7fe084424925677372c19f626d53a6d31f48b83c3235c559386195216` (ADR-013), and
   Codex re-check 1 (re-check 3, a contradiction's kind decided on step 2's output) to
-  `0112cca0ed270c7fbf8ca2a153221898c1b55d98a10709b6d4ab39e58c5a83db`.
+  `0112cca0ed270c7fbf8ca2a153221898c1b55d98a10709b6d4ab39e58c5a83db`, and Codex re-check 2
+  (finding 5, a `contradiction_kinds` key that is not a map is bad_input) to
+  `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
   An earlier WS7 baseline does not apply automatically. The frozen scorer files
   are unchanged. Invalid templates can now render differently.
 - Check real account switching, background expiry, clipboard denial, print

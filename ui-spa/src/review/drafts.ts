@@ -289,8 +289,12 @@ export function setAside(
  *  decision clears its unit's set-aside text when the 201 comes, with the view it brings. A 201 heard by another
  *  screen of the generation (one that was left) does the same here, once a view at the 201's revision is taken: the
  *  text set aside is that decision's own, or older, and the view now shows what was saved. Until that view, the
- *  text stays where it can be read. Text typed after that decision stays. */
-function settleSaved(drafts: JobDrafts, view: ReviewView): void {
+ *  text stays where it can be read. Text typed after that decision stays.
+ *
+ *  THE VIEW CAN COME FIRST (Codex re-check 3, finding 1). The saved revision may be on screen before its 201 is heard,
+ *  and no later view need ever come. So this runs in both places: on every view taken (`reconcile`), and on every
+ *  answer the screen hears (ReviewScreen's subscription), each time against the view ON SCREEN. */
+export function settleSaved(drafts: JobDrafts, view: ReviewView): void {
   for (const unit of Object.keys(drafts.unsent) as UnitKey[]) {
     const saved = drafts.holds.saved[unit];
     const aside = drafts.unsent[unit];

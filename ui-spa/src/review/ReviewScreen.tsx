@@ -5,7 +5,7 @@ import type { Answer } from '../api';
 import { useSession } from '../session';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { answersNotHeard, clearUnit, documentDecision, lostEdits, reconcile, setAside, setAsideAll, typedChanged } from './drafts';
+import { answersNotHeard, clearUnit, documentDecision, lostEdits, reconcile, setAside, setAsideAll, settleSaved, typedChanged } from './drafts';
 import * as H from './holds';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
@@ -261,7 +261,13 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   }, []);
 
   // (d) Every change to the generation's records and marks, wherever it is made, draws this screen again.
-  useLayoutEffect(() => H.subscribe(drafts, () => setHoldNo((n) => n + 1)), [drafts]);
+  // An answer first settles the text it saved, held to the view on screen: when that view is already at the
+  // answer's revision, no later view need come to do it (Codex re-check 3 on PR #34, finding 1). Not to the
+  // newest revision heard of, which the answer itself moves: the saved text must be what is SHOWN.
+  useLayoutEffect(() => H.subscribe(drafts, () => {
+    if (viewRef.current) settleSaved(drafts, viewRef.current);
+    setHoldNo((n) => n + 1);
+  }), [drafts]);
 
   /** "Try again": ONE read of the view and nothing else. A GET is safe to repeat; nothing
    *  is ever read again by itself, and nothing is sent (CSO ruling 8, 5 Dec 2026). The

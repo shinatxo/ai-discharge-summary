@@ -14,7 +14,7 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
   const base = viewOf('two_documents_decided');
   const modelled = (s: State) => {
     const v = viewAt({ base } as Job, s);
-    return { units: decisions(s.units), finals: DOCS.map((d) => v.units[d].final_text), open: v.documents_open, finalised: v.finalised };
+    return { rev: v.review_rev, units: decisions(s.units), finals: DOCS.map((d) => v.units[d].final_text), open: v.documents_open, finalised: v.finalised };
   };
 
   it('each step decision keeps and drops what the real review function keeps and drops, and the finishing path finishes', () => {
@@ -52,6 +52,13 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
       s = apply(s, unit, action, edit, base);
       expect(modelled(s), real).toEqual(realView(real));
     }
+  });
+
+  it('a letter typed over the draft is kept as typed, and recorded as edited', () => {
+    const before = viewOf('one_document_decided');
+    const typed = (base.units.part_b.final_text as string).trimEnd();
+    expect(typed).not.toBe(before.units.part_b.text.trimEnd());
+    expect(modelled(apply(stateOf(before), 'part_b', 'edit', { text: typed }, before))).toEqual(realView('two_documents_decided'));
   });
 
   it('another writer moves the revision on only by a decision review_app would take', async () => {

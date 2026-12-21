@@ -749,8 +749,8 @@ export const RANDOM_LENGTH = 12;
 export function decisions(units: Record<UnitKey, { action: string; seq: number } | null>): Record<string, string | null> {
   return Object.fromEntries(UNITS.map((u) => [u, units[u] ? `${units[u]?.action}:${units[u]?.seq}` : null]));
 }
-export function realView(name: ViewName): { units: Record<string, string | null>; finals: (string | null)[]; open: boolean; finalised: boolean } {
+export function realView(name: ViewName): { rev: number; units: Record<string, string | null>; finals: (string | null)[]; open: boolean; finalised: boolean } {
   const v = viewOf(name);
-  return { units: decisions(Object.fromEntries(UNITS.map((u) => [u, v.units[u].state])) as Record<UnitKey, { action: string; seq: number } | null>),
+  return { rev: v.review_rev, units: decisions(Object.fromEntries(UNITS.map((u) => [u, v.units[u].state])) as Record<UnitKey, { action: string; seq: number } | null>),
     finals: DOCS.map((d) => v.units[d].final_text), open: v.documents_open, finalised: v.finalised };
 }

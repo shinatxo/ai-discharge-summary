@@ -563,6 +563,16 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     expect(within(panel(doc)).queryByRole('textbox', { name: TITLES[doc] })).toBeNull();   // and not back in an open editor
   };
 
+  /** The text was saved by an answer this screen did not hear: nothing is set aside, nothing says that it was not saved,
+   *  no sentence stands on the unit, and no editor is open again. Each on its own (Codex re-check 3 on PR #34, finding 8:
+   *  the set-aside text gone says nothing of the other three). */
+  const expectSettledAsSaved = (doc: DocKey) => {
+    expect(panel(doc).querySelector('.unsent')).toBeNull();
+    expect(document.body.textContent).not.toContain('It was not saved');
+    expect(alertsIn(panel(doc))).toEqual([]);
+    expect(within(panel(doc)).queryByRole('textbox', { name: TITLES[doc] })).toBeNull();
+  };
+
   const SAVED: [string, Reply | null][] = [
     ['U3.1 Codex\'s case: the reply is a 201', null],          // the 201 is built in the test
     ['U3.2 the reply is lost', 'network'],
@@ -584,7 +594,7 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     // since Codex re-check 2 on PR #34 (finding 3; decision 58) the text it saved is no longer set aside once a view
     // at its revision is shown, as when the screen that sent it hears it.
     if (lost) expectTypedAside('part_b', typed, [H4]);
-    else expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    else expectSettledAsSaved('part_b');
   });
 
   it('U3.3 the reply has not come on return, and nothing is recorded yet: the typed text is set aside, captioned as typed', async () => {
@@ -688,7 +698,7 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     expect(aside(panel('part_c'))).toEqual({ caption: TYPED, text: other });
     // B's own text was saved by the 201 the screen did not hear: settled once its view is shown (re-check 2, finding 3).
     await openTab(TITLES.part_b);
-    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    expectSettledAsSaved('part_b');
     expect(typed).not.toBe(other);
   });
 
@@ -774,7 +784,7 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await openTab(TITLES.part_b);
     expect(panel('part_b').textContent).toContain('improving on treatment');
     // Settled by the 201 the screen did not hear, once its view is shown (Codex re-check 2 on PR #34, finding 3).
-    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    expectSettledAsSaved('part_b');
     expect(typed.length).toBeGreaterThan(0);
   });
 });

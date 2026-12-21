@@ -1152,8 +1152,11 @@ SCRUBBED = {
 @pytest.mark.parametrize("name", sorted(SCRUBBED))
 def test_when_the_stored_units_cannot_reproduce_the_documents_the_gate_fails_closed(gate, fake_ddb, name):
     app, outcome = gate(contradiction=SCRUBBED[name])
+    # What is stored of the second line, read where it is stored (Codex re-check 3 on PR #34, finding 10, P3): "[L5]" is
+    # how a document prints a line id, and the stored JSON writes it ["L5"], so a search of it for "[L5]" finds nothing.
+    stored = outcome.stored["units"]["facts"]["contradictions"][0]["cites"][1]
+    assert (stored["lines"], stored["quote"]) == ((["L005"], "") if name == "long_quote" else (["[withheld]"], ""))
     printed = "r" * 201 if name == "long_quote" else "[L5]"
-    assert printed not in json.dumps(outcome.stored["units"])
     assert printed not in view(app)["units"]["part_a"]["text"]
     # Recreate the earlier release with matching document hashes. Only a fresh render
     # from the stored units can detect the mismatch. New generations agree with scrub.

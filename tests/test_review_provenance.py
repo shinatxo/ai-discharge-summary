@@ -118,7 +118,7 @@ def test_oversize_quotes_are_never_copied_then_cleared_from_stored_advice(
     checked = units["facts"]["documented_advice"][0]["cites"][0]
     assert checked == {"verified": False, "reason": "quote_too_long", "lines": ["L007"], "quote": ""}
     assert units["safety_net"]["advice_excluded"] == 1
-    assert "q" * 190 not in json.dumps([trace, outcome.stored, outcome.bundle])
+    assert "q" * 100 not in json.dumps([trace, outcome.stored, outcome.bundle])      # nor a part of it
     F.seed(fake_ddb, load_dispatcher(), load_worker(), outcome, notes)
     app = load_review()
     v = view(app)
@@ -239,6 +239,11 @@ def test_a_contradiction_is_classified_on_what_step_2_wrote_past_step_3s_length_
     for form in {quote, unicodedata.normalize("NFC", quote)}:
         assert form not in json.dumps(kept, ensure_ascii=False)
         assert json.dumps(form)[1:-1] not in json.dumps(kept)
+    # Codex re-check 3 on PR #34, finding 9 (P3): nor a part of it. A leak cut short of the whole quote passes the
+    # check above, so its opening words and a run of its filler are looked for too: each is in the quote step 2 wrote.
+    for part in (quote[:28], "q" * 100):
+        assert part in quote
+        assert part not in json.dumps(kept, ensure_ascii=False)
     _released_with_the_row_through_both_edits(row, outcome, notes, fake_ddb, load_dispatcher, load_worker, load_review)
     # The one decision: what 8a was given is what was stored, and 8b checked the same.
     eight_a = next(i for i in trace if i.get("step_name") == "assemble_clinical")["input"]

@@ -231,7 +231,14 @@ def test_a_contradiction_is_classified_on_what_step_2_wrote_past_step_3s_length_
     outcome, notes, trace = _generation(dict(F.LINES), facts)
     cleared = outcome.stored["units"]["facts"]["contradictions"][0]["cites"][0]
     assert cleared["reason"] == "quote_too_long" and cleared["quote"] == ""       # step 3 withheld it
-    assert "q" * 150 not in json.dumps([trace, outcome.stored, outcome.bundle], ensure_ascii=False)
+    # Codex re-check 2 on PR #34, finding 8 (P3): the whole quote is looked for, raw and in NFC, as written and
+    # JSON-escaped. The needle was 150 q's, which the instruction quote (136 or 138 q's after its 62 characters)
+    # never holds, so a leak of it could not fail the test. First, that step 2 did write the quote looked for.
+    assert facts[0]["cites"][0]["quote"] == quote
+    kept = [trace, outcome.stored, outcome.bundle]
+    for form in {quote, unicodedata.normalize("NFC", quote)}:
+        assert form not in json.dumps(kept, ensure_ascii=False)
+        assert json.dumps(form)[1:-1] not in json.dumps(kept)
     _released_with_the_row_through_both_edits(row, outcome, notes, fake_ddb, load_dispatcher, load_worker, load_review)
     # The one decision: what 8a was given is what was stored, and 8b checked the same.
     eight_a = next(i for i in trace if i.get("step_name") == "assemble_clinical")["input"]

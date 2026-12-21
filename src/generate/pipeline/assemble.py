@@ -155,6 +155,9 @@ def label(heading: str) -> str:
 
 def _check_8a_input(inp) -> None:
     _bad(not isinstance(inp, dict) or set(inp) - {KINDS_KEY} != INPUT_KEYS_8A)
+    # A contradiction_kinds key that is there holds the decided map (Codex re-check 2 on PR #34, finding 5). None, or any
+    # other value, would mean "classify the facts given", which a caller may ask only by leaving the key out.
+    _bad(KINDS_KEY in inp and not isinstance(inp[KINDS_KEY], dict))
     try:
         facts, comp = inp["facts"], inp["composition"]
         _bad(not isinstance(facts["fields"], dict) or set(facts["fields"]) != set(FIELD_NAMES))
@@ -670,7 +673,8 @@ def assemble_clinical(inp: dict) -> dict:
     """Step 8a. {facts, flags, language, resus, reconciliation, safety_net, composition,
     generated_on[, contradiction_kinds]} -> PART A and PART B candidates (never released by
     themselves). The orchestrator always passes `contradiction_kinds` (ruling R-A, decision 48);
-    without it the facts given are classified as they stand."""
+    without it the facts given are classified as they stand. A key that is there and is not a map
+    is bad_input (Codex re-check 2 on PR #34, finding 5)."""
     return clinical_with_spans(inp, kinds=inp.get(KINDS_KEY) if isinstance(inp, dict) else None)[0]
 
 

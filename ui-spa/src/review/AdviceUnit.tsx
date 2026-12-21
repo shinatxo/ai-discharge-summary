@@ -85,6 +85,8 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, ref
     accepted_unchanged: M.screen.step_confirmed, edited: M.screen.step_edited, rejected: M.screen.step_rejected,
   }[unit.state.action];
   const cannotConfirm = fmt(M.advice.cannot_confirm, LIMIT_VARS);
+  const markedHere = H.marked(drafts, UNIT_5B) && !view.finalised;
+  const displacedHere = drafts.unsent[UNIT_5B]?.needsReview === 'displaced';
 
   return (
     <section className="unit" aria-label={M.advice.heading} data-unit={UNIT_5B}>
@@ -111,17 +113,21 @@ export function AdviceUnit({ view, blockLines, drafts, locked, busy, notice, ref
       </p>
       {/* Decision 45 (H6): directly under the advice, so "above" is the advice. Beside its own refusal
           sentence it shows only the control. */}
-      {H.marked(drafts, UNIT_5B) && !view.finalised && (
+      {/* One correction, one hold (Codex re-check 2 on PR #34, finding 3): displaced and marked, one block, whose one
+          Dismiss ends both; displaced_text in place of H6, and beside a refusal's own sentence only the Dismiss. */}
+      {markedHere && (
         <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
-          {!refusal && <p>{M.advice.redecide}</p>}
+          {!refusal && <p>{displacedHere ? M.screen.displaced_text : M.advice.redecide}</p>}
           <button type="button" className="secondary" disabled={locked || busy} onClick={() => {
             touched(false);
+            const aside = drafts.unsent[UNIT_5B];
+            if (aside?.needsReview === 'displaced') delete aside.needsReview;
             H.dismiss(drafts, UNIT_5B);
           }}>{M.buttons.discard_aside}</button>
         </div>
       )}
 
-      <UnsentText unsent={drafts.unsent[UNIT_5B]} busy={busy} onDismiss={() => {
+      <UnsentText unsent={drafts.unsent[UNIT_5B]} busy={busy} marked={markedHere} onDismiss={() => {
         touched(true);
         H.announce(drafts);           // (d) a hold ended: every held control is worked out again
       }} />

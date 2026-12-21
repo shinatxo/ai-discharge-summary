@@ -194,6 +194,23 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
   // A held control says why where it can. A decision answered with nothing has no sentence here: H2 says it.
   const saysWhy = medicines || advice || documents.length > 0 || displaced.length > 0 || displacedAdvice || unanswered
     || redecided.length > 0;
+  // ONE CORRECTION, ONE HOLD (Codex re-check 2 on PR #34, finding 3; decision 58, ruling 2). A displaced correction
+  // that is also marked (resubmitted, and refused or left unclear) has one block: beside its refusal's own sentence
+  // only the Dismiss (decision 45); otherwise displaced_text, never H4 as well. Its one Dismiss ends both holds.
+  const markedHere = H.marked(drafts, doc) && !view.finalised;
+  const displacedHere = drafts.unsent[doc]?.needsReview === 'displaced';
+  const holdFirst = markedHere && displacedHere && !refusal;        // above the text that displaced_text calls "below"
+  const holdBlock = markedHere && (
+    <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
+      {!refusal && <p>{displacedHere ? M.screen.displaced_text : M.screen.redecide_document}</p>}
+      <button type="button" className="secondary" disabled={busy} onClick={() => {
+        touched();
+        const aside = drafts.unsent[doc];
+        if (aside?.needsReview === 'displaced') delete aside.needsReview;
+        H.dismiss(drafts, doc);
+      }}>{M.buttons.discard_aside}</button>
+    </div>
+  );
 
   // The steps edit shared drafts. A change invalidates a document tick immediately,
   // and the controls must also update when the clinician puts the original value back.
@@ -300,22 +317,15 @@ export function DocumentPanel({ doc, view, drafts, busy, notice, refusal, wasRes
         <pre className="doc-text">{visibleDirection(shown)}</pre>
       )}
 
-      <UnsentText unsent={drafts.unsent[doc]} busy={busy} onDismiss={() => {
+      {holdFirst && holdBlock}
+      <UnsentText unsent={drafts.unsent[doc]} busy={busy} marked={markedHere} onDismiss={() => {
         touched();
         H.announce(drafts);           // (d) a hold ended: every held control is worked out again
       }} />
       {notice && <p className="error" role="alert">{notice}</p>}
       {/* Finding 1: this document's last decision was refused, or a newer view left it unclear. Beside its
           own refusal sentence it shows only the control (decision 45); otherwise H4 says what to do. */}
-      {H.marked(drafts, doc) && !view.finalised && (
-        <div className={refusal ? 'redecide' : 'warn redecide'} role={refusal ? undefined : 'alert'}>
-          {!refusal && <p>{M.screen.redecide_document}</p>}
-          <button type="button" className="secondary" disabled={busy} onClick={() => {
-            touched();
-            H.dismiss(drafts, doc);
-          }}>{M.buttons.discard_aside}</button>
-        </div>
-      )}
+      {!holdFirst && holdBlock}
 
       {view.documents_open && (
         <div className="controls">

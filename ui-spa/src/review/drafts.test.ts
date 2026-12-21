@@ -105,8 +105,10 @@ describe('a draft is held to every view (findings 12, 13)', () => {
     change(next);
     reconcile(d, next);
     expect(kept(d)).toEqual({ docs: [...docs], aside: [...aside].sort(), advice, medicines });
+    // `upTo` (Codex re-check 2 on PR #34, finding 3): typed before request 1, the first this tab will send, so a 201
+    // on that unit for request 1 or later settles it.
     for (const unit of aside) expect(d.unsent[unit]).toEqual({
-      text: unit === UNIT_5B ? 'typed advice' : `typed in ${unit}`, needsReview: 'displaced',
+      text: unit === UNIT_5B ? 'typed advice' : `typed in ${unit}`, needsReview: 'displaced', upTo: 1,
     });
   });
 });

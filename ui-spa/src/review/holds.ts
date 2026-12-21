@@ -80,6 +80,7 @@ export function answered(drafts: JobDrafts, sent: Sent, answer: Answer<ReviewVie
   if (answer.kind === 'ok') {
     drop(holds, sent);
     holds.recorded[sent.unit] = Math.max(holds.recorded[sent.unit] ?? 0, sent.n);
+    if ((holds.saved[sent.unit]?.n ?? 0) < sent.n) holds.saved[sent.unit] = { n: sent.n, revision: answer.body.review_rev };
     const marked = holds.marks[sent.unit];
     if (marked !== undefined && marked < sent.n) delete holds.marks[sent.unit];
     holds.seen = Math.max(holds.seen, answer.body.review_rev);

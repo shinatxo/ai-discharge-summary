@@ -196,6 +196,8 @@ export interface InFlight {
    *  editor opened with. */
   typed?: Typed;
   left?: true;
+  /** The number of its record (`Sent.n`): what is set aside from it is that decision's own text (`Unsent.upTo`). */
+  n?: number;
 }
 
 /** Text the clinician typed that is no longer in an editor: set aside, read-only. Its
@@ -207,6 +209,11 @@ export interface Unsent {
   /** An automatically closed editor requires dismissal or a replacement. (Until decision 48 a submitted
    *  correction with no clear outcome was held here as "submitted"; its unit's mark holds it now.) */
   needsReview?: 'displaced';
+  /** A 201 on this unit for a decision numbered `upTo` or later settles this text: it is that decision's own text,
+   *  or it was set aside before that decision was sent. A 201 heard by the screen that sent it clears it at once;
+   *  one heard by another screen of the generation clears it when a view at the 201's revision is taken
+   *  (`Holds.saved`, drafts.ts `reconcile`; Codex re-check 2 on PR #34, finding 3). */
+  upTo?: number;
 }
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
@@ -237,6 +244,9 @@ export interface Holds {
   marks: Partial<Record<UnitKey, number>>;
   /** The newest request on each unit answered 201. An older request's refusal does not mark the unit. */
   recorded: Partial<Record<UnitKey, number>>;
+  /** The newest request on each unit answered 201, and the revision its view carried: the text it saved is settled
+   *  once a view at that revision is taken, whichever screen heard the 201 (`Unsent.upTo`; re-check 2, finding 3). */
+  saved: Partial<Record<UnitKey, { n: number; revision: number }>>;
   /** The newest review_rev any screen of this generation has seen. */
   seen: number;
   /** How many views the screens of this generation have taken (`viewSeen`). A sentence stored with an answer is
@@ -247,7 +257,7 @@ export interface Holds {
 }
 
 export function emptyHolds(): Holds {
-  return { sent: [], marks: {}, recorded: {}, seen: -1, views: 0, next: 1, listeners: new Set() };
+  return { sent: [], marks: {}, recorded: {}, saved: {}, seen: -1, views: 0, next: 1, listeners: new Set() };
 }
 
 export interface JobDrafts {

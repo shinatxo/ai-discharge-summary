@@ -302,9 +302,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       const kind = decision();
       if (kind === 'hold') return false;
       delete drafts.recovery[out.unit];
-      drafts.inFlight[out.unit] = { typed: out.typed };
       // (a) Its own record, kept with the generation until its own answer.
       sent = H.record(drafts, { unit: out.unit, action: out.action, revision: before.review_rev, final: kind === 'final' });
+      drafts.inFlight[out.unit] = { typed: out.typed, n: sent.n };
       dispatched = true;
       return true;
     };
@@ -372,7 +372,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       };
       // What was typed for this decision is set aside. A decision nothing was typed for sets
       // nothing aside, and leaves what was set aside before where it is (re-check 3, finding 5).
-      setAside(drafts, out.unit, typed);
+      setAside(drafts, out.unit, typed, undefined, sent?.n);
       const result = await read();        // ONE read, to show what is recorded
       if (result === 'superseded') return;
     }

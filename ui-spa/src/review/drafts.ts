@@ -1,5 +1,5 @@
 import { holdsControl } from './hidden';
-import { anyWaiting, finishingHeld, markedUnits } from './holds';
+import { anyWaiting, finishingHeld, marked, markedUnits } from './holds';
 import { M } from './text';
 import { pyRstrip, pyStrip } from './notesHash';
 import { DOCS, TEXT_FIELDS, UNIT_5A, UNIT_5B } from './types';
@@ -233,8 +233,10 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
     const draft = drafts.documents[key];
     return draft && typedChanged(key, draft);
   }) : [];
-  const displaced = last ? others.filter((key) => drafts.unsent[key]?.needsReview === 'displaced') : [];
-  const displacedAdvice = last && drafts.unsent[UNIT_5B]?.needsReview === 'displaced';
+  // A unit whose correction is displaced AND marked carries one hold (Codex re-check 2 on PR #34, finding 3): here it is
+  // named once, by H5 below (`redecided`), and not again as text set aside. Both still hold (`held`).
+  const displaced = last ? others.filter((key) => drafts.unsent[key]?.needsReview === 'displaced' && !marked(drafts, key)) : [];
+  const displacedAdvice = last && drafts.unsent[UNIT_5B]?.needsReview === 'displaced' && !marked(drafts, UNIT_5B);
   // Finding 1's class (holds.ts; decisions 47 and 48): (b) any decision sent and not settled, and (c) any unit
   // carrying a mark, except this document's own (deciding it is how its mark is cleared). `unanswered`: H1, a
   // decision with no answer yet. One that was answered with nothing has no sentence here: H2 says it above.
@@ -269,17 +271,37 @@ export function documentDecision(view: ReviewView, drafts: JobDrafts, doc: DocKe
  *  - It stays until the unit's next 201 (ReviewScreen), or until an editor with a change of
  *    its own replaces it.
  */
-export function setAside(drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, reason?: Unsent['needsReview']): void {
+export function setAside(
+  drafts: JobDrafts, unit: UnitKey, typed: Typed | undefined, reason?: Unsent['needsReview'], from?: number,
+): void {
   if (!typed || !typedChanged(unit, typed)) return;
   // A failed replacement or a later Close editor must not weaken an existing hold.
   let needsReview = drafts.unsent[unit]?.needsReview;
   if (!needsReview || reason === 'displaced') needsReview = reason;
-  drafts.unsent[unit] = needsReview ? { text: typed.text, needsReview } : { text: typed.text };
+  // `from`: the decision whose own text this is. Otherwise it was typed before the next decision is sent.
+  const upTo = from ?? drafts.holds.next;
+  drafts.unsent[unit] = needsReview ? { text: typed.text, needsReview, upTo } : { text: typed.text, upTo };
+}
+
+/** A 201 HEARD BY ANY SCREEN SETTLES THE TEXT IT SAVED (Codex re-check 2 on PR #34, finding 3). The screen that sent a
+ *  decision clears its unit's set-aside text when the 201 comes, with the view it brings. A 201 heard by another
+ *  screen of the generation (one that was left) does the same here, once a view at the 201's revision is taken: the
+ *  text set aside is that decision's own, or older, and the view now shows what was saved. Until that view, the
+ *  text stays where it can be read. Text typed after that decision stays. */
+function settleSaved(drafts: JobDrafts, view: ReviewView): void {
+  for (const unit of Object.keys(drafts.unsent) as UnitKey[]) {
+    const saved = drafts.holds.saved[unit];
+    const aside = drafts.unsent[unit];
+    if (saved && aside?.upTo !== undefined && aside.upTo <= saved.n && view.review_rev >= saved.revision) {
+      delete drafts.unsent[unit];
+    }
+  }
 }
 
 /** Hold every draft and every tick to the view. Run on EVERY view taken, the first one
  *  after a return included. */
 export function reconcile(drafts: JobDrafts, view: ReviewView): void {
+  settleSaved(drafts, view);
   for (const doc of DOCS) {
     const draft = drafts.documents[doc];
     if (!draft) continue;
@@ -328,7 +350,7 @@ export function answersNotHeard(drafts: JobDrafts): void {
     if (!sent || sent.left) continue;
     sent.left = true;
     clearUnit(drafts, unit);
-    setAside(drafts, unit, sent.typed);
+    setAside(drafts, unit, sent.typed, undefined, sent.n);
   }
 }
 

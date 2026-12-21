@@ -580,8 +580,11 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await comeBack();
     await openTab(TITLES.part_b);
     expect(panel('part_b').textContent).toContain('improving on treatment');           // the saved correction
-    // Lost: the return's newer view settles it, and B is marked (decision 48, R-B). A 201 settles it as saved.
-    expectTypedAside('part_b', typed, lost ? [H4] : []);
+    // Lost: the return's newer view settles it, and B is marked (decision 48, R-B). A 201 settles it as saved, and
+    // since Codex re-check 2 on PR #34 (finding 3; decision 58) the text it saved is no longer set aside once a view
+    // at its revision is shown, as when the screen that sent it hears it.
+    if (lost) expectTypedAside('part_b', typed, [H4]);
+    else expect(panel('part_b').querySelector('.unsent')).toBeNull();
   });
 
   it('U3.3 the reply has not come on return, and nothing is recorded yet: the typed text is set aside, captioned as typed', async () => {
@@ -683,8 +686,10 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await comeBack();
     await openTab(TITLES.part_c);
     expect(aside(panel('part_c'))).toEqual({ caption: TYPED, text: other });
+    // B's own text was saved by the 201 the screen did not hear: settled once its view is shown (re-check 2, finding 3).
     await openTab(TITLES.part_b);
-    expect(aside(panel('part_b'))).toEqual({ caption: TYPED, text: typed });
+    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    expect(typed).not.toBe(other);
   });
 
   it('U3.10 leave and return twice: still captioned as typed', async () => {
@@ -768,7 +773,9 @@ describe('U3 (finding 3): text typed for a decision whose answer this screen nev
     await comeBack();
     await openTab(TITLES.part_b);
     expect(panel('part_b').textContent).toContain('improving on treatment');
-    expectTypedAside('part_b', typed);
+    // Settled by the 201 the screen did not hear, once its view is shown (Codex re-check 2 on PR #34, finding 3).
+    expect(panel('part_b').querySelector('.unsent')).toBeNull();
+    expect(typed.length).toBeGreaterThan(0);
   });
 });
 

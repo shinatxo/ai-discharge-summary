@@ -10,11 +10,14 @@ import type { Unsent } from './types';
  * caption, "Your unsent text is below. It was not saved.", was shown where the screen
  * judged it known; three rounds of review each found a path on which it was wrong.
  */
-export function UnsentText({ unsent, title, busy, onDismiss }: {
+export function UnsentText({ unsent, title, busy, marked, onDismiss }: {
   unsent: Unsent | undefined; title?: string; busy?: boolean; onDismiss?: () => void;
+  /** The unit also carries a mark: its one hold block says what to do and has the one Dismiss, which ends both
+   *  (Codex re-check 2 on PR #34, finding 3). Here only the caption and the text. */
+  marked?: boolean;
 }) {
   if (!unsent) return null;
-  const pending = unsent.needsReview === 'displaced' && onDismiss;
+  const pending = unsent.needsReview === 'displaced' && onDismiss && !marked;
   return (
     <div className="unsent">
       {title && <p><strong>{title}</strong></p>}

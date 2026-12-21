@@ -257,7 +257,9 @@ describe('K2: an S9 or an S10 is gone once a step unit is decided again, and the
     await waitFor(() => expect(within(medicines()).queryAllByRole('button', { name: M.buttons.confirm_medicines })).toHaveLength(1));
     await waitFor(() => expect(api.posts()).toHaveLength(2));
     await waitFor(() => expect(button(own('part_a'), keepsTheEditor ? M.buttons.close_editor : M.buttons.edit_document).disabled).toBe(false));
-    expect(said('part_a')).toBe(H4);
+    // The editor closed by the step change is displaced and A is marked: one hold, whose sentence is displaced_text
+    // and not H4 as well (Codex re-check 2 on PR #34, finding 3; decision 58).
+    expect(said('part_a')).toBe(keepsTheEditor ? H4 : M.screen.displaced_text);
     expect(document.body.textContent).not.toContain(first);
 
     // the same document text again

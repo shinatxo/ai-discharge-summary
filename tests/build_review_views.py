@@ -30,6 +30,7 @@ from conftest import http_api_event
 
 import review_render as RR  # noqa: E402  (review_fixture put src/generate on the path)
 from pipeline import assemble as AS  # noqa: E402
+from pipeline import reconcile as RC  # noqa: E402
 from pipeline import render as RN  # noqa: E402
 from pipeline import route as RT  # noqa: E402
 from pipeline import safety_net as SN  # noqa: E402
@@ -228,6 +229,25 @@ def name_pairs() -> list[dict]:
     pairs = [UNICODE_16_PAIR, ("\u03a3\u0391\u03a3", "\u03c3\u03b1\u03c2"), ("\u0391\u03a3", "\u03b1\u03c3"),
              ("\u0391'\u03a3", "\u03b1'\u03c2"), ("\u0130nsulin", "i\u0307nsulin"), (" Ramipril\u3000", "ramipril")]
     return [{"a": a, "b": b, "same": a.strip().lower() == b.strip().lower()} for a, b in pairs]
+
+
+ROW_CHECKS = ("previous_missing", "previous_on_unchanged_tag")
+
+
+def row_checks() -> list[dict]:
+    """Step 5a's own answer (reconcile.group_reconciliation) to the two checks that read an entry's change word and its
+    earlier values alone, for every change word and for boxes blank and not blank as Python reads them (U+FEFF is not
+    blank to it; U+001C is). While an entry is edited the screen shows each only where 5a would still give it (Codex
+    re-check 3 on PR #34, decision 61, ruling 3; recheck3pr34.test.tsx)."""
+    cases = [(tag, dose, frequency) for tag in RC.record_reconciliation_schema()["properties"]["drugs"]["items"]["properties"]["tag"]["enum"]
+             for dose in ("", " \u3000", "\x1c", "\ufeff", "5mg") for frequency in ("", "\u2003", "OD")]
+    wire = {"drugs": [{"drug": f"invented {i}", "tag": tag, "basis": "documented", "dose": "", "route": "", "frequency": "",
+                       "previous_dose": dose, "previous_frequency": frequency, "conflict": False, "cites": []}
+                      for i, (tag, dose, frequency) in enumerate(cases)]}
+    entries, _ = RC.group_reconciliation(wire, {"L001": "An invented line."}, frozenset())
+    return [{"tag": tag, "previous_dose": dose, "previous_frequency": frequency,
+             "checks": [c for c in entry["checks"] if c in ROW_CHECKS]}
+            for (tag, dose, frequency), entry in zip(cases, entries, strict=True)]
 
 
 def notes_hash_cases() -> list[dict]:
@@ -659,7 +679,7 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         "views": views, "refusals": refusals, "released_final_sha256": released, "inputs": inputs,
         "sent": sent, "block_names": block_names(),
         "notes_hash_cases": notes_hash_cases(), "strip_code_points": strip_code_points(),
-        "lower_cases": lower_cases(), "name_pairs": name_pairs(),
+        "lower_cases": lower_cases(), "name_pairs": name_pairs(), "row_checks": row_checks(),
         "normal_cases": {"documents": documents, "advice": advice, "fields": fields, "fields_refused": fields_refused},
     })
 

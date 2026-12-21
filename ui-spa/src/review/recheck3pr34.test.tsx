@@ -1,8 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { TITLES, deferred, openReview, openTab, viewOf } from '../test/harness';
+import { TITLES, deferred, fixtures, openReview, openTab, viewOf } from '../test/harness';
 import type { FakeApi } from '../test/harness';
+import { shown } from './hidden';
 import { M } from './text';
 import { UNIT_5B } from './types';
 import type { DocKey, ReviewView } from './types';
@@ -180,5 +181,326 @@ describe('re-check 3, finding 1: a 201 settles the text it saved as soon as it i
     await openTab(TITLES.part_b);
     expect(region(TITLES.part_b).querySelector('.doc-text')?.textContent).toBe(typed);
     expect(asideIn(region(TITLES.part_b))).toBeNull();
+  });
+});
+
+// ---- A1, finding 2 --------------------------------------------------------------------------------------------------
+// CLASS: a sentence about what the screen shows, or what happened to an editor, shown when that is not so on screen.
+
+const REFRESH = {
+  'refused as stale': { reply: STALE, said: M.review.by_status['409'].stale.text },
+  'refused, a record exists': {
+    reply: { status: 409, body: { ok: false, error: 'review_record_exists' } }, said: M.review.by_status['409'].review_record_exists.text,
+  },
+  'given no answer': { reply: 'network' as const, said: M.review.lost.unknown },
+  'answered 500': { reply: { status: 500, body: {} }, said: M.review.failed.unknown },
+};
+const answers = Object.entries(REFRESH).map(([name, r]) => [name, r] as const);
+const list = () => region(M.medicines.heading);
+const entryAt = (i: number) => list().querySelectorAll('li.entry')[i] as HTMLElement;
+const field = (i: number, name: string) => within(entryAt(i)).getByRole('textbox', { name }) as HTMLInputElement;
+const changeWord = (i: number) => within(entryAt(i)).getByRole('combobox', { name: M.medicines.tag_label }) as HTMLSelectElement;
+const FIELDS = M.medicines.fields;
+
+/** The unit's Reject answered with `reply`; the read after it brings the next revision. */
+async function refused(reply: (typeof REFRESH)[keyof typeof REFRESH]['reply'], area: () => HTMLElement, tab: DocKey) {
+  const base = viewOf('two_documents_decided');
+  const api = await openReview(base);
+  await openTab(TITLES[tab]);
+  api.views[base.job_id] = next(base);
+  api.onPostReview = () => reply;
+  click(area(), M.buttons.reject);
+  await waitFor(() => expect(api.posts()).toHaveLength(1));
+  await settle();
+  return api;
+}
+
+describe('re-check 3, finding 2: "The screen shows what is recorded" only while it does', () => {
+  it.each(answers)('the GP letter, %s: the sentence goes while its editor holds a change, and the mark\u2019s own sentence stays', async (_n, r) => {
+    await refused(r.reply, () => controls('part_b'), 'part_b');
+    const panel = () => region(TITLES.part_b).textContent;
+    expect(panel()).toContain(r.said);
+    click(controls('part_b'), M.buttons.edit_document);
+    expect(panel()).toContain(r.said);                                     // nothing changed: still what is recorded
+    const opened = docBox('part_b').value;
+    change(docBox('part_b'), `${opened}\nSYNTHETIC-LOCAL`);
+    expect(panel()).not.toContain(r.said);
+    expect(panel()).toContain(M.screen.redecide_document);
+    change(docBox('part_b'), opened);                                      // undone
+    expect(panel()).toContain(r.said);
+    change(docBox('part_b'), `${opened}\nSYNTHETIC-LOCAL`);
+    click(controls('part_b'), M.buttons.close_editor);
+    expect(panel()).toContain(r.said);
+  });
+
+  it.each(answers)('the medicines list, %s: the same', async (_n, r) => {
+    await refused(r.reply, list, 'part_a');
+    expect(list().textContent).toContain(r.said);
+    click(list(), M.buttons.edit_medicines);
+    expect(list().textContent).toContain(r.said);
+    const dose = field(1, FIELDS.dose).value;
+    change(field(1, FIELDS.dose), '7.5mg');
+    expect(list().textContent).not.toContain(r.said);
+    expect(list().textContent).toContain(M.medicines.redecide);
+    change(field(1, FIELDS.dose), dose);
+    expect(list().textContent).toContain(r.said);
+    click(entryAt(1), M.buttons.remove_entry);
+    expect(list().textContent).not.toContain(r.said);
+    click(list(), M.buttons.discard_changes);
+    expect(list().textContent).toContain(r.said);
+  });
+
+  it.each(answers)('the safety-net advice, %s: the same', async (_n, r) => {
+    await refused(r.reply, advice, 'part_a');
+    expect(advice().textContent).toContain(r.said);
+    click(advice(), M.buttons.edit_advice);
+    expect(advice().textContent).toContain(r.said);
+    const opened = adviceBox().value;
+    change(adviceBox(), `${opened} SYNTHETIC-LOCAL`);
+    expect(advice().textContent).not.toContain(r.said);
+    expect(advice().textContent).toContain(M.advice.redecide);
+    change(adviceBox(), opened);
+    expect(advice().textContent).toContain(r.said);
+    change(adviceBox(), `${opened} SYNTHETIC-LOCAL`);
+    click(advice(), M.buttons.close_editor);
+    expect(advice().textContent).toContain(r.said);
+  });
+
+  it('PART A shows the list, the advice and the summary: a change in any one of them ends the sentence of another', async () => {
+    const said = REFRESH['refused as stale'].said;
+    await refused(STALE, advice, 'part_a');
+    click(list(), M.buttons.edit_medicines);
+    change(field(1, FIELDS.dose), '7.5mg');
+    expect(document.body.textContent).not.toContain(said);
+    click(list(), M.buttons.discard_changes);
+    expect(advice().textContent).toContain(said);
+    click(controls('part_a'), M.buttons.edit_document);
+    change(docBox('part_a'), `${docBox('part_a').value}\nSYNTHETIC-LOCAL`);
+    expect(document.body.textContent).not.toContain(said);
+    click(controls('part_a'), M.buttons.close_editor);
+    expect(advice().textContent).toContain(said);
+  });
+
+  it('partner: a change open in another document is not on this screen, and ends nothing here', async () => {
+    const said = REFRESH['refused as stale'].said;
+    await refused(STALE, () => controls('part_b'), 'part_b');
+    await openTab(TITLES.part_c);
+    click(controls('part_c'), M.buttons.edit_document);
+    change(docBox('part_c'), `${docBox('part_c').value}\nSYNTHETIC-LOCAL`);
+    await openTab(TITLES.part_b);
+    expect(region(TITLES.part_b).textContent).toContain(said);
+  });
+});
+
+// ---- A1, finding 3 --------------------------------------------------------------------------------------------------
+
+describe('re-check 3, finding 3: "This editor closed" is said when the editor has closed, the read after it still out', () => {
+  /** `send` is refused as stale and the read that follows is held; then what `then` checks, before it and after it. */
+  async function heldRead(open: () => string, send: () => void, then: (typed: string) => void) {
+    const base = viewOf('two_documents_decided');
+    const api = await openReview(base);
+    const typed = open();
+    const answer = deferred();
+    api.onPostReview = () => STALE;
+    api.onGetReview = () => answer.promise;
+    send();
+    await waitFor(() => expect(api.posts()).toHaveLength(1));
+    await settle();
+    expect(api.gets()).toHaveLength(2);                                    // the read is out, and not answered
+    then(typed);
+    await act(async () => answer.resolve({ status: 200, body: next(base) }));
+    await settle();
+    then(typed);
+  }
+
+  it('the discharge summary, open while the advice\u2019s rejection is refused', async () => {
+    await heldRead(() => {
+      click(controls('part_a'), M.buttons.edit_document);
+      change(docBox('part_a'), `${docBox('part_a').value}\nSYNTHETIC-LOCAL`);
+      return docBox('part_a').value;
+    }, () => click(advice(), M.buttons.reject), (typed) => {
+      expect(region(TITLES.part_a).textContent).toContain(DISPLACED);
+      expect(screen.queryByRole('textbox', { name: TITLES.part_a })).toBeNull();
+      expect(region(TITLES.part_a).querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
+    });
+  });
+
+  it('the safety-net advice, open while the medicines list\u2019s rejection is refused', async () => {
+    await heldRead(() => {
+      click(advice(), M.buttons.edit_advice);
+      change(adviceBox(), 'Return if the SYNTHETIC cough gets worse.');
+      return adviceBox().value;
+    }, () => click(list(), M.buttons.reject), (typed) => {
+      expect(advice().textContent).toContain(DISPLACED);
+      expect(within(advice()).queryByLabelText(M.advice.box_label)).toBeNull();
+      expect(asideIn(advice())).toBe(typed);
+    });
+  });
+
+  it('the medicines list, open while the advice\u2019s rejection is refused: its changes are dropped, and are not left on screen', async () => {
+    await heldRead(() => {
+      click(list(), M.buttons.edit_medicines);
+      change(field(1, FIELDS.dose), '7.5mg');
+      return '';
+    }, () => click(advice(), M.buttons.reject), () => {
+      expect(within(list()).queryAllByRole('textbox')).toHaveLength(0);
+      expect(button(list(), M.buttons.edit_medicines)).toBeTruthy();
+    });
+  });
+
+  it('the GP letter, sent from its own editor: its text is in one place, set aside', async () => {
+    await heldRead(() => {
+      fireEvent.click(screen.getByRole('tab', { name: TITLES.part_b }));
+      click(controls('part_b'), M.buttons.edit_document);
+      change(docBox('part_b'), `${docBox('part_b').value}\nSYNTHETIC-LOCAL`);
+      fireEvent.click(tickBox(controls('part_b'), M.screen.attest_document));
+      return docBox('part_b').value;
+    }, () => click(controls('part_b'), M.buttons.confirm_document), (typed) => {
+      expect(screen.queryByRole('textbox', { name: TITLES.part_b })).toBeNull();
+      expect(asideIn(region(TITLES.part_b))).toBe(typed);
+    });
+  });
+});
+
+// ---- A1, decision 61's rulings 3 and 4: the medicines rows ------------------------------------------------------------
+
+const CHECKS = M.medicines.checks;
+/** The invented list with checks on two entries, open for editing: ramipril (entry 1) is "decreased" with no earlier
+ *  dose, and zyxoprine (entry 2) is "continued" with one. */
+async function withChecks(clinician: null | 'confirmed') {
+  const view = viewOf('two_documents_decided');
+  const [, ramipril, zyxoprine] = view.units.reconcile_medications.entries;
+  Object.assign(ramipril, { clinician, previous_dose: null, checks: ['previous_missing'] });
+  Object.assign(zyxoprine, { clinician, previous_dose: '5mg', checks: ['previous_on_unchanged_tag'] });
+  await openReview(view);
+  expect(entryAt(1).textContent).toContain(CHECKS.previous_missing);
+  expect(entryAt(2).textContent).toContain(CHECKS.previous_on_unchanged_tag);
+  click(list(), M.buttons.edit_medicines);
+}
+
+describe('re-check 3, decision 61, ruling 3: a warning about an entry\u2019s boxes is there exactly while it is true of them', () => {
+  it.each([null, 'confirmed'] as const)('"the earlier dose is missing" (entry recorded as %s)', async (clinician) => {
+    await withChecks(clinician);
+    const said = () => entryAt(1).textContent?.includes(CHECKS.previous_missing);
+    expect(said()).toBe(true);
+    change(field(1, FIELDS.dose), '7.5mg');                                // another value: still true
+    expect(said()).toBe(true);
+    change(changeWord(1), 'increased');                                    // still true: Increased, and no earlier dose
+    expect(said()).toBe(true);
+    change(field(1, FIELDS.previous_dose), '5mg');                         // put right
+    expect(said()).toBe(false);
+    change(field(1, FIELDS.previous_dose), ' \u3000');                     // blank, as the server reads it
+    expect(said()).toBe(true);
+    change(changeWord(1), 'changed');                                      // the server asks this of two change words only
+    expect(said()).toBe(false);
+    change(changeWord(1), 'decreased');
+    expect(said()).toBe(true);
+    change(changeWord(1), 'continued');
+    click(list(), M.buttons.discard_changes);
+    expect(said()).toBe(true);
+  });
+
+  it.each([null, 'confirmed'] as const)('"An earlier dose or frequency is given" (entry recorded as %s)', async (clinician) => {
+    await withChecks(clinician);
+    const said = () => entryAt(2).textContent?.includes(CHECKS.previous_on_unchanged_tag);
+    expect(said()).toBe(true);
+    change(field(2, FIELDS.dose), '20mg');
+    change(changeWord(2), 'stopped');                                      // still not a change word
+    expect(said()).toBe(true);
+    for (const word of ['increased', 'decreased', 'changed']) {
+      change(changeWord(2), word);
+      expect(said()).toBe(false);
+    }
+    change(changeWord(2), 'continued');
+    expect(said()).toBe(true);
+    change(field(2, FIELDS.previous_dose), '');
+    expect(said()).toBe(false);
+    change(field(2, FIELDS.previous_frequency), 'BD');                     // the other box is enough
+    expect(said()).toBe(true);
+  });
+
+  it('for every change word, and boxes blank and not blank as Python reads them, both agree with step 5a\u2019s own answer', async () => {
+    const view = viewOf('two_documents_decided');
+    Object.assign(view.units.reconcile_medications.entries[1], { checks: ['previous_missing', 'previous_on_unchanged_tag'] });
+    await openReview(view);
+    click(list(), M.buttons.edit_medicines);
+    expect(fixtures.row_checks).toHaveLength(105);                         // 7 change words, 5 doses, 3 frequencies
+    for (const c of fixtures.row_checks) {
+      change(changeWord(1), c.tag);
+      change(field(1, FIELDS.previous_dose), shown(c.previous_dose));      // as the box draws it
+      change(field(1, FIELDS.previous_frequency), shown(c.previous_frequency));
+      const said = (['previous_missing', 'previous_on_unchanged_tag'] as const).filter((k) => entryAt(1).textContent?.includes(CHECKS[k]));
+      expect({ ...c, checks: said }).toEqual(c);
+    }
+  });
+
+  it('partner: no warning appears that the view did not give', async () => {
+    const view = viewOf('two_documents_decided');
+    await openReview(view);
+    click(list(), M.buttons.edit_medicines);
+    change(field(1, FIELDS.previous_dose), '');                            // decreased, no earlier dose
+    change(field(2, FIELDS.previous_dose), '5mg');                         // continued, an earlier dose
+    expect(list().textContent).not.toContain(CHECKS.previous_missing);
+    expect(list().textContent).not.toContain(CHECKS.previous_on_unchanged_tag);
+  });
+
+  it('"Found in" names only the boxes that still hold what the draft wrote, and the entry stays marked', async () => {
+    await openReview(viewOf('held_entries'));
+    click(list(), M.buttons.edit_medicines);
+    const opening = M.medicines.marks.not_typable.split('{')[0];
+    const found = (...names: string[]) => expect(entryAt(1).textContent).toContain(`Found in: ${names.join(', ')}.`);
+    found(FIELDS.frequency, FIELDS.previous_dose);
+    const drafted = field(1, FIELDS.frequency).value;
+    change(field(1, FIELDS.dose), '7.5mg');                                // a box it does not name
+    found(FIELDS.frequency, FIELDS.previous_dose);
+    change(field(1, FIELDS.frequency), 'OD');
+    found(FIELDS.previous_dose);
+    change(field(1, FIELDS.previous_dose), '5mg');
+    expect(entryAt(1).textContent).not.toContain(opening);
+    expect(entryAt(1).textContent).toContain(M.medicines.marked_entry_not_typable);
+    expect(within(entryAt(1)).queryAllByRole('checkbox')).toHaveLength(0);                 // still no confirm tick
+    expect(entryAt(0).textContent).toContain(`Found in: ${FIELDS.dose}.`);                 // another entry's is its own
+    change(field(1, FIELDS.frequency), drafted);                           // the drafted value again, to the letter
+    found(FIELDS.frequency);
+    click(list(), M.buttons.discard_changes);
+    found(FIELDS.frequency, FIELDS.previous_dose);
+  });
+});
+
+describe('re-check 3, decision 61, ruling 4: "Confirmed by you" in an entry\u2019s heading only beside the confirmed values', () => {
+  const heading = (i: number) => entryAt(i).querySelector('.entry-head')?.textContent;
+
+  it.each([['drug', 'Ramiprilat'], ['dose', '7.5mg'], ['previous_frequency', 'BD']] as const)('the %s changed, undone, and closed', async (name, value) => {
+    await openReview(viewOf('two_documents_decided'));
+    expect(heading(1)).toContain(M.medicines.state_confirmed);
+    click(list(), M.buttons.edit_medicines);
+    expect(heading(1)).toContain(M.medicines.state_confirmed);             // open, and nothing changed
+    const before = field(1, FIELDS[name]).value;
+    change(field(1, FIELDS[name]), value);
+    expect(heading(1)).not.toContain(M.medicines.state_confirmed);
+    expect(heading(2)).toContain(M.medicines.state_confirmed);             // another entry's is its own
+    change(field(1, FIELDS[name]), before);
+    expect(heading(1)).toContain(M.medicines.state_confirmed);
+    change(field(1, FIELDS[name]), value);
+    click(list(), M.buttons.discard_changes);
+    expect(heading(1)).toContain(M.medicines.state_confirmed);
+  });
+
+  it('the change word, the same', async () => {
+    await openReview(viewOf('two_documents_decided'));
+    click(list(), M.buttons.edit_medicines);
+    change(changeWord(1), 'increased');
+    expect(heading(1)).not.toContain(M.medicines.state_confirmed);
+    change(changeWord(1), 'decreased');
+    expect(heading(1)).toContain(M.medicines.state_confirmed);
+  });
+
+  it('partner: "Changed by you" and "Added by you" stay while their entries are changed again', async () => {
+    await openReview(viewOf('medicines_edited'));
+    click(list(), M.buttons.edit_medicines);
+    change(field(0, FIELDS.dose), '125mg');
+    change(field(4, FIELDS.dose), '20mg');
+    expect(heading(0)).toContain(M.medicines.state_edited);
+    expect(heading(4)).toContain(M.medicines.state_added);
   });
 });

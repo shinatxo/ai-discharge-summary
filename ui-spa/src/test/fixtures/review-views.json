@@ -1386,6 +1386,746 @@
    "part_c": null
   }
  },
+ "row_checks": [
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "",
+   "tag": "new"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "\u2003",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "OD",
+   "tag": "new"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "",
+   "tag": "new"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "\u2003",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "OD",
+   "tag": "new"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "",
+   "tag": "new"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "\u2003",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "OD",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "\u2003",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "OD",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "\u2003",
+   "tag": "new"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "OD",
+   "tag": "new"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "",
+   "tag": "continued"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "\u2003",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "OD",
+   "tag": "continued"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "",
+   "tag": "continued"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "\u2003",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "OD",
+   "tag": "continued"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "",
+   "tag": "continued"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "\u2003",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "OD",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "\u2003",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "OD",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "\u2003",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "OD",
+   "tag": "continued"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "\u2003",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "OD",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "\u2003",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "OD",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "\u2003",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "OD",
+   "tag": "increased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "",
+   "tag": "increased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "\u2003",
+   "tag": "increased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "OD",
+   "tag": "increased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "",
+   "tag": "increased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "\u2003",
+   "tag": "increased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "OD",
+   "tag": "increased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "\u2003",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "OD",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "\u2003",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "OD",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "\u2003",
+   "tag": "decreased"
+  },
+  {
+   "checks": [
+    "previous_missing"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "OD",
+   "tag": "decreased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "",
+   "tag": "decreased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "\u2003",
+   "tag": "decreased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "OD",
+   "tag": "decreased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "",
+   "tag": "decreased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "\u2003",
+   "tag": "decreased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "OD",
+   "tag": "decreased"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "\u2003",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "OD",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "\u2003",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "OD",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "\u2003",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "OD",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "\u2003",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "OD",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "\u2003",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "5mg",
+   "previous_frequency": "OD",
+   "tag": "changed"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "",
+   "tag": "stopped"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "\u2003",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "OD",
+   "tag": "stopped"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "",
+   "tag": "stopped"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "\u2003",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "OD",
+   "tag": "stopped"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "",
+   "tag": "stopped"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "\u2003",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "OD",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "\u2003",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "OD",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "\u2003",
+   "tag": "stopped"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "OD",
+   "tag": "stopped"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "",
+   "tag": "withheld"
+  },
+  {
+   "checks": [],
+   "previous_dose": "",
+   "previous_frequency": "\u2003",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "",
+   "previous_frequency": "OD",
+   "tag": "withheld"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "",
+   "tag": "withheld"
+  },
+  {
+   "checks": [],
+   "previous_dose": " \u3000",
+   "previous_frequency": "\u2003",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": " \u3000",
+   "previous_frequency": "OD",
+   "tag": "withheld"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "",
+   "tag": "withheld"
+  },
+  {
+   "checks": [],
+   "previous_dose": "\u001c",
+   "previous_frequency": "\u2003",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\u001c",
+   "previous_frequency": "OD",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "\u2003",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "\ufeff",
+   "previous_frequency": "OD",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "\u2003",
+   "tag": "withheld"
+  },
+  {
+   "checks": [
+    "previous_on_unchanged_tag"
+   ],
+   "previous_dose": "5mg",
+   "previous_frequency": "OD",
+   "tag": "withheld"
+  }
+ ],
  "sent": {
   "block_moved_first_a": {
    "text": "PART A \u2014 CLINICAL SUMMARY\n\nAGE / SEX: 58-year-old woman\nADMITTED: Not documented    DISCHARGED: Not documented\nSPECIALTY: Not documented\nLEGAL STATUS: Not documented\nWEIGHT: Not documented\nLANGUAGE: the notes record an interpreter or language need (L008) \u2014 arrange an interpreter; the patient version is marked for translation.\n\nNOTES CONFLICT \u2014 requires clarification before relying on these entries:\n- [L004] \"ramipril 5mg OD\" / [L005] \"ramipril 2.5mg OD\"\n\nPRESENTING COMPLAINT:\nCough and fever.\n\nDIAGNOSIS:\nPrimary: right lower lobe pneumonia.\n\nKEY INVESTIGATIONS:\nCXR showed right lower lobe consolidation.\n\nTREATMENT:\nHeld back \u2014 these facts concern resuscitation and are shown in the RESUSCITATION STATUS box.\n\nRESUSCITATION STATUS\nFor resuscitation (documented).\n\nMEDICATIONS:\n- Amoxicillin 500mg TDS \u2014 NEW\n- Ramipril 500mg TDS \u2014 NEW\n- Paracetamol 500mg TDS \u2014 NEW\n\nALLERGIES:\nNot documented\n\nFOLLOW UP:\nGP to recheck U&E in 1 week.\n\nGP ACTIONS:\n- Recheck U&E in 1 week.\n\nSAFETY NET:\n- \"return to A&E if breathing gets worse\" [L007]\n\nStandard seek-help line in the patient version (fixed wording, not from the notes):\nIf you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency.\n\nVTE ASSESSMENT:\nNot documented\n\nPATIENT IDENTIFIERS: not extracted \u2014 confirm from the patient record\n"

@@ -345,6 +345,26 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     views["before_step_edit"] = v
     views["after_step_edit"] = post(job, v, U5B, "edit", {"advice": "Come back if you feel worse."})
 
+    # Codex re-check 2 on PR #34, finding 4: what review_app's reset rule keeps when a step unit is decided again, from
+    # two_documents_decided (A accepted, B edited). The sequence test's model of the server is held to these
+    # (sequence.test.tsx). A step rejection keeps every decision whose content is current; confirmed again
+    # unchanged, the review can finish from it (A and B kept, C rejected).
+    job = seed("reset_advice", **RICH)
+    v = edit_b(job, post(job, steps(job), "part_a", "accept"))
+    views["reset_advice_rejected"] = v = post(job, v, U5B, "reject")
+    views["reset_advice_reconfirmed"] = v = post(job, v, U5B, "accept")
+    views["reset_finished"] = v = post(job, v, "part_c", "reject")
+    assert v["finalised"] is True
+    job = seed("reset_medicines", **RICH)
+    v = edit_b(job, post(job, steps(job), "part_a", "accept"))
+    views["reset_medicines_rejected"] = post(job, v, U5A, "reject")
+    job = seed("reset_medicines_changed", **RICH)
+    v = edit_b(job, post(job, steps(job), "part_a", "accept"))
+    changed = rows(v)
+    changed[0]["dose"] = "250mg"
+    views["reset_medicines_changed"] = post(job, v, U5A, "edit", {"discharge_status": v["units"][U5A]["discharge_status"],
+                                                                  "entries": changed})
+
     job = seed("finalised_mixed", **RICH)
     v = post(job, edit_b(job, post(job, steps(job), "part_a", "accept")), "part_c", "reject")
     assert v["finalised"] is True

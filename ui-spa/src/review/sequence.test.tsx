@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FakeBroadcastChannel } from '../test/channel';
 import { TITLES, fixtures, generate, startApp, viewOf } from '../test/harness';
-import type { FakeApi, Reply } from '../test/harness';
+import type { FakeApi, Reply, ViewName } from '../test/harness';
 import { M, fmt, listOfUnits } from './text';
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, ReviewView, UnitKey } from './types';
@@ -85,6 +85,13 @@ function apply(s: State, unit: UnitKey, action: Action, edit: unknown, base: Rev
   return n;
 }
 
+/** The server's state for a view of the fixtures: what start() begins from. */
+function stateOf(view: ReviewView): State {
+  const units = Object.fromEntries(UNITS.map((u) => [u, view.units[u].state ? { ...view.units[u].state } : null])) as State['units'];
+  const finalText = Object.fromEntries(DOCS.map((d) => [d, view.units[d].final_text])) as State['finalText'];
+  return { rev: view.review_rev, units, finalText, finalised: false, rendered: 0 };
+}
+
 const shifted = (sha: string, by: number) => sha.slice(0, 60) + (parseInt(sha.slice(60), 16) ^ by).toString(16).padStart(4, '0');
 
 function viewAt(job: Job, s: State): ReviewView {
@@ -122,6 +129,8 @@ interface Job {
   recorded: Map<UnitKey, number>;
   seen: number;
   next: number;
+  /** A decision on it was answered 410: nothing more may be sent for it. */
+  expired: boolean;
 }
 
 function mark(job: Job, r: Record_): void {
@@ -167,6 +176,9 @@ class Run {
   held: Held[] = [];
   problems: string[] = [];
   ended = false;
+  /** How the run ended: a 410 for this job, or a 401 (Codex re-check 2 on PR #34, finding 4: assert the outcome). */
+  ending: { kind: '410' | '401'; job: Job } | null = null;
+  signedOut = false;
   edits = 0;
 
   async start(): Promise<void> {
@@ -175,11 +187,9 @@ class Run {
     two.job_id = OTHER_JOB;
     this.api = startApp();
     for (const [i, view] of [one, two].entries()) {
-      const units = Object.fromEntries(UNITS.map((u) => [u, view.units[u].state ? { ...view.units[u].state } : null])) as State['units'];
-      const finalText = Object.fromEntries(DOCS.map((d) => [d, view.units[d].final_text])) as State['finalText'];
-      const server: State = { rev: view.review_rev, units, finalText, finalised: false, rendered: 0 };
+      const server = stateOf(view);
       this.jobs.push({ id: view.job_id, label: LABELS[i], base: view, server, history: new Map([[server.rev, server]]),
-        mount: 0, screenRev: null, records: [], marks: new Map(), recorded: new Map(), seen: -1, next: 1 });
+        mount: 0, screenRev: null, records: [], marks: new Map(), recorded: new Map(), seen: -1, next: 1, expired: false });
       this.api.queue(view);
     }
     this.api.onGetReview = (jobId) => this.read(jobId);
@@ -212,6 +222,7 @@ class Run {
     const at = job.history.get(rev);
     const finishing = !!at && !at.finalised && flips(apply(at, unit, action, body.edit, job.base).units);
     const others = [...job.marks.keys()].filter((u) => !(isDoc(unit) && u === unit));
+    if (job.expired || this.signedOut) this.problems.push(`sent ${action} ${unit} after ${this.signedOut ? 'a 401' : 'a 410'}`);
     if (job.records.some((r) => r.final)) this.problems.push(`sent ${action} ${unit} while a decision that could finish is unsettled`);
     if (finishing && job.records.length > 0) this.problems.push(`(b): a finishing ${action} ${unit} sent over ${job.records.length} unsettled`);
     if (finishing && others.length > 0) this.problems.push(`(c): a finishing ${action} ${unit} sent while ${others.join(', ')} marked`);
@@ -369,9 +380,13 @@ class Run {
     } else if (kind === '410') {
       reply = { status: 410, body: fixtures.refusals.outputs_unavailable };
       this.ended = true;
+      job.expired = true;
+      this.ending = { kind: '410', job };
     } else if (kind === '401') {
       reply = { status: 401, body: { ok: false, error: 'unauthenticated' } };
       this.ended = true;
+      this.signedOut = true;
+      this.ending = { kind: '401', job };
     } else {
       reply = 'network';
       record.outcome = 'unknown';
@@ -408,11 +423,29 @@ class Run {
     if (this.ended) return;
     const was = this.tab();
     if (!was) return;
+    // The panel the step left on screen first, as it is: switching tabs draws a panel again (Codex re-check 2 on
+    // PR #34, finding 4).
+    this.checkTab(where, was);
     for (const doc of DOCS) {
+      if (doc === was) continue;
       this.showTab(doc);
       if (this.tab() === doc) this.checkTab(where, doc);
     }
     this.showTab(was);
+  }
+
+  /** A run that ended on a 410 or a 401: the screen says so, and nothing more is sent for that review (a 410) or at
+   *  all (a 401), whatever is pressed after (Codex re-check 2 on PR #34, finding 4). */
+  async checkEnded(where: string): Promise<void> {
+    const end = this.ending;
+    if (!end) return;
+    const said = end.kind === '401' ? M.review.by_status['401'].unauthenticated.text : M.review.by_status['410'].outputs_unavailable.text;
+    const shown = end.kind === '401' || this.jobs[this.current] === end.job;
+    if (shown && !(document.body.textContent ?? '').includes(said)) this.problems.push(`${where}: no "${said}" after a ${end.kind}`);
+    if (shown && screen.queryByRole('tablist')) this.problems.push(`${where}: the review is still shown after a ${end.kind}`);
+    for (const doc of DOCS) await this.decide(doc, 'reject');
+    await this.decide(UNIT_5A, 'accept');
+    await flush();
   }
 
   checkTab(where: string, doc: DocKey): void {
@@ -474,9 +507,32 @@ const CORE: Step[] = [
 /** The core sequences run from two starts: a clean one, and one where C, the last document, was confirmed and
  *  refused, so it carries its mark. A finishing decision on its own marked document takes three steps (decide,
  *  refused, decide again), and a core sequence has two at most (decision 49). */
+const ADVICE_REJECTED_AND_RECONFIRMED: Step[] = [
+  { kind: 'decide', unit: UNIT_5B, action: 'reject' }, { kind: 'answer', reply: '201', pick: 'oldest' },
+  { kind: 'decide', unit: UNIT_5B, action: 'accept' }, { kind: 'answer', reply: '201', pick: 'oldest' },
+];
 const STARTS: { name: string; steps: Step[] }[] = [
   { name: 'clean', steps: [] },
   { name: 'C refused', steps: [{ kind: 'decide', unit: 'part_c', action: 'accept' }, { kind: 'answer', reply: '409', pick: 'oldest' }] },
+  // Codex re-check 2 on PR #34, finding 4: the real finishing path through a step rejection. The server keeps A and B
+  // through the advice rejected and confirmed again unchanged, so C's rejection then finishes the review.
+  { name: 'the advice rejected and reconfirmed', steps: ADVICE_REJECTED_AND_RECONFIRMED },
+];
+
+/** That path to its end, held first by a record with no answer (H1), then by another unit's mark (H5). */
+const FINISHING_PATHS: { name: string; steps: Step[] }[] = [
+  { name: 'a record outstanding', steps: [...ADVICE_REJECTED_AND_RECONFIRMED,
+    { kind: 'decide', unit: 'part_b', action: 'reject' },          // no answer yet
+    { kind: 'decide', unit: 'part_c', action: 'reject' },          // held (b), H1
+    { kind: 'answer', reply: '201', pick: 'oldest' },
+    { kind: 'decide', unit: 'part_c', action: 'reject' },          // finishing: sent
+    { kind: 'answer', reply: '201', pick: 'oldest' }] },
+  { name: 'another unit marked', steps: [...ADVICE_REJECTED_AND_RECONFIRMED,
+    { kind: 'decide', unit: UNIT_5A, action: 'accept' }, { kind: 'answer', reply: '409', pick: 'oldest' },   // the list marked
+    { kind: 'decide', unit: 'part_c', action: 'reject' },          // held (c), H5
+    { kind: 'tab', doc: 'part_a' }, { kind: 'dismiss' },
+    { kind: 'decide', unit: 'part_c', action: 'reject' },          // finishing: sent
+    { kind: 'answer', reply: '201', pick: 'oldest' }] },
 ];
 
 /** Random part one: one step drawn uniformly from every kind of step, by the seed (decision 48, R-D). */
@@ -517,7 +573,7 @@ function drawnWeighted(rand: () => number, r: Run): Step {
   return { kind } as Step;
 }
 
-interface Outcome { label: string; failedAt: number | null; problems: string[]; steps: Step[] }
+interface Outcome { label: string; failedAt: number | null; problems: string[]; steps: Step[]; finalised: boolean }
 
 /** One run: `next` gives step i, from the run's own state, or null at the end. A run stops at its first
  *  problem; a step that throws is a problem of that step. */
@@ -535,13 +591,17 @@ async function run(next: (r: Run, i: number) => Step | null, label: string): Pro
       if (!s) break;
       steps.push(s);
       await r.step(s);
-      if (r.ended) break;
+      if (r.ended) {
+        await r.checkEnded(`${label} after step ${i + 1} (${name(s)})`);
+        break;
+      }
       r.check(`${label} after step ${i + 1} (${name(s)})`);
     }
   } catch (e) {
     r.problems.push(`${label}: step ${steps.length} threw: ${String(e instanceof Error ? e.message : e).split('\n')[0]}`);
   }
-  return { label, failedAt: r.problems.length ? steps.length : null, problems: r.problems, steps };
+  return { label, failedAt: r.problems.length ? steps.length : null, problems: r.problems, steps,
+    finalised: !!r.jobs[0]?.server.finalised };
 }
 const fixed = (steps: Step[]) => (_r: Run, i: number) => steps[i] ?? null;
 
@@ -566,8 +626,47 @@ export const UNIFORM_RUNS = 300;
 export const WEIGHTED_RUNS = 700;
 export const RANDOM_LENGTH = 12;
 
+/** Codex re-check 2 on PR #34, finding 4. The model of the server must be review_app's: held here to what the real
+ *  review function answered, from two_documents_decided, in the fixtures tests/build_review_views.py writes. */
+function decisions(units: Record<UnitKey, { action: string; seq: number } | null>): Record<string, string | null> {
+  return Object.fromEntries(UNITS.map((u) => [u, units[u] ? `${units[u]?.action}:${units[u]?.seq}` : null]));
+}
+function realView(name: ViewName): { units: Record<string, string | null>; open: boolean; finalised: boolean } {
+  const v = viewOf(name);
+  return { units: decisions(Object.fromEntries(UNITS.map((u) => [u, v.units[u].state])) as Record<UnitKey, { action: string; seq: number } | null>),
+    open: v.documents_open, finalised: v.finalised };
+}
+
+describe('the sequence test\u2019s model of the server is review_app\u2019s (Codex re-check 2 on PR #34, finding 4)', () => {
+  it('each step decision keeps and drops what the real review function keeps and drops, and the finishing path finishes', () => {
+    const base = viewOf('two_documents_decided');
+    const job = { base } as Job;
+    const modelled = (s: State) => ({ units: decisions(s.units), open: viewAt(job, s).documents_open, finalised: s.finalised });
+    const start = stateOf(base);
+    let s = apply(start, UNIT_5B, 'reject', undefined, base);
+    expect(modelled(s)).toEqual(realView('reset_advice_rejected'));
+    s = apply(s, UNIT_5B, 'accept', undefined, base);
+    expect(modelled(s)).toEqual(realView('reset_advice_reconfirmed'));
+    s = apply(s, 'part_c', 'reject', undefined, base);
+    expect(modelled(s)).toEqual(realView('reset_finished'));
+    expect(modelled(apply(start, UNIT_5A, 'reject', undefined, base))).toEqual(realView('reset_medicines_rejected'));
+    expect(modelled(apply(start, UNIT_5A, 'edit', undefined, base))).toEqual(realView('reset_medicines_changed'));
+    expect(modelled(apply(start, UNIT_5B, 'edit', undefined, base))).toEqual(realView('after_step_edit'));
+  });
+
+  it('the finishing path through a step rejection, held by a record with no answer and by another unit\u2019s mark, then finished', async () => {
+    resetReached();
+    for (const path of FINISHING_PATHS) {
+      const out = await run(fixed(path.steps), `finishing path (${path.name})`);
+      expect(out.problems, path.name).toEqual([]);
+      expect(out.finalised, path.name).toBe(true);
+    }
+    expect(reached.finishing).toBeGreaterThan(0);
+  }, 120_000);
+});
+
 describe('finding 1\u2019s class, through sequences of steps (decisions 48 and 49)', () => {
-  it('core: every sequence of one or two of the twelve core steps, from a clean start and from C refused, keeps (b) and (c), and H1, H2 and H5 exactly when true', async () => {
+  it('core: every sequence of one or two of the twelve core steps, from a clean start, from C refused and from the advice rejected and reconfirmed, keeps (b) and (c), and H1, H2 and H5 exactly when true', async () => {
     const started = performance.now();
     resetReached();
     const outcomes: Outcome[] = [];
@@ -577,7 +676,7 @@ describe('finding 1\u2019s class, through sequences of steps (decisions 48 and 4
         for (const b of CORE) outcomes.push(await run(fixed([...start.steps, a, b]), `core ${outcomes.length + 1} (${start.name})`));
       }
     }
-    expect(outcomes.length).toBe(2 * 156);
+    expect(outcomes.length).toBe(STARTS.length * 156);
     expect(report('core', outcomes, started)).toBe('');
     // The runs reached every state the checks are about.
     for (const [what, n] of Object.entries(reached)) if (what !== 'outOfOrder') expect(n, what).toBeGreaterThan(0);

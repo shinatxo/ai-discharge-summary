@@ -17,10 +17,11 @@ with every entry of the rounds before Codex re-check 2; and, from "How it was te
 heading is the same as round 1's section above; the first of the two is PR 1's.
 
 Later on 21 Dec 2026 (decision 60) three more moved here, word for word, from the description as it was at
-`9848501` (its sixth version), so that it stays under 60,000 characters with Codex re-check 3 added. They are the
-last three sections below, in this order: "Disclosures", with re-check 2's entries (the section of the same name
-above holds the earlier rounds'); and, from "How it was tested", "Codex re-check 2 (at 9848501)" and "Checks before
-the push (CLAUDE.md (h)), at 9848501".
+`9848501` (its sixth version), so that it stays under 60,000 characters with Codex re-check 3 added: "Disclosures",
+with re-check 2's entries (the section of the same name above it holds the earlier rounds'); and, from "How it was
+tested", "Codex re-check 2 (at 9848501)" and "Checks before the push (CLAUDE.md (h)), at 9848501". The last section
+below holds the entries for decisions 35 to 49 of "Who decided what", also word for word (decision 61, ruling 8);
+decision 50 is recorded inside decision 49's entry.
 
 ### Before Codex round 1 (PR 1, at a18b36c)
 
@@ -405,3 +406,30 @@ The PR's files are written out in full in the commands (zsh does not split a var
 Also: the six scorer files, the R1 paths, docs/WS4-HAZARD-LOG.md and docs/WS4-SAFETY-CASE.md are unchanged since c042fc9, and docs/WS4-RELEASE-LOG.md is not on the branch. `git log --format=%B f26903b..HEAD | grep -i -c -E 'skip|no ci'` printed 0.
 
 "Checks before the push (CLAUDE.md (h)), at f26903b" moved word for word to [docs/W10-PR34-RECORDS.md](https://github.com/shinatxo/ai-discharge-summary/blob/98485013eb82236b3e51fd2d78a50becba1e0be3/docs/W10-PR34-RECORDS.md) (decision 58).
+
+### Who decided what: decisions 35 to 49
+
+- **Shina (author/CSO), decisions 35 to 39 (18 Dec 2026): the A1 plan for this PR.** These include how the two lines combine (35) and the tabs disabled while a final outcome is unknown (36).
+- **Decision 40 (18 Dec 2026): disclosures and session rules.** The PR 1 session's disclosures; Claude Code is started from ~/Projects/ai-discharge-summary; the CLAUDE.md git-rule line (0f3dd76).
+- **Decision 41 (18 Dec 2026): the clinician-facing sentences the candidate carries.** 45 sentences were ruled. Their 8 corrections go in PR 3, not this PR.
+- **Decision 42 (18 Dec 2026): Codex round 1 and the CI failure.** Fix findings 1 to 11 as their classes, finding 1 by design; record finding 12; the CI failure holds the merge until ruled.
+- **Decision 43 (18 Dec 2026): the session-records disclosures.** The transcript reads in the PR 1 session and the unguarded deletes go in the body; session records are not read for any purpose.
+- **Decision 44 (18 Dec 2026): the round 1 plan.**
+  - Option A for the CI failure.
+  - Finding 1 as designed, with H1 to H4 (H2 with its last sentence added).
+  - Finding 3 for 5a only, with TI-W10-28 recorded for step 3.
+  - Finding 6's two sentences.
+  - Finding 10 counts entries added by hand.
+  - Finding 11's Description string.
+  - The rest of the plan as written.
+- **Decision 45 (19 Dec 2026): the check of 207bcd6.**
+  - The round was accepted as built.
+  - F6b's replacement (TI-W10-29).
+  - A known refusal holds finishing whichever screen heard it (TI-W10-30).
+  - H5 and H6 (TI-W10-31).
+  - F6a's use, the clipboard warning, the evals/run_pipeline_eval.py line and the changed tests, ruled as built.
+  - Deletes always guarded.
+- **Decision 46 (19 Dec 2026): the check of 114767c.** Accepted as built: H5's {units} names documents as the screen's other sentences do ("the GP letter"); a medicines list refused with "stay" stays in its open editor, held by the pending-changes rule.
+- **Decision 47 (19 Dec 2026): Codex re-check 1.** Finding 1's class by design as the invariant (a) to (d), decision 46's "stay" withdrawn; re-check 3 as its class, on step 2's output; re-checks 4 to 6 as their classes; the P3 folded in; the body under 60,000 characters; the fence costed for decision 19. It records Cowork's errors: decision 46's "stay" recommended untested, and 207bcd6's per-unit record and "step 2" claim passed untested.
+- **Decision 48 (19 Dec 2026): the re-check 1 plan.** R-A (8a's optional key, a source-reading pin test, the replay tools' limit); R-B (every refused or unclear decision marks its unit); R-C (which sentence shows where; Dismiss beside a medicines refusal tested); R-D (the sequence test, tested against the five mutations); R-E (H3's wording); exports without the protected folders.
+- **Decision 49 (19 Dec 2026): the round-2 build at 99a11e6.** Round 1's records move with PR 1's; 7ae256d's "skips" stays (not a marker, no rebase); (c) does not hold the marked document's own decision, shown by a counter and a mutation; the sequence test keeps decision 48's uniform 300 x 12 and adds the weighted draw, both sized by mutation; inFlight, H2 while busy and W3.2 approved; no deletes, pytest only in an export, and commits only after their tests, for the rest of the session. Within it, the author chose (Cowork's recommendation) to move two more of round 1's sections to the records doc. Decision 50 accepted the build at f26903b, as Cowork checked it.

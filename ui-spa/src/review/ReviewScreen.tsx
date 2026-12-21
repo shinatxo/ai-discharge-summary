@@ -5,7 +5,7 @@ import type { Answer } from '../api';
 import { useSession } from '../session';
 import { AdviceUnit } from './AdviceUnit';
 import { DocumentPanel } from './DocumentPanel';
-import { answersNotHeard, clearUnit, documentDecision, lostEdits, reconcile, setAside, setAsideAll, settleSaved, typedChanged } from './drafts';
+import { answersNotHeard, clearUnit, documentDecision, locallyEdited, lostEdits, reconcile, setAside, setAsideAll, settleSaved, typedChanged } from './drafts';
 import * as H from './holds';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
@@ -126,6 +126,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   const [, setHoldNo] = useState(0);
   const viewRef = useRef<ReviewView | null>(null);
   const pendingRef = useRef<Pending | null>(null);
+  /** What the last drawing found: does the screen show a change that is not recorded (`locallyEdited`)? */
+  const localRef = useRef(false);
   const sending = useRef(false);
   const edits = useRef(0);
   /** The mount this code is running in; moved on every unmount (and StrictMode re-run). */
@@ -379,6 +381,9 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       // What was typed for this decision is set aside. A decision nothing was typed for sets
       // nothing aside, and leaves what was set aside before where it is (re-check 3, finding 5).
       setAside(drafts, out.unit, typed, undefined, sent?.n);
+      // Every open editor closes NOW, not when the read is answered: its draft has gone, the text is shown set aside,
+      // and "This editor closed" is said from here on (Codex re-check 3 on PR #34, finding 3).
+      nextView();
       const result = await read();        // ONE read, to show what is recorded
       if (result === 'superseded') return;
     }
@@ -419,6 +424,8 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   const touch = () => {
     edits.current += 1;
     if (pendingRef.current) setPending(null);
+    // The first change that is not recorded, and the last one undone: the sentences below are worked out again.
+    if (viewRef.current && locallyEdited(viewRef.current, drafts, tab) !== localRef.current) setHoldNo((n) => n + 1);
   };
 
   const proceed = () => {
@@ -461,8 +468,12 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   // sentence kept with an answer ("The screen shows what is recorded", and the rest) only once a view read after
   // that answer is on screen: not while its read is answered, and not after a read that brought nothing newer.
   // The unit's mark is untouched, so its own sentence (H3, H4, H6) shows meanwhile.
+  // AND ONLY WHILE THE SCREEN SHOWS NOTHING ELSE (Codex re-check 3, finding 2): an open editor on screen that holds a
+  // change shows what is recorded nowhere. The sentence comes back when the change is undone or its editor closed.
+  const local = locallyEdited(view, drafts, tab);
+  localRef.current = local;
   const noticeShown = (n: Notice | null): n is Notice => n !== null && (!n.ofView || n.view === viewNo);
-  const recoveryShown = (r: Recovery | undefined): r is Recovery => !!r && drafts.holds.views > r.after;
+  const recoveryShown = (r: Recovery | undefined): r is Recovery => !!r && drafts.holds.views > r.after && !local;
   const sayFor = (unit: UnitKey): string | null => {
     if (noticeShown(notice) && notice.unit === unit) return notice.text;
     const r = drafts.recovery[unit];

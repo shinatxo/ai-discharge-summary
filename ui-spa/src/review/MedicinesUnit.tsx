@@ -5,7 +5,7 @@ import {
 } from './drafts';
 import { shown, typed, visibleDirection } from './hidden';
 import * as H from './holds';
-import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences } from './text';
+import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences, stillTrueOf } from './text';
 import type { RefusalContext } from './text';
 import { TEXT_FIELDS, UNIT_5A } from './types';
 import type { Cite, Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
@@ -180,7 +180,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
   };
   const off = locked || busy;
   // While the editor is open the duplicate check describes ITS rows; once saved, the server's check stands
-  // (Codex re-check 1 on PR #34, re-check 5).
+  // (Codex re-check 1 on PR #34, re-check 5). So does every sentence about an entry's boxes (`stillTrueOf`).
   const twice = editing ? rowsNamedTwice(draft.rows) : null;
   let anyCites = false;
   let number = 0;
@@ -233,7 +233,11 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           const omitted = entry && cites ? entry.cites_omitted + entry.cites.length - cites.length : 0;
           if (cites) anyCites = true;
           const unknown = !!entry && hasUnknownReason(entry);
-          const checked = entry && twice ? { ...entry, checks: entry.checks.filter((c) => c !== DUPLICATE_DRUG) } : entry;
+          const checked = entry && twice
+            ? stillTrueOf({ ...entry, checks: entry.checks.filter((c) => c !== DUPLICATE_DRUG) }, row) : entry;
+          // "Confirmed by you" is said of the values that were confirmed, and of no others: not beside a value being
+          // typed over them (Codex re-check 3 on PR #34; decision 61, ruling 4). "Changed by you" stays true.
+          const asConfirmed = entry?.clinician !== 'confirmed' || recorded.get(row.key) === snapshotOf(row);
           const reasons = checked ? [...confirmedReasonSentences(checked), ...checkSentences(checked)] : [];
           if (twice?.has(row.key)) reasons.push(M.medicines.checks.duplicate_drug);
           if (unknown && !marked) reasons.push(M.medicines.unknown_reason);
@@ -242,7 +246,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
             <li key={row.key} className={`entry ${marked ? 'entry-marked' : ''}`}>
               <p className="entry-head">
                 <strong>{fmt(M.medicines.entry, { n: number })}{row.drug ? `: ${shown(row.drug)}` : ''}</strong>
-                {entry?.clinician && <span className="muted"> — {stateWords[entry.clinician]}</span>}
+                {entry?.clinician && asConfirmed && <span className="muted"> — {stateWords[entry.clinician]}</span>}
                 {!entry && <span className="muted"> — {M.medicines.state_added}</span>}
               </p>
               {editing && (
@@ -266,11 +270,11 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                     onClick={() => setRow(row.key, { removed: true })}>{M.buttons.remove_entry}</button>
                 </div>
               )}
-              {marked && entry && (
+              {marked && entry && checked && (
                 <div className="marked">
                   <p>{held ? M.medicines.marked_entry_not_typable : restored ? M.medicines.restored : M.medicines.marked_entry}</p>
                   {!restored && <ul>
-                    {markSentences(entry).map((s) => <li key={s}>{s}</li>)}
+                    {markSentences(checked).map((s) => <li key={s}>{s}</li>)}
                     {unknown && <li>{M.medicines.unknown_reason}</li>}
                   </ul>}
                   {/* No tick on an entry that cannot be confirmed as written. */}

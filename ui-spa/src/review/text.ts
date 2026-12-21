@@ -2,7 +2,7 @@ import { shown } from './hidden';
 import raw from './messages.json';
 import { pyStrip } from './notesHash';
 import { DOCS, MARK_NOT_TYPABLE, UNIT_5A, UNIT_5B } from './types';
-import type { DocKey, Entry, RequiredBlock, UnitKey } from './types';
+import type { DocKey, Entry, RequiredBlock, Row, TextField, UnitKey } from './types';
 
 /**
  * Every clinician-facing sentence comes from messages.json (wording: the CSO; the file says
@@ -377,6 +377,33 @@ export function checkSentences(entry: Entry): string[] {
   if (entry.clinician === 'edited' || entry.clinician === 'added') return [];
   const checks = M.medicines.checks as Record<string, string>;
   return entry.checks.filter((c) => has(checks, c)).map((c) => checks[c]);
+}
+
+const CHANGE_TAGS = ['increased', 'decreased', 'changed'];       // reconcile.py's own; `row_checks` in the fixtures pins it
+
+/**
+ * What the view says of an entry's boxes, WHILE THEY ARE BEING EDITED (Codex re-check 3 on PR #34; decision 61, ruling
+ * 3). Three of the view's sentences describe the values in the boxes, and are shown only while they are true of them:
+ *   previous_missing             5a's own condition (reconcile.py:237-238): increased or decreased, and no earlier dose
+ *   previous_on_unchanged_tag    5a's (:239-240): an earlier dose or frequency, and no change word
+ *   not_typable, "Found in"      names the boxes that still hold what the draft wrote, to the letter; with none, no sentence
+ * So a warning does not go while another value changes and it is still true: once saved, an entry the clinician changed
+ * shows no checks, and it would not come back. Nothing is added that the view did not give. The entry stays marked, and
+ * without a confirm tick, until it is saved: that is read from the view's own entry (`cannotBeConfirmed`).
+ */
+export function stillTrueOf(entry: Entry, row: Row): Entry {
+  const blank = (value: string) => pyStrip(value) === '';        // reconcile._none_if_blank
+  const holds: Record<string, boolean> = {
+    previous_missing: ['increased', 'decreased'].includes(row.tag) && blank(row.previous_dose),
+    previous_on_unchanged_tag: !CHANGE_TAGS.includes(row.tag) && !(blank(row.previous_dose) && blank(row.previous_frequency)),
+  };
+  const fields = entry.not_typable_fields.filter((f) => row[f as TextField] === (entry[f as TextField] ?? ''));
+  return {
+    ...entry,
+    checks: entry.checks.filter((c) => !has(holds, c) || holds[c]),
+    marks: entry.marks.filter((m) => m !== MARK_NOT_TYPABLE || fields.length > 0),
+    not_typable_fields: fields,
+  };
 }
 
 /** Why a CONFIRMED entry was marked, as far as the view still says: its fail-safe

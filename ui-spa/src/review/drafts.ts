@@ -380,6 +380,26 @@ export function setAsideAll(drafts: JobDrafts): void {
   delete drafts.medicines;
 }
 
+/**
+ * DOES THE SCREEN SHOW ANYTHING THAT IS NOT RECORDED (Codex re-check 3 on PR #34, finding 2)? True while an open
+ * editor on the document shown holds a change of what the view records, to the letter; on PART A the medicines list
+ * and the advice are shown too, and count. "The screen shows what is recorded" is said only while this is false. A
+ * confirm tick is a control and not a recorded value, and does not count; nor does a change open in a document that
+ * is not on screen.
+ */
+export function locallyEdited(view: ReviewView, drafts: JobDrafts, shownDoc: DocKey): boolean {
+  const d = view.units[shownDoc];
+  const recorded = d.state?.action === 'edited' && d.final_text !== null ? d.final_text : bodyOf(d);
+  const open = drafts.documents[shownDoc];
+  if (open && open.text !== recorded) return true;
+  if (shownDoc !== 'part_a') return false;
+  if (drafts.advice && drafts.advice.text !== view.units[UNIT_5B].advice_text) return true;
+  const values = (list: Pick<MedicinesDraft, 'status' | 'rows'>) =>
+    listOnScreen({ status: list.status, rows: list.rows.map((r) => ({ ...r, confirmed: false })) });
+  return !!drafts.medicines
+    && values(drafts.medicines) !== values({ status: view.units[UNIT_5A].discharge_status, rows: rowsFromView(view) });
+}
+
 // --- what a step change would lose ---------------------------------------------------------------
 
 export interface LostLine { kind: 'removed' | 'added'; line: string }

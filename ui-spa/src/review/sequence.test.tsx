@@ -28,12 +28,12 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
   it('the finishing path through a step rejection, held by a record with no answer and by another unit\u2019s mark, then finished', async () => {
     resetReached();
     for (const path of FINISHING_PATHS) {
+      // Held on the way, as the path says, at that very step (`here`): by a record with no answer (H1), or by another
+      // unit's mark (H5), with nothing sent; then sent, and finished.
       const out = await run(fixed(path.steps), `finishing path (${path.name})`);
       expect(out.problems, path.name).toEqual([]);
       expect(out.finalised, path.name).toBe(true);
     }
-    // Held on the way, as the paths say: by a record with no answer (H1) and by another unit's mark (H5).
-    expect([reached.finishing, reached.h1, reached.h5].every((n) => n > 0)).toBe(true);
   }, 120_000);
 });
 

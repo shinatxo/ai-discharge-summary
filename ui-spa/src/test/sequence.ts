@@ -571,19 +571,33 @@ export const STARTS: { name: string; steps: Step[] }[] = [
   { name: 'the advice rejected and reconfirmed', steps: ADVICE_REJECTED_AND_RECONFIRMED },
 ];
 
+/** What must be so right after a step of a named path: the document shown, the decisions sent so far, and whether its
+ *  controls say H1 or H5 (Codex re-check 3 on PR #34, finding 5: a path's claim is checked at its own step, and not
+ *  counted at the end, where a later step can supply it). */
+export interface Here { tab: DocKey; posts: number; h1: boolean; h5: boolean }
+type Placed = Step & { here?: Here };
+
+/** What is wrong with the screen a step left, held to what its path says of it. */
+export function notHere(r: Run, want: Here): string[] {
+  const doc = r.tab();
+  const said = (doc && r.controls(doc)?.querySelector(':scope > [role="alert"]')?.textContent) ?? '';
+  const now: Here = { tab: doc as DocKey, posts: r.api.posts().length, h1: said.includes(H1), h5: said.includes('your last decision there may not have been saved') };
+  return (Object.keys(want) as (keyof Here)[]).filter((k) => now[k] !== want[k]).map((k) => `${k} is ${String(now[k])}, not ${String(want[k])}`);
+}
+
 /** That path to its end, held first by a record with no answer (H1), then by another unit's mark (H5). */
-export const FINISHING_PATHS: { name: string; steps: Step[] }[] = [
+export const FINISHING_PATHS: { name: string; steps: Placed[] }[] = [
   { name: 'a record outstanding', steps: [...ADVICE_REJECTED_AND_RECONFIRMED,
     { kind: 'decide', unit: 'part_b', action: 'reject' },          // no answer yet
-    { kind: 'decide', unit: 'part_c', action: 'reject' },          // held (b), H1
+    { kind: 'decide', unit: 'part_c', action: 'reject', here: { tab: 'part_c', posts: 3, h1: true, h5: false } },   // held (b), H1
     { kind: 'answer', reply: '201', pick: 'oldest' },
-    { kind: 'decide', unit: 'part_c', action: 'reject' },          // finishing: sent
+    { kind: 'decide', unit: 'part_c', action: 'reject', here: { tab: 'part_c', posts: 4, h1: true, h5: false } },   // finishing: sent
     { kind: 'answer', reply: '201', pick: 'oldest' }] },
   { name: 'another unit marked', steps: [...ADVICE_REJECTED_AND_RECONFIRMED,
     { kind: 'decide', unit: UNIT_5A, action: 'accept' }, { kind: 'answer', reply: '409', pick: 'oldest' },   // the list marked
-    { kind: 'decide', unit: 'part_c', action: 'reject' },          // held (c), H5
+    { kind: 'decide', unit: 'part_c', action: 'reject', here: { tab: 'part_c', posts: 3, h1: false, h5: true } },   // held (c), H5
     { kind: 'tab', doc: 'part_a' }, { kind: 'dismiss' },
-    { kind: 'decide', unit: 'part_c', action: 'reject' },          // finishing: sent
+    { kind: 'decide', unit: 'part_c', action: 'reject', here: { tab: 'part_c', posts: 4, h1: true, h5: false } },   // finishing: sent
     { kind: 'answer', reply: '201', pick: 'oldest' }] },
 ];
 
@@ -629,7 +643,7 @@ export interface Outcome { label: string; failedAt: number | null; problems: str
 
 /** One run: `next` gives step i, from the run's own state, or null at the end. A run stops at its first
  *  problem; a step that throws is a problem of that step. */
-export async function run(next: (r: Run, i: number) => Step | null, label: string): Promise<Outcome> {
+export async function run(next: (r: Run, i: number) => Placed | null, label: string): Promise<Outcome> {
   // Each run is a fresh page: what the per-test setup does (setup.ts), done here for each of the many runs.
   cleanup();
   FakeBroadcastChannel.reset();
@@ -643,6 +657,7 @@ export async function run(next: (r: Run, i: number) => Step | null, label: strin
       if (!s) break;
       steps.push(s);
       await r.step(s);
+      if (s.here) r.problems.push(...notHere(r, s.here).map((p) => `${label} after step ${i + 1} (${name(s)}): ${p}`));
       if (r.ended) {
         await r.checkEnded(`${label} after step ${i + 1} (${name(s)})`);
         break;
@@ -655,7 +670,7 @@ export async function run(next: (r: Run, i: number) => Step | null, label: strin
   return { label, failedAt: r.problems.length ? steps.length : null, problems: r.problems, steps,
     finalised: !!r.jobs[0]?.server.finalised };
 }
-export const fixed = (steps: Step[]) => (_r: Run, i: number) => steps[i] ?? null;
+export const fixed = (steps: Placed[]) => (_r: Run, i: number) => steps[i] ?? null;
 
 /** A part's verdict, empty when no run failed; and its log line: its runs, how many failed, how long it took,
  *  what it reached and, where one failed, the first (its run, its step, what failed and its steps). */

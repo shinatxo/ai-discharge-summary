@@ -72,6 +72,16 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
     }
   });
 
+  // Codex re-check 3 on PR #34, finding 7: decided in one generation, the other opened, then the first one's 410. The
+  // ending is the first one's, so it is asserted there: opened again, it says so, shows no draft, and asks for nothing.
+  it('a generation that expires while the other is on screen is opened again, and held to its ending', async () => {
+    resetReached();
+    const out = await run(fixed([{ kind: 'decide', unit: 'part_c', action: 'reject' }, { kind: 'generation' },
+      { kind: 'answer', reply: '410', pick: 'oldest' }]), 'expired away');
+    expect(out.problems).toEqual([]);
+    expect(reached.expiredAway).toBe(1);
+  });
+
   it('the finishing path through a step rejection, held by a record with no answer and by another unit\u2019s mark, then finished', async () => {
     resetReached();
     for (const path of FINISHING_PATHS) {
@@ -97,7 +107,8 @@ describe('finding 1\u2019s class, through sequences of steps (decisions 48 and 4
     }
     expect(outcomes.length).toBe(STARTS.length * 156);
     expect(report('core', outcomes, started)).toBe('');
-    // The runs reached every state the checks are about.
-    for (const [what, n] of Object.entries(reached)) if (what !== 'outOfOrder') expect(n, what).toBeGreaterThan(0);
+    // The runs reached every state the checks are about; a core sequence has one answer waiting at a time in one
+    // generation, and no 410.
+    for (const [what, n] of Object.entries(reached)) if (what !== 'outOfOrder' && what !== 'expiredAway') expect(n, what).toBeGreaterThan(0);
   }, 600_000);
 });

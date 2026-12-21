@@ -238,8 +238,10 @@ const name = (s: Step): string => {
 };
 
 /** What the runs reached, counted over every check: a guard against a run that tests nothing. `ownMarked`: a
- *  finishing decision sent on its own marked document, which (c) does not hold (decision 49). */
-export const reached = { posts: 0, finishing: 0, ownMarked: 0, h1: 0, h2: 0, h5: 0, marks: 0, outOfOrder: 0 };
+ *  finishing decision sent on its own marked document, which (c) does not hold (decision 49). `expiredAway`: a
+ *  generation that expired while another was on screen, opened again and held to its ending (Codex re-check 3 on
+ *  PR #34, finding 7). */
+export const reached = { posts: 0, finishing: 0, ownMarked: 0, h1: 0, h2: 0, h5: 0, marks: 0, outOfOrder: 0, expiredAway: 0 };
 
 const flush = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setTimeout(r, 0)); });
 

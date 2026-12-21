@@ -11,11 +11,13 @@ import type { UnitKey } from './types';
  *  the random parts are sequence.uniform.test.tsx and sequence.weighted.test.tsx. */
 
 describe('the sequence test\u2019s model of the server is review_app\u2019s (Codex re-check 2 on PR #34, finding 4)', () => {
+  const base = viewOf('two_documents_decided');
+  const modelled = (s: State) => {
+    const v = viewAt({ base } as Job, s);
+    return { units: decisions(s.units), finals: DOCS.map((d) => v.units[d].final_text), open: v.documents_open, finalised: v.finalised };
+  };
+
   it('each step decision keeps and drops what the real review function keeps and drops, and the finishing path finishes', () => {
-    const base = viewOf('two_documents_decided');
-    const job = { base } as Job;
-    const modelled = (s: State) => ({ units: decisions(s.units), finals: DOCS.map((d) => viewAt(job, s).units[d].final_text),
-      open: viewAt(job, s).documents_open, finalised: s.finalised });
     const start = stateOf(base);
     let s = apply(start, UNIT_5B, 'reject', undefined, base);
     expect(modelled(s)).toEqual(realView('reset_advice_rejected'));
@@ -25,13 +27,12 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
     expect(modelled(s)).toEqual(realView('reset_finished'));
     expect(modelled(apply(start, UNIT_5A, 'reject', undefined, base))).toEqual(realView('reset_medicines_rejected'));
     expect(modelled(apply(start, UNIT_5A, 'edit', undefined, base))).toEqual(realView('reset_medicines_changed'));
-    expect(modelled(apply(start, UNIT_5B, 'edit', undefined, base))).toEqual(realView('after_step_edit'));
+    expect(modelled(apply(start, UNIT_5B, 'edit', { advice: 'Come back if you feel worse.' }, base))).toEqual(realView('after_step_edit'));
   });
 
   // Codex re-check 3 on PR #34, finding 6. Each is a list of decisions from two_documents_decided, and after each the
   // view the real review function answered with.
   const DOSE = { discharge_status: 'listed', entries: [{ dose: '250mg' }] };
-  const base = viewOf('two_documents_decided');
   const AGAIN: { name: string; steps: [UnitKey, Action, unknown, ViewName][] }[] = [
     { name: 'a dose changed, the advice confirmed, the list confirmed: each counter goes on, and the list stays "edited"', steps: [
       [UNIT_5A, 'edit', DOSE, 'reset_medicines_changed'], [UNIT_5B, 'accept', undefined, 'counted_advice_confirmed'],
@@ -46,12 +47,10 @@ describe('the sequence test\u2019s model of the server is review_app\u2019s (Cod
       [UNIT_5B, 'edit', { advice: base.units[UNIT_5B].advice_text }, 'counted_advice_typed_back']] },
   ];
   it.each(AGAIN)('decided again: $name', ({ steps }) => {
-    const job = { base } as Job;
     let s = stateOf(base);
     for (const [unit, action, edit, real] of steps) {
       s = apply(s, unit, action, edit, base);
-      expect({ units: decisions(s.units), finals: DOCS.map((d) => viewAt(job, s).units[d].final_text),
-        open: viewAt(job, s).documents_open, finalised: s.finalised }, real).toEqual(realView(real));
+      expect(modelled(s), real).toEqual(realView(real));
     }
   });
 

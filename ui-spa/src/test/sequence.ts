@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 
+import { bodyOf, normalAdvice } from '../review/drafts';
+import { pyRstrip } from '../review/notesHash';
 import { M, fmt, listOfUnits } from '../review/text';
 import { DOCS, UNIT_5A, UNIT_5B } from '../review/types';
 import type { DocKey, ReviewView, UnitKey } from '../review/types';
@@ -63,12 +65,16 @@ interface Decision { action: Recorded; seq: number; text?: number; steps?: [numb
 export interface State {
   rev: number;
   units: Record<UnitKey, Decision | null>;
+  /** How often each unit has been decided. Kept when a reset drops the decision (review_app's `seqs`). */
+  seqs: Record<UnitKey, number>;
   finalText: Record<DocKey, string | null>;
   finalised: boolean;
-  /** Each step unit's content version (a change moves its hash), and each document's text version. */
+  /** Each step unit's content version (a change moves its hash). A version is a content: the medicines' goes on by one
+   *  with every edit (each edit here types a new dose), and the advice's is its text's place in `advice`. */
   h5a: number;
   h5b: number;
-  text: Record<DocKey, number>;
+  /** Every advice text this review has held, the one it started with first. */
+  advice: string[];
 }
 
 const isDoc = (u: UnitKey): u is DocKey => (DOCS as readonly string[]).includes(u);
@@ -84,6 +90,8 @@ const RERENDERS: Record<string, DocKey[]> = {
   [UNIT_5A]: changedDocs('two_documents_decided', 'reset_medicines_changed'),
   [UNIT_5B]: changedDocs('before_step_edit', 'after_step_edit'),
 };
+/** A document's text version: the content of the step units it is rendered from. */
+const textOf = (s: State, d: DocKey) => (RERENDERS[UNIT_5A].includes(d) ? s.h5a * 64 : 0) + (RERENDERS[UNIT_5B].includes(d) ? s.h5b : 0);
 
 /** REVIEW_APP'S RESET RULE, transcribed as `flips` is (Codex re-check 2 on PR #34, finding 4): State.is_current
  *  (review_app.py:457-467), which drop_stale (:469-473) applies to every decision after each step decision
@@ -93,30 +101,43 @@ const RERENDERS: Record<string, DocKey[]> = {
  *  medicines' content too. A step rejection changes no content, so it keeps every decision. */
 function current(n: State, unit: UnitKey, d: Decision): boolean {
   if (isDoc(unit)) {
-    if (d.text !== n.text[unit]) return false;
+    if (d.text !== textOf(n, unit)) return false;
     if (d.action === 'edited' && (d.steps?.[0] !== n.h5a || d.steps?.[1] !== n.h5b)) return false;
     return !(unit === 'part_b' && d.action === 'accepted_unchanged' && d.steps?.[0] !== n.h5a);
   }
   return unit !== UNIT_5B || d.action === 'rejected' || d.meds === n.h5a;
 }
 
+/** ONE DECISION, AS REVIEW_APP RECORDS IT (Codex re-check 3 on PR #34, finding 6), each rule by its line there:
+ *   the number     one counter per unit, one more each time it is decided, whatever a reset dropped (:869, :879);
+ *   the action     from the content, not the button. A step: "accepted_unchanged" where the unit's content is the
+ *                  draft's (:823, :797, :804). A document: where its final text is the text rendered now (:853);
+ *   the final text of a document: rejected, none (:840). Accepted, the text rendered now, PART C's below its banner.
+ *                  Typed, what was typed, with one line break at its end (review_render.final_document).
+ * The medicines of these fixtures are never the draft's again: confirming their marks is itself a change.
+ * What it does not follow: a document's TEXT after a step change (`textOf` moves its hash alone), so a document accepted
+ * then is given the text it had before. */
 export function apply(s: State, unit: UnitKey, action: Action, edit: unknown, base: ReviewView): State {
   const n = structuredClone(s);
   n.rev += 1;
-  const recorded: Recorded = action === 'accept' ? 'accepted_unchanged' : action === 'edit' ? 'edited' : 'rejected';
-  const seq = (s.units[unit]?.seq ?? 0) + 1;
+  n.seqs[unit] += 1;
+  const seq = n.seqs[unit];
   if (isDoc(unit)) {
-    n.units[unit] = { action: recorded, seq, text: n.text[unit], steps: [n.h5a, n.h5b] };
-    const text = (edit as { text?: string } | undefined)?.text;
-    n.finalText[unit] = action === 'reject' ? null : action === 'edit' && typeof text === 'string' ? text
-      : base.units[unit].final_text ?? base.units[unit].text;
+    const rendered = bodyOf(base.units[unit]);
+    const typed = (edit as { text: string } | undefined)?.text;
+    const final = action === 'edit' ? `${pyRstrip(typed as string)}\n` : rendered;
+    n.finalText[unit] = action === 'reject' ? null : final;
+    n.units[unit] = { action: action === 'reject' ? 'rejected' : final === rendered ? 'accepted_unchanged' : 'edited',
+      seq, text: textOf(n, unit), steps: [n.h5a, n.h5b] };
   } else {
-    if (action === 'edit') {
-      if (unit === UNIT_5A) n.h5a += 1;
-      else n.h5b += 1;
-      for (const d of RERENDERS[unit]) n.text[d] += 1;
+    if (action === 'edit' && unit === UNIT_5A) n.h5a += 1;
+    if (action === 'edit' && unit === UNIT_5B) {
+      const typed = normalAdvice((edit as { advice: string }).advice);
+      if (!n.advice.includes(typed)) n.advice.push(typed);
+      n.h5b = n.advice.indexOf(typed);
     }
-    n.units[unit] = { action: recorded, seq, meds: n.h5a };
+    const drafted = unit === UNIT_5B && !base.units[UNIT_5B].edited && n.h5b === 0;
+    n.units[unit] = { action: action === 'reject' ? 'rejected' : drafted ? 'accepted_unchanged' : 'edited', seq, meds: n.h5a };
     for (const u of UNITS) {
       const d = n.units[u];
       if (d && !current(n, u, d)) {
@@ -136,8 +157,9 @@ export function stateOf(view: ReviewView): State {
     const st = view.units[u].state;
     return [u, st ? { action: st.action as Recorded, seq: st.seq, text: 0, steps: [0, 0], meds: 0 } : null];
   })) as State['units'];
+  const seqs = Object.fromEntries(UNITS.map((u) => [u, view.units[u].state?.seq ?? 0])) as State['seqs'];
   const finalText = Object.fromEntries(DOCS.map((d) => [d, view.units[d].final_text])) as State['finalText'];
-  return { rev: view.review_rev, units, finalText, finalised: false, h5a: 0, h5b: 0, text: { part_a: 0, part_b: 0, part_c: 0 } };
+  return { rev: view.review_rev, units, seqs, finalText, finalised: false, h5a: 0, h5b: 0, advice: [view.units[UNIT_5B].advice_text] };
 }
 
 const shifted = (sha: string, by: number) => sha.slice(0, 60) + (parseInt(sha.slice(60), 16) ^ by).toString(16).padStart(4, '0');
@@ -158,7 +180,7 @@ export function viewAt(job: Job, s: State): ReviewView {
     const recorded = s.units[d];
     v.units[d].final_text = recorded && recorded.action !== 'rejected' ? s.finalText[d] : null;
     v.units[d].can_release = s.finalised && v.units[d].final_text !== null;
-    v.units[d].sha256 = shifted(job.base.units[d].sha256, s.text[d]);
+    v.units[d].sha256 = shifted(job.base.units[d].sha256, textOf(s, d));
   }
   return v;
 }
@@ -316,12 +338,13 @@ export class Run {
         .find((b) => b.textContent === M.buttons.edit_document || b.textContent === M.buttons.close_editor) as HTMLButtonElement | undefined;
       if (toggle && !toggle.disabled) fireEvent.click(toggle);
     } else if (s.kind === 'reread') {
-      // Another writer moves the revision on (an accept of PART A, as by another tab). The screen's own reads
-      // (on opening, after a refused or unanswered decision, Try again) then see a newer view.
+      // Another writer moves the revision on: PART A accepted in another tab, as review_app records it (Codex re-check
+      // 3 on PR #34, finding 6: a revision with no decision is one the server never gives). There is no such write
+      // where the server would refuse it, or where it would finish the review. The screen's own reads (on opening,
+      // after a refused or unanswered decision, Try again) then see a newer view.
       const job = this.jobs[this.current];
-      if (!job.server.finalised && job.server.units.part_a) {
-        const next = structuredClone(job.server);
-        next.rev += 1;
+      const next = apply(job.server, 'part_a', 'accept', undefined, job.base);
+      if (!job.server.finalised && stepsDecided(job.server.units) && !next.finalised) {
         job.server = next;
         job.history.set(next.rev, next);
       }

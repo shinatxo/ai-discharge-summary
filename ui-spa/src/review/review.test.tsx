@@ -196,15 +196,20 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
     expect(screen.queryByRole('button', { name: M.buttons.reject })).toBeNull();
   });
 
+  // Codex re-check 2 on PR #34, finding 2: the sentence waits for the read's view. That view is newer, so it settles
+  // an unclear outcome and marks B (decision 48, R-B): H4 stands below the sentence. A refusal's own sentence is
+  // B's one alert (decision 45). Until then this test caught the sentence before its view came.
+  const H4 = M.screen.redecide_document;
+  const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
   it.each([
-    ['no answer at all (something else was recorded meanwhile)', 'network' as const, M.review.lost.unknown],
-    ['a 500 with a fixed code', { status: 500, body: { ok: false, error: 'review_write_failed' } }, M.review.failed.unknown],
-    ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }, M.review.failed.unknown],
-    ['a code this app does not know', { status: 409, body: { ok: false, error: 'brand_new_code' } }, M.review.failed.unknown],
-    ['review_record_exists', { status: 409, body: { ok: false, error: 'review_record_exists' } }, M.review.by_status['409'].review_record_exists.text],
-  ])('%s: one POST, one read, never a retry', async (_name, reply, text) => {
+    ['no answer at all (something else was recorded meanwhile)', 'network' as const, [M.review.lost.unknown, H4]],
+    ['a 500 with a fixed code', { status: 500, body: { ok: false, error: 'review_write_failed' } }, [M.review.failed.unknown, H4]],
+    ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }, [M.review.failed.unknown, H4]],
+    ['a code this app does not know', { status: 409, body: { ok: false, error: 'brand_new_code' } }, [M.review.failed.unknown, H4]],
+    ['review_record_exists', { status: 409, body: { ok: false, error: 'review_record_exists' } }, [M.review.by_status['409'].review_record_exists.text]],
+  ])('%s: one POST, one read, never a retry', async (_name, reply, texts) => {
     const { api } = await overtaken(() => reply);
-    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(text));
+    await waitFor(() => expect(alertsIn(panel('part_b'))).toEqual(texts));
     await settle();
     expect(api.posts()).toHaveLength(1);
     expect(api.gets()).toHaveLength(2);

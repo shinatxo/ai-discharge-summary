@@ -989,11 +989,14 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED_UNKNOWN);      // ruling 3
   });
 
+  // Codex re-check 2 on PR #34, finding 2: the sentence waits for the view the read brings. A newer view also settles
+  // the unclear outcome and marks the advice (decision 48, R-B), so H6 stands above it; the revision unmoved, the
+  // sentence alone (H2 says the rest, above). Until then this test caught the sentence before its view came.
   it.each([
-    ['the revision did not move', null, LOST_UNKNOWN, true],
-    ['the same advice recorded', 'recorded', LOST_UNKNOWN, true],
-    ['other advice recorded', 'other', LOST_UNKNOWN, true],
-  ] as const)('C8.4 an advice edit, %s', async (_name, how, sentence, kept) => {
+    ['the revision did not move', null, [LOST_UNKNOWN], true],
+    ['the same advice recorded', 'recorded', [M.advice.redecide, LOST_UNKNOWN], true],
+    ['other advice recorded', 'other', [M.advice.redecide, LOST_UNKNOWN], true],
+  ] as const)('C8.4 an advice edit, %s', async (_name, how, sentences, kept) => {
     const view = viewOf('steps_decided');
     const api = await openReview(view);
     fireEvent.click(button(advice(), 'Edit advice'));
@@ -1008,7 +1011,7 @@ describe('C8 (finding 8): after a decision whose answer was lost, the screen say
       });
     }
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
-    await waitFor(() => expect(within(advice()).getByRole('alert').textContent).toBe(sentence));
+    await waitFor(() => expect(alertsIn(advice())).toEqual(sentences));
     expect(advice().querySelector('.unsent pre') !== null).toBe(kept);
     expect(advice().textContent ?? '').not.toContain('It was not saved');
   });

@@ -113,6 +113,19 @@ export function describesTheText(status: number, code: string | null, detail: Re
 }
 
 /**
+ * Does this refusal's sentence describe THE VIEW it was given on (Codex re-check 2 on PR #34, finding 1; decision
+ * 58)? Every sentence of `describesTheList` and `describesTheText`, and unit_order, which says the steps are not
+ * yet decided: each is true of what the screen showed when it was sent. Every view taken, or read again, starts
+ * every unit again from the view (the editors, the ticks, the list), so such a sentence is shown only on the view
+ * it was given on. The unit's mark stays, and its own sentence (H3, H4, H6) shows instead. A sentence about the
+ * request alone ("It was not saved", a limit) is not one of them.
+ */
+export function describesTheView(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
+  if (status === 409 && code === 'unit_order') return true;
+  return describesTheList(status, code, detail) || describesTheText(status, code, detail);
+}
+
+/**
  * Did the server REFUSE, so that it is known that nothing was written? Read from the answer: a status below
  * 500 and a code this app knows FOR THAT STATUS. With no code, a status that has one meaning is read by itself
  * (`lookup`). A server failure leaves it open, and so does a code nobody here knows, whatever its status

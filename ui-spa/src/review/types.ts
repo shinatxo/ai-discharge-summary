@@ -177,6 +177,11 @@ export interface Recovery {
   kind: 'lost' | 'failed' | 'refused';
   /** For `refused`: the refusal's own sentence. */
   said: string;
+  /** How many views the screens of this generation had taken when the answer was heard (`Holds.views`). Every
+   *  such sentence says what the screen shows ("The screen shows what is recorded", "This review is complete"):
+   *  it is true only of a view read after the answer, so it is shown only once one has been taken (Codex
+   *  re-check 2 on PR #34, finding 2). Until then the unit's mark says what to do (H3, H4, H6). */
+  after: number;
 }
 
 /**
@@ -234,12 +239,15 @@ export interface Holds {
   recorded: Partial<Record<UnitKey, number>>;
   /** The newest review_rev any screen of this generation has seen. */
   seen: number;
+  /** How many views the screens of this generation have taken (`viewSeen`). A sentence stored with an answer is
+   *  shown only on a view taken after it (`Recovery.after`; re-check 2, finding 2). */
+  views: number;
   next: number;
   listeners: Set<() => void>;
 }
 
 export function emptyHolds(): Holds {
-  return { sent: [], marks: {}, recorded: {}, seen: -1, next: 1, listeners: new Set() };
+  return { sent: [], marks: {}, recorded: {}, seen: -1, views: 0, next: 1, listeners: new Set() };
 }
 
 export interface JobDrafts {

@@ -10,7 +10,8 @@ import * as H from './holds';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import {
-  M, ageText, describesTheList, describesTheText, docTitle, fmt, isRefusal, listOfDocs, localDateTime, localTime, reviewMessage,
+  M, ageText, describesTheList, describesTheText, describesTheView, docTitle, fmt, isRefusal, listOfDocs, localDateTime, localTime,
+  reviewMessage,
 } from './text';
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, JobDrafts, Recovery, ReviewView, Sent, StepKey, UnitKey } from './types';
@@ -32,7 +33,12 @@ interface Props {
  *  was sent (text.ts, `describesTheList`), and is cleared when that list changes on the screen.
  *  `ofText`: it describes a document's text as it was sent (`describesTheText`), and is cleared when that
  *  document's text changes, is started again, or its editor closes. */
-interface Notice { unit: UnitKey; text: string; ofList: boolean; ofText: boolean }
+interface Notice {
+  unit: UnitKey; text: string; ofList: boolean; ofText: boolean;
+  /** Its sentence describes the view it was given on (text.ts, `describesTheView`): it is shown only while that view
+   *  (`view`, the screen's count of views) is the one on screen (Codex re-check 2 on PR #34, finding 1). */
+  ofView: boolean; view: number;
+}
 // "Removed: " and "Added: ", said in words as well as shown by the strike-through and the
 // underline (CSO ruling 4 of 5 Dec 2026). The line itself goes in the <del> or <ins>.
 const [REMOVED] = M.screen.lost_removed.split('{line}');
@@ -109,6 +115,12 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   // and each editor starts again from the view and the drafts still held to it, whether or
   // not the view differs from the one before (Codex re-check 1, finding 2).
   const [viewNo, setViewNo] = useState(0);
+  /** The same count, readable when an answer is heard (`Notice.view`). */
+  const viewCount = useRef(0);
+  const nextView = useCallback(() => {
+    viewCount.current += 1;
+    setViewNo(viewCount.current);
+  }, []);
   // (d) Drawn again, whole, whenever a record, a mark or the clipboard warning changes, whichever screen of
   // this generation (or which panel that has gone) made the change (holds.ts; re-checks 6 and 8).
   const [, setHoldNo] = useState(0);
@@ -180,10 +192,10 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     viewRef.current = next;
     setPending(null);
     setView(next);
-    setViewNo((n) => n + 1);
+    nextView();
     report.current(next.finalised ? 'complete' : 'ready', expiry.current);
     return true;
-  }, [drafts, setPending, checkOpen]);
+  }, [drafts, setPending, checkOpen, nextView]);
 
   const close = useCallback((text: string, retry = false) => {
     viewRef.current = null;
@@ -211,7 +223,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     if (discard(answer, mine, number)) return 'superseded';
     if (answer.kind === 'ok') {
       if (take(answer.body)) return 'ok';
-      setViewNo((n) => n + 1);          // nothing newer came: the editors still start again
+      nextView();                       // nothing newer came: the editors still start again
       return 'ignored';
     }
     if (answer.kind === 'network') {
@@ -228,7 +240,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       else close(message.text);
     }
     return 'failed';
-  }, [jobId, take, close, session, drafts, checkOpen, discard]);
+  }, [jobId, take, close, session, drafts, checkOpen, discard, nextView]);
 
   // End the old dispatch permission synchronously when navigating away.
   useLayoutEffect(() => {
@@ -331,13 +343,14 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     const message = lost ? null : reviewMessage(answer.status, answer.code, answer.detail, out.ctx);
     const ofList = !lost && describesTheList(answer.status, answer.code, answer.detail);
     const ofText = !lost && describesTheText(answer.status, answer.code, answer.detail);
+    const ofView = !lost && (describesTheView(answer.status, answer.code, answer.detail) || out.unit === UNIT_5B);
     if (message && message.after === 'closed') {
       close(message.text);
     } else if (message && message.after === 'stay') {
       if (answer.kind === 'refused' && answer.status === 409 && answer.code === 'marks_unresolved') {
         out.onMarks?.(answer.detail);
       }
-      setNotice({ unit: out.unit, text: message.text, ofList, ofText: ofText || out.unit === UNIT_5B });
+      setNotice({ unit: out.unit, text: message.text, ofList, ofText: ofText || out.unit === UNIT_5B, ofView, view: viewCount.current });
     } else {
       // Never sent again. A refusal this app knows (`stale`, `finalised`, a record that exists,
       // a block this view does not have at that place) wrote nothing: that is known, and its
@@ -355,6 +368,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
       setAsideAll(drafts);                // every other open editor starts again too
       drafts.recovery[out.unit] = {
         kind: lost ? 'lost' : refused ? 'refused' : 'failed', said: refused ? (message as { text: string }).text : '',
+        after: drafts.holds.views,      // its sentence waits for the view the read below takes (finding 2)
       };
       // What was typed for this decision is set aside. A decision nothing was typed for sets
       // nothing aside, and leaves what was set aside before where it is (re-check 3, finding 5).
@@ -436,18 +450,27 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     if (r.kind === 'refused') return r.said;
     return r.kind === 'lost' ? M.review.lost.unknown : M.review.failed.unknown;
   };
+  // FINDINGS 1 AND 2 OF CODEX RE-CHECK 2 ON PR #34, ONE RULE: a stored sentence is shown only where it is true of
+  // the view on screen. A refusal that describes its view (a list, a text, unit_order) only on that view; a
+  // sentence kept with an answer ("The screen shows what is recorded", and the rest) only once a view read after
+  // that answer is on screen: not while its read is answered, and not after a read that brought nothing newer.
+  // The unit's mark is untouched, so its own sentence (H3, H4, H6) shows meanwhile.
+  const noticeShown = (n: Notice | null): n is Notice => n !== null && (!n.ofView || n.view === viewNo);
+  const recoveryShown = (r: Recovery | undefined): r is Recovery => !!r && drafts.holds.views > r.after;
   const sayFor = (unit: UnitKey): string | null => {
-    if (notice && notice.unit === unit) return notice.text;
+    if (noticeShown(notice) && notice.unit === unit) return notice.text;
     const r = drafts.recovery[unit];
-    return r ? recoverySays(r) : null;
+    return recoveryShown(r) ? recoverySays(r) : null;
   };
   const noticeFor = (unit: UnitKey) => (view.finalised ? null : sayFor(unit));
   /** The unit's sentence on screen is a refusal's (decision 45): it is the one alert there, and a unit to
    *  decide again shows only its Dismiss control beside it. */
   const refusalShown = (unit: UnitKey) => !view.finalised
-    && ((notice !== null && notice.unit === unit) || drafts.recovery[unit]?.kind === 'refused');
-  const said = (Object.keys(drafts.recovery) as UnitKey[]).filter((u) => drafts.recovery[u]).map((u) => sayFor(u) as string);
-  if (notice && !drafts.recovery[notice.unit]) said.push(notice.text);
+    && ((noticeShown(notice) && notice.unit === unit)
+      || (recoveryShown(drafts.recovery[unit]) && drafts.recovery[unit]?.kind === 'refused'));
+  const said = (Object.keys(drafts.recovery) as UnitKey[]).filter((u) => recoveryShown(drafts.recovery[u]))
+    .map((u) => sayFor(u) as string);
+  if (noticeShown(notice) && !recoveryShown(drafts.recovery[notice.unit])) said.push(notice.text);
   const completed = view.completed_at ? Date.parse(view.completed_at) : NaN;
   const ageMinutes = Number.isFinite(completed) ? Math.floor((now - completed) / 60_000) : 0;
   const allRejected = !view.finalised && DOCS.every((d) => view.units[d].state?.action === 'rejected');

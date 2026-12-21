@@ -97,9 +97,11 @@ export function answered(drafts: JobDrafts, sent: Sent, answer: Answer<ReviewVie
   announce(drafts);
 }
 
-/** (a) A view taken by a screen of this generation. */
+/** (a) A view taken by a screen of this generation. It is counted, so that a sentence stored with an answer
+ *  waits for a view read after it (re-check 2, finding 2). */
 export function viewSeen(drafts: JobDrafts, revision: number): void {
   const holds = drafts.holds;
+  holds.views += 1;
   holds.seen = Math.max(holds.seen, revision);
   if (settleUnknown(holds, revision)) announce(drafts);
 }

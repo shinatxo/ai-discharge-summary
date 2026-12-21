@@ -405,9 +405,13 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
     nothingSaysNotRecorded();
   });
 
-  it.each(REPLIES)('T3.9 %s, and the read brings an OLDER view, which is ignored: cannot tell', async (_name, reply, said) => {
+  // Codex re-check 2 on PR #34, finding 2: "The screen shows what is recorded" is true only of a view read after the
+  // answer. An ignored read brought none, so it is not said; the outcome stays unclear and H2 says so above.
+  it.each(REPLIES)('T3.9 %s, and the read brings an OLDER view, which is ignored: nothing claims what the screen shows; H2 does', async (_name, reply, said) => {
     const { typed } = await editOfB(reply, (view) => later(view, 'steps_decided'));
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(said.unknown);
+    expect(alertsIn(panel('part_b'))).toEqual([]);
+    expect(document.body.textContent).not.toContain(said.unknown);
+    expect(screen.getAllByRole('alert').some((a) => a.textContent?.includes(M.screen.unanswered_unknown))).toBe(true);
     nothingSaysNotRecorded();
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typed);

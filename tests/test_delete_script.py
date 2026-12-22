@@ -1,14 +1,18 @@
-"""The delete script, tools/delete-guard/delete.py (decisions 51, 54 and 55, 20 Dec 2026).
+"""The delete script, tools/delete-guard/delete.py (decisions 51, 54, 55 and 57, Dec 2026).
 
-THE CLASS: it deletes a path only when the path lies strictly inside Claude
-Code's temp folder, a real folder (not a link) owned by this user, and is
-reached from it through real folders only, with no .. part and no link anywhere
-in it, the argument itself included; outside any git working tree, the three
-protected folders and Claude Code's own folders, with names compared
-case-folded. It refuses everything else. One refusal, a folder it cannot read,
-or a change found when it checks every entry again before removing any, means
-nothing is deleted. What it removes it reaches through the folders it held open
-from the check, never through the path again.
+THE CLASS: it deletes a path only when, as it checks it, the path lies strictly
+inside Claude Code's temp folder, a real folder (not a link) owned by this user,
+and is reached from it through real folders only, with no .. part and no link
+anywhere in it, the argument itself included; outside any git working tree, the
+three protected folders and Claude Code's own folders, with names compared
+case-folded; and, when the path ends in / or /., names a folder. It refuses the
+rest. One refusal, a folder it cannot read, or an entry that is no longer the
+one it noted when it checks each again before removing any, means nothing is
+deleted. What it removes it reaches through the folders it held open from the
+check, never through the path again.
+
+It trusts that no other process changes the temp folder while it runs (decision
+57). The two tests named test_limit_... show what happens when one does.
 
 The tests run it in-process, with a folder under pytest's tmp_path standing in
 for the temp folder (main's `root` argument, which the command line cannot
@@ -173,6 +177,12 @@ REFUSALS = [
     ("in-a-worktree-upper", lambda r, o: _worktree_file(r, ".Git"), "inside a git working tree"),
     ("bash-edit-diff-mixed", lambda r, o: make(r / "Bash-Edit-Diff" / "a"), "Claude Code's own folders"),
     ("plugin-tool-staging-upper", lambda r, o: make(r / "PLUGIN-TOOL-STAGING" / "a"), "Claude Code's own folders"),
+    # Re-check 1, finding 10: a path that names a folder, given for something that is not one.
+    ("file-slash", lambda r, o: f"{make(r / 'f')}/", "names a folder"),
+    ("file-two-slashes", lambda r, o: f"{make(r / 'f')}//", "names a folder"),
+    ("file-dot", lambda r, o: f"{make(r / 'f')}/.", "names a folder"),
+    ("file-dot-slash", lambda r, o: f"{make(r / 'f')}/./", "names a folder"),
+    ("pipe-slash", lambda r, o: os.mkfifo(r / "p") or f"{r}/p/", "names a folder"),
 ]
 
 
@@ -188,6 +198,12 @@ def test_refused(mod, root, outside, capsys, build, reason):
     err = capsys.readouterr().err
     assert reason in err and "nothing was deleted" in err, err
     assert snapshot(root.parent) == before
+
+
+@pytest.mark.parametrize("end", ["/", "//", "/.", "/./"])
+def test_a_folder_given_with_a_slash_or_a_dot_is_deleted(mod, root, end):
+    make(root / "d" / "f.txt")
+    assert delete(mod, root, f"{root}/d{end}") == 0 and not (root / "d").exists()
 
 
 def test_no_argument_is_refused(mod, root, capsys):
@@ -249,7 +265,42 @@ def test_a_missing_temp_folder_is_refused(mod, tmp_path, capsys):
     assert "the temp folder is missing" in capsys.readouterr().err
 
 
-# Finding 16: a folder the walk cannot read is refused, before anything is deleted.
+@pytest.mark.parametrize("step,fails,error", [("open_root", "fstat", OSError("injected")),
+                                              ("open_root", "fstat", KeyboardInterrupt()),
+                                              ("check", "scandir", KeyboardInterrupt())],
+                         ids=["the-temp-folder-os-error", "the-temp-folder-interrupt", "a-check-interrupt"])
+def test_a_folder_it_opened_is_closed_when_a_later_step_fails(mod, root, monkeypatch, step, fails, error):
+    """Re-check 1, finding 16: open_root and check close the descriptor they opened
+    on any exception before they hand it over."""
+    target, root_fd = make(root / "f.txt"), mod.open_root(str(root))
+    opened = []
+
+    def spy(real):
+        def opening(*args, **kw):
+            opened.append(real(*args, **kw))
+            return opened[-1]
+        return opening
+
+    def fail(*args, **kw):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", spy(os.open))
+        patch.setattr(os, "dup", spy(os.dup))
+        patch.setattr(os, fails, fail)
+        with pytest.raises(type(error)):
+            mod.open_root(str(root)) if step == "open_root" else mod.check(str(target), str(root), root_fd)
+    os.close(root_fd)
+    [fd] = opened
+    try:
+        os.fstat(fd)
+    except OSError:
+        return
+    os.close(fd)
+    pytest.fail("a folder it opened was left open")
+
+
+# Finding 16 of round 1: a folder the walk cannot read is refused, before anything is deleted.
 
 @pytest.fixture
 def locked(root):
@@ -319,8 +370,8 @@ def test_an_entry_changed_after_the_check_stops_everything(mod, root, monkeypatc
 
 
 def test_an_entry_changed_while_the_removals_run_stops_there(mod, root, outside, monkeypatch, capsys):
-    """The one case the docstring's limit covers: a change made while removals run.
-    The script stops at the changed entry and says what it deleted before it."""
+    """A change it does find while the removals run: the script stops at the changed
+    entry and says what it deleted before it."""
     a, b = make(root / "a.txt"), make(root / "b.txt")
     swapped = []
 
@@ -336,6 +387,85 @@ def test_an_entry_changed_while_the_removals_run_stops_there(mod, root, outside,
     err = capsys.readouterr().err
     assert "changed while the removals ran" in err and str(a) in err, err
     assert not a.exists() and b.is_symlink() and (outside / "keep.txt").read_text() == "keep"
+
+
+# Re-check 1, finding 17: an argument that this run has already deleted, told by identity.
+
+def case_insensitive(folder: Path) -> bool:
+    (folder / "CaseProbe").mkdir()
+    return (folder / "caseprobe").exists()
+
+
+@pytest.mark.parametrize("name", ["a.txt", "d"], ids=["a-file", "a-folder"])
+def test_an_argument_given_twice_is_reported_not_refused(mod, root, capsys, name):
+    make(root / "a.txt")
+    make(root / "d" / "f.txt")
+    assert delete(mod, root, root / name, root / name) == 0 and not (root / name).exists()
+    assert capsys.readouterr().out.splitlines() == [f"deleted {root / name}", f"already deleted: {root / name}"]
+
+
+@pytest.mark.parametrize("first,second,word", [("a.txt", "A.TXT", "already deleted"),
+                                               ("d", "D/f.txt", "already gone with its folder")],
+                         ids=["the-same-file", "a-file-in-the-folder"])
+def test_another_spelling_of_what_it_deleted_is_reported_too(mod, root, tmp_path, capsys, first, second, word):
+    if not case_insensitive(tmp_path):
+        pytest.skip("this volume is case-sensitive: the other spelling is another entry")
+    make(root / "a.txt")
+    make(root / "d" / "f.txt")
+    assert delete(mod, root, root / first, root / second) == 0 and not (root / first).exists()
+    assert capsys.readouterr().out.splitlines() == [f"deleted {root / first}", f"{word}: {root / second}"]
+
+
+def test_two_hard_links_to_one_file_are_both_deleted(mod, root, capsys):
+    a, b = make(root / "a.txt"), root / "b.txt"
+    os.link(a, b)
+    assert delete(mod, root, a, b) == 0 and not a.exists() and not b.exists()
+    assert capsys.readouterr().out.splitlines() == [f"deleted {a}", f"deleted {b}"]
+
+
+def test_an_entry_something_else_removed_is_still_a_change(mod, root, monkeypatch, capsys):
+    a, b = make(root / "a.txt"), make(root / "d" / "b.txt")
+
+    def spy(*args, **kw):
+        builtins.print(*args, **kw)
+        if args and str(args[0]).startswith("deleted "):
+            os.rename(b, root / "taken-away")
+
+    monkeypatch.setattr(mod, "print", spy, raising=False)
+    assert delete(mod, root, a, b) == 2
+    err = capsys.readouterr().err
+    assert f"{b} changed while the removals ran" in err and str(a) in err, err
+    assert (root / "taken-away").exists()
+
+
+# The docstring's two limits (decision 57): the script trusts that no other process changes the
+# temp folder while it runs. Everything here is made under pytest's temp folder.
+
+def test_limit_1_a_checked_folder_that_is_moved_is_followed(mod, root, outside, monkeypatch):
+    target = make(root / "a" / "f.txt")
+    make(outside / "a.txt")
+    wrap_recheck(mod, monkeypatch, lambda: os.rename(root / "a", outside / "a"))
+    assert delete(mod, root, target) == 0
+    assert (outside / "a").is_dir() and not (outside / "a" / "f.txt").exists()
+    assert (outside / "keep.txt").exists() and (outside / "a.txt").exists()
+
+
+def test_limit_2_an_entry_replaced_after_its_last_check_is_deleted(mod, root, outside, monkeypatch):
+    b, checkout = root / "b", outside / "checkout"
+    make(b / "f.txt")
+    make(checkout / ".git" / "HEAD")
+    original, answers = mod.Held.unchanged, []
+
+    def unchanged(self):
+        answers.append(original(self))
+        if len(answers) == 2:                   # the last check, just before the removal
+            os.rename(b, root / "b.old")
+            os.rename(checkout, b)
+        return answers[-1]
+
+    monkeypatch.setattr(mod.Held, "unchanged", unchanged)
+    assert delete(mod, root, b) == 0
+    assert answers == [True, True] and not b.exists() and (root / "b.old" / "f.txt").exists()
 
 
 def test_from_the_command_line_with_no_argument_it_refuses():

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Removes the delete guard (decisions 51, 54 and 55, 20 Dec 2026). Shina runs it:
+# Removes the delete guard (decisions 51, 54, 55, 57 and 64, Dec 2026). Shina runs it:
 #   sudo sh '/Library/Application Support/ClaudeCode/discharge-guard/uninstall.sh'
 # It takes away only what install.sh put there, and puts the old policy back.
 # Every check comes before any change, and a failed check changes nothing:
@@ -10,6 +10,9 @@
 # The policy is put back as Shina (sudo -u), through a temp file beside it and a
 # rename, and success is reported only after the restored policy's sha256
 # matches. Without the kept copy, the README gives the last resort.
+# A folder that holds other files is reported as left. Any other failure to remove
+# one is an error, with a non-zero exit. By then this script has removed itself, so
+# the error says what holds and gives the command that removes the folder.
 set -eu
 
 MANAGED_SHA=5af43f5bf5ad538cf970ad8e04ee1d9ea198ff51a34caae4be53893143f213f8
@@ -65,7 +68,24 @@ as_shina mv -f "$new" "$policy" ||
   fail "the policy is not back to sha256 $OLD_POLICY_SHA; the guard is still installed, and the old policy is at $kept"
 as_shina rm -f "$kept"
 rm -f "$dest/managed-settings.json" "$guard/bash_guard.py" "$guard/delete.py" "$guard/uninstall.sh"
-rmdir "$guard" 2>/dev/null || echo "uninstall.sh: left $guard in place: it holds other files"
-rmdir "$dest" 2>/dev/null || echo "uninstall.sh: left $dest in place: it holds other files"
+stuck=
+for path in "$guard" "$dest"; do
+  if rmdir "$path" 2>/dev/null; then continue; fi
+  holds=$(ls -A "$path" 2>/dev/null) || holds=
+  # A guard folder that would not go is all that $dest may hold: that is not another file.
+  if [ "$path" = "$dest" ] && [ -n "$stuck" ] && [ "$holds" = "${guard##*/}" ]; then holds=; fi
+  if [ -n "$holds" ]; then
+    echo "uninstall.sh: left $path in place: it holds other files"
+  else
+    stuck="$stuck '$path'"
+  fi
+done
+if [ -n "$stuck" ]; then
+  echo "uninstall.sh: the guard is off, and the policy is back to sha256 $OLD_POLICY_SHA (checked)." >&2
+  echo "uninstall.sh: ERROR: could not remove, or could not list, what is left of the install folder:$stuck" >&2
+  echo "This script has removed itself. install.sh will not run while $dest exists. To remove what is left:" >&2
+  echo "  sudo rmdir$stuck" >&2
+  exit 1
+fi
 echo "uninstall.sh: removed. The policy is back to sha256 $OLD_POLICY_SHA (checked)."
 echo "The next Claude Code session starts without the guard."

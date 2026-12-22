@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { fixtures, openReview, viewOf } from '../test/harness';
@@ -300,14 +300,15 @@ describe('re-check 4, finding 1: what the draft says of one medicine is not show
     inOrder(2, 'Entry 3: invented-other', H7('zyxoprine'), CITED);
   });
 
-  it('a finished review says it too; an entry added by hand never does', async () => {
-    const view = viewOf('named_twice_finished');
-    expect(view.finalised).toBe(true);
-    await openReview(view);
-    expect(within(meds()).queryByRole('button', { name: M.buttons.edit_medicines })).toBeNull();
-    inOrder(0, 'Entry 1: quvalimab', H7('amoxicillin'), CITED);
-    inOrder(4, 'Entry 5: quvalimab');
-    expect(text(4)).not.toContain(H7_BEGINS);
+  it('a finished review draws no medicines list, so nothing the draft said of an entry is there to misname', async () => {
+    for (const name of ['finalised_all', 'named_twice_finished'] as const) {
+      const view = viewOf(name);
+      expect(view.finalised).toBe(true);
+      await openReview(view);
+      expect(screen.queryByRole('region', { name: M.medicines.heading })).toBeNull();
+      for (const said of [H7_BEGINS, CITED, TWICE]) expect(document.body.textContent).not.toContain(said);
+      cleanup();
+    }
   });
 
   it('a view is read only if each entry the draft wrote names its medicine, and no added one does', () => {

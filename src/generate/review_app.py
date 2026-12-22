@@ -691,6 +691,9 @@ class State:
             return {"action": d["action"], "seq": d["seq"]} if d else None
 
         by_id = {e["entry_id"]: e for e in self.units["reconciliation"]["reconciliation"]}
+        # The name the draft wrote for each entry, as an untouched entry shows it. The evidence below is the
+        # draft's, found by entry_id, and the clinician may have saved another name (Codex re-check 4 on PR #34).
+        drafted = {e["entry_id"]: e["drug"] for e in self.gen_5a["entries"]}
         flagged = frozenset(f["line"] for f in self.units["flags"])
         twice = _named_twice(self.cur_5a["entries"])
         entries = []
@@ -699,6 +702,7 @@ class State:
             cites, omitted = _visible_cites(src, flagged)
             entries.append(dict(
                 e,
+                draft_drug=drafted.get(e["entry_id"]),       # None for an entry the clinician added
                 # The fields that hold the review's mark, by name (for the screen's sentence).
                 # Only an entry still as the draft wrote it has any.
                 not_typable_fields=(RR.not_typable_fields(src)

@@ -198,6 +198,7 @@
       "duplicate_drug": "This medicine is in the list more than once."
     },
     "unknown_reason": "This entry is marked for a reason this screen does not recognise. Check it against the notes.",
+    "drafted_as": "The draft wrote this entry for {drug}. Any warning or citation from the draft below is about {drug}.",
     "cites_heading": "What the draft cited from the notes",
     "cite_roles": { "dh": "Drug history", "discharge": "Discharge medicines" },
     "cite": "{role}, notes line {lines}: \"{quote}\"",

@@ -57,6 +57,8 @@ function unitBase(v: unknown): v is Obj {
 function entryOk(v: unknown): boolean {
   if (!isObj(v)) return false;
   if (!(v.entry_id === null || isStr(v.entry_id))) return false;
+  // Whose the draft's warnings and citations are (H7): said of every entry the draft wrote, and of no other.
+  if (v.entry_id === null ? v.draft_drug !== null : !isStr(v.draft_drug)) return false;
   if (!TEXT_FIELDS.every((f) => strOrNull(v[f]))) return false;
   if (!own(raw.medicines.tags, v.tag)) return false;
   if (!(v.clinician === null || (isStr(v.clinician) && CLINICIAN.includes(v.clinician)))) return false;

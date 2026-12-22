@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import {
-  DUPLICATE_DRUG, listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, rowsNamedTwice, snapshotOf, unitBaseOf,
+  DUPLICATE_DRUG, listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, rowsNamedTwice, sameName, snapshotOf, unitBaseOf,
 } from './drafts';
 import { shown, typed, visibleDirection } from './hidden';
 import * as H from './holds';
@@ -244,6 +244,15 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
           const reasons = checked ? [...confirmedReasonSentences(checked), ...checkSentences(checked)] : [];
           if (twice?.has(row.key)) reasons.push(M.medicines.checks.duplicate_drug);
           if (unknown && !marked) reasons.push(M.medicines.unknown_reason);
+          // H7 (Codex re-check 4 on PR #34, finding 1; decisions 63 and 65). The marks, reasons and citations are the
+          // draft's, about the medicine IT named. Where this entry's name is now another, saved or not, one sentence
+          // above them all says which. An entry the draft wrote always shows the citations block, so there is always
+          // something below. "More than once" is about the name now on the entry, so it stands above that sentence.
+          const draftedAs = entry && cites && entry.draft_drug !== null && !sameName(row.drug, entry.draft_drug)
+            ? entry.draft_drug : null;
+          const twiceSays = M.medicines.checks.duplicate_drug;
+          const above = draftedAs !== null && reasons.includes(twiceSays) ? [twiceSays] : [];
+          const below = reasons.filter((s) => !above.includes(s));
           const tickId = `confirm-${row.key}`;
           return (
             <li key={row.key} className={`entry ${marked ? 'entry-marked' : ''}`}>
@@ -273,6 +282,8 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                     onClick={() => setRow(row.key, { removed: true })}>{M.buttons.remove_entry}</button>
                 </div>
               )}
+              {above.length > 0 && <ul className="checks">{above.map((s) => <li key={s}>{s}</li>)}</ul>}
+              {draftedAs !== null && <p>{fmt(M.medicines.drafted_as, { drug: shown(draftedAs) })}</p>}
               {marked && entry && checked && (
                 <div className="marked">
                   <p>{held ? M.medicines.marked_entry_not_typable : restored ? M.medicines.restored : M.medicines.marked_entry}</p>
@@ -290,7 +301,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
                   )}
                 </div>
               )}
-              {reasons.length > 0 && <ul className="checks">{reasons.map((s) => <li key={s}>{s}</li>)}</ul>}
+              {below.length > 0 && <ul className="checks">{below.map((s) => <li key={s}>{s}</li>)}</ul>}
               {cites && (
                 <div className="cites">
                   <p className="muted">{M.medicines.cites_heading}</p>

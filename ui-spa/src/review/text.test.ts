@@ -113,7 +113,7 @@ describe('messages built from the refusal\'s detail', () => {
 
 describe('why an entry is marked (T2)', () => {
   const entry = (over: Partial<Entry>): Entry => ({
-    entry_id: 'reconciliation.0', drug: 'x', tag: 'continued', dose: null, route: null, frequency: null,
+    entry_id: 'reconciliation.0', drug: 'x', draft_drug: 'x', tag: 'continued', dose: null, route: null, frequency: null,
     previous_dose: null, previous_frequency: null, marks: [], not_typable_fields: [], clinician: null, cites: [],
     cites_omitted: 0, failsafe_reasons: [], checks: [], ...over,
   });

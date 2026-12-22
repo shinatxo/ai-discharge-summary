@@ -171,15 +171,24 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
 /** 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`). */
 export const DUPLICATE_DRUG = 'duplicate_drug';
 
+/** A medicine's name as 5a compares names, `d["drug"].strip().lower()` (pipeline/reconcile.py:241): Python's strip
+ *  (`pyStrip`), then Python 3.13's lower case (`pyLower`, never the runtime's toLowerCase: Codex re-check 2 on
+ *  PR #34, finding 6). */
+const nameKey = (drug: string) => pyLower(pyStrip(drug));
+
+/** Are these one name to the duplicate check? H7 asks it of the name now on an entry and the name the draft wrote
+ *  (Codex re-check 4 on PR #34, finding 1): outer spaces and case are no difference, and a cleared name is one. */
+export function sameName(a: string, b: string): boolean {
+  return nameKey(a) === nameKey(b);
+}
+
 /** The editor's rows that another row still in the list shares a name with (Codex re-check 1 on PR #34,
- *  re-check 5). Names are compared exactly as 5a compares them, `d["drug"].strip().lower()`
- *  (pipeline/reconcile.py:241): Python's strip (`pyStrip`), then Python 3.13's lower case (`pyLower`, never the
- *  runtime's toLowerCase: Codex re-check 2 on PR #34, finding 6). A removed row is out; a row
+ *  re-check 5). Names are compared exactly as 5a compares them (`nameKey`). A removed row is out; a row
  *  added or renamed in the editor is in. As the review function does for the saved list
  *  (review_app._named_twice), a name that is empty once stripped is no one's name, and each row of a pair
  *  carries the check: the sentence is true of both. */
 export function rowsNamedTwice(rows: readonly Row[]): Set<string> {
-  const names = rows.filter((r) => !r.removed).map((r) => ({ key: r.key, name: pyLower(pyStrip(r.drug)) }));
+  const names = rows.filter((r) => !r.removed).map((r) => ({ key: r.key, name: nameKey(r.drug) }));
   const seen = new Map<string, number>();
   for (const { name } of names) if (name) seen.set(name, (seen.get(name) ?? 0) + 1);
   return new Set(names.filter(({ name }) => name && (seen.get(name) ?? 0) > 1).map(({ key }) => key));

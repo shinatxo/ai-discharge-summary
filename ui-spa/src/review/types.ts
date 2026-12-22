@@ -28,6 +28,9 @@ export interface Cite { role: string; lines: string[] | null; quote: string | nu
 export interface Entry {
   entry_id: string | null;
   drug: string | null;
+  /** The name the draft wrote for this entry, whatever it is called now; null exactly for an entry the clinician
+   *  added. The marks, reasons, checks and citations below are about this medicine (Codex re-check 4 on PR #34). */
+  draft_drug: string | null;
   tag: string;
   dose: string | null;
   route: string | null;

@@ -97,14 +97,27 @@ export function describesTheList(status: number, code: string | null, detail: Re
 }
 
 /**
+ * On the medicines list: does this refusal's sentence describe THE EDIT that was sent (Codex re-check 4 on PR #34,
+ * finding 2; decisions 63 and 65)? Every 413 ("Shorten it."), and the four that say the change could not be built
+ * ("Change it and try again."). It goes as soon as the list on the screen changes, as a sentence of `describesTheList`
+ * does, and on Discard changes too, even where that leaves the list as it was: the edit it speaks of is gone. The
+ * unit's mark stays, and H3 shows. Asked of the medicines list only: a document that cannot be built keeps its sentence.
+ */
+export function describesTheListEdit(status: number, code: string | null): boolean {
+  if (status === 413) return true;
+  return status === 422 && (code === 'render_failed' || code === 'placeholder_unfilled' || code === 'pinned_line_missing'
+    || code === 'block_not_found');
+}
+
+/**
  * Does this refusal's sentence describe a DOCUMENT'S TEXT as it was sent (Codex round 1 on PR #26,
  * finding 4; the author's rulings of 14 Dec 2026, about 15:12 and 15:30)? A block that is missing, moved or
  * without its blank line; a note left in the patient version; a text that cannot be saved; and every 413, a
  * text too long to send or too large to keep with the generation (re-check 1, finding 3; ruling G).
  * The other half of `describesTheList`, by the same reasoning: the sentence is true of the text the server
  * was asked about, and the screen clears it as soon as that document's text changes, on "Start this edit
- * again" and when its editor closes. (A document's own refusals only, which `ReviewScreen` sees to: a 413 for
- * the medicines list or for the advice stays through all of that.)
+ * again" and when its editor closes. (`ReviewScreen` sees to the unit. A 413 for the medicines list goes with the
+ * list, `describesTheListEdit`; every message about the advice, a 413 included, goes when the advice changes.)
  */
 export function describesTheText(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
   if (status === 413) return true;
@@ -118,7 +131,8 @@ export function describesTheText(status: number, code: string | null, detail: Re
  * yet decided: each is true of what the screen showed when it was sent. Every view taken, or read again, starts
  * every unit again from the view (the editors, the ticks, the list), so such a sentence is shown only on the view
  * it was given on. The unit's mark stays, and its own sentence (H3, H4, H6) shows instead. A sentence about the
- * request alone ("It was not saved", a limit) is not one of them.
+ * request alone ("It was not saved", a limit) is not one of them. (On the medicines list `ReviewScreen` adds
+ * `describesTheListEdit`: the edit it speaks of goes with the view too.)
  */
 export function describesTheView(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
   if (status === 409 && code === 'unit_order') return true;

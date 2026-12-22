@@ -10,7 +10,7 @@ import * as H from './holds';
 import { MedicinesUnit } from './MedicinesUnit';
 import type { Outgoing } from './MedicinesUnit';
 import {
-  M, ageText, describesTheList, describesTheText, describesTheView, docTitle, fmt, isRefusal, listOfDocs, localDateTime, localTime,
+  M, ageText, describesTheList, describesTheListEdit, describesTheText, describesTheView, docTitle, fmt, isRefusal, listOfDocs, localDateTime, localTime,
   reviewMessage,
 } from './text';
 import { DOCS, UNIT_5A, UNIT_5B } from './types';
@@ -30,11 +30,12 @@ interface Props {
 }
 
 /** A refusal that stays on its unit. `ofList`: its sentence describes the medicines list as it
- *  was sent (text.ts, `describesTheList`), and is cleared when that list changes on the screen.
+ *  was sent (text.ts, `describesTheList` and `describesTheListEdit`), and is cleared when that list changes on
+ *  the screen. `ofListEdit`: the second of those, cleared on Discard changes too.
  *  `ofText`: it describes a document's text as it was sent (`describesTheText`), and is cleared when that
- *  document's text changes, is started again, or its editor closes. */
+ *  document's text changes, is started again, or its editor closes. Every message about the advice is one. */
 interface Notice {
-  unit: UnitKey; text: string; ofList: boolean; ofText: boolean;
+  unit: UnitKey; text: string; ofList: boolean; ofListEdit: boolean; ofText: boolean;
   /** Its sentence describes the view it was given on (text.ts, `describesTheView`): it is shown only while that view
    *  (`view`, the screen's count of views) is the one on screen (Codex re-check 2 on PR #34, finding 1). */
   ofView: boolean; view: number;
@@ -349,16 +350,17 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
     }
     const lost = answer.kind === 'network';
     const message = lost ? null : reviewMessage(answer.status, answer.code, answer.detail, out.ctx);
-    const ofList = !lost && describesTheList(answer.status, answer.code, answer.detail);
+    const ofListEdit = !lost && out.unit === UNIT_5A && describesTheListEdit(answer.status, answer.code);
+    const ofList = ofListEdit || (!lost && describesTheList(answer.status, answer.code, answer.detail));
     const ofText = !lost && describesTheText(answer.status, answer.code, answer.detail);
-    const ofView = !lost && (describesTheView(answer.status, answer.code, answer.detail) || out.unit === UNIT_5B);
+    const ofView = !lost && (ofListEdit || describesTheView(answer.status, answer.code, answer.detail) || out.unit === UNIT_5B);
     if (message && message.after === 'closed') {
       close(message.text);
     } else if (message && message.after === 'stay') {
       if (answer.kind === 'refused' && answer.status === 409 && answer.code === 'marks_unresolved') {
         out.onMarks?.(answer.detail);
       }
-      setNotice({ unit: out.unit, text: message.text, ofList, ofText: ofText || out.unit === UNIT_5B, ofView, view: viewCount.current });
+      setNotice({ unit: out.unit, text: message.text, ofList, ofListEdit, ofText: ofText || out.unit === UNIT_5B, ofView, view: viewCount.current });
     } else {
       // Never sent again. A refusal this app knows (`stale`, `finalised`, a record that exists,
       // a block this view does not have at that place) wrote nothing: that is known, and its
@@ -407,9 +409,14 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
    *  PR #25, P1; the author's ruling of 13 Dec 2026). "ramipril (entry 2) cannot be confirmed"
    *  is true of the list the server was asked about. Remove entry 1 and entry 2 is another
    *  medicine. So that sentence goes as soon as the list on the screen changes; pressing
-   *  Confirm again gives a fresh one. Nothing else is cleared: not a message that describes
+   *  Confirm again gives a fresh one. So does one about the edit that was sent: too long, too large, or
+   *  could not be built (decisions 63 and 65). Nothing else is cleared: not a message that describes
    *  no list, and not another unit's. */
   const listChanged = () => setNotice((n) => (n && n.unit === UNIT_5A && n.ofList ? null : n));
+
+  /** Discard changes on the medicines list. Where only ticks were given the list is as it was, so `listChanged` is
+   *  not called: a sentence about that list is still true and stays, and one about the edit goes with the edit. */
+  const listEditDiscarded = () => setNotice((n) => (n && n.unit === UNIT_5A && n.ofListEdit ? null : n));
 
   /** THE SAME FOR A DOCUMENT'S TEXT (Codex round 1 on PR #26, finding 4; the author's rulings of 14 Dec
    *  2026). "The "MEDICATIONS:" box is not where it was" is true of the text the server was asked about. Type
@@ -500,7 +507,7 @@ export function ReviewScreen({ jobId, label, drafts, newerAt, expiresAt, onRevie
   const renderUnit = (unit: StepKey, blockLines: string[], onStepTouch: (changed: boolean) => void) => (unit === UNIT_5A ? (
     <MedicinesUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
       locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5A)} refusal={refusalShown(UNIT_5A)} onTouch={onStepTouch} onListChanged={listChanged}
-      onDecide={decide} />
+      onDiscarded={listEditDiscarded} onDecide={decide} />
   ) : (
     <AdviceUnit key={viewNo} view={view} blockLines={blockLines} drafts={drafts}
       locked={view.finalised} busy={frozen} notice={noticeFor(UNIT_5B)} refusal={refusalShown(UNIT_5B)} onTouch={onStepTouch}

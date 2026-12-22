@@ -39,6 +39,8 @@ interface Props {
    *  back, a change word, the discharge status. A refusal that named entries of the list as it
    *  was sent no longer describes what is shown (Codex re-check 1 on PR #25, P1). */
   onListChanged: () => void;
+  /** Discard changes was pressed, whether or not the list changed by it (Codex re-check 4 on PR #34, finding 2). */
+  onDiscarded: () => void;
   onDecide: (out: Outgoing) => void;
 }
 
@@ -77,7 +79,7 @@ interface Props {
  * compared to the letter: the view gives a held field as the draft wrote it, so the same
  * text typed again without a tab at its end is a change, and is sent as one.
  */
-export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, refusal, onTouch, onListChanged, onDecide }: Props) {
+export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, refusal, onTouch, onListChanged, onDiscarded, onDecide }: Props) {
   const unit = view.units[UNIT_5A];
   const pristine = (): MedicinesDraft =>
     ({ status: unit.discharge_status, rows: rowsFromView(view), editing: false, base: unitBaseOf(view, UNIT_5A) });
@@ -135,6 +137,7 @@ export function MedicinesUnit({ view, blockLines, drafts, locked, busy, notice, 
         return { ...r, confirmed: kept, tickedFor: kept ? snapshotOf(r) : null, unticked: off.has(r.key) };
       }),
     });
+    onDiscarded();
   };
 
   const entryOf = (row: Row): Entry | undefined => unit.entries.find((e, i) => rowKey(e.entry_id, i) === row.key);

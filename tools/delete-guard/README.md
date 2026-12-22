@@ -1,6 +1,6 @@
 # The delete guard
 
-Decision 51 (20 Dec 2026), Backlog 7, with decisions 53, 54, 55, 57 and 64. The rule for deletes
+Decision 51 (20 Dec 2026), Backlog 7, with decisions 53, 54, 55, 57, 64 and 67. The rule for deletes
 failed three times as a written rule (decisions 43, 45 and 49), so the guard makes it mechanical for
 ordinary commands: Claude Code refuses them before they run (decision 57). CLAUDE.md section (h3)
 gives the rule itself.
@@ -51,10 +51,20 @@ as `.claude/worktrees/w1`) is covered. A worktree outside them (such as `../wt`)
   - Only one install.sh runs at a time. Its lock leaves no file and ends with the script.
   - Each reads and writes the policy's content as Shina (`sudo -u`), through a temp file beside it
     and a rename, and refuses a policy that is a link.
-  - If a step fails after install.sh's changes began, it puts the old policy back and removes what
-    that run made, and nothing else.
+  - If a step fails after install.sh's changes began, or Ctrl-C ends it there, it puts the old
+    policy back and removes what that run made, and nothing else (decision 67).
+    - It goes by what the policy holds, not by a record that Ctrl-C can leave out of date. A policy
+      that something else has put there is left as it is. install.sh looks once more just before
+      its own rename, and cannot see a change in the moment between the two.
+    - The kept copy goes only when the policy has the same sha256 as it. Otherwise it may be the
+      last copy of the old policy: it stays, and install.sh says where.
+    - Ctrl-C just after the kept copy or a folder is made, before install.sh has noted it, leaves
+      that behind. install.sh says where it is, and will not run again until it is gone.
   - uninstall.sh needs the kept copy. It checks every file it removes against its pinned sha256,
     and reports success only after the restored policy's sha256 matches.
+  - Ctrl-C can leave uninstall.sh's work half done, and its next run then stops at a check. The old
+    policy is not lost: it is in place, or still at the kept copy's path. The last resort below
+    takes the hook away.
   - A folder that holds other files is reported as left. Any other failure to remove one is an
     error, with a non-zero exit. By then uninstall.sh has removed itself, so the error says what
     holds and gives the command that removes the folder (decision 64).
@@ -257,8 +267,10 @@ with the files left on disk.
 - `tests/test_delete_guard_installers.py` checks the sha256s the installers pin.
   - It also runs copies of install.sh and uninstall.sh without sudo, against a fixture home, with
     stubs for `id`, `sudo`, `dscl` and `install`. The stubs for `awk`, `shasum`, `rmdir` and `ls`
-    run the real program, and fail, wait or act only where a test asks. Each copy differs from the
-    real script in four lines only: the install folder and the two policy sha256s.
+    run the real program, and fail, wait or act only where a test asks. Those for `link`, `chmod`,
+    `mv`, `mkdir`, `cp` and `rm` run it and then, after the one step a test names, interrupt the
+    script or put another policy in place. Each copy differs from the real script in four lines
+    only: the install folder and the two policy sha256s.
   - Those runs are for macOS only (dscl and BSD stat), so CI's Ubuntu runner skips them.
 
 ## Install, check and remove (Shina)

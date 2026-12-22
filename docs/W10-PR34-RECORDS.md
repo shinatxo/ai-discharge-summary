@@ -19,9 +19,15 @@ heading is the same as round 1's section above; the first of the two is PR 1's.
 Later on 21 Dec 2026 (decision 60) three more moved here, word for word, from the description as it was at
 `9848501` (its sixth version), so that it stays under 60,000 characters with Codex re-check 3 added: "Disclosures",
 with re-check 2's entries (the section of the same name above it holds the earlier rounds'); and, from "How it was
-tested", "Codex re-check 2 (at 9848501)" and "Checks before the push (CLAUDE.md (h)), at 9848501". The last section
-below holds the entries for decisions 35 to 49 of "Who decided what", also word for word (decision 61, ruling 8);
+tested", "Codex re-check 2 (at 9848501)" and "Checks before the push (CLAUDE.md (h)), at 9848501". The next section
+after them holds the entries for decisions 35 to 49 of "Who decided what", also word for word (decision 61, ruling 8);
 decision 50 is recorded inside decision 49's entry.
+
+On 22 Dec 2026 (decisions 63 and 65) four more moved here, word for word, from the description as it was at
+`c8935ac` (its seventh version), so that it stays under 60,000 characters with Codex re-check 4 added. They are the
+last four sections, in this order: "Disclosures", with re-check 3's entries; from "How it was tested", "Codex
+re-check 3 (at c8935ac)" and "Checks before the push (CLAUDE.md (h)), at c8935ac"; and, from "Codex round 1",
+"Decision 45 (19 Dec 2026): three more, built before the push".
 
 ### Before Codex round 1 (PR 1, at a18b36c)
 
@@ -433,3 +439,82 @@ Also: the six scorer files, the R1 paths, docs/WS4-HAZARD-LOG.md and docs/WS4-SA
 - **Decision 47 (19 Dec 2026): Codex re-check 1.** Finding 1's class by design as the invariant (a) to (d), decision 46's "stay" withdrawn; re-check 3 as its class, on step 2's output; re-checks 4 to 6 as their classes; the P3 folded in; the body under 60,000 characters; the fence costed for decision 19. It records Cowork's errors: decision 46's "stay" recommended untested, and 207bcd6's per-unit record and "step 2" claim passed untested.
 - **Decision 48 (19 Dec 2026): the re-check 1 plan.** R-A (8a's optional key, a source-reading pin test, the replay tools' limit); R-B (every refused or unclear decision marks its unit); R-C (which sentence shows where; Dismiss beside a medicines refusal tested); R-D (the sequence test, tested against the five mutations); R-E (H3's wording); exports without the protected folders.
 - **Decision 49 (19 Dec 2026): the round-2 build at 99a11e6.** Round 1's records move with PR 1's; 7ae256d's "skips" stays (not a marker, no rebase); (c) does not hold the marked document's own decision, shown by a counter and a mutation; the sequence test keeps decision 48's uniform 300 x 12 and adds the weighted draw, both sized by mutation; inFlight, H2 while busy and W3.2 approved; no deletes, pytest only in an export, and commits only after their tests, for the rest of the session. Within it, the author chose (Cowork's recommendation) to move two more of round 1's sections to the records doc. Decision 50 accepted the build at f26903b, as Cowork checked it.
+
+### Disclosures
+
+Every earlier round's entries are, word for word, in [docs/W10-PR34-RECORDS.md](https://github.com/shinatxo/ai-discharge-summary/blob/c8935ac750a33c96b622995e77d7517543e58cb7/docs/W10-PR34-RECORDS.md) (decisions 58 and 60). This round's:
+
+- **This session.** No session record or transcript was read. Codex's reply and r6 were read after their hashes were checked.
+- **Git and files.** One `git diff --numstat` of review-views.json compared with the working tree (the banned form); it printed that file's line count only. 9fbf452 is 4d9d2c2 with its message corrected before any push. No delete was made.
+- **The guard** refused a `git commit` that did not come first or after `&&` (R6), and two commands whose text named a deleting call (R1, R5: a scratch script; this description's draft). Each was then done without what it refused.
+- **Red commits.** Finding 7's red is a counter at 0, since the app was right. The P3s have no red commit: each is shown by a mutation the old test passed.
+- **Beyond the plan.** `row_checks`; "reread" as a real decision; the oversize-quote test's needle (190 to 100); the model's revision and typed text held to the real views (cd2d30f: never red, shown by mutation). Re-check 2's partner test and two rule tests are folded into the rewritten pin test.
+- **A confirm tick is not a local edit** (finding 2).
+
+### Codex re-check 3 (at c8935ac)
+
+Local runs, invented data. Python, the mutations and the build ran in exports without the protected folders.
+
+**Red, then green** (failures counted on the red commit; none on the next). Finding 1: db60c89, 2 → 6347952. Findings 2, 3 and rulings 3, 4: 9525038, 27 → 7121abe. Finding 4: 2b79a44, 41 → 8eb510a. Finding 5: 8ed2d52, 1 → 5a855a1. Finding 6: 9fbf452, 5 → f9e835d. Finding 7: 53c7b8c, 1 → d45a39d. No existing test changed for findings 1 to 3.
+
+**Python, the focused set.** The 72 files of re-check 2, searched again for this round's paths, in an export of c8935ac: `git archive HEAD -- <each top-level entry by name but docs and evals> ':(glob)docs/*' docs/adr docs/archive ':(glob)evals/*' evals/gold evals/judge evals/r1 evals/scenarios`, then `AWS_EC2_METADATA_DISABLED=true PYTHONDONTWRITEBYTECODE=1 ~/.venvs/discharge-313/bin/python -B -m pytest -p no:cacheprovider -q <files>`, in four alphabetical parts side by side: 8,549 passed, 5 failed, 182 skipped. The 5 (FileNotFoundError) and the 182 need a saved batch, as last round; CI runs them.
+
+**SPA at c8935ac.** `npm test`: 33 files, `1398 passed (1398)`, 243.9 s (at 9848501: 30 files, 1350, 380.2 s). `npm run build`: passed, the same chunk warning.
+
+**Sequence test.** Seed 47, the same sizes, inside `npm test`: core 468 runs, 61.8 s; part one 300, 102.5 s; part two 700, 233.2 s. No run failed. Part one's own-mark count is still 1, so its size stays 300 (ruling 5).
+
+**M1 to M7** (each in its own export, the sequence test alone; its three files' time, up to three mutations at once). Each fails it at last round's runs and steps, as often:
+- M1, part one run 47 (2 runs), part two run 140 (10): 265.5 s. M2, part two run 370 (2): 266.8 s.
+- M3, core 61 (3), part one run 101 (2), part two run 5 (15): 263.6 s. M4, core 234 (18), part one run 15 (15), part two run 5 (34), the H5 path: 264.3 s.
+- M5, part one run 205 (2), part two run 697 (1): 266.0 s. M6, the own-mark counter is 0 in each part: 266.4 s. M7, the checks against the real views and the finishing paths: 264.6 s.
+
+**Mutations of the fixes** (each in its own export, against its own tests; all 24 caught). Finding 1: no settling on a 201. 2: local edits ignored. 3: no close at set-aside. Ruling 3: five, a warning gone too early or kept too long. Ruling 4: the label always. 4: the first key wins. 5: H1 hidden after a remount. 6: six of `apply()`'s rules. 7: the expiry ignored after leaving, and while the other generation is shown (which passed the old test). 8: a false sentence, a false alert, an open box. 9: a scrub that keeps 199 characters. 10: L5 kept.
+
+**Other checks.** build_scenarios.py --check, cfn-lint 1.61.0 and `git diff --check`: exit 0. Synthetic-data scan of the added lines: nothing found, which cannot prove absence. pipeline_version from an export: `83ea9d4b…65fa3`.
+
+**Not run here:** the full Python suite, tests needing a saved batch, test_eval_checks.py, a browser, AWS, Bedrock.
+
+"Codex re-check 2 (at 9848501)" moved word for word to docs/W10-PR34-RECORDS.md (decision 60; linked under "Disclosures").
+
+### Checks before the push (CLAUDE.md (h)), at c8935ac
+
+1. `git rev-parse --verify -q 'feat/agentic-pipeline^{commit}'` printed c042fc9464b256981a43e9e861e09aca6b7bbdbb (exit 0).
+2. `git diff --name-only feat/agentic-pipeline..HEAD -- <the 106 files>` printed exactly these 106 (exit 0): re-check 2's 102, and in ui-spa/src/ review/recheck3pr34.test.tsx, review/sequence.uniform.test.tsx, review/sequence.weighted.test.tsx and test/sequence.ts.
+3. `git diff --quiet feat/agentic-pipeline..HEAD -- . ':(exclude)<each of the 106>'` exited 0 and printed nothing.
+
+The scorer files, the R1 paths and the v1.4 documents are unchanged since c042fc9; no commit message of this round holds a CI marker.
+
+"Checks before the push (CLAUDE.md (h)), at 9848501" moved there too, word for word.
+
+### Decision 45 (19 Dec 2026): three more, built before the push
+
+Claude in Cowork checked 207bcd6 on 19 Dec 2026. Shina (author/CSO) accepted the round as built and ruled three more items (decision 45). Each was red first.
+
+- **1. F6b was shown where it is not true (TI-W10-29).**
+  - Class: an entry's sentence claims more about its left-out citations than the rule that left them out shows. A citation with any id that is not a line of the notes is left out whole, so a sole citation of L005 with L999 said that none of its lines is in the notes.
+  - The rule is kept, and the sentence is replaced, word for word: "The draft's citations for this entry could not be found in the notes, so none is shown. Check the entry against the notes." It shows exactly where F6b showed; the key is now `cites_not_found`.
+  - Tests:
+    - tests/test_review_provenance.py::test_a_sole_mixed_citation_is_left_out_whole_and_counted (2 cases; it pins the kept rule, so it passed at the red commit);
+    - codexPr34.test.tsx 6.1, 6.2 and 6.4 (two sole mixed citations on the screen);
+    - C9.5, updated.
+  - Red at 9d3f83b: 4 failed, 3 passed (codexPr34). Fixed in db6a163.
+- **2. A known refusal holds finishing, whichever screen heard it (TI-W10-30).**
+  - Class: the hold after a known refusal depended on which screen heard the answer. Rejected and refused while shown in the same mount, B kept its refusal sentence, but C's Reject was sent.
+  - needsRedecide now runs on every known refusal. It still does not run for a decision that carried a typed change (set aside as typed) or for a plain confirmation.
+  - A medicines list refused with "stay" stays in its open editor on that screen, where the pending-changes rule already holds finishing; nothing is added for it. This exception was found by tests: without it, 31 tests in recheck1b.test.tsx saw H3 once the list changed. Ruled as built in decision 46.
+  - Where the unit's refusal sentence is on screen, it is the one alert, with "Dismiss this correction" beside it and no H3 or H4.
+  - Tests: unanswered.test.tsx, "B rejected and refused while it is shown" (dismiss) and "the same, until B is decided again". Red at 59a210c: 2 failed, 10 passed. Fixed in c34eb3c.
+  - No test changed in round 1 had to change again.
+- **3. Finding 1's two open items (TI-W10-31).**
+  - Class: the hold named no unit to decide again, and left the advice's own decisions out.
+  - H5, beside a held final control, word for word: "Check {units}: your last decision there may not have been saved. Decide again, or dismiss the correction, before finishing."
+    - {units} names "the medicines list", "the safety-net advice" and each document as the screen names it in its other sentences ("the GP letter", `M.documents[d].name`), joined as listOfDocs joins documents.
+    - Ruled as built in decision 46. Decision 45 had said "each document's tab title", which would read "GP letter", without "the".
+  - H6, directly under the safety-net advice, word for word: "Check the safety-net advice above to see whether your last decision was saved. Decide it again, or dismiss the correction, before finishing." The advice's decisions with nothing typed are now decided again after a known refusal or an unclear outcome.
+  - Tests: unanswered.test.tsx, red at 86165d5: 6 failed, 12 passed. Fixed in 783039b.
+    - H5 for the medicines list, the safety-net advice and the GP letter;
+    - a refused advice rejection (dismissed, and decided again);
+    - an unclear outcome followed by a newer view.
+  - The red commit's "decided again" test counted three requests where two are sent; it is corrected in 783039b.
+  - tests/test_review_messages.py knows the new {units} placeholder.
+- **Docs.** ADR-013 and ui-spa/README.md say the same (db6a163, 114767c).

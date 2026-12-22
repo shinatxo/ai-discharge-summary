@@ -137,14 +137,15 @@ describe('why an entry is marked (T2)', () => {
       M.medicines.failsafe.change_previous_missing]);
   });
 
-  it('ruling 11: checks and fail-safe reasons stay on a confirmed entry and go from a changed or added one', () => {
+  it('ruling 11: checks and fail-safe reasons stay on a confirmed entry and go from a changed or added one, all but "more than once" (decision 65)', () => {
     const checks = Object.keys(M.medicines.checks);
     const failsafe_reasons = Object.keys(M.medicines.failsafe);
     expect(checkSentences(entry({ checks }))).toEqual(Object.values(M.medicines.checks));
     expect(checkSentences(entry({ checks, clinician: 'confirmed' }))).toEqual(Object.values(M.medicines.checks));
     expect(confirmedReasonSentences(entry({ failsafe_reasons, clinician: 'confirmed' }))).toEqual(Object.values(M.medicines.failsafe));
     for (const clinician of ['edited', 'added'] as const) {
-      expect(checkSentences(entry({ checks, clinician }))).toEqual([]);
+      expect(checkSentences(entry({ checks, clinician }))).toEqual([M.medicines.checks.duplicate_drug]);
+      expect(checkSentences(entry({ checks: checks.filter((c) => c !== 'duplicate_drug'), clinician }))).toEqual([]);
       expect(confirmedReasonSentences(entry({ failsafe_reasons, clinician }))).toEqual([]);
     }
     // On an entry still marked, the reasons are shown once, by the mark, not twice.

@@ -480,12 +480,14 @@ describe('the medicines list', () => {
     expect(medicines().textContent).toContain(M.medicines.cites_note);
   });
 
+  // Decision 65, ruling 3 (22 Dec 2026): "more than once" describes the list as it now stands, not values that are no
+  // longer there, so ruling 11 does not cover it. Until then this test held it to be hidden on the changed entry.
   it('ruling 11: a confirmed entry keeps why it was marked, under "Confirmed by you"; a changed or added one does not', async () => {
     const view = viewOf('medicines_edited');
     const entries = view.units[UNIT_5A].entries;
     expect(entries.map((e) => e.clinician)).toEqual(['edited', 'confirmed', 'confirmed', 'confirmed', 'added']);
     expect(entries[3].failsafe_reasons).toEqual(['documented_cite_not_naming_drug']);
-    entries[0].checks = ['duplicate_drug'];                 // on the entry the clinician changed
+    entries[0].checks = ['duplicate_drug', 'missing_dh_cite'];   // on the entry the clinician changed
     entries[0].failsafe_reasons = ['change_previous_missing'];
     entries[3].checks = ['missing_discharge_cite'];         // on an entry the clinician confirmed
     entries[4].checks = ['missing_dh_cite'];                // on the entry the clinician added
@@ -497,7 +499,8 @@ describe('the medicines list', () => {
     expect(text[3]).not.toContain(M.medicines.marked_entry);           // it is no longer marked
     expect(text[3]).not.toContain(M.medicines.marks.unverified);
     expect(text[0]).toContain('Changed by you');
-    expect(text[0]).not.toContain(M.medicines.checks.duplicate_drug);
+    expect(text[0]).toContain(M.medicines.checks.duplicate_drug);
+    expect(text[0]).not.toContain(M.medicines.checks.missing_dh_cite);
     expect(text[0]).not.toContain(M.medicines.failsafe.change_previous_missing);
     expect(text[4]).toContain('Added by you');
     expect(text[4]).not.toContain(M.medicines.checks.missing_dh_cite);

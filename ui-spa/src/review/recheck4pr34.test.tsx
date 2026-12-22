@@ -326,3 +326,72 @@ describe('re-check 4, finding 1: what the draft says of one medicine is not show
     expect(read((e) => { delete e[4].draft_drug; })).toBe(false);
   });
 });
+
+// ---- TI-W10-68 (decision 65, ruling 3) ------------------------------------------------------------------------------
+// CLASS: a warning about the list as it now stands, hidden with an entry's own checks. Ruling 11 (5 Dec 2026) hides the
+// checks of an entry changed or added by hand, because they describe values that are no longer there. "This medicine is
+// in the list more than once." describes the list, and the view works it out for these entries too (decision 44).
+
+describe('TI-W10-68: one name in the list twice, both entries changed or added by hand', () => {
+  const says = () => entries(viewOf('named_twice')).map((_, n) => count(text(n), TWICE));
+
+  it('saved, with the editor closed: each says it, once, and no other entry does', async () => {
+    const view = viewOf('named_twice');
+    expect(entries(view).map((e) => [e.clinician, e.checks.length])).toEqual(
+      [['edited', 1], ['confirmed', 0], ['confirmed', 0], ['confirmed', 0], ['added', 1]]);
+    await openReview(view);
+    expect(says()).toEqual([1, 0, 0, 0, 1]);
+  });
+
+  it.each([['edited', 'edited'], ['edited', 'added'], ['added', 'added']] as const)('%s and %s: both say it', async (first, second) => {
+    const view = viewOf('named_twice');
+    const list = entries(view);
+    for (const [e, how] of [[list[0], first], [list[4], second]] as const) {
+      e.clinician = how;
+      if (how === 'added') Object.assign(e, { entry_id: null, draft_drug: null, cites: [], cites_omitted: 0 });
+      else if (e.entry_id === null) Object.assign(e, { entry_id: 'reconciliation.4', draft_drug: 'invented-fifth' });
+    }
+    await openReview(view);
+    expect(says()).toEqual([1, 0, 0, 0, 1]);
+  });
+
+  it('every other check, and every fail-safe reason, stays hidden on such an entry (ruling 11)', async () => {
+    const view = viewOf('named_twice');
+    for (const n of [0, 4]) {
+      entries(view)[n].checks = Object.keys(M.medicines.checks);
+      entries(view)[n].failsafe_reasons = Object.keys(M.medicines.failsafe);
+    }
+    await openReview(view);
+    expect(says()).toEqual([1, 0, 0, 0, 1]);
+    const hidden = [...Object.values(M.medicines.checks), ...Object.values(M.medicines.failsafe)].filter((x) => x !== TWICE);
+    for (const n of [0, 4]) expect(hidden.filter((x) => text(n).includes(x))).toEqual([]);
+  });
+
+  it('with the editor open it follows the rows on the screen, once on an entry; Discard changes brings back the saved list\u2019s', async () => {
+    await openReview(viewOf('named_twice'));
+    edit();
+    expect(says()).toEqual([1, 0, 0, 0, 1]);
+    rename(4, 'invented-other');
+    expect(says()).toEqual([0, 0, 0, 0, 0]);
+    rename(4, ' RAMIPRIL ');
+    expect(says()).toEqual([0, 1, 0, 0, 1]);
+    press(entry(1), M.buttons.remove_entry);
+    expect(says()).toEqual([0, 0, 0, 0, 0]);
+    press(meds(), M.buttons.discard_changes);
+    expect(says()).toEqual([1, 0, 0, 0, 1]);
+  });
+
+  it('it is drawn as on an entry the clinician only confirmed, and above H7 where both show', async () => {
+    const view = viewOf('named_twice');
+    entries(view)[1].checks = ['duplicate_drug'];                          // confirmed unchanged: shown before this round too
+    await openReview(view);
+    const drawn = (n: number) => Array.from(entry(n).querySelectorAll('ul.checks'), (ul) => ul.outerHTML);
+    expect(drawn(1)).toHaveLength(1);
+    expect(drawn(4)).toEqual(drawn(1));
+    expect(drawn(0)).toEqual(drawn(1));
+    inOrder(0, 'Entry 1: quvalimab', TWICE, H7('amoxicillin'), CITED);     // a renamed entry
+    edit();
+    inOrder(0, 'Entry 1: quvalimab', TWICE, H7('amoxicillin'), CITED);
+  });
+  // (A finished review draws no medicines list, for these entries as for untouched ones: finding 1's test above.)
+});

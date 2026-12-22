@@ -127,7 +127,7 @@ STUBS = {
         "code = subprocess.call(['/usr/bin/install'] + args)\n"
         "change = os.environ.get('CHANGE_INSTALLED')\n"
         "target = args[-1] + change if change and args[-1].endswith('/') else args[-1]\n"
-        "if change and target.endswith('/' + change):\n"
+        "if change and target.endswith('/' + change) and os.path.exists(target):\n"
         "    open(target, 'a').write('\\n')\n"
         "if os.environ.get('CHANGE_POLICY'):\n"
         "    open(os.environ['CHANGE_POLICY'], 'a').write('\\n')\n"
@@ -375,11 +375,12 @@ def test_a_second_install_stops_while_the_first_is_in_its_checks(bench):
 
 
 @macos
-@pytest.mark.parametrize("what", ["kept-copy", "install-folder", "managed-settings"])
+@pytest.mark.parametrize("what", ["kept-copy", "kept-copy-folder", "install-folder", "managed-settings"])
 def test_what_appears_after_the_checks_is_never_changed_or_removed(bench, what):
     """Finding 3: another account's or program's file at a path install.sh checked
     was free. It must stop, put the policy back, and leave that file as it is."""
     theirs = {"kept-copy": [bench.kept],
+              "kept-copy-folder": [bench.kept / "theirs.txt"],
               "install-folder": [bench.guard / n for n in ("bash_guard.py", "delete.py", "uninstall.sh")],
               "managed-settings": [bench.dest / "managed-settings.json"]}[what]
     script = bench.tmp / "after-checks.sh"
@@ -389,11 +390,25 @@ def test_what_appears_after_the_checks_is_never_changed_or_removed(bench, what):
     assert done.returncode == 1 and "a step failed" in done.stderr, done.stderr
     assert [p.read_text() for p in theirs] == ["theirs"] * len(theirs)
     assert bench.policy.read_bytes() == bench.original and not os.path.lexists(bench.new)
-    if what == "kept-copy":
+    if what.startswith("kept-copy"):
         assert not os.path.lexists(bench.dest)
+        assert bench.kept.is_file() or list(bench.kept.iterdir()) == theirs
     else:
         assert not os.path.lexists(bench.kept)
         assert sorted(p for p in bench.dest.rglob("*") if p.is_file()) == sorted(theirs)
+
+
+@macos
+def test_a_policy_something_else_changed_first_is_left_as_it_is(bench):
+    """Finding 3: the policy changes after its check and before the kept copy is
+    made. This run has not changed it, so recovery leaves it, says so, and removes
+    the kept copy that this run made."""
+    script = bench.tmp / "after-checks.sh"
+    script.write_text(f"echo >> {shlex.quote(str(bench.policy))}\n")
+    done = bench.run(bench.install, AFTER_CHECKS=str(script))
+    assert done.returncode == 1 and "this run has not changed it" in done.stderr, done.stderr
+    assert bench.policy.read_bytes() == bench.original + b"\n"
+    assert not any(os.path.lexists(p) for p in (bench.kept, bench.new, bench.dest))
 
 
 @macos

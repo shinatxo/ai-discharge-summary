@@ -4781,6 +4781,35 @@ def test_the_duplicate_check_describes_the_list_as_it_now_stands(gate):
     assert status == 201 and _dupes(last) == [False, False, False]
 
 
+# Codex re-check 4 on PR #34, finding 1. CLASS: the draft's evidence for one medicine shown under another's name.
+# The view gives an entry the draft's citations and reasons by its id, whatever name the clinician saved for it,
+# and did not say what the draft had named. `draft_drug` is that name, as an untouched entry shows it; None for an
+# entry the clinician added.
+def _drafted(v):
+    return [e["draft_drug"] for e in v["units"][U5A]["entries"]]
+
+
+def test_the_view_says_what_the_draft_named_each_entry_whatever_it_is_called_now(gate):
+    entries = _clean_entries("ramipril", " Zyxoprine ", "Example\tSR ")
+    app, _ = gate(recon=_recon("listed", entries))
+    v = view(app)
+    drafted = ["ramipril", "Zyxoprine", "Example\tSR "]           # the third could not have been typed: as the draft wrote it
+    assert _drafted(v) == drafted == [e["drug"] for e in v["units"][U5A]["entries"]]
+    rows = rows_of(v)
+    rows[0]["drug"], rows[2]["drug"] = "amoxicillin", "example"
+    rows.append({"entry_id": None, "drug": "ramipril", "tag": "new"})
+    status, after = post(app, v, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201, after
+    assert [e["drug"] for e in after["units"][U5A]["entries"]] == ["amoxicillin", "Zyxoprine", "example", "ramipril"]
+    assert _drafted(after) == drafted + [None]
+    # Saved again under a third name, with the first entry gone: by the entry's id, not by its place.
+    rows = rows_of(after)[1:]
+    rows[0]["drug"] = "invented-third"
+    status, again = post(app, after, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _drafted(again) == drafted[1:] + [None]
+    assert _drafted(view(app)) == drafted[1:] + [None]              # and as read back
+
+
 # Codex round 1 on PR #34, finding 5. CLASS: a warning about prose that comes from the original
 # templates but is worked out from the CURRENT 5a list, so a change to the list drops it. Members: the
 # medication warnings (dose_outside_box, drug_not_in_cited_facts) of A, B and C. A and B kept theirs

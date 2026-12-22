@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { fixtures, openReview, viewOf } from '../test/harness';
 import type { FakeApi, Reply } from '../test/harness';
 import { LIMIT_VARS, M, fmt } from './text';
+import { UNIT_5A } from './types';
+import type { ReviewView } from './types';
+import { readView } from './validate';
 
 /**
  * Codex re-check 4 on PR #34 (at c8935ac), the screen's findings, each reproduced before its fix (decision 63; the plan
@@ -157,5 +160,168 @@ describe('re-check 4, finding 2: a refusal about the edit that was sent goes wit
     expect(alerts()).toEqual([says]);
     press(meds(), M.buttons.discard_changes);
     expect(alerts()).toEqual([says]);
+  });
+});
+
+// ---- A1, finding 1 --------------------------------------------------------------------------------------------------
+// CLASS: what the draft says of one medicine (its marks, its warnings, its citations) shown under another medicine's
+// name, because the clinician changed the name: not saved yet, or saved. The marks and the evidence stay, and one new
+// sentence (H7, decision 63) says whose they are.
+
+const H7 = (drug: string) => `The draft wrote this entry for ${drug}. Any warning or citation from the draft below is about ${drug}.`;
+const H7_BEGINS = 'The draft wrote this entry for ';
+const TWICE = 'This medicine is in the list more than once.';
+const DISAGREE = 'The notes disagree about this medicine.';
+const CITED = 'What the draft cited from the notes';
+
+const text = (n: number) => entry(n).textContent as string;
+const count = (whole: string, part: string) => whole.split(part).length - 1;
+/** These, each once, in this order down the entry. */
+function inOrder(n: number, ...parts: string[]): void {
+  const at = parts.map((p) => { expect([p, count(text(n), p)]).toEqual([p, 1]); return text(n).indexOf(p); });
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+}
+const edit = () => press(meds(), M.buttons.edit_medicines);
+const rename = (n: number, name: string) => type(n, FIELDS.drug, name);
+const entries = (v: ReviewView) => v.units[UNIT_5A].entries;
+
+describe('re-check 4, finding 1: what the draft says of one medicine is not shown as another\u2019s', () => {
+  it('Codex\u2019s steps: amoxicillin removed and ramipril renamed amoxicillin, not saved: H7 stands above the mark, the reason and the citations', async () => {
+    await openReview(viewOf('fresh'));
+    edit();
+    press(entry(0), M.buttons.remove_entry);
+    rename(1, 'amoxicillin');
+    inOrder(1, 'Entry 1: amoxicillin', H7('ramipril'), M.medicines.marked_entry, DISAGREE, CITED, '"ramipril 5mg OD"');
+    expect(count(meds().textContent as string, H7_BEGINS)).toBe(1);          // no other entry says it, the removed one included
+  });
+
+  it('a confirmed entry renamed: H7 stands above its fail-safe reason and its citation', async () => {
+    await openReview(viewOf('medicines_edited'));
+    edit();
+    rename(3, 'invented-other');
+    inOrder(3, 'Entry 4: invented-other', H7('paracetamol'), M.medicines.failsafe.documented_cite_not_naming_drug, CITED);
+  });
+
+  it('the same, renamed to a name already in the list: "more than once" is about the name now in the box, and stands above H7', async () => {
+    await openReview(viewOf('medicines_edited'));
+    edit();
+    rename(3, 'zyxoprine');
+    inOrder(3, 'Entry 4: zyxoprine', TWICE, H7('paracetamol'), M.medicines.failsafe.documented_cite_not_naming_drug, CITED);
+    inOrder(2, 'Entry 3: zyxoprine', TWICE, CITED);                           // the other of the pair keeps its own name
+    expect(text(2)).not.toContain(H7_BEGINS);
+  });
+
+  it('a marked entry renamed to a name already in the list: above H7, and so above the mark', async () => {
+    await openReview(viewOf('fresh'));
+    edit();
+    rename(1, 'amoxicillin');
+    inOrder(1, 'Entry 2: amoxicillin', TWICE, H7('ramipril'), DISAGREE, CITED);
+  });
+
+  it('partner: with no other name on it, "more than once" stays where it was, below the mark', async () => {
+    await openReview(viewOf('two_alike'));
+    for (const n of [1, 2]) expect(text(n)).not.toContain(H7_BEGINS);
+    inOrder(2, 'Entry 3: ramipril', M.medicines.marked_entry, TWICE, CITED);
+    edit();
+    inOrder(2, 'Entry 3: ramipril', M.medicines.marked_entry, TWICE, CITED);
+  });
+
+  it('a cleared name is another name', async () => {
+    await openReview(viewOf('fresh'));
+    edit();
+    rename(1, '');
+    inOrder(1, 'Entry 2', H7('ramipril'), DISAGREE, CITED);
+    rename(1, '   ');
+    inOrder(1, 'Entry 2', H7('ramipril'), DISAGREE, CITED);
+  });
+
+  it('a rename already SAVED: the draft\u2019s citations stand under H7, with the editor closed', async () => {
+    const view = viewOf('renamed');
+    expect(entries(view)[0]).toMatchObject({ drug: 'amoxicillin', clinician: 'edited' });
+    await openReview(view);
+    inOrder(0, 'Entry 1: amoxicillin', M.medicines.state_edited, H7('ramipril'), CITED, '"ramipril 5mg OD"');
+    expect(count(meds().textContent as string, H7_BEGINS)).toBe(1);
+  });
+
+  it('a saved rename edited again: H7 still names the draft\u2019s medicine, goes when its name is typed back, and comes back on Discard changes', async () => {
+    await openReview(viewOf('renamed'));
+    edit();
+    inOrder(0, H7('ramipril'), CITED);
+    rename(0, 'invented-third');
+    inOrder(0, 'Entry 1: invented-third', H7('ramipril'), CITED);
+    rename(0, 'ramipril');
+    expect(text(0)).not.toContain(H7_BEGINS);
+    press(meds(), M.buttons.discard_changes);
+    inOrder(0, 'Entry 1: amoxicillin', H7('ramipril'), CITED);
+  });
+
+  it.each([
+    ['case', 'RamiPRIL', false], ['outer spaces', '  ramipril  ', false], ['a space Python strips and the browser does not', 'ramipril\u0085', false],
+    ['a mark the browser strips and Python does not', 'ramipril\ufeff', true], ['an inner space', 'rami pril', true],
+  ] as const)('names are compared as the duplicate check compares them: %s', async (_name, typed, differs) => {
+    await openReview(viewOf('fresh'));
+    edit();
+    rename(1, typed);
+    expect(text(1).includes(H7('ramipril'))).toBe(differs);
+    expect(text(1).includes(H7_BEGINS)).toBe(differs);
+  });
+
+  it('a name no clinician could have typed is drawn in H7 as the heading draws it', async () => {
+    await openReview(viewOf('same_names'));
+    expect(text(1)).toContain('Entry 2: Example\u2409SR');
+    expect(text(1)).not.toContain(H7_BEGINS);
+    edit();
+    rename(1, 'Example SR');
+    inOrder(1, 'Entry 2: Example SR', H7('Example\u2409SR'), CITED);
+  });
+
+  it('an entry whose citations block shows only "The draft cited no line" says it too (decision 65, ruling 2)', async () => {
+    const view = viewOf('fresh');
+    Object.assign(entries(view)[0], { cites: [], cites_omitted: 0 });
+    await openReview(view);
+    edit();
+    rename(0, 'invented-other');
+    inOrder(0, H7('amoxicillin'), CITED, M.medicines.cites_none);
+  });
+
+  it('partners: not on an untouched list, an entry with another value changed, an entry added by hand, nor a removed one', async () => {
+    await openReview(viewOf('fresh'));
+    expect(meds().textContent).not.toContain(H7_BEGINS);
+    edit();
+    type(1, FIELDS.dose, 'SYNTHETIC-DOSE');
+    press(meds(), M.buttons.add_entry);
+    rename(4, 'invented-added');
+    expect(meds().textContent).not.toContain(H7_BEGINS);
+    rename(2, 'invented-other');
+    expect(count(meds().textContent as string, H7_BEGINS)).toBe(1);
+    press(entry(2), M.buttons.remove_entry);
+    expect(meds().textContent).not.toContain(H7_BEGINS);
+    press(entry(2), M.buttons.put_back);
+    inOrder(2, 'Entry 3: invented-other', H7('zyxoprine'), CITED);
+  });
+
+  it('a finished review says it too; an entry added by hand never does', async () => {
+    const view = viewOf('named_twice_finished');
+    expect(view.finalised).toBe(true);
+    await openReview(view);
+    expect(within(meds()).queryByRole('button', { name: M.buttons.edit_medicines })).toBeNull();
+    inOrder(0, 'Entry 1: quvalimab', H7('amoxicillin'), CITED);
+    inOrder(4, 'Entry 5: quvalimab');
+    expect(text(4)).not.toContain(H7_BEGINS);
+  });
+
+  it('a view is read only if each entry the draft wrote names its medicine, and no added one does', () => {
+    const read = (change: (e: Record<string, unknown>[]) => void) => {
+      const view = viewOf('named_twice');
+      change(entries(view) as unknown as Record<string, unknown>[]);
+      return readView(view, view.job_id) !== null;
+    };
+    expect(read(() => undefined)).toBe(true);
+    expect(entries(viewOf('named_twice')).map((e) => e.draft_drug)).toEqual(['amoxicillin', 'ramipril', 'zyxoprine', 'paracetamol', null]);
+    expect(read((e) => { delete e[1].draft_drug; })).toBe(false);
+    expect(read((e) => { e[1].draft_drug = null; })).toBe(false);
+    expect(read((e) => { e[1].draft_drug = 7; })).toBe(false);
+    expect(read((e) => { e[4].draft_drug = 'invented'; })).toBe(false);
+    expect(read((e) => { delete e[4].draft_drug; })).toBe(false);
   });
 });

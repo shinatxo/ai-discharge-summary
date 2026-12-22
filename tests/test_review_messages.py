@@ -331,7 +331,9 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
         meds = view["units"][RR.UNIT_5A]
         for entry in meds["entries"]:
             assert {"entry_id", "tag", "marks", "clinician", "cites", "cites_omitted", "failsafe_reasons", "checks",
-                    "not_typable_fields"} <= set(entry)
+                    "not_typable_fields", "draft_drug"} <= set(entry)
+            # Codex re-check 4 on PR #34: the draft's own name, there exactly for an entry the draft wrote.
+            assert isinstance(entry["draft_drug"], str) is (entry["entry_id"] is not None) is (entry["draft_drug"] is not None)
             assert all(set(c) == {"role", "lines", "quote", "quote_state"} for c in entry["cites"])
             assert all(c["quote_state"] in ("shown", "did_not_match", "not_kept") for c in entry["cites"])
             assert all((c["quote_state"] == "shown") is isinstance(c["quote"], str) for c in entry["cites"])
@@ -515,7 +517,8 @@ def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
              "fields", "held", "them",          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
              "name",                            # Codex round 1 on PR #25: "{name} (entry {n})"
              "before", "after",                 # W10 PR B2: S9's two neighbours
-             "units"}                           # decision 45 (PR #34): H5's units to decide again
+             "units",                           # decision 45 (PR #34): H5's units to decide again
+             "drug"}                            # decision 63 (PR #34): H7's medicine, as the draft named it
     composed = 0
 
     def walk(node, path):
@@ -583,6 +586,12 @@ def test_the_sentences_ruled_on_13_dec_2026_are_in_the_file_word_for_word(messag
     assert review["by_status"]["422"]["clinician_note_in_part_c"] == {"text": S7, "after": "stay"}
     assert review["edit_invalid"]["text"] == S8
     assert "13 Dec" in messages["_about"]
+
+
+def test_h7_is_in_the_file_word_for_word(messages):
+    """Ruled on 22 Dec 2026 (decision 63, after Codex re-check 4 on PR #34)."""
+    assert messages["medicines"]["drafted_as"] == (
+        "The draft wrote this entry for {drug}. Any warning or citation from the draft below is about {drug}.")
 
 
 def test_the_sentences_that_were_not_ruled_again_are_as_they_were(messages):

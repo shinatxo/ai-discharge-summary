@@ -698,6 +698,26 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     views["counted_advice_edited_confirmed"] = v = post(job, v, U5B, "accept")
     views["counted_advice_typed_back"] = post(job, v, U5B, "edit", {"advice": drafted})
 
+    # Codex re-check 4 on PR #34 (decisions 63 and 65). A saved rename: amoxicillin taken out and ramipril's entry
+    # given its name. And one name in the list twice, by hand both times (one entry renamed, one added), as saved and
+    # in a finished review. Last again, so that no job id above moves.
+    job = seed("renamed", **RICH)
+    v = get(job)
+    _, *kept = rows(v)
+    kept[0]["drug"] = "amoxicillin"
+    views["renamed"] = post(job, v, U5A, "edit", {"discharge_status": "listed", "entries": kept})
+    job = seed("named_twice", **RICH)
+    v = get(job)
+    listed = rows(v)
+    listed[0]["drug"] = F.SENTINEL_EDIT
+    listed.append({"entry_id": None, "drug": F.SENTINEL_EDIT, "tag": "new"})
+    views["named_twice"] = v = post(job, v, U5A, "edit", {"discharge_status": "listed", "entries": listed})
+    v = post(job, v, U5B, "accept")
+    for doc, action in (("part_a", "accept"), ("part_b", "reject"), ("part_c", "reject")):
+        v = post(job, v, doc, action)
+    assert v["finalised"] is True
+    views["named_twice_finished"], released["named_twice_finished"] = v, final_hashes(job, v)
+
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "
                  "generation. Do not edit by hand.",

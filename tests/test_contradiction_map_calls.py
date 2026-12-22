@@ -15,8 +15,8 @@ the rules cannot read is reported, not passed over.
      call that runs the step with an input that carries the map (`run_step`, `_Run.step`, either handed on, or the
      function itself); or one of the orchestrator's own labels, listed and counted below, or the registry's entry;
      or it is reported;
-  C. outside the module that defines it, the classifier `contradiction_kinds` is referred to in exactly one place, the
-     orchestrator's call: the one decision.
+  C. outside the module that defines it, `contradiction_kinds` is referred to in exactly one place, the orchestrator's
+     call, and what is called there is assemble.py's own function: the one decision.
 An input carries the map only if it does on every way through the function to that call: a dictionary is read as Python
 builds it (the last key wins, a spread or a merge included), and so is everything done to it before the call (an item
 set or deleted, `update`, `pop`, `clear`, `|=`). What cannot be read is not the map.
@@ -619,22 +619,25 @@ def test_every_step_name_and_reference_is_a_call_that_gives_the_map_or_a_known_l
 
 # --- rule C -----------------------------------------------------------------------------------------------------------
 
-def _classifier_outside(trees) -> list[tuple[str, bool]]:
-    """Rule C over `trees`: every reference to the classifier outside assemble.py: its file, and whether it is a call."""
+def _classifier_outside(trees) -> list[tuple[str, tuple[str | None, str], bool]]:
+    """Rule C over `trees`: every reference outside assemble.py to anything called `contradiction_kinds`: its file, the
+    (module, name) it resolves to, and whether it is a call. One that cannot be resolved is counted, with no module."""
     outside = []
     for module in _read(trees):
         called = {id(c.func) for c in module.calls()}
-        outside += [(str(module.path.relative_to(SRC)), id(n) in called)
+        outside += [(str(module.path.relative_to(SRC)), module.names.target(n), id(n) in called)
                     for n in module.references(lambda t: t is not None and t[1] == CLASSIFIER) if module.path.stem != "assemble"]
     return outside
 
 
-THE_ONE_CALL = [("generate/pipeline/orchestrate.py", True)]
+THE_ONE_CALL = [("generate/pipeline/orchestrate.py", ("assemble", CLASSIFIER), True)]
 
 
 def test_the_classifier_is_called_once_outside_its_module_in_the_orchestrator():
     outside = _classifier_outside(_modules())
     assert outside == THE_ONE_CALL, outside
+    # A module is known by its own name, so "assemble" must be one file.
+    assert [p for p in _modules() if p.stem == "assemble"] == [ORCHESTRATOR.parent / "assemble.py"]
 
 
 # Codex re-check 4 on PR #34, finding 4 (decision 63). CLASS: rule C read by the last part of a name, so that a call to

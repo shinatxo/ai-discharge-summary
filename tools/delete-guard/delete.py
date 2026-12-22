@@ -1,5 +1,5 @@
-"""The delete script (decisions 51, 54 and 55, 20 Dec 2026): the one way a
-Claude Code session deletes files in this repository's work.
+"""The delete script (decisions 51, 54, 55 and 57, Dec 2026): how a Claude Code
+session deletes anything but a tracked file in this repository's work.
 
     ~/.venvs/discharge-313/bin/python -I -S \\
         '/Library/Application Support/ClaudeCode/discharge-guard/delete.py' PATH...
@@ -10,30 +10,40 @@ link, owned by this user. It comes from the uid, never from TMPDIR, an argument
 or a flag. A path is taken as given, or from the working folder if relative;
 a leading /tmp is the one link resolved in it.
 
-It deletes a path only when it lies strictly inside the temp folder and is
-reached from it through real folders only. It refuses:
+It deletes a path only when, as it checks it, it lies strictly inside the temp
+folder and is reached from it through real folders only. It refuses:
   no argument, an empty argument, the temp folder itself, anything outside it;
   a path with a .. part, or with a link anywhere in it, the argument itself
     included (a link inside a folder it deletes is removed as a link);
   anything at, above or inside a .git entry (a working tree or a clone);
   anything at or inside the three protected folders, or holding one;
   Claude Code's own folders in the temp folder;
+  a path that ends in / or /. and is not a folder;
   a path that does not exist, and a folder it cannot read all of.
-Names are compared case-folded, as the Mac's volume compares them.
+Names are compared case-folded, because the Mac's volume ignores case.
 
-It checks every argument first, holding open each folder it went through
-(opened with O_NOFOLLOW from the folder above it) and noting each entry's
-device, inode and type. Then it checks every entry again at the folder it
-holds: one refusal, or one change, and nothing is deleted. Only then does it
-remove, each entry by name inside the folder it holds (unlink, or
+It checks every argument first, opening each folder on the way from the one
+above (with O_NOFOLLOW), and keeping open the one that holds the entry. It notes
+the device, inode and type of the entry, and the identity of each folder on its
+way. Then it checks every entry again at the folder it holds: one refusal, or
+one entry that is no longer the one it noted, and nothing is deleted. Only then
+does it remove, each entry by name inside the folder it holds (unlink, or
 shutil.rmtree with dir_fd, which removes a link inside a folder as a link and
 never follows it), so nothing is reached through the path again. Where rmtree
 cannot promise that, the script refuses to run. It prints each path it deletes.
+An argument that this run has already deleted, itself or with a folder it was
+in, is reported and passed over, told by identity and not by spelling.
 
-The limit: a change made while the removals run. If an entry it has not yet
-removed changes, it stops there and says what it deleted before. What is inside
-a folder can change between the check and the removal; rmtree still never
-leaves that folder.
+The limits: it trusts that no other process changes the temp folder while it
+runs. Decision 57 partly reverses decision 54's ruling that finding 1 be fixed,
+not stated.
+  (1) A checked folder that is moved before the removal is followed: if a is
+      moved out of the temp folder, a checked a/f.txt is deleted where a went.
+  (2) An entry replaced after its last check is deleted, whatever took its
+      name, a git checkout included.
+If it finds that an entry it has not yet removed has changed, it stops there and
+says what it deleted before. What is inside a folder can change between the
+check and the removal; rmtree still never leaves that folder.
 
 It runs as a Bash command, so the sandbox's write rules apply on top.
 No network, no state, no log.
@@ -56,10 +66,11 @@ class Refused(Exception):
 
 
 class Held:
-    """A checked entry: the folder that holds it, held open, and what it was."""
+    """A checked entry: the folder that holds it, held open, what it was, and the
+    identity of every folder on its way from the temp folder."""
 
-    def __init__(self, arg, rest, root, parent, st):
-        self.arg, self.rest, self.parent = arg, rest, parent
+    def __init__(self, arg, rest, root, parent, st, above):
+        self.arg, self.rest, self.parent, self.above = arg, rest, parent, above
         self.shown = os.path.join(root, *rest)
         self.what = (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode))
         self.folder = stat.S_ISDIR(st.st_mode)
@@ -77,6 +88,15 @@ class Held:
         except FileNotFoundError:
             return True
         return False
+
+    def went_with(self, done) -> str | None:
+        """How this run already deleted this entry, or None. By identity, so another
+        spelling of the same path counts."""
+        if any(d.folder and d.what[:2] in self.above for d in done):
+            return "already gone with its folder"
+        if any(d.what == self.what for d in done):
+            return "already deleted"
+        return None
 
 
 def temp_root(tmp: str = "/tmp") -> str:
@@ -121,10 +141,13 @@ def open_root(root: str) -> int:
     if st.st_uid != os.getuid():
         raise Refused("the temp folder is not owned by this user")
     fd = os.open(root, FOLDER)
-    if os.path.samestat(os.fstat(fd), st):
-        return fd
-    os.close(fd)
-    raise Refused("the temp folder changed while it was opened")
+    try:
+        if not os.path.samestat(os.fstat(fd), st):
+            raise Refused("the temp folder changed while it was opened")
+    except BaseException:                       # an interrupt too: the caller has no fd to close
+        os.close(fd)
+        raise
+    return fd
 
 
 def walk(parent: int, name: str, st, rest: list[str]) -> None:
@@ -162,7 +185,7 @@ def check(arg: str, root: str, root_fd: int) -> Held:
         raise Refused("a .git folder or file")
     if has_protected(rest):
         raise Refused("a protected folder")
-    fd = os.dup(root_fd)
+    fd, above = os.dup(root_fd), []
     try:
         if holds_git(fd):
             raise Refused("inside a git working tree")
@@ -180,6 +203,7 @@ def check(arg: str, root: str, root_fd: int) -> Held:
             fd = below
             if not os.path.samestat(os.fstat(fd), st):
                 raise Refused("it changed while it was checked")
+            above.append((st.st_dev, st.st_ino))
             if holds_git(fd):
                 raise Refused("inside a git working tree")
         try:
@@ -190,13 +214,15 @@ def check(arg: str, root: str, root_fd: int) -> Held:
             raise Refused("a link (no link is deleted on its own: delete the folder that holds it)")
         if stat.S_ISDIR(st.st_mode):
             walk(fd, rest[-1], st, rest)
-        return Held(arg, rest, root, fd, st)
-    except Refused:
-        os.close(fd)
-        raise
+        elif arg.endswith(("/", "/.")):
+            raise Refused("its path names a folder (it ends in / or /.), and it is not one")
+        return Held(arg, rest, root, fd, st, above)
     except OSError as error:
         os.close(fd)
         raise Refused(f"a folder it cannot read ({error.strerror})") from None
+    except BaseException:                       # a refusal, or an interrupt
+        os.close(fd)
+        raise
 
 
 def recheck(held: list[Held]) -> list[tuple[str, str]]:
@@ -208,8 +234,9 @@ def remove(held: list[Held]) -> int:
     done: list[Held] = []
     for h in held:
         if not h.unchanged():
-            if h.missing() and any(d.folder and h.rest[:len(d.rest)] == d.rest for d in done):
-                print(f"already gone with its folder: {h.shown}")
+            gone = h.went_with(done) if h.missing() else None
+            if gone:
+                print(f"{gone}: {h.shown}")
                 continue
             print(f"delete.py: stopped: {h.shown} changed while the removals ran. "
                   f"Deleted before it: {', '.join(d.shown for d in done) or 'nothing'}",

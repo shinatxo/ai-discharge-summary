@@ -404,8 +404,9 @@ const CHANGE_TAGS = ['increased', 'decreased', 'changed'];       // reconcile.py
  *   previous_on_unchanged_tag    5a's (:239-240): an earlier dose or frequency, and no change word
  *   not_typable, "Found in"      names the boxes that still hold what the draft wrote, to the letter; with none, no sentence
  * So a warning does not go while another value changes and it is still true: once saved, an entry the clinician changed
- * shows no check but "more than once", and it would not come back. Nothing is added that the view did not give. The entry stays marked, and
- * without a confirm tick, until it is saved: that is read from the view's own entry (`cannotBeConfirmed`).
+ * shows no check but "more than once", and it would not come back. Nothing is added that the view did not give. The
+ * entry stays marked, and without a confirm tick, until it is saved: that is read from the view's own entry
+ * (`cannotBeConfirmed`).
  */
 export function stillTrueOf(entry: Entry, row: Row): Entry {
   const blank = (value: string) => pyStrip(value) === '';        // reconcile._none_if_blank

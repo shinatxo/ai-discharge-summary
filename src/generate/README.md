@@ -233,6 +233,10 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   two steps and every input they are given is read and carries the map, is one of the orchestrator's
   counted labels, or is reported. Not read: a step name built at run time, and a map value that comes from
   outside the function. The input check refuses a value that is not a map; it does not refuse a missing key.
+- **Codex re-check 4 on PR #34** (ADR-013): each entry of the review view carries `draft_drug`, the name the draft
+  wrote for it (found by `entry_id`, null for an entry the clinician added), because the evidence beside it is the
+  draft's and the clinician may have saved another name. The pin test again requires the orchestrator's one call to
+  the classifier to be to `assemble.py`'s own function.
   No code under `src/` changed.
 - **What does not run here:** the notes-anchored safety-net gate. An edited 5b is the
   clinician's own advice; the pinned seek-help line is kept by code (ADR-013, decision 8).

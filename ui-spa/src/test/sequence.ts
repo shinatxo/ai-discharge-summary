@@ -95,7 +95,7 @@ const textOf = (s: State, d: DocKey) => (RERENDERS[UNIT_5A].includes(d) ? s.h5a 
 
 /** REVIEW_APP'S RESET RULE, transcribed as `flips` is (Codex re-check 2 on PR #34, finding 4): State.is_current
  *  (review_app.py:457-467), which drop_stale (:469-473) applies to every decision after each step decision
- *  (_decide_step, :826); a document decision (_decide_document, :835-856) drops nothing else. A decision stays while
+ *  (_decide_step, :830); a document decision (_decide_document, :839-860) drops nothing else. A decision stays while
  *  its bound holds (decision_bound, :446-455): a document's, its own text; an edited document's, both step units'
  *  content too; B's accept, the medicines' content too; the advice confirmed (the fixtures' advice is never empty), the
  *  medicines' content too. A step rejection changes no content, so it keeps every decision. */
@@ -109,10 +109,10 @@ function current(n: State, unit: UnitKey, d: Decision): boolean {
 }
 
 /** ONE DECISION, AS REVIEW_APP RECORDS IT (Codex re-check 3 on PR #34, finding 6), each rule by its line there:
- *   the number     one counter per unit, one more each time it is decided, whatever a reset dropped (:869, :879);
+ *   the number     one counter per unit, one more each time it is decided, whatever a reset dropped (:873, :883);
  *   the action     from the content, not the button. A step: "accepted_unchanged" where the unit's content is the
- *                  draft's (:823, :797, :804). A document: where its final text is the text rendered now (:853);
- *   the final text of a document: rejected, none (:840). Accepted, the text rendered now, PART C's below its banner.
+ *                  draft's (:827, :801, :808). A document: where its final text is the text rendered now (:857);
+ *   the final text of a document: rejected, none (:844). Accepted, the text rendered now, PART C's below its banner.
  *                  Typed, what was typed, with one line break at its end (review_render.final_document).
  * The medicines of these fixtures are never the draft's again: confirming their marks is itself a change.
  * What it does not follow: a document's TEXT after a step change (`textOf` moves its hash alone), so a document accepted

@@ -180,6 +180,22 @@ ADR-013, "Codex re-check 3 on PR #34", holds the decisions (60 and 61). No sente
   fixtures), a named path is checked at its own steps, and a generation that expired off the screen is opened
   again and held to its ending.
 
+### After Codex re-check 4 on PR #34 (22 December 2026)
+
+ADR-013, "Codex re-check 4 on PR #34", holds the decisions (63 and 65). One sentence is new (H7,
+`medicines.drafted_as`).
+
+- **The draft's evidence says whose it is.** An entry shows the draft's marks, reasons and citations by its id.
+  Where its name is no longer the draft's, saved or not, H7 stands above them and names the draft's medicine
+  (`draft_drug` in the view, which `validate.ts` requires). "This medicine is in the list more than once." is about
+  the name now on the entry, so it stands above H7.
+- **A refusal about the list edit goes with that edit**, on the medicines list: see "A refusal goes with what it was
+  about" below. The unit's mark stays, and H3 shows.
+- **"More than once" shows on an entry changed or added by hand**, the one check that does: it describes the list
+  as it now stands.
+- **Tests.** `recheck4pr34.test.tsx` holds the three, on saved lists from the real review function (the `renamed` and
+  `named_twice` fixtures).
+
 ### Controls and safeguards
 
 `docs/adr/ADR-013-review-gate.md` holds the decisions; "The SPA, as built" there is the summary.
@@ -241,10 +257,12 @@ In short:
   If it is not, the screen shows the general sentence and reads the view again; the sentence stays
   through that read.
 - **A refusal goes with what it was about.** One that describes the medicines list is cleared when the
-  list on the screen changes. One that describes a document's text (every 413 for a document does) is
-  cleared when that text changes, on "Start this edit again" and when its editor closes. Both stay through
-  anything else done in another unit; any decision that is sent clears the message on the screen. `text.ts`
-  says which refusals those are (`describesTheList`, `describesTheText`).
+  list on the screen changes. One about the list edit that was sent (every 413, and the four that say it could
+  not be built) is cleared then and on "Discard changes" too. One that describes a document's text (every 413
+  for a document does) is cleared when that text changes, on "Start this edit again" and when its editor closes;
+  every message about the advice goes when the advice changes. All stay through anything else done in another
+  unit; any decision that is sent clears the message on the screen. `text.ts` says which refusals those are
+  (`describesTheList`, `describesTheListEdit`, `describesTheText`).
 - **The SPA and the review function are deployed together** (W11). Each refuses the other's earlier
   shape of the view: no review opens, and no wrong one is shown.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry

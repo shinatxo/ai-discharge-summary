@@ -662,7 +662,9 @@ The view's citations carry no verified flag, so the screen calls them the draft'
 citations. Checks are shown on any entry the draft wrote, marked or not. An entry the clinician
 confirmed unchanged keeps its checks and fail-safe reasons, under "Confirmed by you": the draft
 still says what it said, and they are why the entry was marked. An entry the clinician changed
-or added shows none: they describe values that are no longer there.
+or added shows none: they describe values that are no longer there. (Since decision 65 it shows one,
+"This medicine is in the list more than once.", which describes the list: "Codex re-check 4 on PR #34"
+below.)
 
 **Warnings** (ruling a3). Each document lists its review warnings: the heading as the document
 prints it, the sentence number where there is one, and the kind in plain words, under "These
@@ -2177,7 +2179,8 @@ Pressing Confirm again gives a fresh refusal, true of the list as it then is.
   compares it before and after every change; `ReviewScreen` clears the sentence.
 - Nothing else on the screen changes. Opening the editor is not a change of the list, and
   closing it is one only if a change is discarded. A message that describes no list stays
-  (the record being too large), and so does another unit's.
+  (the record being too large), and so does another unit's. (Since decision 63 "too large" and "too long"
+  are about the edit that was sent, and go with it: "Codex re-check 4 on PR #34" below.)
 
 **P2. The drift test still let wording escape.** A new constant "unverified" or "confirm"
 passed the lower-case identifier rule, and a new "[confirm]" inside `render.TAG_TEXT` passed
@@ -2762,8 +2765,8 @@ unsent.
 **The sequence test's model is the server's (finding 4).**
 - On a step rejection the model cleared every document's decision; review_app keeps each decision that is
   still current. Its `apply` now transcribes review_app's reset rule, as it does `_flips`: State.is_current
-  (review_app.py:457-467), which drop_stale (:469-473) applies after each step decision (_decide_step, :826).
-  _decide_document (:835-856) drops nothing else.
+  (review_app.py:457-467), which drop_stale (:469-473) applies after each step decision (_decide_step, :830).
+  _decide_document (:839-860) drops nothing else.
 - Which documents a step edit renders again is read from the real review function's views in the fixtures,
   and the model is held to those views (the advice rejected and reconfirmed, C then rejected and finalised,
   the list rejected, a dose changed, the advice changed).
@@ -2843,6 +2846,7 @@ still stays.
   is and the change word is none of Increased, Decreased and Changed. "Found in" names only the boxes that
   still hold what the draft wrote. No warning appears that the view did not give. This matters because an entry
   the clinician changed shows no checks once saved, so a warning dropped while still true would not come back.
+  (Since decision 65 it shows one, "more than once": see "Codex re-check 4 on PR #34" below.)
   The screen's rule is held to step 5a's own answers for 105 combinations (`row_checks` in the fixtures).
 - "Confirmed by you" stands in an entry's heading only while the row holds the values that were confirmed. It
   comes back when the change is undone or the editor is closed. "Changed by you" and "Added by you" stay.
@@ -2863,8 +2867,8 @@ missing key, which the replay tools need.
   H1 or H5 is said. The H1 path now leaves and opens the review again while B has no answer, so C is really
   shown and held.
 - The model records a decision as review_app does: one counter for each unit, kept through resets
-  (review_app.py:869, :879); "accepted_unchanged" or "edited" from the content, not the button (:823, :853); an
-  accepted document takes the text rendered now, and a rejection removes it (:850-852, :840). It is held to
+  (review_app.py:873, :883); "accepted_unchanged" or "edited" from the content, not the button (:827, :857); an
+  accepted document takes the text rendered now, and a rejection removes it (:854-856, :844). It is held to
   seven more views of the real review function (`counted_*` in the fixtures), final texts included. "Another
   writer" is now a real accept of the discharge summary, or no write where the server would refuse it or it
   would finish the review.
@@ -2883,6 +2887,66 @@ No code under `src/` changes in this round, so `pipeline_version` stays
 `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`. Findings 1 to 3 and decision 61's rulings 3
 and 4 change clinical behaviour (the review gate's screen). Each needs a hazard-log entry in the v2.0 drafts
 before W11; Shina (author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 4 on PR #34 (22 Dec 2026)
+
+Codex re-checked `c8935ac` and said "Needs the listed fixes": no P1, two behaviour P2s, three P2s about test
+coverage and one P3. It found no reachable release bypass. The rulings are Shina's (author/CSO): decision 63 of
+22 Dec 2026, and decision 65 of the same day, which approved the plan and ruled its open points. Findings 1 and 2
+are in the base c042fc9 too. Each was first reproduced as failing tests
+(`ui-spa/src/review/recheck4pr34.test.tsx`).
+
+**Whose the draft's warnings and citations are (finding 1).** An entry shows the draft's marks, reasons and
+citations by its id, whatever the clinician now calls it. Rename ramipril to amoxicillin, and "The notes disagree
+about this medicine." and two citations about ramipril stood under "amoxicillin", before the change was saved and
+after. The evidence stays, and one new sentence, H7, names its medicine, word for word:
+
+> The draft wrote this entry for {drug}. Any warning or citation from the draft below is about {drug}.
+
+- It shows on every entry the draft wrote whose name now differs from the draft's, saved or not, a cleared name
+  included. Every such entry shows the citations block, if only to say "The draft cited no line of the notes for
+  this entry.", and that counts as something from the draft (decision 65, ruling 2).
+- Names are compared as the duplicate check compares them (`sameName`, drafts.ts), so case and outer spaces are
+  no difference. {drug} is drawn as an entry's heading draws a name.
+- It stands above the mark, the reasons and the citations. "This medicine is in the list more than once." is about
+  the name now on the entry, so it stands above H7 when both show, and stays where it was when H7 does not.
+- The review function's view gives each entry `draft_drug`, the name the draft wrote, found by the entry's id and
+  as an untouched entry shows it. It is null exactly for an entry the clinician added, and the screen reads no
+  view in which that is not so. The view's older `drug` is the name as saved, so it could not say this.
+
+**A refusal about the list edit that was sent goes with that edit (finding 2).** On the medicines list "This text
+is too long to save. Shorten it." stayed after the change was undone and the editor closed, in the place of H3.
+`describesTheListEdit` (text.ts) names the refusals of that class: every 413, and the four that say the change could
+not be built (render_failed, placeholder_unfilled, pinned_line_missing, block_not_found; decision 65, ruling 1).
+- Each goes when the list on the screen changes, on Discard changes, and when a newer view is shown. The unit's
+  mark stays, so H3 shows.
+- Discard changes that leaves the list as it was (only ticks were given) clears those and nothing else. The
+  still-marked refusals, the two status reasons and "{field} in entry {n} cannot be saved" are still true of that
+  list, and stay until it changes (ruling 4).
+- A sentence about the request alone, or a unit's count of decisions, stays, as decision 58 has it. On the documents
+  and the advice nothing changes: a document's 413 and the refusals about its text already go when the text
+  changes, and every message about the advice when the advice does.
+
+**One name twice, both entries changed or added by hand (TI-W10-68).** The view works out "more than once" for the
+list as it now stands, these entries included (decision 44), and the screen dropped it with the entry's other
+checks once the list was saved. Ruling 11 of 5 Dec hides those because they describe values that are no longer
+there; this one describes the list, so ruling 11 does not cover it (decision 65, ruling 3). Such an entry shows
+that check and no other, and no fail-safe reason. In the base neither the view nor the screen said it.
+
+A finished review draws no medicines list, so none of these sentences can show there.
+
+**Two checks that re-check 3 lost are back (findings 4 and 6).** The pin test's rule for the classifier compared the
+name only, so a function of the same name in another module passed for it. It again requires what is called to
+resolve to assemble.py's own `contradiction_kinds`; seven planted cases fail it and three correct ones pass. A
+scrubbed quote, and a malformed line id, are again searched for in the whole of what is stored, beside the check of
+the place where a citation is stored.
+
+**Recorded, not built.** Findings 3 and 5 (TI-W10-64, TI-W10-66) go to one follow-up before A9.
+
+No code under `src/generate/pipeline/` changes in this round, so `pipeline_version` stays
+`83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`. H7, finding 2's rule and TI-W10-68 change
+clinical behaviour (the review gate). Each needs a hazard-log entry in the v2.0 drafts before W11; Shina
+(author/CSO) decides those and any safety case addendum.
 
 ## Considered and rejected
 

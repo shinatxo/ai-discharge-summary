@@ -1,4 +1,4 @@
-"""The delete guard (decisions 51 and 54, 20 Dec 2026): a PreToolUse hook for
+"""The delete guard (decisions 51, 54, 57 and 64, Dec 2026): a PreToolUse hook for
 Claude Code's Bash and Monitor tools, installed in managed settings (README.md).
 
 Claude Code feeds it the tool call as JSON on stdin. It exits 0 to let the
@@ -15,23 +15,28 @@ scope folder, so another spelling of the same folder is inside too. Elsewhere
 it lets everything through.
 
 What it refuses, in the order it checks (the refusal quotes the rule):
+  input  a line that holds a comment and ends in an odd number of backslashes.
+      The shell runs the next line, but the guard joins the two before it
+      reads them, so it would take that line for more of the comment;
   R1  the word rm, rmdir, unlink, srm, shred, trash or rimraf anywhere in the
-      text, and any shell word that is one of them once quotes and escapes are
-      removed. A word has no letter, digit, underscore, dot or hyphen beside
-      it. The one exception is the rm of a plain git rm, which RG checks;
+      text once continued lines are joined, and as a shell word the guard
+      reads, once quotes and escapes are removed. A word has no letter, digit,
+      underscore, dot or hyphen beside it. The one exception is the rm of a
+      plain git rm, which RG checks;
   R2  find's -delete;
   R3  git clean, and git worktree remove;
   R4  rsync's --delete options, and --remove-source-files, --remove-sent-files
       or --remove-files (rsync, tar);
-  R5  a deleting call written into the command (Python, Node, Perl, Ruby);
+  R5  one of the deleting calls in CALLS (Python, Node, Perl, Ruby);
   RG  git rm beyond its plain form (plain_git_rm says what that is);
-  R6  a git commit reached other than through && (option (b)), in any shell
-      text the command runs.
+  R6  a git commit reached other than through && (option (b)), in the command
+      or a shell text layers() finds.
 R1, R2, R4, R5 and R3's first check read the whole text, heredocs, comments and
 quoted strings included, so prose that names a deleting call is refused too.
 R3's second check, RG and R6 read shell words (layers() says how). A command it
-cannot split into shell words is refused. It stops habits, not an adversary: a
-disguised delete gets past it, and the sandbox's write rules hold then.
+cannot split into shell words is refused. It stops habits, not an adversary: it
+is there for ordinary commands (decision 57). A disguised delete, and the forms
+README.md lists, get past it, and the sandbox's write rules hold then.
 
 It reads stdin and its environment, and looks up folders' identity (stat) to
 decide the scope. It opens no file, and has no network and no state.
@@ -56,6 +61,9 @@ DELETER = re.compile(r"(?<![\w.-])(?:" + "|".join(DELETERS) + r")(?![\w.-])")
 # The rm of a plain git rm, written as such at the start of a top-level command.
 PLAIN_RM = re.compile(r"(?:(?!GIT_)[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*(?:command[ \t]+)?git[ \t]+(rm)(?![\w.-])")
 CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+# Where a comment starts on a line: where a shell word starts, or at the start of a string in
+# single quotes that is still open at the line's end (sh -c '# ...).
+COMMENT = re.compile(r"(?:^|[ \t;&|()])#|'#[^']*$")
 
 FIND_DELETE = re.compile(r"(?<![\w-])-delete(?![\w-])")
 # git, then any options, then the subcommand, read from the raw text.
@@ -66,7 +74,7 @@ RSYNC_DELETING = re.compile(r"--(?:del\b|delete[\w-]*)")
 REMOVE_FILES = re.compile(r"--remove-(?:source-|sent-)?files\b")
 CALLS = re.compile(
     r"\b(?:unlink|unlinkSync|rmdir|rmdirSync|rmtree|removedirs|rmSync|rimraf|remove_tree)\b"
-    r"|\bos\.remove\b|\bfs\.rm\b|\.rm\s*\(|\bpromises\.rm\b|\bFile\.delete\b|\bDir\.delete\b"
+    r"|\bos\.remove\b|\bfs\.rm\b|\.rm\s*\(|\bpromises\.rm\b|\b(?:File|Dir)(?:\.|::)delete\b"
     r"|\bFileUtils(?:\.|::)(?:rm|remove)"
     r"|\bfrom\s+os\s+import\b[^\n]*\bremove\b"
     r"|\bfrom\s+os\s+import\s*\([^)]*\bremove\b"
@@ -144,7 +152,8 @@ def substitution(text, i, closer):
 def scan(text, i=0, closer=None):
     """Split text, from i, into simple commands, up to closer (")" for $( ), "`" for
     backticks) or the end. Quotes, escapes, comments and heredocs are skipped over
-    as the shell reads them; a heredoc's body goes to its command."""
+    nearly as the shell reads them; README.md says where not. A heredoc's body goes
+    to its command."""
     commands, seps, pending, depth, n = [], [], [], 0, len(text)
     cur = Command(seps)
 
@@ -254,7 +263,8 @@ def scan(text, i=0, closer=None):
 
 
 def split_words(flat: str) -> list[str]:
-    """A simple command's shell words, without its redirections."""
+    """A simple command's shell words, without its redirections. A quoted redirection
+    sign, or a number before one, is taken for part of a redirection."""
     lex = shlex.shlex(flat, posix=True, punctuation_chars=True)
     lex.whitespace_split, lex.commenters = True, ""
     try:
@@ -289,7 +299,8 @@ def expansions(body: str) -> list[str]:
 
 
 def shell_strings(words: list[str]):
-    """The texts a command hands to a shell: sh -c, bash -c (and the like), eval."""
+    """The texts it finds after sh -c, bash -c (and the like) and eval; not $'...',
+    not after --, not <<<."""
     for k, word in enumerate(words):
         if name(word) == "eval" and k + 1 < len(words):
             yield " ".join(words[k + 1:])
@@ -324,7 +335,7 @@ def first_bad(seps) -> str | None:
 
 
 def layers(text: str, top: bool = True, outer: str | None = None, depth: int = 0) -> list[Layer]:
-    """The shell texts the command runs: the command itself; each $( ) and ` `
+    """The shell texts the guard reads: the command itself; each $( ) and ` `
     (in double quotes, and in a heredoc whose delimiter is not quoted, too); the
     strings it hands to sh -c, bash -c and the like, and to eval; and heredocs fed
     to a shell. Other quoted strings and heredocs (a message for git commit -F,
@@ -418,8 +429,8 @@ def plain_git_rm(layer: Layer, index: int, k: int, options: list[str], args: lis
     """Why a git rm is not plain, or None. Plain: written at the start of a top-level
     command (after plain assignments or `command`), no git option before rm and no
     GIT_ variable, no cd, pushd or popd before it in the command, only the options
-    in GIT_RM_OPTIONS, and at least one pathspec, each inside the working folder
-    and clear of the protected folders."""
+    in GIT_RM_OPTIONS, and at least one pathspec, each joined to the working folder
+    as the session gives it, inside it and clear of the protected folders."""
     if not layer.top:
         return "git rm inside a text the command hands to a shell"
     words = layer.commands[index].words
@@ -431,10 +442,9 @@ def plain_git_rm(layer: Layer, index: int, k: int, options: list[str], args: lis
         return "git rm with a GIT_ variable set"
     if options:
         return f"git {options[0]} before rm"
-    for earlier in layer.commands[:index]:
-        first = earlier.words[command_word(earlier.words):][:1]
-        if first and name(first[0]) in CHANGES_FOLDER:
-            return f"git rm after {name(first[0])}"
+    for word in (w for earlier in layer.commands[:index] for w in earlier.words):
+        if name(word) in CHANGES_FOLDER:        # any word: { cd docs, then cd docs, command cd docs
+            return f"git rm after {name(word)}"
     paths, ended = [], False
     for arg in args:
         if not ended and arg == "--":
@@ -479,8 +489,19 @@ def parsed(found: list[Layer], cwd: str | None) -> tuple[str, str] | None:
     return None
 
 
+def comment_continued(command: str) -> bool:
+    """Whether a line that holds a comment ends in an odd number of backslashes. It
+    is not parsed: quoted text or a heredoc that looks like one counts too."""
+    return any((len(line) - len(line.rstrip("\\"))) % 2 and COMMENT.search(line)
+               for line in command.split("\n"))
+
+
 def check(command: str, cwd: str | None = None) -> tuple[str, str] | None:
     """The rule a command breaks, and how, or None."""
+    if comment_continued(command):
+        return "input", ("a comment's line ends in a backslash: the shell runs the next line, but the guard "
+                         "would read it as more of the comment. Take the backslash out. Quoted text that "
+                         "looks like such a comment is refused too")
     text = CONTINUATION.sub(r"\1", command)
     try:
         found, error = layers(text), None

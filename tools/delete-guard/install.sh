@@ -139,7 +139,7 @@ recover() {
   if [ -e "$dest" ]; then
     echo "install.sh: $dest is still there; see what it holds before running install.sh again" >&2
   else
-    echo "install.sh: nothing it installed is left" >&2
+    echo "install.sh: nothing is left at $dest" >&2
   fi
   exit 1
 }

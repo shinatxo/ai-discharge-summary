@@ -536,6 +536,8 @@ def test_the_policy_and_the_kept_copy_stay_when_the_old_policy_cannot_go_back(be
     done = bench.run_then(bench.install, "mkdir ClaudeCode", then, **extra)
     assert done.returncode == 1 and str(bench.kept) in done.stderr, done.stderr
     assert "put back (sha256" not in done.stderr and sha256(bench.policy) == bench.new_sha
+    assert "something else changed the policy" not in done.stderr, done.stderr
+    assert "nothing it installed is left" not in done.stderr, "the new policy is"
     assert bench.left() == ["kept"]
     assert bench.kept.read_bytes() == bench.original + (b"" if what == "the-copy-fails" else b"\n")
 

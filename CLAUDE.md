@@ -210,8 +210,8 @@ What this means for Claude Code:
 
 ## h3) Deletes
 
-Decided by Shina (author/CSO) on 20 Dec 2026 (decision 51, with decisions 54 and 55), after
-decisions 43, 45 and 49. The rule holds whether or not the guard is installed.
+Decided by Shina (author/CSO) on 20 and 21 Dec 2026 (decision 51, with decisions 54, 55 and 57),
+after decisions 43, 45 and 49. The rule holds whether or not the guard is installed.
 
 - Claude deletes files only with the delete script, and only inside Claude Code's temp folder
   (`/tmp/claude-<uid>`, on Shina's Mac `/private/tmp/claude-501`):
@@ -223,7 +223,7 @@ decisions 43, 45 and 49. The rule holds whether or not the guard is installed.
     command;
   - no `-f`, no protected folder, no broad pathspec.
 
-  `tools/delete-guard/README.md` gives the whole list.
+  `tools/delete-guard/README.md` gives the list.
 - Shina does any other delete.
 - A `git commit` comes first in its command or after `&&` only, never after `;`, `||`, `&`, `|`
   or a bare line break. That holds inside `sh -c`, `eval`, `$( )` and heredocs fed to a shell
@@ -232,7 +232,8 @@ decisions 43, 45 and 49. The rule holds whether or not the guard is installed.
   Write it with the Write tool to a file in Claude Code's temp folder, then run `git commit -F`
   with that file's path.
 - The delete guard (`tools/delete-guard/`, a managed-settings hook that Shina installs) refuses the
-  forms its README lists. It acts in sessions whose project folder or working folder is inside
+  forms its README lists. It is there to stop habit slips in ordinary commands (decision 57). It
+  acts in sessions whose project folder or working folder is inside
   `~/Projects/ai-discharge-summary` or `~/Projects/ai-discharge-review`, worktrees inside them
   included.
   - It cannot catch what its README lists under "What it cannot catch". The rule holds there all

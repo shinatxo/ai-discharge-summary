@@ -1,8 +1,9 @@
 # The delete guard
 
-Decision 51 (20 Dec 2026), Backlog 7, with decisions 53, 54 and 55. The rule for deletes failed
-three times as a written rule (decisions 43, 45 and 49), so the guard makes it mechanical: Claude
-Code refuses the command before it runs. CLAUDE.md section (h3) gives the rule itself.
+Decision 51 (20 Dec 2026), Backlog 7, with decisions 53, 54, 55, 57 and 64. The rule for deletes
+failed three times as a written rule (decisions 43, 45 and 49), so the guard makes it mechanical for
+ordinary commands: Claude Code refuses them before they run (decision 57). CLAUDE.md section (h3)
+gives the rule itself.
 
 This folder is the reviewed source. The copy that runs is installed outside every working tree, so
 it applies on every branch from the first session after install.
@@ -23,12 +24,14 @@ as `.claude/worktrees/w1`) is covered. A worktree outside them (such as `../wt`)
   - Otherwise it acts only inside the two folders, judged by file identity (device and inode). So
     another spelling of the same folder counts too: a mixed-case one on the Mac's volume, or a
     path through a link.
-- `delete.py` is the one way a session deletes.
-  - It deletes only inside Claude Code's temp folder, `/tmp/claude-<uid>` (on Shina's Mac,
-    `/private/tmp/claude-501`), and refuses everything else. Its docstring lists each refusal.
+- `delete.py` is how a session deletes anything but a tracked file.
+  - It deletes only what it finds inside Claude Code's temp folder, `/tmp/claude-<uid>` (on Shina's
+    Mac, `/private/tmp/claude-501`), when it checks, and refuses the rest. It trusts that no other
+    process changes that folder meanwhile. Its docstring lists each refusal.
   - The temp folder must be a real folder that Shina owns.
   - A path with a `..` part, or with a link anywhere in it, is refused. That includes a link given
     as the argument itself, which is stricter than a4b35fa: delete the folder that holds the link.
+  - A path that ends in `/` or `/.` is refused unless it names a folder.
   - It checks every argument, then checks every entry again, before it removes any.
   - It removes each entry through the folder it held open from the check, never through the path
     again.
@@ -43,19 +46,24 @@ as `.claude/worktrees/w1`) is covered. A worktree outside them (such as `../wt`)
     The others cover the Homebrew Python 3.13 its link resolves into: the opt link and the
     Cellar folder.
 - `install.sh` and `uninstall.sh` are the scripts Shina runs. A Claude session never runs them.
-  - Each makes every check before it changes anything.
-  - Each reads and writes the policy only as Shina (`sudo -u`), never through a link, and through
-    a temp file beside it and a rename.
+  - Each makes its checks before it changes anything. install.sh also compares what it installed,
+    and the policy, with their pins before it lets go of recovery.
+  - Only one install.sh runs at a time. Its lock leaves no file and ends with the script.
+  - Each reads and writes the policy's content as Shina (`sudo -u`), through a temp file beside it
+    and a rename, and refuses a policy that is a link.
   - If a step fails after install.sh's changes began, it puts the old policy back and removes what
-    it installed.
+    that run made, and nothing else.
   - uninstall.sh needs the kept copy. It checks every file it removes against its pinned sha256,
     and reports success only after the restored policy's sha256 matches.
+  - A folder that holds other files is reported as left. Any other failure to remove one is an
+    error, with a non-zero exit. By then uninstall.sh has removed itself, so the error says what
+    holds and gives the command that removes the folder (decision 64).
 
 ## Where it is installed, and why there
 
 - The hook goes in `/Library/Application Support/ClaudeCode/managed-settings.json`, and the
-  scripts in `/Library/Application Support/ClaudeCode/discharge-guard/`, all root-owned. No tool
-  in a session can change them.
+  scripts in `/Library/Application Support/ClaudeCode/discharge-guard/`, all root-owned. A session
+  runs as Shina, who has no write permission there.
 - Managed hooks run even though the policy keeps G1's `"disableAllHooks": true`. Only a managed
   `disableAllHooks` turns them off. Every other hook source (user, project, plugins) stays off.
 
@@ -81,7 +89,7 @@ What stops a session from changing the venv or that interpreter:
 
   In the permission syntax, `~/` is the home folder and `//` an absolute path; a single `/`
   would anchor at the policy's own folder. What these rules cover:
-  - Edit rules cover every built-in tool that edits files.
+  - The permissions page says Edit rules cover every built-in tool that edits files.
   - Since v2.1.268 a deny applies at both a link's path and its real path.
   - The sandbox applies `Edit()` denies to Bash's writes too.
 - Bash: the sandbox lets Bash write only inside the repository, the temp folder and a few tool
@@ -121,31 +129,36 @@ Recovery, for Shina, in a terminal outside Claude Code:
 
 See the docstring of `bash_guard.py` (rules R1 to R6 and RG). In short:
 
+- A comment whose line ends in an odd number of backslashes (decision 64). The shell runs the next
+  line. The guard joins continued lines before it reads them, so it would take that line for more
+  of the comment.
 - R1: the name of a deleting program (`rm`, `rmdir`, `unlink`, `srm`, `shred`, `trash`, `rimraf`)
-  as a word anywhere in the text, and as any shell word once quotes and escapes are removed.
+  as a word anywhere in the text once continued lines are joined, and as a shell word the guard
+  reads, once quotes and escapes are removed.
   - A word here has no letter, digit, underscore, dot or hyphen beside it. So `rm_notes`, `_rm`,
     `trash_file`, `rm-notes.md`, `--rm` and `x.rm(` are not hits.
   - The one exception is the `rm` of a plain `git rm`, which RG checks.
   - A Node named import of `rm` is caught here too.
 - R2: `find -delete`.
-- R3: `git clean` and `git worktree remove`, however git's own options and quoted folders are
-  written.
+- R3: `git clean` and `git worktree remove`, with git's own options and quoted folders before them.
 - R4: the deleting options of rsync and tar (`--delete*`, `--remove-source-files`,
   `--remove-sent-files`, `--remove-files`).
-- R5: deleting calls written into the command, heredocs included: Python, Node, Perl
-  (`remove_tree`) and Ruby (the `FileUtils` rm and remove family, `Dir.delete`).
+- R5: the deleting calls it knows, heredocs included: Python, Node, Perl (`remove_tree`) and Ruby
+  (the `FileUtils` rm and remove family, `File.delete` and `Dir.delete`, each with a dot or `::`).
 - RG: `git rm` beyond its plain form.
 - R6: a `git commit` that is not first or after `&&` only. This holds in the command itself and in
-  every shell text it runs: `sh -c` and `bash -c` strings, `eval` strings, `$( )` and backticks,
-  and heredocs fed to a shell. A message heredoc (`git commit -F - <<EOF`, `cat <<EOF > file`)
-  is data.
+  these shell texts: `sh -c` and `bash -c` strings, `eval` strings, `$( )` and backticks, and
+  heredocs fed to a shell. A message heredoc (`git commit -F - <<EOF`, `cat <<EOF > file`) is data.
 - A command it cannot split into shell words: an open quote, an open `$(`, or a heredoc without
-  its closing line.
+  its closing line (one closed only by an indented word passes).
 
 Plain `git rm`:
 
-- Git removes only a file that matches HEAD with nothing staged, so the content stays in history,
-  and the removal shows in the diff.
+- Without `--cached`, git removes a file only when it is identical to the tip of the branch, with
+  nothing staged. So its content stays in history, and the removal shows in the diff.
+- With `--cached`, git changes only the index and leaves the file on disk. For a newly added file
+  that was never committed, that undoes the `git add`: history holds no copy, the diff no longer
+  shows the file, and the one on disk is the only copy. `git add` stages it again.
 - Plain means written as `git rm` at the start of a command, after plain assignments or `command`
   only, and run from the session's working folder:
   - no git option before `rm`, and no `GIT_` variable;
@@ -154,23 +167,30 @@ Plain `git rm`:
   - at least one path;
   - every path inside the working folder: no `..`, no absolute path or `~`, no glob, brace,
     `$`, pathspec magic or backslash, and not the whole folder (`.`, `./`, an empty path);
-  - every path clear of the protected folders, joined to the working folder and case-folded,
-    and not a folder named `docs` or `evals`.
+  - every path clear of the protected folders, joined to the working folder as the session gives
+    it and case-folded, and not a folder named `docs` or `evals`.
 - `git -C <folder> rm` is refused. Decision 54 treats the folder it acts in as unresolved
   (finding 17).
 - A `git rm` inside `sh -c`, `eval` or `$( )` is refused too.
 
-False positives, accepted (decisions 51, 53 and 54):
+False positives, accepted (decisions 51, 53, 54 and 64):
 
 - Prose that names a deleting program or call is refused, in a commit message or a grep pattern
   for instance.
 - A commit message that names one of R1's words is refused in `git commit -m`. Write it with the
   Write tool to a file in Claude Code's temp folder, then run `git commit -F` with that file's path
   (decision 55).
+- Text in quotes or a heredoc that looks like a comment whose line ends in a backslash is refused
+  (decision 64). The likely case is a command continued over several lines with a ` #` in a quoted
+  text on one of them: `gh pr create --title 'Fix #12, and #13' \`. Write it on one line, or give
+  the text from a file.
+- A `git rm` after an earlier command that has `cd`, `pushd` or `popd` as any word is refused:
+  `grep cd notes.txt && git rm docs/old-note.md`. Run the `git rm` by itself.
 
 ## What it cannot catch
 
-It stops habits, not an adversary:
+It is there to stop habit slips in ordinary commands (decision 57). It is not a wall against a
+disguised delete:
 
 - a script written with the Write tool and then run;
 - programs the session starts: test fixtures, npm scripts, and `npm run build`, which empties
@@ -185,25 +205,66 @@ It stops habits, not an adversary:
   (`watch`, `su -c`, `ssh`, a Python subprocess string);
 - sessions outside the two folders, Codex, and Shina's own `!` commands.
 
-The sandbox's write rules still hold in those cases. With option (c), they write-deny the three
-protected folders as a sandbox rule of their own. The docs say the policy's `Edit()` deny rules
-already reach Bash writes, so (c) duplicates that block at the sandbox level.
+Forms the guard reads differently from the shell (Codex re-check 1, stated as limits by decision 57).
+The tests feed the guard each example here, and each gets past:
+
+- a `git rm` whose working folder is named through a link or ends in a dot (`docs/.`):
+  `git rm -r _local` there. The same goes for a directory change in a quoted `eval`:
+  `eval 'cd docs' && git rm -r _local`;
+- a redirection in an unusual place. After a number among git's own options, the guard takes the
+  number for a file descriptor: `git -C 2026 >log clean -fd`. A quoted redirection sign given as a
+  path hides the path after it: `git rm -r ok '>' docs`;
+- shell text given as `$'...'`, after `--` or by `<<<`:
+  - `bash -c $'false; git commit -m x'`
+  - `bash -c -- 'false; git commit -m x'`
+  - `bash <<< 'false; git commit -m x'`
+
+  A deleting program's name there is still refused, unless an escape stands right before it:
+  `bash -c $'true\nrm x'`;
+- a `$( )` in single quotes inside an unquoted heredoc fed to a shell. The outer shell runs it
+  first: `bash <<EOF`, then `echo '$(false; git commit -m x)'`, then `EOF`;
+- a `git rm` in a process substitution, which is judged as a plain one: `cat <(git rm file)`;
+- a heredoc whose closing word is indented with spaces. The shell reads on; the guard takes the
+  heredoc as closed and does not refuse it: `cat <<EOF`, then `text`, then `  EOF`;
+- another language's comment that starts right after a word and ends in a backslash. To the shell
+  `a#b` is one word and not a comment, so the guard joins the lines: `python -c 'a=1# note\`, then
+  `os.remove("x")'`.
+
+The delete script trusts that no other process changes the temp folder while it runs (decision 57,
+which partly reverses decision 54's ruling on finding 1):
+
+1. a checked folder that is moved before the removal is followed: it checks `a/f.txt`, another
+   process moves `a` into the repository, and it deletes `f.txt` there;
+2. an entry replaced after its last check is deleted: it checks the folder `b`, another process puts
+   a git checkout there under that name, and the checkout goes.
+
+In a session, the sandbox's write rules still hold in those cases. With option (c), they write-deny
+the three protected folders as a sandbox rule of their own. The docs say the policy's `Edit()` deny rules
+already reach Bash writes, so (c) duplicates that block at the sandbox level. That block covers the
+files, not git's index: a `git rm --cached` that got past the guard would still stage the removal,
+with the files left on disk.
 
 ## Tests
 
 - `tests/test_delete_guard.py` feeds the guard a table of commands, as the harness feeds them,
   under a real home folder in pytest's temp folder. It also checks the hook file, and option (c)
   on an invented stand-in for the policy that is valid JSON.
-- `tests/test_delete_script.py` runs the delete script against a temp folder of pytest's.
+  - Its `LIMITS` table feeds the guard the examples above of the forms it reads differently from
+    the shell. Each must get past, and each must be in this file, so the list cannot go out of date
+    unnoticed.
+- `tests/test_delete_script.py` runs the delete script against a temp folder of pytest's. Two of its
+  tests show the script's two limits.
 - `tests/test_delete_guard_installers.py` checks the sha256s the installers pin.
   - It also runs copies of install.sh and uninstall.sh without sudo, against a fixture home, with
-    stubs for `id`, `sudo`, `dscl` and `install`. Each copy differs from the real script in four
-    lines only: the install folder and the two policy sha256s.
+    stubs for `id`, `sudo`, `dscl` and `install`. The stubs for `awk`, `shasum`, `rmdir` and `ls`
+    run the real program, and fail, wait or act only where a test asks. Each copy differs from the
+    real script in four lines only: the install folder and the two policy sha256s.
   - Those runs are for macOS only (dscl and BSD stat), so CI's Ubuntu runner skips them.
 
 ## Install, check and remove (Shina)
 
-1. Install from the reviewed commit, with the one line in the PR body.
+1. Install from the reviewed commit, with the one line in the PR body. Over an installed guard,
+   remove it first (step 3), with every Claude Code session closed.
 2. The live check, in a claude-discharge session: an `rm` of a throwaway scratch file must be
    refused. That refusal is the proof that the guard runs. `/hooks` may still say hooks are off,
    because of the policy. That is recorded, not counted as a failure.

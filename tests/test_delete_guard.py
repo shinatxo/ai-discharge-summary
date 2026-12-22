@@ -452,6 +452,14 @@ def test_a_form_the_readme_lists_as_a_limit_gets_past(cwd, command):
     assert guard(command, cwd=cwd) == (0, "")
 
 
+def test_the_readme_gives_each_limit_that_the_table_tests():
+    """Decision 64: so that the README's examples and the table cannot drift apart. A
+    command of several lines is given line by line."""
+    section = (TOOL / "README.md").read_text().split("## What it cannot catch")[1].split("\n## ")[0]
+    lines = {line for _, _, command in LIMITS for line in command.split("\n")}
+    assert [line for line in sorted(lines) if f"`{line}`" not in section] == []
+
+
 def test_a_comment_refusal_says_why():
     code, err = guard("# note\\\nrm x")
     assert code == 2 and "refused, input:" in err, err

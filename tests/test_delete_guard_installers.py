@@ -1,4 +1,4 @@
-"""install.sh and uninstall.sh (decisions 51, 54, 55, 57 and 64, Dec 2026), run without sudo.
+"""install.sh and uninstall.sh (decisions 51, 54, 55, 57, 64 and 67, Dec 2026), run without sudo.
 
 THE CLASS: each script makes its checks before it changes anything, and a failed
 check changes nothing. It changes the policy only as Shina, through a temp file
@@ -6,11 +6,13 @@ in the same folder and a rename, and refuses a policy, kept copy or policy folde
 that is a link or that another account owns. Only one install.sh runs at a time.
 It compares what it installed, and the policy, with their pins before it lets go
 of recovery; when a step fails after the changes began, it puts the policy back
-and removes what that run made, and nothing else. uninstall.sh refuses without
-the kept copy, reports success only after the restored policy's sha256 matches,
-and makes a folder it could not remove an error unless the folder holds other
-files. Every file either script writes or removes is checked against a pinned
-sha256.
+and removes what that run made, and nothing else. Recovery goes by what the
+policy holds, not by a record that an interrupt can leave behind the facts, and
+never removes the last copy of the old policy (decision 67). uninstall.sh refuses
+without the kept copy, reports success only after the restored policy's sha256
+matches, and makes a folder it could not remove an error unless the folder holds
+other files. Every file either script writes or removes is checked against a
+pinned sha256.
 
 How they run here: each test runs a copy of the real script that differs in four
 lines only, a test checks. The four are the install folder (dest and guard) and
@@ -20,8 +22,10 @@ command as the test user), dscl (names the fixture's home folder) and install
 (without -o and -g). The stubs for awk, shasum, rmdir and ls run the real
 program, and fail, wait or act first or after only where a test asks. awk is the
 last program install.sh runs before its last check, so what a test does there
-comes after the checks that a path is free. Everything the scripts write or
-remove is under pytest's temp folder.
+comes after the checks that a path is free. The stubs for link, chmod, mv, mkdir,
+cp and rm run the real program and then, after the one step a test names, that
+test's own lines: an interrupt, another program's policy, or both. Everything the
+scripts write or remove is under pytest's temp folder.
 
 The scripts use dscl and BSD stat, so the tests that run them are for macOS
 only. CI's Ubuntu runner skips them; the constant checks at the top run
@@ -35,6 +39,7 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import shlex
@@ -139,6 +144,7 @@ STUBS = {
         '#!/bin/sh\n'
         'for last; do :; done\n'
         'case "$last" in "${FAIL_SHA_UNDER:-//none}"*) echo "shasum: failed on purpose" >&2; exit 1;; esac\n'
+        'if [ -e "${FAIL_SHA_ONCE_THERE:-//none}" ]; then echo "shasum: failed on purpose" >&2; exit 1; fi\n'
         'out=$(/usr/bin/shasum "$@") || exit $?\n'
         'if [ -n "${HOLD:-}" ] && [ ! -e "$HOLD.held" ]; then\n'
         '  : > "$HOLD.held"\n'
@@ -154,6 +160,13 @@ STUBS = {
            'case "$last" in *"${FAIL_LS_ON:-//none}") echo "ls: failed on purpose" >&2; exit 1;; esac\n'
            'exec /bin/ls "$@"\n'),
 }
+# After the one step a test names, each of these runs the test's lines in its own shell, where $PPID
+# is the installer. It does so once, so the calls that recovery makes later are left alone.
+STUBS |= {name: (f'#!/bin/sh\nfor last; do :; done\n/bin/{name} "$@" || exit $?\n'
+                 f'if [ "${{AFTER_STEP:-}}" = "{name} ${{last##*/}}" ] && [ ! -e "$ACTED" ]; then\n'
+                 '  : > "$ACTED"\n  . "$THEN"\nfi\n')
+          for name in ("link", "chmod", "mv", "mkdir", "cp", "rm")}
+INTERRUPT = 'kill -INT "$PPID"\nkill -INT $$\n'     # as Ctrl-C does: the script, and the program it is running
 
 
 def test_copy(real: Path, dest: str, old: str, new: str) -> str:
@@ -218,13 +231,26 @@ class Bench:
                 "SUDO_USER": user or pwd.getpwuid(os.getuid()).pw_name, **extra}
 
     def run(self, script: Path, user: str | None = None, **extra):
+        # An interrupt works in the script even when the tests run with it ignored, as in the background.
         return subprocess.run(["/bin/sh", str(script)], env=self.env(user, **extra), capture_output=True,
-                              text=True, timeout=120)
+                              text=True, timeout=120,
+                              preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+
+    def run_then(self, script: Path, step: str, then: str, **extra):
+        """Run it, and the shell lines `then` once `step`, a program and the name it acts on, has succeeded."""
+        lines, acted = self.tmp / "then.sh", self.tmp / "acted"
+        lines.write_text(then)
+        done = self.run(script, AFTER_STEP=step, THEN=str(lines), ACTED=str(acted), **extra)
+        assert acted.exists(), f"the script never ran: {step}"
+        return done
 
     def nothing_changed(self):
         assert self.policy.read_bytes() == self.original and not self.policy.is_symlink()
         assert not os.path.lexists(self.kept) and not os.path.lexists(self.new)
         assert not os.path.lexists(self.dest)
+
+    def left(self):
+        return [name for name in ("kept", "new", "dest", "guard") if os.path.lexists(getattr(self, name))]
 
     def installed(self):
         assert self.policy.read_bytes() != self.original and sha256(self.policy) == self.new_sha
@@ -436,6 +462,98 @@ def test_install_compares_what_it_installed_before_it_lets_go_of_recovery(bench,
     bench.nothing_changed()
 
 
+# Decision 67: recovery goes by what the policy holds, and never removes the last copy of the old one.
+
+@macos
+@pytest.mark.parametrize("step,left", [
+    ("mv discharge-policy.json", []),
+    ("link discharge-policy.json.pre-guard", ["kept"]),
+    ("mkdir ClaudeCode", ["dest"]),
+    ("mkdir discharge-guard", ["dest", "guard"])],
+    ids=["the-rename", "the-kept-copy", "the-install-folder", "the-guard-folder"])
+def test_an_interrupt_just_after_a_step_leaves_the_old_policy_in_place(bench, step, left):
+    """The class: a record that an interrupt leaves behind the facts. Ctrl-C comes just after each
+    step that recovery has to know of, before the script can note it. The old policy is in place
+    every time, and after the rename nothing is left. The kept copy or an empty folder that this
+    run made can stay; the messages then say where."""
+    done = bench.run_then(bench.install, step, INTERRUPT)
+    assert done.returncode != 0 and "put back" in done.stderr, done.stderr
+    assert bench.policy.read_bytes() == bench.original and bench.left() == left, bench.left()
+    assert all(str(getattr(bench, name)) in done.stderr for name in left if name != "guard"), done.stderr
+    assert "kept" not in left or bench.kept.read_bytes() == bench.original
+    assert not any(p.is_file() for p in bench.dest.rglob("*"))
+
+
+@macos
+@pytest.mark.parametrize("step,then", [
+    ("link discharge-policy.json.pre-guard", ""),
+    ("chmod discharge-policy.json.guard-new", INTERRUPT),
+    ("mv discharge-policy.json", "")],
+    ids=["before-the-rename", "before-the-rename-then-an-interrupt", "after-the-rename"])
+def test_a_policy_something_else_puts_in_place_is_left_and_the_kept_copy_stays(bench, step, then):
+    """Something else renames its own policy into place after the kept copy is made. That policy is
+    left as it is. The kept copy is then the only copy of the old one: it stays, and is named."""
+    theirs = bench.folder / "theirs.json"
+    theirs.write_text("theirs")
+    done = bench.run_then(bench.install, step,
+                          f"/bin/mv {shlex.quote(str(theirs))} {shlex.quote(str(bench.policy))}\n{then}")
+    assert done.returncode != 0 and "this run has not changed it" in done.stderr, done.stderr
+    assert bench.policy.read_text() == "theirs"
+    assert bench.left() == ["kept"] and bench.kept.read_bytes() == bench.original
+    assert f"the old policy is at {bench.kept}" in done.stderr, done.stderr
+
+
+@macos
+def test_the_new_policy_saved_again_by_something_else_still_goes(bench):
+    """By then it is another file, so only what it holds says that this run's rename happened."""
+    again, policy = (shlex.quote(str(p)) for p in (bench.folder / "again.json", bench.policy))
+    done = bench.run_then(bench.install, "mv discharge-policy.json",
+                          f"/bin/cp -p {policy} {again} && /bin/mv {again} {policy}\n{INTERRUPT}")
+    assert done.returncode != 0 and "put back" in done.stderr, done.stderr
+    bench.nothing_changed()
+
+
+@macos
+@pytest.mark.parametrize("once_there", ["kept", "dest"], ids=["before-the-rename", "after-the-rename"])
+def test_the_kept_copy_stays_when_no_sha256_can_be_read(bench, once_there):
+    """Two sha256s that could not be read are not the same sha256, and do not show that something
+    else changed the policy."""
+    done = bench.run(bench.install, FAIL_SHA_ONCE_THERE=str(getattr(bench, once_there)))
+    assert done.returncode == 1 and str(bench.kept) in done.stderr, done.stderr
+    assert "something else" not in done.stderr and "put back (sha256" not in done.stderr, done.stderr
+    assert bench.left() == ["kept"] and bench.kept.read_bytes() == bench.original
+
+
+@macos
+@pytest.mark.parametrize("what", ["the-copy-fails", "the-kept-copy-has-changed"])
+def test_the_policy_and_the_kept_copy_stay_when_the_old_policy_cannot_go_back(bench, what):
+    """A full disk, say; or something else changed the kept copy, so it no longer holds the old
+    policy and must not take the policy's place. The reviewed new policy stays."""
+    cp, kept = (shlex.quote(str(p)) for p in (bench.bin / "cp", bench.kept))
+    then, extra = {"the-copy-fails": (f"printf '#!/bin/sh\\nexit 1\\n' > {cp}\n",
+                                      {"FAIL_INSTALL_ON": "managed-settings.json"}),
+                   "the-kept-copy-has-changed": (f"echo >> {kept}\n", {})}[what]
+    done = bench.run_then(bench.install, "mkdir ClaudeCode", then, **extra)
+    assert done.returncode == 1 and str(bench.kept) in done.stderr, done.stderr
+    assert "put back (sha256" not in done.stderr and sha256(bench.policy) == bench.new_sha
+    assert bench.left() == ["kept"]
+    assert bench.kept.read_bytes() == bench.original + (b"" if what == "the-copy-fails" else b"\n")
+
+
+@macos
+@pytest.mark.parametrize("policy_holds", ["old", "new"])
+def test_a_kept_copy_that_this_run_did_not_make_is_neither_removed_nor_used(bench, policy_holds):
+    """Something else copies the policy to the kept path after the checks, and in one row writes the
+    new policy too. Holding the right thing does not make either of them this run's."""
+    policy, kept, new = (shlex.quote(str(p)) for p in (bench.policy, bench.kept, bench.new))
+    script = bench.tmp / "after-checks.sh"
+    script.write_text(f"/bin/cp -p {policy} {kept}\n" + (f"/bin/cp {new} {policy}\n" if policy_holds == "new" else ""))
+    done = bench.run(bench.install, AFTER_CHECKS=str(script))
+    assert done.returncode == 1 and "a step failed" in done.stderr, done.stderr
+    assert sha256(bench.policy) == (bench.old_sha if policy_holds == "old" else bench.new_sha)
+    assert bench.left() == ["kept"] and bench.kept.read_bytes() == bench.original
+
+
 # uninstall.sh
 
 @pytest.fixture
@@ -547,3 +665,24 @@ def test_uninstall_reports_a_failed_restore_and_removes_nothing(installed):
     assert "removed" not in done.stdout
     assert sha256(installed.policy) == installed.new_sha
     assert (installed.dest / "managed-settings.json").exists()
+
+
+@macos
+@pytest.mark.parametrize("step,policy_holds,left", [
+    ("cp discharge-policy.json.guard-new", "new", ["kept", "new", "dest", "guard"]),
+    ("mv discharge-policy.json", "old", ["kept", "dest", "guard"]),
+    ("rm discharge-policy.json.pre-guard", "old", ["dest", "guard"]),
+    ("rm uninstall.sh", "old", ["dest", "guard"])],
+    ids=["the-copy", "the-rename", "the-kept-copy", "the-files"])
+def test_an_interrupted_uninstall_never_loses_the_old_policy(installed, step, policy_holds, left):
+    """Decision 67: uninstall.sh keeps no record and has no recovery. Wherever Ctrl-C ends it, the old
+    policy is in place or still at the kept copy's path, and the next run stops at a check."""
+    done = installed.run_then(installed.uninstall, step, INTERRUPT)
+    assert done.returncode != 0 and installed.left() == left, (installed.left(), done.stderr)
+    assert sha256(installed.policy) == (installed.old_sha if policy_holds == "old" else installed.new_sha)
+    assert all(getattr(installed, name).read_bytes() == installed.original for name in left[:-2])
+    files = sorted(p.name for p in installed.dest.rglob("*") if p.is_file())
+    assert files == ([] if step == "rm uninstall.sh" else
+                     ["bash_guard.py", "delete.py", "managed-settings.json", "uninstall.sh"])
+    again = installed.run(installed.uninstall)
+    assert again.returncode == 1 and "stopped before changing anything" in again.stderr, again.stderr

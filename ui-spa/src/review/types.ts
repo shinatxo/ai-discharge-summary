@@ -18,6 +18,9 @@ export type TextField = (typeof TEXT_FIELDS)[number];
 /** The review's own mark (W10 PR B, R2): an entry the draft wrote with something no clinician
  *  could have typed into the same box. It is never confirmed: the entry is changed or removed. */
 export const MARK_NOT_TYPABLE = 'not_typable';
+/** 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`). The one check
+ *  that describes the list as it now stands: the review function works it out again after every change. */
+export const DUPLICATE_DRUG = 'duplicate_drug';
 
 /** One citation the server lets the screen show (Codex round 1 on PR #34, finding 6). `quote` is a
  *  string exactly when `quote_state` is "shown": the citation verified. "did_not_match": its lines

@@ -1,13 +1,13 @@
 import { useState } from 'react';
 
 import {
-  DUPLICATE_DRUG, listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, rowsNamedTwice, sameName, snapshotOf, unitBaseOf,
+  listOnScreen, medicinesChanged, newRowKey, payloadOf, rowKey, rowsFromView, rowsNamedTwice, sameName, snapshotOf, unitBaseOf,
 } from './drafts';
 import { shown, typed, visibleDirection } from './hidden';
 import * as H from './holds';
 import { M, cannotBeConfirmed, checkSentences, confirmedReasonSentences, fmt, hasUnknownReason, LIMIT_VARS, markSentences, stillTrueOf } from './text';
 import type { RefusalContext } from './text';
-import { TEXT_FIELDS, UNIT_5A } from './types';
+import { DUPLICATE_DRUG, TEXT_FIELDS, UNIT_5A } from './types';
 import type { Cite, Entry, JobDrafts, MedicinesDraft, ReviewView, Row, Typed, UnitKey } from './types';
 import { LINE_ID } from './validate';
 

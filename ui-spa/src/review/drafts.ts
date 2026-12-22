@@ -168,9 +168,6 @@ export function normalPayload(payload: ReturnType<typeof payloadOf>): string {
   });
 }
 
-/** 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`). */
-export const DUPLICATE_DRUG = 'duplicate_drug';
-
 /** A medicine's name as 5a compares names, `d["drug"].strip().lower()` (pipeline/reconcile.py:241): Python's strip
  *  (`pyStrip`), then Python 3.13's lower case (`pyLower`, never the runtime's toLowerCase: Codex re-check 2 on
  *  PR #34, finding 6). */

@@ -1,21 +1,27 @@
-"""install.sh and uninstall.sh (decisions 51, 54 and 55, 20 Dec 2026), run without sudo.
+"""install.sh and uninstall.sh (decisions 51, 54, 55, 57 and 64, Dec 2026), run without sudo.
 
-THE CLASS: each script makes every check before it changes anything, and a
-failed check changes nothing. It changes the policy only as Shina, through a
-temp file in the same folder and a rename, never through a link, and never a
-policy, kept copy or policy folder another account owns. When a step fails after
-the changes began, install.sh puts back what it changed. uninstall.sh refuses
-without the kept copy and reports success only after the restored policy's
-sha256 matches. Every file either script writes or removes is checked against a
-pinned sha256.
+THE CLASS: each script makes its checks before it changes anything, and a failed
+check changes nothing. It changes the policy only as Shina, through a temp file
+in the same folder and a rename, and refuses a policy, kept copy or policy folder
+that is a link or that another account owns. Only one install.sh runs at a time.
+It compares what it installed, and the policy, with their pins before it lets go
+of recovery; when a step fails after the changes began, it puts the policy back
+and removes what that run made, and nothing else. uninstall.sh refuses without
+the kept copy, reports success only after the restored policy's sha256 matches,
+and makes a folder it could not remove an error unless the folder holds other
+files. Every file either script writes or removes is checked against a pinned
+sha256.
 
 How they run here: each test runs a copy of the real script that differs in four
 lines only, a test checks. The four are the install folder (dest and guard) and
 the two policy sha256s, which here are those of an invented stand-in policy.
 Stub programs on PATH stand in for id (uid 0 for `id -u`), sudo (runs the
 command as the test user), dscl (names the fixture's home folder) and install
-(without -o and -g). Everything the scripts write or remove is under pytest's
-temp folder.
+(without -o and -g). The stubs for awk, shasum, rmdir and ls run the real
+program, and fail, wait or act first or after only where a test asks. awk is the
+last program install.sh runs before its last check, so what a test does there
+comes after the checks that a path is free. Everything the scripts write or
+remove is under pytest's temp folder.
 
 The scripts use dscl and BSD stat, so the tests that run them are for macOS
 only. CI's Ubuntu runner skips them; the constant checks at the top run
@@ -31,7 +37,9 @@ import re
 import shutil
 import stat
 import subprocess
+import shlex
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -100,7 +108,7 @@ STUBS = {
     "dscl": '#!/bin/sh\necho "NFSHomeDirectory: $FIXTURE_HOME"\n',
     "install": (
         f"#!{sys.executable} -I\n"
-        "import os, sys\n"
+        "import os, subprocess, sys\n"
         "args, skip = [], False\n"
         "for a in sys.argv[1:]:\n"
         "    if skip:\n"
@@ -113,8 +121,38 @@ STUBS = {
         "fail = os.environ.get('FAIL_INSTALL_ON')\n"
         "if fail and args[-1].endswith(fail):\n"
         "    sys.exit('install: failed on purpose')\n"
-        "os.execv('/usr/bin/install', ['install'] + args)\n"
+        "first_only = os.environ.get('FAIL_INSTALL_AFTER_FIRST')\n"
+        "if first_only:\n"
+        "    args = args[:3] + args[-1:]                 # -m, the mode, the first file, the folder\n"
+        "code = subprocess.call(['/usr/bin/install'] + args)\n"
+        "change = os.environ.get('CHANGE_INSTALLED')\n"
+        "target = args[-1] + change if change and args[-1].endswith('/') else args[-1]\n"
+        "if change and target.endswith('/' + change):\n"
+        "    open(target, 'a').write('\\n')\n"
+        "if os.environ.get('CHANGE_POLICY'):\n"
+        "    open(os.environ['CHANGE_POLICY'], 'a').write('\\n')\n"
+        "sys.exit('install: failed on purpose after one file' if first_only else code)\n"
     ),
+    "awk": '#!/bin/sh\n/usr/bin/awk "$@" || exit $?\nif [ -n "${AFTER_CHECKS:-}" ]; then sh "$AFTER_CHECKS"; fi\n',
+    # The wait is bounded: 30 seconds at most.
+    "shasum": (
+        '#!/bin/sh\n'
+        'for last; do :; done\n'
+        'case "$last" in "${FAIL_SHA_UNDER:-//none}"*) echo "shasum: failed on purpose" >&2; exit 1;; esac\n'
+        'out=$(/usr/bin/shasum "$@") || exit $?\n'
+        'if [ -n "${HOLD:-}" ] && [ ! -e "$HOLD.held" ]; then\n'
+        '  : > "$HOLD.held"\n'
+        '  n=0\n'
+        '  while [ ! -e "$HOLD.go" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done\n'
+        'fi\n'
+        'printf "%s\\n" "$out"\n'
+    ),
+    "rmdir": ('#!/bin/sh\nfor last; do :; done\n'
+              'case "$last" in *"${FAIL_RMDIR_ON:-//none}") echo "rmdir: failed on purpose" >&2; exit 1;; esac\n'
+              'exec /bin/rmdir "$@"\n'),
+    "ls": ('#!/bin/sh\nfor last; do :; done\n'
+           'case "$last" in *"${FAIL_LS_ON:-//none}") echo "ls: failed on purpose" >&2; exit 1;; esac\n'
+           'exec /bin/ls "$@"\n'),
 }
 
 
@@ -175,11 +213,13 @@ class Bench:
         self.uninstall = tmp / "uninstall-test.sh"
         self.uninstall.write_text(test_copy(TOOL / "uninstall.sh", str(self.dest), self.old_sha, self.new_sha))
 
+    def env(self, user: str | None = None, **extra):
+        return {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "FIXTURE_HOME": str(self.home),
+                "SUDO_USER": user or pwd.getpwuid(os.getuid()).pw_name, **extra}
+
     def run(self, script: Path, user: str | None = None, **extra):
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "FIXTURE_HOME": str(self.home),
-               "SUDO_USER": user or pwd.getpwuid(os.getuid()).pw_name, **extra}
-        return subprocess.run(["/bin/sh", str(script)], env=env, capture_output=True, text=True,
-                              timeout=120)
+        return subprocess.run(["/bin/sh", str(script)], env=self.env(user, **extra), capture_output=True,
+                              text=True, timeout=120)
 
     def nothing_changed(self):
         assert self.policy.read_bytes() == self.original and not self.policy.is_symlink()
@@ -308,6 +348,79 @@ def test_install_puts_everything_back_when_a_later_step_fails(bench):
     bench.nothing_changed()
 
 
+# Re-check 1, findings 3 and 12, and decision 64.
+
+@macos
+def test_a_second_install_stops_while_the_first_is_in_its_checks(bench):
+    """Finding 3: two runs could pass the checks together. The first is held just
+    after its checks that nothing is there yet; the second must stop."""
+    hold = bench.tmp / "hold"
+    first = subprocess.Popen(["/bin/sh", str(bench.install)], env=bench.env(HOLD=str(hold)),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        for _ in range(200):
+            if Path(f"{hold}.held").exists():
+                break
+            time.sleep(0.05)
+        assert Path(f"{hold}.held").exists(), "the first run never reached its checks"
+        second = bench.run(bench.install)
+        assert second.returncode == 1 and "another install.sh is running" in second.stderr, second.stderr
+        bench.nothing_changed()
+    finally:
+        Path(f"{hold}.go").touch()
+        _, err = first.communicate(timeout=60)
+    assert first.returncode == 0, err
+    bench.installed()
+    assert os.listdir(bench.dest.parent) == ["ClaudeCode"]          # the lock leaves nothing behind
+
+
+@macos
+@pytest.mark.parametrize("what", ["kept-copy", "install-folder", "managed-settings"])
+def test_what_appears_after_the_checks_is_never_changed_or_removed(bench, what):
+    """Finding 3: another account's or program's file at a path install.sh checked
+    was free. It must stop, put the policy back, and leave that file as it is."""
+    theirs = {"kept-copy": [bench.kept],
+              "install-folder": [bench.guard / n for n in ("bash_guard.py", "delete.py", "uninstall.sh")],
+              "managed-settings": [bench.dest / "managed-settings.json"]}[what]
+    script = bench.tmp / "after-checks.sh"
+    script.write_text("".join(f"mkdir -p {shlex.quote(str(p.parent))} && printf theirs > {shlex.quote(str(p))}\n"
+                              for p in theirs))
+    done = bench.run(bench.install, AFTER_CHECKS=str(script))
+    assert done.returncode == 1 and "a step failed" in done.stderr, done.stderr
+    assert [p.read_text() for p in theirs] == ["theirs"] * len(theirs)
+    assert bench.policy.read_bytes() == bench.original and not os.path.lexists(bench.new)
+    if what == "kept-copy":
+        assert not os.path.lexists(bench.dest)
+    else:
+        assert not os.path.lexists(bench.kept)
+        assert sorted(p for p in bench.dest.rglob("*") if p.is_file()) == sorted(theirs)
+
+
+@macos
+def test_a_copy_that_fails_after_its_first_file_leaves_nothing_behind(bench):
+    """Decision 64: once this run has made a folder, recovery removes the names it
+    installs there, whether or not the copying finished."""
+    done = bench.run(bench.install, FAIL_INSTALL_AFTER_FIRST="1")
+    assert done.returncode == 1 and "after one file" in done.stderr and "put back" in done.stderr, done.stderr
+    bench.nothing_changed()
+
+
+@macos
+@pytest.mark.parametrize("extra", [
+    {"CHANGE_INSTALLED": "bash_guard.py"}, {"CHANGE_INSTALLED": "delete.py"},
+    {"CHANGE_INSTALLED": "uninstall.sh"}, {"CHANGE_INSTALLED": "managed-settings.json"},
+    {"CHANGE_POLICY": "POLICY"}, {"FAIL_SHA_UNDER": "DEST"}],
+    ids=["guard", "delete-script", "uninstall", "managed-settings", "policy", "sha256-cannot-be-read"])
+def test_install_compares_what_it_installed_before_it_lets_go_of_recovery(bench, extra):
+    """Finding 12: a file that is not its pin once installed, a policy changed
+    during the install, or a sha256 that cannot be read puts everything back."""
+    names = {"POLICY": str(bench.policy), "DEST": str(bench.dest)}
+    done = bench.run(bench.install, **{k: names.get(v, v) for k, v in extra.items()})
+    assert done.returncode == 1 and "put back" in done.stderr, done.stderr
+    assert "is in force" not in done.stdout
+    bench.nothing_changed()
+
+
 # uninstall.sh
 
 @pytest.fixture
@@ -368,6 +481,43 @@ def test_uninstall_stops_at_a_link(installed, which):
     done = installed.run(installed.uninstall)
     assert done.returncode == 1 and "stopped before changing anything" in done.stderr, done.stderr
     assert copy.read_bytes() == (installed.tmp / f"{which}-moved").read_bytes()
+
+
+@macos
+@pytest.mark.parametrize("extra,left", [
+    ({"FAIL_RMDIR_ON": "discharge-guard"}, ["discharge-guard", ""]),
+    ({"FAIL_RMDIR_ON": "ClaudeCode"}, [""]),
+    ({"FAIL_RMDIR_ON": "ClaudeCode", "FAIL_LS_ON": "ClaudeCode"}, [""])],
+    ids=["the-guard-folder", "the-install-folder", "one-it-cannot-list"])
+def test_uninstall_reports_an_empty_folder_it_could_not_remove(installed, extra, left):
+    """Re-check 1, finding 11, and decision 64: by then uninstall.sh has removed
+    itself, so the error says what holds now and gives the command for the rest.
+    The test runs that command's own words, and install.sh works again after it."""
+    done = installed.run(installed.uninstall, **extra)
+    assert done.returncode == 1 and "removed. The policy" not in done.stdout, done.stdout
+    err = done.stderr
+    assert "the guard is off" in err and f"back to sha256 {installed.old_sha} (checked)" in err, err
+    assert installed.policy.read_bytes() == installed.original and not os.path.lexists(installed.kept)
+    [command] = re.findall(r"sudo rmdir .*", err)
+    folders = shlex.split(command)[2:]
+    assert folders == [str(installed.dest / name) if name else str(installed.dest) for name in left]
+    for folder in folders:
+        os.rmdir(folder)
+    installed.nothing_changed()
+    assert installed.run(installed.install).returncode == 0
+
+
+@macos
+@pytest.mark.parametrize("where", ["discharge-guard", ""], ids=["the-guard-folder", "the-install-folder"])
+def test_uninstall_leaves_a_folder_that_holds_another_file(installed, where):
+    other = installed.dest / where / "other.txt"
+    other.write_text("theirs")
+    done = installed.run(installed.uninstall)
+    assert done.returncode == 0, done.stderr
+    assert f"left {other.parent} in place: it holds other files" in done.stdout
+    assert "removed. The policy" in done.stdout and other.read_text() == "theirs"
+    assert [p for p in installed.dest.rglob("*") if p.is_file()] == [other]
+    assert installed.policy.read_bytes() == installed.original
 
 
 @macos

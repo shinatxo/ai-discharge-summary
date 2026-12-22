@@ -1,13 +1,16 @@
-"""The delete guard, tools/delete-guard/bash_guard.py (decisions 51 and 54, 20 Dec 2026).
+"""The delete guard, tools/delete-guard/bash_guard.py (decisions 51, 54, 57 and 64, Dec 2026).
 
-THE CLASS: a Bash or Monitor command whose own text, heredocs and quoted
-strings included, runs or calls something that removes a file or a folder,
-other than the delete script and a plain git rm; and a git commit reached other
-than through && (option (b)), in any shell text the command runs. The guard
-refuses the class with exit 2, naming the rule and the delete script on stderr,
-and lets every ordinary command through with exit 0. Input it cannot read, a
-command it cannot split into shell words, and a call that names no usable
-folder are refused too.
+THE CLASS: an ordinary Bash or Monitor command whose own text, heredocs and
+quoted strings included, runs or calls something that removes a file or a
+folder, other than the delete script and a plain git rm; and a git commit
+reached other than through && (option (b)), in the command or a shell text the
+guard reads. The README's limits are outside the class (decision 57); LIMITS
+feeds the guard its examples of the forms the guard reads differently from the
+shell, and each must get past. The guard refuses the class with exit 2, naming
+the rule and the delete script on stderr, and lets the ordinary commands in
+PASSES through with exit 0. Input it cannot read, a command it cannot split into
+shell words, a comment whose line ends in a backslash, and a call that names no
+usable folder are refused too.
 
 Each row is fed to the guard the way the harness feeds it: a PreToolUse JSON
 object on stdin, to a separate `python -I -S` process, without starting a
@@ -58,6 +61,7 @@ def home(tmp_path_factory):
         head, _, tail = rel.partition("/")
         (folder / PLACES[head] / tail).mkdir(parents=True, exist_ok=True)
     (folder / PLACES["elsewhere"] / "link-to-repo").symlink_to(folder / PLACES["repo"])
+    (folder / PLACES["elsewhere"] / "link-to-docs").symlink_to(folder / PLACES["repo"] / "docs")
     (folder / "CaseProbe").mkdir()
     HOME.update(path=str(folder), case_insensitive=(folder / "caseprobe").exists())
     yield HOME
@@ -219,6 +223,9 @@ REFUSED = [
     ("R5", "ruby -rfileutils -e 'FileUtils.remove_dir(\"d\")'"),
     ("R5", "ruby -rfileutils -e 'FileUtils::rm_rf(\"d\")'"),
     ("R5", "ruby -e 'Dir.delete(\"d\")'"),
+    # Codex re-check 1, finding 9: Ruby calls a method with :: as well as with a dot.
+    ("R5", "ruby -e 'File::delete(\"x\")'"),
+    ("R5", "ruby -e 'Dir::delete(\"d\")'"),
     # The Node named import is caught by R1's word rm, which comes first.
     ("R1", "node -e \"const { rm, readFile } = require('fs'); rm('d', () => {})\""),
     ("R1", "node --input-type=module -e \"import { rm, readFile } from 'node:fs/promises'; await rm('d')\""),
@@ -252,6 +259,14 @@ REFUSED = [
     ("RG", "git rm -r docs/{_local,x}"),
     ("RG", "cd docs && git rm -r _local"),
     ("RG", "export GIT_WORK_TREE=/x; git rm a"),
+    # Re-check 1, finding 15: the other two words that change the folder.
+    ("RG", "pushd docs && git rm -r _local"),
+    ("RG", "popd && git rm -r _local"),
+    # Decision 64: a directory change that is not the first word of its command.
+    ("RG", "{ cd docs && git rm -r _local; }"),
+    ("RG", "if true; then cd docs; git rm -r _local; fi"),
+    ("RG", "command cd docs && git rm -r _local"),
+    ("RG", "grep cd notes.txt && git rm docs/old-note.md"),    # a false refusal the README accepts
     ("RG", "git rm"),
     ("RG", "git rm --cached"),
     # A git rm that is not written as plain git rm leaves its rm to R1: after a -C (decision
@@ -274,6 +289,10 @@ REFUSED = [
     ("R6", "pytest -q; git commit --amend --no-edit"),
     ("R6", "cat > \"$S/msg.txt\" <<'EOF'\nIt's a message.\nEOF\ngit commit -F \"$S/msg.txt\""),
     ("R6", "true; git -C 'work tree' commit -m x"),
+    # Re-check 1, finding 15: a git option the guard does not know, before each subcommand.
+    ("R6", "git --new-option commit -m x"),
+    ("R3", "git --new-option 'a b' clean -fd"),
+    ("R3", "git --new-option 'a b' worktree remove ../wt"),
     # Finding 8: shell text the command runs.
     ("R6", "sh -c 'false; git commit -m x'"),
     ("R6", "bash -lc 'true; git commit -m x'"),
@@ -289,6 +308,20 @@ REFUSED = [
     ("input", 'echo "an open quote'),
     ("input", "echo $(true"),
     ("input", "cat <<EOF\na heredoc with no closing line"),
+    # Decision 64: a comment whose line ends in a backslash. The shell runs the next line; the
+    # guard joins the two, so it would read that line as more of the comment.
+    ("input", "# note\\\nrm x"),
+    ("input", "# note\\\ngit clean -fd"),
+    ("input", "true # note\\\nrm x"),
+    ("input", "true;# note\\\nrm x"),
+    ("input", "(# note\\\nrm x)"),
+    ("input", "# note\\\\\\\nrm x"),                       # three backslashes: odd
+    ("input", "sh -c '# note\\\nrm x'"),
+    ("input", "sh <<'EOF'\n# note\\\nrm x\nEOF"),
+    # Text in quotes that looks like such a comment: false refusals the README accepts.
+    ("input", "gh pr create --title 'Fix #12, and #13' \\\n  --body-file body.md"),
+    ("input", "grep -c ' # ' notes.txt \\\n  other.txt"),
+    ("R1", "# note\\\\\nrm x"),                              # two: the next line is read
 ]
 
 # Ordinary commands from the PR #34 sessions, as the prompt, CLAUDE.md and the
@@ -326,6 +359,13 @@ PASSES = [
     "command git rm docs/x",
     "git rm -- -draft",
     "git rm docs/old-note.md 2>/dev/null",
+    "git rm docs/old-note.md && cd ui-spa && npm test",       # the directory change comes after
+    # Decision 64's partners: a real continuation, a # inside a word, and a comment that ends in
+    # two backslashes, which the shell and the guard both end at the line break.
+    "git log --oneline \\\n  -5 -- ui-spa/src",
+    "echo a#b\\\nc",
+    "# note\\\\\ngit log --oneline -1",
+    "grep -c '#include' notes.txt \\\n  other.txt",
     # Decision 55: R1's words joined to an underscore, a dot or a hyphen are not hits.
     "cat docs/rm_notes.md",
     "ls src/_rm",
@@ -383,6 +423,78 @@ def test_git_rm_is_judged_from_the_working_folder(cwd, command, refused):
     assert (code == 2) is refused, err
     if refused:
         assert "refused, RG:" in err, err
+
+
+# Decision 64: the README's examples of the forms the guard reads differently from the shell.
+# (name, working folder, command): every row must get past the guard. A row that is refused
+# means that the README's list is out of date. The guard only reads these texts: nothing runs.
+LIMITS = [
+    ("a folder named through a link", "elsewhere/link-to-docs", "git rm -r _local"),
+    ("a folder that ends in a dot", "repo/docs/.", "git rm -r _local"),
+    ("a directory change in a quoted eval", "repo", "eval 'cd docs' && git rm -r _local"),
+    ("a number taken for a descriptor", "repo", "git -C 2026 >log clean -fd"),
+    ("a quoted redirection sign", "repo", "git rm -r ok '>' docs"),
+    ("shell text in ANSI quotes", "repo", "bash -c $'false; git commit -m x'"),
+    ("a name after an escape in ANSI quotes", "repo", "bash -c $'true\\nrm x'"),
+    ("shell text after --", "repo", "bash -c -- 'false; git commit -m x'"),
+    ("shell text in a here-string", "repo", "bash <<< 'false; git commit -m x'"),
+    ("a substitution quoted in a heredoc for a shell", "repo",
+     "bash <<EOF\necho '$(false; git commit -m x)'\nEOF"),
+    ("a git rm in a process substitution", "repo", "cat <(git rm file)"),
+    ("a closing word indented with spaces", "repo", "cat <<EOF\ntext\n  EOF"),
+    ("another language's comment, joined to a word", "repo",
+     "python -c 'a=1# note\\\nos.remove(\"x\")'"),
+]
+
+
+@pytest.mark.parametrize("cwd,command", [(w, c) for _, w, c in LIMITS], ids=[n for n, _, _ in LIMITS])
+def test_a_form_the_readme_lists_as_a_limit_gets_past(cwd, command):
+    assert guard(command, cwd=cwd) == (0, "")
+
+
+def test_a_comment_refusal_says_why():
+    code, err = guard("# note\\\nrm x")
+    assert code == 2 and "refused, input:" in err, err
+    assert "a comment's line ends in a backslash" in err and "the shell runs the next line" in err, err
+
+
+def test_what_git_rm_keeps_in_history(tmp_path):
+    """Re-check 1, finding 14: the README's two sentences about git rm, shown by git
+    itself in a repository of the test's own. Without --cached, git removes only a
+    file identical to the tip, with nothing staged. With it, a newly added file
+    leaves the index only: no commit holds it, and the one on disk is the only copy."""
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+
+    for name in ("same.txt", "edited.txt", "staged.txt"):
+        (tmp_path / name).write_text(f"{name}\n")
+    assert git("init", "-q").returncode == 0
+    assert git("add", "same.txt", "edited.txt", "staged.txt").returncode == 0
+    done = git("commit", "-q", "-m", "one")
+    assert done.returncode == 0, done.stderr
+    (tmp_path / "edited.txt").write_text("changed\n")
+    (tmp_path / "staged.txt").write_text("changed\n")
+    assert git("add", "staged.txt").returncode == 0
+    for name in ("edited.txt", "staged.txt"):
+        assert git("rm", name).returncode != 0 and (tmp_path / name).exists()
+    assert git("rm", "same.txt").returncode == 0 and not (tmp_path / "same.txt").exists()
+    assert git("show", "HEAD:same.txt").stdout == "same.txt\n"
+    assert "same.txt" in git("diff", "--cached", "--name-only").stdout
+
+    new = tmp_path / "new.txt"
+    new.write_text("never committed\n")
+    assert git("add", "new.txt").returncode == 0
+    assert git("rm", "new.txt").returncode != 0 and new.exists()
+    assert git("rm", "--cached", "new.txt").returncode == 0
+    assert new.read_text() == "never committed\n"
+    assert git("log", "--all", "--oneline", "--", "new.txt").stdout == ""
+    assert "new.txt" not in git("diff", "--cached", "--name-only").stdout
+    assert git("add", "new.txt").returncode == 0
+    assert "new.txt" in git("diff", "--cached", "--name-only").stdout
 
 
 def test_a_delete_refusal_names_the_delete_script_and_the_temp_folder():

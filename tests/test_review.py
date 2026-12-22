@@ -1156,6 +1156,11 @@ def test_when_the_stored_units_cannot_reproduce_the_documents_the_gate_fails_clo
     # how a document prints a line id, and the stored JSON writes it ["L5"], so a search of it for "[L5]" finds nothing.
     stored = outcome.stored["units"]["facts"]["contradictions"][0]["cites"][1]
     assert (stored["lines"], stored["quote"]) == ((["L005"], "") if name == "long_quote" else (["[withheld]"], ""))
+    # ... and nowhere else in what is stored (Codex re-check 4 on PR #34, finding 6, P3: re-check 3 lost this half): a copy
+    # in another field would be kept with the generation and seen by no check of the place above. Each is searched for as
+    # the stored JSON writes it, and part of the quote is as much a leak as the whole.
+    whole = json.dumps(outcome.stored["units"])
+    assert ("r" * 100 if name == "long_quote" else '"L5"') not in whole
     printed = "r" * 201 if name == "long_quote" else "[L5]"
     assert printed not in view(app)["units"]["part_a"]["text"]
     # Recreate the earlier release with matching document hashes. Only a fresh render

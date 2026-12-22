@@ -257,17 +257,19 @@ describe('Codex\'s case: amoxicillin, then two entries named ramipril, the first
 });
 
 describe('nothing else on the screen changes', () => {
+  // Decision 63 (22 Dec 2026): a 413 describes the list that was sent, and goes with it (recheck4pr34.test.tsx). Until
+  // then this test held "too large to save" to staying. A unit's count of decisions still describes no list.
   it('a message on the medicines unit that describes no list stays when the list changes', async () => {
     const api = await openReview(viewOf('fresh'));
-    api.onPostReview = () => ({ status: 413, body: { ok: false, error: 'review_state_too_large' } });
+    api.onPostReview = () => ({ status: 409, body: { ok: false, error: 'review_limit' } });
     fireEvent.click(button(medicines(), M.buttons.edit_medicines));
     fireEvent.click(button(entry(0), M.buttons.remove_entry));
     await confirmMedicines();
-    const large = M.review.by_status['413'].review_state_too_large.text;
-    await waitFor(() => expect(said()).toBe(large));
+    const limit = M.review.by_status['409'].review_limit.text;
+    await waitFor(() => expect(said()).toBe(limit));
     fireEvent.change(box(1, 'Frequency'), { target: { value: 'BD' } });
     fireEvent.click(button(entry(0), M.buttons.put_back));
-    expect(said()).toBe(large);
+    expect(said()).toBe(limit);
   });
 
   it('a refusal on the advice unit is not cleared by a change to the medicines list', async () => {

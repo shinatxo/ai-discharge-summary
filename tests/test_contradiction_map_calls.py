@@ -619,13 +619,55 @@ def test_every_step_name_and_reference_is_a_call_that_gives_the_map_or_a_known_l
 
 # --- rule C -----------------------------------------------------------------------------------------------------------
 
-def test_the_classifier_is_called_once_outside_its_module_in_the_orchestrator():
+def _classifier_outside(trees) -> list[tuple[str, bool]]:
+    """Rule C over `trees`: every reference to the classifier outside assemble.py: its file, and whether it is a call."""
     outside = []
-    for module in _read(_modules()):
+    for module in _read(trees):
         called = {id(c.func) for c in module.calls()}
-        outside += [(str(module.path.relative_to(SRC)), id(n) in called) for n in module.references(lambda t: t is not None and t[1] == CLASSIFIER)
-                    if module.path.stem != "assemble"]
-    assert outside == [("generate/pipeline/orchestrate.py", True)], outside
+        outside += [(str(module.path.relative_to(SRC)), id(n) in called)
+                    for n in module.references(lambda t: t is not None and t[1] == CLASSIFIER) if module.path.stem != "assemble"]
+    return outside
+
+
+THE_ONE_CALL = [("generate/pipeline/orchestrate.py", True)]
+
+
+def test_the_classifier_is_called_once_outside_its_module_in_the_orchestrator():
+    outside = _classifier_outside(_modules())
+    assert outside == THE_ONE_CALL, outside
+
+
+# Codex re-check 4 on PR #34, finding 4 (decision 63). CLASS: rule C read by the last part of a name, so that a call to
+# another function of the same name is taken for the one decision. The rewrite of re-check 3 lost the module, which the
+# rule had until then. Each case stands in the orchestrator's place, in an invented tree of that one module.
+CALLS_IT = "\n\ndef decide(written, checked, flags):\n    return {}(written, checked, flags)\n"
+NOT_THE_CLASSIFIER = {
+    "another module exports the name": "from .invented_kinds import contradiction_kinds" + CALLS_IT.format("contradiction_kinds"),
+    "another module exports it, under an alias": "from .invented_kinds import contradiction_kinds as ck" + CALLS_IT.format("ck"),
+    "an attribute of another module": "from . import invented_kinds as AS" + CALLS_IT.format("AS.contradiction_kinds"),
+    "a function of the orchestrator's own": ("def contradiction_kinds(written, checked, flags):\n    return {}\n"
+                                             + CALLS_IT.format("contradiction_kinds")),
+    "an object nobody can read": "from .assemble import KINDS_KEY" + CALLS_IT.format("(lambda x: x)(KINDS_KEY).contradiction_kinds"),
+    "the classifier, and another's beside it": ("from .assemble import contradiction_kinds\nfrom .invented_kinds import contradiction_kinds as ck"
+                                                + CALLS_IT.format("contradiction_kinds") + CALLS_IT.format("ck")),
+    "the classifier passed on, not called": "from .assemble import contradiction_kinds\n\nDECIDE = contradiction_kinds\n",
+}
+THE_CLASSIFIER = {
+    "by its name": "from .assemble import contradiction_kinds" + CALLS_IT.format("contradiction_kinds"),
+    "under an alias": "from .assemble import contradiction_kinds as ck" + CALLS_IT.format("ck"),
+    "through its module": "from . import assemble as AS" + CALLS_IT.format("AS.contradiction_kinds"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(NOT_THE_CLASSIFIER))
+def test_a_call_that_is_not_the_classifiers_is_not_taken_for_it(name):
+    outside = _classifier_outside({ORCHESTRATOR: ast.parse(NOT_THE_CLASSIFIER[name])})
+    assert outside and outside != THE_ONE_CALL, outside
+
+
+@pytest.mark.parametrize("name", sorted(THE_CLASSIFIER))
+def test_partner_the_classifier_is_known_however_it_is_imported(name):
+    assert _classifier_outside({ORCHESTRATOR: ast.parse(THE_CLASSIFIER[name])}) == THE_ONE_CALL
 
 
 # --- Codex re-check 2 on PR #34, finding 5 (decision 52; the plan approved in decision 58) ---------------------------

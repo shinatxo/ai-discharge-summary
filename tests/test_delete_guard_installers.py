@@ -136,8 +136,16 @@ STUBS = {
         "    open(target, 'a').write('\\n')\n"
         "if os.environ.get('CHANGE_POLICY'):\n"
         "    open(os.environ['CHANGE_POLICY'], 'a').write('\\n')\n"
+        "if subprocess.call(['step', str(os.getppid()), 'install ' + os.path.basename(args[-1].rstrip('/'))]):\n"
+        "    sys.exit(1)\n"
         "sys.exit('install: failed on purpose after one file' if first_only else code)\n"
     ),
+    # The stubs of the programs that change something call this after each change, a step. STEPS keeps the
+    # list. After the step KILL_AFTER, once the step KILL_FROM is on the list, it sends SIGKILL to the
+    # script, whose process id is $1, and the program that ran the step stops too.
+    "step": ('#!/bin/sh\n[ -n "${STEPS:-}" ] || exit 0\necho "$2" >> "$STEPS"\n'
+             '{ [ "$2" = "${KILL_AFTER:-}" ] && grep -qxF "${KILL_FROM:-$2}" "$STEPS"; } || exit 0\n'
+             'kill -KILL "$1"\nexit 1\n'),
     "awk": '#!/bin/sh\n/usr/bin/awk "$@" || exit $?\nif [ -n "${AFTER_CHECKS:-}" ]; then sh "$AFTER_CHECKS"; fi\n',
     # The wait is bounded: 30 seconds at most.
     "shasum": (
@@ -155,17 +163,25 @@ STUBS = {
     ),
     "rmdir": ('#!/bin/sh\nfor last; do :; done\n'
               'case "$last" in *"${FAIL_RMDIR_ON:-//none}") echo "rmdir: failed on purpose" >&2; exit 1;; esac\n'
-              'exec /bin/rmdir "$@"\n'),
+              '/bin/rmdir "$@" || exit $?\nstep "$PPID" "rmdir ${last##*/}"\n'),
     "ls": ('#!/bin/sh\nfor last; do :; done\n'
            'case "$last" in *"${FAIL_LS_ON:-//none}") echo "ls: failed on purpose" >&2; exit 1;; esac\n'
            'exec /bin/ls "$@"\n'),
 }
-# After the one step a test names, each of these runs the test's lines in its own shell, where $PPID
+# rm takes its names one at a time, so that each is a step; as the real one does, it goes on after a
+# name it cannot remove, and then exits 1.
+RUN = {name: f'for last; do :; done\n/bin/{name} "$@" || exit $?\nstep "$PPID" "{name} ${{last##*/}}" || exit 1\n'
+       for name in ("link", "chmod", "mv", "mkdir", "cp")}
+RUN["rm"] = ('code=0\nfor last; do\n  case "$last" in\n    -f) continue;;\n'
+             '    *"${FAIL_RM_ON:-//none}") echo "rm: failed on purpose" >&2; code=1; continue;;\n  esac\n'
+             '  /bin/rm -f "$last" || { code=1; continue; }\n  step "$PPID" "rm ${last##*/}" || exit 1\ndone\n'
+             '[ "$code" = 0 ] || exit 1\n')
+# After the one step a test names, each of them runs the test's lines in its own shell, where $PPID
 # is the installer. It does so once, so the calls that recovery makes later are left alone.
-STUBS |= {name: (f'#!/bin/sh\nfor last; do :; done\n/bin/{name} "$@" || exit $?\n'
+STUBS |= {name: (f'#!/bin/sh\n{run}'
                  f'if [ "${{AFTER_STEP:-}}" = "{name} ${{last##*/}}" ] && [ ! -e "$ACTED" ]; then\n'
                  '  : > "$ACTED"\n  . "$THEN"\nfi\n')
-          for name in ("link", "chmod", "mv", "mkdir", "cp", "rm")}
+          for name, run in RUN.items()}
 INTERRUPT = 'kill -INT "$PPID"\nkill -INT $$\n'     # as Ctrl-C does: the script, and the program it is running
 
 
@@ -688,3 +704,57 @@ def test_an_interrupted_uninstall_never_loses_the_old_policy(installed, step, po
                      ["bash_guard.py", "delete.py", "managed-settings.json", "uninstall.sh"])
     again = installed.run(installed.uninstall)
     assert again.returncode == 1 and "stopped before changing anything" in again.stderr, again.stderr
+
+
+# Re-check 2, finding 6: the hook is never there without the script it runs. A hook with no script
+# refuses every Bash and Monitor call in every Claude Code session on the Mac.
+
+# What undoes an install, in install.sh's recovery and in uninstall.sh alike, step by step.
+UNDO = ["cp discharge-policy.json.guard-new", "mv discharge-policy.json", "rm discharge-policy.json.pre-guard",
+        "rm managed-settings.json", "rm bash_guard.py", "rm delete.py", "rm uninstall.sh",
+        "rmdir discharge-guard", "rmdir ClaudeCode"]
+
+
+@macos
+@pytest.mark.parametrize("step", [*UNDO, None])
+@pytest.mark.parametrize("script", ["recovery", "uninstall"])
+def test_the_hook_is_never_there_without_its_script(bench, script, step):
+    """SIGKILL after each step: of recovery, with everything installed by then, and of uninstall.sh.
+    Each time the hook has its script, and the old policy is in place or at the kept copy's path.
+    The run that nothing kills shows that UNDO is the whole list."""
+    log, last = bench.tmp / "steps", "install managed-settings.json"
+    if script == "uninstall":
+        assert bench.run(bench.install).returncode == 0
+        done = bench.run(bench.uninstall, STEPS=str(log), KILL_AFTER=step or "")
+    else:
+        done = bench.run(bench.install, STEPS=str(log), KILL_AFTER=step or "", KILL_FROM=last,
+                         CHANGE_INSTALLED="uninstall.sh")
+    steps = log.read_text().splitlines()
+    steps = steps[steps.index(last) + 1:] if script == "recovery" else steps
+    hook = (bench.dest / "managed-settings.json").exists()
+    assert not hook or (bench.guard / "bash_guard.py").exists(), f"a hook with no script, after {steps}"
+    assert any(p.exists() and p.read_bytes() == bench.original for p in (bench.policy, bench.kept)), steps
+    if step:
+        assert done.returncode == -signal.SIGKILL and steps == UNDO[:UNDO.index(step) + 1], done.stderr
+    else:
+        assert done.returncode == (1 if script == "recovery" else 0) and steps == UNDO, done.stderr
+        bench.nothing_changed()
+
+
+@macos
+def test_recovery_keeps_the_scripts_when_the_hook_cannot_be_removed(bench):
+    done = bench.run(bench.install, CHANGE_INSTALLED="uninstall.sh", FAIL_RM_ON="managed-settings.json")
+    hook = bench.dest / "managed-settings.json"
+    assert done.returncode == 1 and f"the hook, {hook}, could not be removed" in done.stderr, done.stderr
+    assert hook.exists() and sorted(os.listdir(bench.guard)) == ["bash_guard.py", "delete.py", "uninstall.sh"]
+    assert bench.policy.read_bytes() == bench.original and bench.left() == ["dest", "guard"]
+
+
+@macos
+def test_uninstall_keeps_the_scripts_when_the_hook_cannot_be_removed(installed):
+    done = installed.run(installed.uninstall, FAIL_RM_ON="managed-settings.json")
+    hook = installed.dest / "managed-settings.json"
+    assert done.returncode == 1 and f"the hook, {hook}, could not be removed" in done.stderr, done.stderr
+    assert "the guard is still in force" in done.stderr and "removed. The policy" not in done.stdout
+    assert hook.exists() and sorted(os.listdir(installed.guard)) == ["bash_guard.py", "delete.py", "uninstall.sh"]
+    assert installed.policy.read_bytes() == installed.original and installed.left() == ["dest", "guard"]

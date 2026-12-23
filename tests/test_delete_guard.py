@@ -465,7 +465,7 @@ LIMITS = [
     ("a # after a process substitution", "repo", "cat <(ls)#x; git commit -m x"),
     ("a # inside an unquoted expansion", "repo", "echo ${x:-a #b}; git commit -m x"),
     ("a delete in an unusual spelling after such a #", "repo", "cat <(ls)#x; git -C 'work tree' clean -fd"),
-    ("a directory change after such a #", "repo", "cat <(ls)#x && cd docs\ngit rm -r _local"),
+    ("a directory change after such a #", "repo", "cat <(ls)#x; cd docs\ngit rm -r _local"),
 ]
 
 

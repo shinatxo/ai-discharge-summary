@@ -271,13 +271,13 @@ The tests feed the guard each example here, and each gets past:
 - a `#` that the shell does not take for a comment. Outside quotes, the guard takes a `#` for one
   where it starts the text or follows a space, a tab, a line break or one of `;&|()`, unless an
   escaped character or a `$( )` ends there. It does not read the rest of that line as a command. A
-  deleting word or call in its plain spelling is still refused there, and nothing else is. The shell
-  runs on in each of these:
+  deleting word or call in its plain spelling is still refused there, and so is a line that ends in an
+  odd number of backslashes. Nothing else on it is. The shell runs on in each of these:
   - `[[ $t =~ (#[0-9]+) ]]; git commit -m x`
   - `cat <(ls)#x; git commit -m x`
   - `echo ${x:-a #b}; git commit -m x`
   - `cat <(ls)#x; git -C 'work tree' clean -fd`
-  - `cat <(ls)#x && cd docs`, then `git rm -r _local`.
+  - `cat <(ls)#x; cd docs`, then `git rm -r _local`.
 
 The delete script trusts that no other process changes the temp folder while it runs (decision 57,
 which partly reverses decision 54's ruling on finding 1):

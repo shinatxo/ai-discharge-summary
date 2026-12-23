@@ -267,6 +267,8 @@ REFUSED = [
     ("RG", "if true; then cd docs; git rm -r _local; fi"),
     ("RG", "command cd docs && git rm -r _local"),
     ("RG", "grep cd notes.txt && git rm docs/old-note.md"),    # a false refusal the README accepts
+    # Re-check 2, finding 3: a # inside a word is no comment, so what follows it is read.
+    ("RG", "ls Issue\\ #34.md && cd docs\ngit rm -r --cached _local"),
     ("RG", "git rm"),
     ("RG", "git rm --cached"),
     # A git rm that is not written as plain git rm leaves its rm to R1: after a -C (decision
@@ -289,6 +291,10 @@ REFUSED = [
     ("R6", "pytest -q; git commit --amend --no-edit"),
     ("R6", "cat > \"$S/msg.txt\" <<'EOF'\nIt's a message.\nEOF\ngit commit -F \"$S/msg.txt\""),
     ("R6", "true; git -C 'work tree' commit -m x"),
+    # Re-check 2, finding 3: a # that follows an escaped character, or a $( ), is part of the word.
+    ("R6", r"git add -- Issue\ #34.md; git commit -m update"),
+    ("R6", r"echo \(#34\); git commit -m x"),
+    ("R6", "ls $(pwd)#34; git commit -m x"),
     # Re-check 1, finding 15: a git option the guard does not know, before each subcommand.
     ("R6", "git --new-option commit -m x"),
     ("R3", "git --new-option 'a b' clean -fd"),
@@ -366,6 +372,13 @@ PASSES = [
     "echo a#b\\\nc",
     "# note\\\\\ngit log --oneline -1",
     "grep -c '#include' notes.txt \\\n  other.txt",
+    # Re-check 2, finding 3's partners: a # inside a word before a plain && chain, and a # that does
+    # start a comment, after a word with an escape in it, an escaped backslash, a $( ) or a ( ).
+    r"git add -- Issue\ #34.md && git commit -m update",
+    r"ls a\ b # note; git commit -m x",
+    r"ls a\\ # note; git commit -m x",
+    "ls $(pwd) # note; git commit -m x",
+    "(ls)# note; git commit -m x",
     # Decision 55: R1's words joined to an underscore, a dot or a hyphen are not hits.
     "cat docs/rm_notes.md",
     "ls src/_rm",

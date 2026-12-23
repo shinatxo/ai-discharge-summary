@@ -263,8 +263,11 @@ In short:
   every message about the advice goes when the advice changes. All stay through anything else done in another
   unit; any decision that is sent clears the message on the screen. `text.ts` says which refusals those are
   (`describesTheList`, `describesTheListEdit`, `describesTheText`).
-- **The SPA and the review function are deployed together** (W11). Each refuses the other's earlier
-  shape of the view: no review opens, and no wrong one is shown.
+- **The SPA and the review function are deployed together** (W11), with old tabs closed. Nothing checks that
+  the two are the same version (Codex re-check 5 on PR #34; TI-W10-69). The screen refuses a view only where
+  something it needs is missing or wrong. So an older screen opens a newer function's views and leaves out
+  what it does not know, and a newer screen opens an older function's view whose medicines list is empty. A
+  version check is its own pull request, before W11.
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
   changes: it was given against the values on screen. A tick the view itself records comes back
   whenever the entry has the view's values again, unless the clinician took it off.

@@ -2427,6 +2427,7 @@ of another generation that block can be the first lines of a longer one only the
   stand at the lines `blocks` gives them.
 - **The SPA and the review function deploy together at W11.** Each refuses the other's earlier shape:
   the review does not open, and no wrong view is shown.
+  (Not so: nothing checks the version. See "Codex re-check 5 on PR #34" below.)
 
 ### The stored state (Codex re-check 5 on PR #24)
 
@@ -2532,7 +2533,8 @@ free text (HAZ-01, HAZ-04, HAZ-06). It bears on, by the short titles of `docs/WS
 - HAZ-09 (Silent contradiction resolution): the NOTES CONFLICT block;
 - HAZ-12 (Untranslated patient version): the LANGUAGE line and PART C's translation header;
 - HAZ-14 (Service unavailable at discharge): three more stored states close a review, and an SPA and a
-  review function of different shapes open none;
+  review function of different shapes open none
+  (Not so: nothing checks the version. See "Codex re-check 5 on PR #34" below.);
 - HAZ-15 (Wrong-patient association): the identifiers line and the "Re:" line;
 - HAZ-24 (Partial generation shown as complete): a document's decision without its text closes the
   review, where it opened with that document missing.
@@ -2947,6 +2949,39 @@ No code under `src/generate/pipeline/` changes in this round, so `pipeline_versi
 `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`. H7, finding 2's rule and TI-W10-68 change
 clinical behaviour (the review gate). Each needs a hazard-log entry in the v2.0 drafts before W11; Shina
 (author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 5 on PR #34 (22 Dec 2026)
+
+Codex re-checked `caf0286` and said "Needs the listed fixes": no P1, one behaviour P2, one P2 about test
+coverage only and one P3. Re-check 4's findings 1, 2 and 6 and TI-W10-68 are resolved. The rulings are Shina's
+(author/CSO), decision 68.
+
+**Nothing checks that the screen and the review function are the same version (finding 1; TI-W10-69).** This
+ADR, the SPA's README and the pull request said that each refuses the other's earlier shape. That is not so,
+here or in the base c042fc9: the screen refuses a view only where something it needs is missing or wrong.
+- An older screen opens a newer function's views and leaves out what it does not know. The screens at c042fc9
+  and c8935ac open every saved view of this function, without H7, and without "more than once" on a saved
+  entry changed or added by hand.
+- A newer screen opens an older function's view whose medicines list is empty. The first medicine added there
+  is saved, and only then does the screen say that the versions differ. Codex demonstrated nothing incorrect
+  saved or released.
+- It takes two versions in use at once. The review function reaches the live stack only through `main`, and
+  `main` has no review screen, function or route. So it holds W11 and not the merge of PR #34, an exception to
+  decision 63.
+- The version check is its own pull request, the next after PR #34, and W11 waits for it: one version number in
+  the view and in every request, compared before the screen shows a view and before the function records a
+  decision. Until then the two are deployed together and old tabs are closed.
+
+**Recorded, not built (finding 2; TI-W10-70).** The pin test's rule for the classifier passes when the
+orchestrator defines a function of the same name over the import: the test reads the imports, and not which of
+the two the call reaches. The orchestrator does no such thing, and eight provenance tests fail when it does. It
+goes with TI-W10-64 and TI-W10-66, before A9.
+
+**Corrected (finding 3).** src/generate/README.md said that no code under `src/` changed in re-check 4.
+`review_app.py` did.
+
+Only documents change in this round, so `pipeline_version` stays
+`83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
 
 ## Considered and rejected
 

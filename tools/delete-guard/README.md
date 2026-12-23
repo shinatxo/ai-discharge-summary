@@ -1,6 +1,6 @@
 # The delete guard
 
-Decision 51 (20 Dec 2026), Backlog 7, with decisions 53, 54, 55, 57, 64 and 67. The rule for deletes
+Decision 51 (20 Dec 2026), Backlog 7, with decisions 53, 54, 55, 57, 64, 67 and 70. The rule for deletes
 failed three times as a written rule (decisions 43, 45 and 49), so the guard makes it mechanical for
 ordinary commands: Claude Code refuses them before they run (decision 57). CLAUDE.md section (h3)
 gives the rule itself.
@@ -51,15 +51,33 @@ as `.claude/worktrees/w1`) is covered. A worktree outside them (such as `../wt`)
   - Only one install.sh runs at a time. Its lock leaves no file and ends with the script.
   - Each reads and writes the policy's content as Shina (`sudo -u`), through a temp file beside it
     and a rename, and refuses a policy that is a link.
+  - Both trust that no other program writes the policy while they run (decision 70), as the delete
+    script trusts the temp folder. Shina runs them with every Claude Code session closed. If one does
+    write it, its policy can be overwritten:
+    - between install.sh's last look at the policy and its rename;
+    - while recovery puts the old one back;
+    - between uninstall.sh's checks and its rename.
+
+    One put there just after the old policy is back stays, but leaves no copy of the old one.
   - If a step fails after install.sh's changes began, or Ctrl-C ends it there, it puts the old
-    policy back and removes what that run made, and nothing else (decision 67).
+    policy back and removes what that run made (decision 67).
     - It goes by what the policy holds, not by a record that Ctrl-C can leave out of date. A policy
-      that something else has put there is left as it is. install.sh looks once more just before
-      its own rename, and cannot see a change in the moment between the two.
-    - The kept copy goes only when the policy has the same sha256 as it. Otherwise it may be the
-      last copy of the old policy: it stays, and install.sh says where.
-    - Ctrl-C just after the kept copy or a folder is made, before install.sh has noted it, leaves
-      that behind. install.sh says where it is, and will not run again until it is gone.
+      that something else had put there before its last look is left as it is.
+    - The kept copy is a file of its own, so writing into the policy never reaches it (decision 70).
+      It goes only when the policy has the same sha256 as it. Otherwise it may be the last copy of
+      the old policy: it stays, and install.sh says where.
+  - Recovery and uninstall.sh remove the hook first, and its scripts only once it is gone (decision
+    70). So stopping either part-way never leaves the hook without its script, which would refuse
+    every Bash and Monitor call on the Mac. If the hook cannot be removed, its scripts stay, and
+    the message says so.
+  - Ctrl-C can leave some of install.sh's work behind. The old policy is safe each time: it is in
+    place, or at the kept copy's path.
+    - While install.sh is still checking: `discharge-policy.json.guard-new`.
+    - Just after the kept copy or a folder is made, before install.sh has noted it: that copy or
+      folder. A copy that stops part-way, on a full disk say, stays too. install.sh says where it is.
+    - A second Ctrl-C, during recovery: what recovery had not yet undone, installed files included.
+
+    The next run stops because they are there, until they are gone.
   - uninstall.sh needs the kept copy. It checks every file it removes against its pinned sha256,
     and reports success only after the restored policy's sha256 matches.
   - Ctrl-C can leave uninstall.sh's work half done, and its next run then stops at a check. The old
@@ -134,6 +152,10 @@ Recovery, for Shina, in a terminal outside Claude Code:
    - That takes the hook away.
    - The policy keeps the guard's additions, the `denyWrite` block and the three `Edit()` denies.
      They do no harm without the hook.
+   - The old policy can be rebuilt from the new one (decision 70). Lines 28 to 32 and 47 to 49 are what
+     `policy-c.awk` adds. This line takes them out, writes the rest to a new file beside the policy,
+     and checks its sha256. `OK` means that the new file is the old policy:
+     `p=~/.claude/discharge-policy.json; sed -e 28,32d -e 47,49d "$p" > "$p.rebuilt" && echo "4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242  $p.rebuilt" | shasum -a 256 -c`
 
 ## What it refuses
 
@@ -159,8 +181,12 @@ See the docstring of `bash_guard.py` (rules R1 to R6 and RG). In short:
 - R6: a `git commit` that is not first or after `&&` only. This holds in the command itself and in
   these shell texts: `sh -c` and `bash -c` strings, `eval` strings, `$( )` and backticks, and
   heredocs fed to a shell. A message heredoc (`git commit -F - <<EOF`, `cat <<EOF > file`) is data.
+  - A heredoc piped into a shell (`cat <<'EOF' | bash`) is read as that shell's own text, as in
+    `bash <<'EOF'`. So a commit that is first or after `&&` in it passes: the pipe itself is not
+    counted.
 - A command it cannot split into shell words: an open quote, an open `$(`, or a heredoc without
-  its closing line (one closed only by an indented word passes).
+  its closing line (one whose closing word is indented with spaces, or followed by a space or a
+  tab, passes).
 
 Plain `git rm`:
 
@@ -215,7 +241,8 @@ disguised delete:
   (`watch`, `su -c`, `ssh`, a Python subprocess string);
 - sessions outside the two folders, Codex, and Shina's own `!` commands.
 
-Forms the guard reads differently from the shell (Codex re-check 1, stated as limits by decision 57).
+Forms the guard reads differently from the shell (Codex re-checks, stated as limits by decisions 57
+and 70).
 The tests feed the guard each example here, and each gets past:
 
 - a `git rm` whose working folder is named through a link or ends in a dot (`docs/.`):
@@ -234,8 +261,9 @@ The tests feed the guard each example here, and each gets past:
 - a `$( )` in single quotes inside an unquoted heredoc fed to a shell. The outer shell runs it
   first: `bash <<EOF`, then `echo '$(false; git commit -m x)'`, then `EOF`;
 - a `git rm` in a process substitution, which is judged as a plain one: `cat <(git rm file)`;
-- a heredoc whose closing word is indented with spaces. The shell reads on; the guard takes the
-  heredoc as closed and does not refuse it: `cat <<EOF`, then `text`, then `  EOF`;
+- a heredoc whose closing word is indented with spaces, or followed by a space or a tab. The shell
+  reads on; the guard takes the heredoc as closed and does not refuse it: `cat <<EOF`, then `text`,
+  then `  EOF` or `EOF `;
 - another language's comment that starts right after a word and ends in a backslash. To the shell
   `a#b` is one word and not a comment, so the guard joins the lines: `python -c 'a=1# note\`, then
   `os.remove("x")'`.
@@ -266,17 +294,23 @@ with the files left on disk.
   tests show the script's two limits.
 - `tests/test_delete_guard_installers.py` checks the sha256s the installers pin.
   - It also runs copies of install.sh and uninstall.sh without sudo, against a fixture home, with
-    stubs for `id`, `sudo`, `dscl` and `install`. The stubs for `awk`, `shasum`, `rmdir` and `ls`
-    run the real program, and fail, wait or act only where a test asks. Those for `link`, `chmod`,
-    `mv`, `mkdir`, `cp` and `rm` run it and then, after the one step a test names, interrupt the
-    script or put another policy in place. Each copy differs from the real script in four lines
-    only: the install folder and the two policy sha256s.
+    stubs for `id`, `sudo`, `dscl` and `install`. The stubs for `awk`, `cat`, `shasum`, `rmdir` and
+    `ls` run the real program, and fail, wait or act only where a test asks. Those for `chmod`, `mv`,
+    `mkdir`, `cp` and `rm`, and the one for `sudo` when it starts a shell, run it and then, after the
+    one step a test names, interrupt or kill the script, or put another policy in place. Each copy
+    differs from the real script in four lines only: the install folder and the two policy sha256s.
+  - Five of its tests show what Ctrl-C during the checks leaves, and each way another program's
+    policy can be lost or can leave no copy of the old one (decision 70).
+  - One runs the line that rebuilds the old policy, as this file gives it, on the stand-in policy.
   - Those runs are for macOS only (dscl and BSD stat), so CI's Ubuntu runner skips them.
 
 ## Install, check and remove (Shina)
 
+Before installing or removing, close every Claude Code session: the scripts trust that nothing else
+writes the policy meanwhile (decision 70).
+
 1. Install from the reviewed commit, with the one line in the PR body. Over an installed guard,
-   remove it first (step 3), with every Claude Code session closed.
+   remove it first (step 3).
 2. The live check, in a claude-discharge session: an `rm` of a throwaway scratch file must be
    refused. That refusal is the proof that the guard runs. `/hooks` may still say hooks are off,
    because of the policy. That is recorded, not counted as a failure.

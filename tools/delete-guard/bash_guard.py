@@ -1,5 +1,5 @@
-"""The delete guard (decisions 51, 54, 57 and 64, Dec 2026): a PreToolUse hook for
-Claude Code's Bash and Monitor tools, installed in managed settings (README.md).
+"""The delete guard (decisions 51, 54, 57, 64 and 70, Dec 2026): a PreToolUse hook
+for Claude Code's Bash and Monitor tools, installed in managed settings (README.md).
 
 Claude Code feeds it the tool call as JSON on stdin. It exits 0 to let the
 command run, or 2 to refuse it, with the reason on stderr for the session to

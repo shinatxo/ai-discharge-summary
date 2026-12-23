@@ -1,5 +1,5 @@
 #!/bin/sh
-# Removes the delete guard (decisions 51, 54, 55, 57 and 64, Dec 2026). Shina runs it:
+# Removes the delete guard (decisions 51, 54, 55, 57, 64 and 70, Dec 2026). Shina runs it:
 #   sudo sh '/Library/Application Support/ClaudeCode/discharge-guard/uninstall.sh'
 # It takes away only what install.sh put there, and puts the old policy back.
 # Every check comes before any change, and a failed check changes nothing:
@@ -9,14 +9,17 @@
 #    the one running, pinned by install.sh).
 # The policy is put back as Shina (sudo -u), through a temp file beside it and a
 # rename, and success is reported only after the restored policy's sha256
-# matches. Without the kept copy, the README gives the last resort.
+# matches. Without the kept copy, the README gives the last resort. This script trusts
+# that no other program writes the policy while it runs (decision 70), so every Claude
+# Code session is closed first; README.md says what can be overwritten if one does.
+# The hook goes before the scripts it runs, and they go only once it is gone.
 # A folder that holds other files is reported as left. Any other failure to remove
 # one is an error, with a non-zero exit. By then this script has removed itself, so
 # the error says what holds and gives the command that removes the folder.
 set -eu
 
 MANAGED_SHA=5af43f5bf5ad538cf970ad8e04ee1d9ea198ff51a34caae4be53893143f213f8
-GUARD_SHA=ae13a390cfa255438e81b5222351a8fc22a54f0930dad93933ac989808d5d1f8
+GUARD_SHA=7e9d1d75f7ed90907b92dcf08f4ff58e26db06efbc9ff30d44408109cc1aaa42
 DELETE_SHA=70a3a9aed23807e1a7b31f2a4afc64c0fa7821f141da45f2cec360a0a21f2ce4
 OLD_POLICY_SHA=4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242
 NEW_POLICY_SHA=11ed1f4cbcfd4316a42117125bf792a558d4d42ce66f9798b13205ea5cccc74c

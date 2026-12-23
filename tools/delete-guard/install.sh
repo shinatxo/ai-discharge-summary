@@ -1,5 +1,5 @@
 #!/bin/sh
-# The delete guard's installer (decisions 51, 54, 55, 57, 64 and 67, Dec 2026). Shina runs
+# The delete guard's installer (decisions 51, 54, 55, 57, 64, 67 and 70, Dec 2026). Shina runs
 # it, never a Claude session, with the one line in the PR body, which checks this
 # file's sha256 first. It changes two things:
 #   1. /Library/Application Support/ClaudeCode/ (root-owned): managed-settings.json,
@@ -20,17 +20,22 @@
 # Then it compares the four files it installed, the kept copy and the policy with
 # their pins, and only then lets go of recovery. If a step fails before that, or an
 # interrupt ends the run, recover() puts the old policy back (sha256 checked) and
-# removes what this run made, and nothing else (decision 67):
+# removes what this run made (decision 67):
 #  - an interrupt can come between a step and any record of it, so recover() looks at
-#    the policy itself. One that something else has put there is left as it is;
+#    the policy itself. One that something else had put there before this script's
+#    last look is left as it is;
 #  - the kept copy goes only when the policy has the same sha256 as it. Otherwise it
-#    may be the last copy of the old policy: it stays, and recover() says where.
+#    may be the last copy of the old policy: it stays, and recover() says where;
+#  - the hook goes first, and its scripts only once it is gone (decision 70).
+# It trusts that no other program writes the policy while it runs (decision 70), so
+# every Claude Code session is closed first. README.md says what can be overwritten if
+# one does write it, and what Ctrl-C can leave.
 # uninstall.sh, installed with the guard, takes away only what this put there.
 set -eu
 
-GUARD_SHA=ae13a390cfa255438e81b5222351a8fc22a54f0930dad93933ac989808d5d1f8
+GUARD_SHA=7e9d1d75f7ed90907b92dcf08f4ff58e26db06efbc9ff30d44408109cc1aaa42
 DELETE_SHA=70a3a9aed23807e1a7b31f2a4afc64c0fa7821f141da45f2cec360a0a21f2ce4
-UNINSTALL_SHA=db92c7e8eef22c653c2ded7208ae67bc14616c2599786dfdd994d28ac20f12cf
+UNINSTALL_SHA=afe272082d191b28a544b98b7079ce42586b055e36e74e86008ab6ff2705c478
 MANAGED_SHA=5af43f5bf5ad538cf970ad8e04ee1d9ea198ff51a34caae4be53893143f213f8
 POLICY_C_SHA=4b5e8331e879dc07c0186671872879e25745418b0f7ba9f0558c372c96893f15
 OLD_POLICY_SHA=4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242

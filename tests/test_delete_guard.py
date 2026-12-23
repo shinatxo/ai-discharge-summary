@@ -1,4 +1,4 @@
-"""The delete guard, tools/delete-guard/bash_guard.py (decisions 51, 54, 57 and 64, Dec 2026).
+"""The delete guard, tools/delete-guard/bash_guard.py (decisions 51, 54, 57, 64 and 70, Dec 2026).
 
 THE CLASS: an ordinary Bash or Monitor command whose own text, heredocs and
 quoted strings included, runs or calls something that removes a file or a
@@ -357,6 +357,9 @@ PASSES = [
     "true && sh -c 'git commit -m x'",
     "git add x && git commit -F - <<'EOF'\nSubject\n\nfalse; git commit is prose here.\nEOF",
     "cat > \"$S/m.txt\" <<'EOF'\nrun the tests; then git commit\nEOF",
+    # Re-check 2, finding 4, stated by decision 70: a heredoc piped into a shell is read as that
+    # shell's own text, and the pipe itself is not counted.
+    "cat <<'EOF' | bash\ngit add docs/x && git commit -m x\nEOF",
     # Plain git rm, finding 17's forms included.
     "git rm docs/old-note.md",
     "git rm -q -- docs/old-note.md",
@@ -455,6 +458,7 @@ LIMITS = [
      "bash <<EOF\necho '$(false; git commit -m x)'\nEOF"),
     ("a git rm in a process substitution", "repo", "cat <(git rm file)"),
     ("a closing word indented with spaces", "repo", "cat <<EOF\ntext\n  EOF"),
+    ("a closing word followed by a space", "repo", "cat <<EOF\ntext\nEOF "),
     ("another language's comment, joined to a word", "repo",
      "python -c 'a=1# note\\\nos.remove(\"x\")'"),
 ]
@@ -463,6 +467,10 @@ LIMITS = [
 @pytest.mark.parametrize("cwd,command", [(w, c) for _, w, c in LIMITS], ids=[n for n, _, _ in LIMITS])
 def test_a_form_the_readme_lists_as_a_limit_gets_past(cwd, command):
     assert guard(command, cwd=cwd) == (0, "")
+
+
+def test_a_closing_word_followed_by_a_tab_gets_past_too():
+    assert guard("cat <<EOF\ntext\nEOF\t") == (0, "")
 
 
 def test_the_readme_gives_each_limit_that_the_table_tests():

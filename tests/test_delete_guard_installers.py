@@ -1,4 +1,4 @@
-"""install.sh and uninstall.sh (decisions 51, 54, 55, 57, 64 and 67, Dec 2026), run without sudo.
+"""install.sh and uninstall.sh (decisions 51, 54, 55, 57, 64, 67 and 70, Dec 2026), run without sudo.
 
 THE CLASS: each script makes its checks before it changes anything, and a failed
 check changes nothing. It changes the policy only as Shina, through a temp file
@@ -6,25 +6,28 @@ in the same folder and a rename, and refuses a policy, kept copy or policy folde
 that is a link or that another account owns. Only one install.sh runs at a time.
 It compares what it installed, and the policy, with their pins before it lets go
 of recovery; when a step fails after the changes began, it puts the policy back
-and removes what that run made, and nothing else. Recovery goes by what the
-policy holds, not by a record that an interrupt can leave behind the facts, and
-never removes the last copy of the old policy (decision 67). uninstall.sh refuses
-without the kept copy, reports success only after the restored policy's sha256
-matches, and makes a folder it could not remove an error unless the folder holds
-other files. Every file either script writes or removes is checked against a
-pinned sha256.
+and removes what that run made. Recovery goes by what the policy holds, not by a
+record that an interrupt can leave behind the facts, and removes the kept copy, a
+file of its own, only when it reads the same sha256 for both (decision 67).
+uninstall.sh refuses without the kept copy, reports success only after the
+restored policy's sha256 matches, and makes a folder it could not remove an error
+unless the folder holds other files. Wherever either stops, the hook is not left
+without its script. Every file either script writes or removes is checked against
+a pinned sha256. Both trust that no other program writes the policy while they run
+(decision 70); four rows show what that costs.
 
 How they run here: each test runs a copy of the real script that differs in four
 lines only, a test checks. The four are the install folder (dest and guard) and
 the two policy sha256s, which here are those of an invented stand-in policy.
 Stub programs on PATH stand in for id (uid 0 for `id -u`), sudo (runs the
 command as the test user), dscl (names the fixture's home folder) and install
-(without -o and -g). The stubs for awk, shasum, rmdir and ls run the real
+(without -o and -g). The stubs for awk, cat, shasum, rmdir and ls run the real
 program, and fail, wait or act first or after only where a test asks. awk is the
 last program install.sh runs before its last check, so what a test does there
-comes after the checks that a path is free. The stubs for link, chmod, mv, mkdir,
-cp and rm run the real program and then, after the one step a test names, that
-test's own lines: an interrupt, another program's policy, or both. Everything the
+comes after the checks that a path is free. The stubs for chmod, mv, mkdir, cp and
+rm, and sudo's when it starts a shell, run the real program and then, after the
+one step a test names, that test's own lines: an interrupt, another program's
+policy, or both. The step stub can kill the script after any step. Everything the
 scripts write or remove is under pytest's temp folder.
 
 The scripts use dscl and BSD stat, so the tests that run them are for macOS
@@ -84,6 +87,31 @@ def test_uninstall_pins_what_install_wrote():
 @pytest.mark.parametrize("name", ["install.sh", "uninstall.sh", "managed-settings.json"])
 def test_every_file_names_the_same_install_folder(name):
     assert INSTALLED in (TOOL / name).read_text()
+
+
+def test_the_readmes_command_rebuilds_the_old_policy_from_the_new_one(tmp_path):
+    """Decision 70: the README's own line, beside the last resort, run on the stand-in policy. Its
+    sha256 is the pinned one; here the stand-in's takes its place."""
+    old_sha = constants(TOOL / "install.sh")["OLD_POLICY_SHA"]
+    resort = (TOOL / "README.md").read_text().split("3. The last resort")[1].split("\n## ")[0]
+    [command] = re.findall(r"`(p=~/\.claude/discharge-policy\.json; sed [^`]*)`", resort)
+    assert command.count(old_sha) == 1
+    policy = tmp_path / ".claude" / "discharge-policy.json"
+    policy.parent.mkdir()
+    new = subprocess.run(["awk", "-f", str(TOOL / "policy-c.awk")], input=stand_in(),
+                         capture_output=True, text=True, check=True).stdout
+    policy.write_text(new)
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+
+    def run(sha):
+        return subprocess.run(["/bin/sh", "-c", command.replace(old_sha, sha)], env=env,
+                              capture_output=True, text=True, timeout=60)
+
+    done = run(hashlib.sha256(stand_in().encode()).hexdigest())
+    assert done.returncode == 0 and done.stdout.endswith(": OK\n"), done.stderr
+    assert (tmp_path / ".claude" / "discharge-policy.json.rebuilt").read_text() == stand_in() != new
+    assert policy.read_text() == new
+    assert run(old_sha).returncode != 0         # another policy's lines do not pass the check
 
 
 # The bench: a fixture home, the stubs, and the test copies.
@@ -156,6 +184,10 @@ STUBS = {
         'case "$last" in "${FAIL_SHA_UNDER:-//none}"*) echo "shasum: failed on purpose" >&2; exit 1;; esac\n'
         'if [ -e "${FAIL_SHA_ONCE_THERE:-//none}" ]; then echo "shasum: failed on purpose" >&2; exit 1; fi\n'
         'out=$(/usr/bin/shasum "$@") || exit $?\n'
+        # AFTER_LOOK: the test's lines, once, just after the policy's sha256 is read for the second time.
+        'case "${AFTER_LOOK:+$last}" in */discharge-policy.json)\n'
+        '  if [ ! -e "$AFTER_LOOK.1" ]; then : > "$AFTER_LOOK.1"\n'
+        '  elif [ ! -e "$AFTER_LOOK.2" ]; then : > "$AFTER_LOOK.2"; . "$AFTER_LOOK"; fi;;\nesac\n'
         'if [ -n "${HOLD:-}" ] && [ ! -e "$HOLD.held" ]; then\n'
         '  : > "$HOLD.held"\n'
         '  n=0\n'
@@ -483,7 +515,7 @@ def test_install_compares_what_it_installed_before_it_lets_go_of_recovery(bench,
     bench.nothing_changed()
 
 
-# Decision 67: recovery goes by what the policy holds, and never removes the last copy of the old one.
+# Decision 67: recovery goes by what the policy holds, and removes the kept copy only when both hold the same.
 
 @macos
 @pytest.mark.parametrize("step,left", [
@@ -787,6 +819,43 @@ def test_the_hook_is_never_there_without_its_script(bench, script, step):
     else:
         assert done.returncode == (1 if script == "recovery" else 0) and steps == UNDO, done.stderr
         bench.nothing_changed()
+
+
+# What decision 70 states and does not fix: the README says each of these.
+
+@macos
+def test_an_interrupt_during_the_checks_can_leave_the_temp_file_and_the_next_run_stops(bench):
+    done = bench.run_then(bench.install, "sh discharge-policy.json.guard-new", INTERRUPT)
+    assert done.returncode != 0 and bench.left() == ["new"], done.stderr
+    assert bench.policy.read_bytes() == bench.original
+    again = bench.run(bench.install)
+    assert again.returncode == 1 and f"{bench.new} already exists" in again.stderr, again.stderr
+
+
+@macos
+@pytest.mark.parametrize("script,when,policy_holds,left", [
+    ("install", "look", "new", ["kept", "dest", "guard"]),
+    ("recovery", "cp", "old", []),
+    ("uninstall", "cp", "old", []),
+    ("uninstall", "look", "theirs", [])],
+    ids=["after-the-last-look", "during-recovery", "after-uninstalls-checks", "once-the-old-one-is-back"])
+def test_the_setup_scripts_trust_that_nothing_else_writes_the_policy(bench, script, when, policy_holds, left):
+    """Re-check 2, findings 2 and 5. Another program renames its policy into place while a script runs.
+    In the first three rows it is overwritten. In the last one it stays, and no copy of the old policy
+    is left."""
+    if script == "uninstall":
+        assert bench.run(bench.install).returncode == 0
+    theirs, lines = bench.folder / "theirs.json", bench.tmp / "theirs.sh"
+    theirs.write_text("theirs")
+    put = f"/bin/mv {shlex.quote(str(theirs))} {shlex.quote(str(bench.policy))}\n"
+    lines.write_text(put)
+    run = bench.uninstall if script == "uninstall" else bench.install
+    extra = {"CHANGE_INSTALLED": "uninstall.sh"} if script == "recovery" else {}
+    done = (bench.run(run, AFTER_LOOK=str(lines)) if when == "look" else
+            bench.run_then(run, "cp discharge-policy.json.guard-new", put, **extra))
+    assert done.returncode == (1 if script == "recovery" else 0) and not theirs.exists(), done.stderr
+    holds = {"old": bench.old_sha, "new": bench.new_sha, "theirs": hashlib.sha256(b"theirs").hexdigest()}
+    assert sha256(bench.policy) == holds[policy_holds] and bench.left() == left, bench.left()
 
 
 @macos

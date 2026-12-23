@@ -156,6 +156,7 @@ def scan(text, i=0, closer=None):
     to its command."""
     commands, seps, pending, depth, n = [], [], [], 0, len(text)
     cur = Command(seps)
+    joined = -1         # where an escape or a substitution last ended: a # there is part of the word
 
     def add(piece, at):
         if cur.start is None and not piece.isspace():
@@ -175,7 +176,7 @@ def scan(text, i=0, closer=None):
         c = text[i]
         if c == "\\":
             add(text[i:i + 2], i)
-            i += 2
+            joined = i = i + 2
         elif c == "'":
             end = text.find("'", i + 1)
             if end < 0:
@@ -218,7 +219,8 @@ def scan(text, i=0, closer=None):
             sub, i = substitution(text, i + (2 if c == "$" else 1), ")" if c == "$" else "`")
             cur.subs.append(sub)
             add(SUB, at)
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            joined = i
+        elif c == "#" and i != joined and (i == 0 or text[i - 1] in " \t\n;&|()"):
             end = text.find("\n", i)
             i = n if end < 0 else end
         elif text.startswith("<<<", i):

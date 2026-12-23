@@ -67,7 +67,12 @@ as_shina mv -f "$new" "$policy" ||
 [ "$(sha_as_shina "$policy")" = "$OLD_POLICY_SHA" ] ||
   fail "the policy is not back to sha256 $OLD_POLICY_SHA; the guard is still installed, and the old policy is at $kept"
 as_shina rm -f "$kept"
-rm -f "$dest/managed-settings.json" "$guard/bash_guard.py" "$guard/delete.py" "$guard/uninstall.sh"
+# The hook goes first, and its scripts only once it is gone: a hook with no script refuses
+# every Bash and Monitor call in every Claude Code session on the Mac.
+hook="$dest/managed-settings.json"
+{ rm -f "$hook" && absent "$hook"; } ||
+  fail "the policy is back to sha256 $OLD_POLICY_SHA (checked), but the hook, $hook, could not be removed. Its scripts stay, and the guard is still in force; see the README's last resort"
+rm -f "$guard/bash_guard.py" "$guard/delete.py" "$guard/uninstall.sh"
 stuck=
 for path in "$guard" "$dest"; do
   if rmdir "$path" 2>/dev/null; then continue; fi

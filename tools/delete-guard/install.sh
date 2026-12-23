@@ -30,7 +30,7 @@ set -eu
 
 GUARD_SHA=ae13a390cfa255438e81b5222351a8fc22a54f0930dad93933ac989808d5d1f8
 DELETE_SHA=70a3a9aed23807e1a7b31f2a4afc64c0fa7821f141da45f2cec360a0a21f2ce4
-UNINSTALL_SHA=e02af2d53fea7f1ef13597fb39a03c6667996fe593c73015c33fb5ebdecb1cc4
+UNINSTALL_SHA=db92c7e8eef22c653c2ded7208ae67bc14616c2599786dfdd994d28ac20f12cf
 MANAGED_SHA=5af43f5bf5ad538cf970ad8e04ee1d9ea198ff51a34caae4be53893143f213f8
 POLICY_C_SHA=4b5e8331e879dc07c0186671872879e25745418b0f7ba9f0558c372c96893f15
 OLD_POLICY_SHA=4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242
@@ -128,14 +128,19 @@ recover() {
   else
     echo "install.sh: $kept is still there, and is not known to be the old policy (sha256 ${held:-not read})" >&2
   fi
+  # The hook goes first, and its scripts only once it is gone: a hook with no script refuses
+  # every Bash and Monitor call in every Claude Code session on the Mac.
+  hook="$dest/managed-settings.json"
+  if [ -n "$dest_made" ]; then rm -f "$hook"; fi
   if [ -n "$guard_made" ]; then
-    rm -f "$guard/bash_guard.py" "$guard/delete.py" "$guard/uninstall.sh"
-    rmdir "$guard" 2>/dev/null
+    if absent "$hook"; then
+      rm -f "$guard/bash_guard.py" "$guard/delete.py" "$guard/uninstall.sh"
+      rmdir "$guard" 2>/dev/null
+    else
+      echo "install.sh: the hook, $hook, could not be removed, so its scripts stay; see the README's last resort" >&2
+    fi
   fi
-  if [ -n "$dest_made" ]; then
-    rm -f "$dest/managed-settings.json"
-    rmdir "$dest" 2>/dev/null
-  fi
+  if [ -n "$dest_made" ]; then rmdir "$dest" 2>/dev/null; fi
   if [ -e "$dest" ]; then
     echo "install.sh: $dest is still there; see what it holds before running install.sh again" >&2
   else

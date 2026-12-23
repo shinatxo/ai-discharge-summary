@@ -109,7 +109,9 @@ def stand_in() -> str:
 
 STUBS = {
     "id": '#!/bin/sh\nif [ "$#" = 1 ] && [ "$1" = -u ]; then echo 0; exit 0; fi\nexec /usr/bin/id "$@"\n',
-    "sudo": '#!/bin/sh\nif [ "$1" = -u ]; then shift 2; fi\nexec "$@"\n',
+    # A copy that stops part-way, where a test asks: the first ten bytes, and a failure.
+    "cat": ('#!/bin/sh\n[ -n "${FAIL_CAT:-}" ] || exec /bin/cat "$@"\n'
+            'head -c 10 "$1"\necho "cat: failed on purpose" >&2\nexit 1\n'),
     "dscl": '#!/bin/sh\necho "NFSHomeDirectory: $FIXTURE_HOME"\n',
     "install": (
         f"#!{sys.executable} -I\n"
@@ -171,7 +173,10 @@ STUBS = {
 # rm takes its names one at a time, so that each is a step; as the real one does, it goes on after a
 # name it cannot remove, and then exits 1.
 RUN = {name: f'for last; do :; done\n/bin/{name} "$@" || exit $?\nstep "$PPID" "{name} ${{last##*/}}" || exit 1\n'
-       for name in ("link", "chmod", "mv", "mkdir", "cp")}
+       for name in ("chmod", "mv", "mkdir", "cp")}
+# sudo runs its command as the test user. A shell run this way writes the file it is given last: a step.
+RUN["sudo"] = ('if [ "$1" = -u ]; then shift 2; fi\n[ "$1" = sh ] || exec "$@"\nfor last; do :; done\n'
+               '"$@" || exit $?\nstep "$PPID" "sh ${last##*/}" || exit 1\n')
 RUN["rm"] = ('code=0\nfor last; do\n  case "$last" in\n    -f) continue;;\n'
              '    *"${FAIL_RM_ON:-//none}") echo "rm: failed on purpose" >&2; code=1; continue;;\n  esac\n'
              '  /bin/rm -f "$last" || { code=1; continue; }\n  step "$PPID" "rm ${last##*/}" || exit 1\ndone\n'
@@ -179,8 +184,8 @@ RUN["rm"] = ('code=0\nfor last; do\n  case "$last" in\n    -f) continue;;\n'
 # After the one step a test names, each of them runs the test's lines in its own shell, where $PPID
 # is the installer. It does so once, so the calls that recovery makes later are left alone.
 STUBS |= {name: (f'#!/bin/sh\n{run}'
-                 f'if [ "${{AFTER_STEP:-}}" = "{name} ${{last##*/}}" ] && [ ! -e "$ACTED" ]; then\n'
-                 '  : > "$ACTED"\n  . "$THEN"\nfi\n')
+                 f'if [ "${{AFTER_STEP:-}}" = "{"sh" if name == "sudo" else name} ${{last##*/}}" ] && '
+                 '[ ! -e "$ACTED" ]; then\n  : > "$ACTED"\n  . "$THEN"\nfi\n')
           for name, run in RUN.items()}
 INTERRUPT = 'kill -INT "$PPID"\nkill -INT $$\n'     # as Ctrl-C does: the script, and the program it is running
 
@@ -483,7 +488,7 @@ def test_install_compares_what_it_installed_before_it_lets_go_of_recovery(bench,
 @macos
 @pytest.mark.parametrize("step,left", [
     ("mv discharge-policy.json", []),
-    ("link discharge-policy.json.pre-guard", ["kept"]),
+    ("sh discharge-policy.json.pre-guard", ["kept"]),
     ("mkdir ClaudeCode", ["dest"]),
     ("mkdir discharge-guard", ["dest", "guard"])],
     ids=["the-rename", "the-kept-copy", "the-install-folder", "the-guard-folder"])
@@ -502,7 +507,7 @@ def test_an_interrupt_just_after_a_step_leaves_the_old_policy_in_place(bench, st
 
 @macos
 @pytest.mark.parametrize("step,then", [
-    ("link discharge-policy.json.pre-guard", ""),
+    ("sh discharge-policy.json.pre-guard", ""),
     ("chmod discharge-policy.json.guard-new", INTERRUPT),
     ("mv discharge-policy.json", "")],
     ids=["before-the-rename", "before-the-rename-then-an-interrupt", "after-the-rename"])
@@ -570,6 +575,49 @@ def test_a_kept_copy_that_this_run_did_not_make_is_neither_removed_nor_used(benc
     assert done.returncode == 1 and "a step failed" in done.stderr, done.stderr
     assert sha256(bench.policy) == (bench.old_sha if policy_holds == "old" else bench.new_sha)
     assert bench.left() == ["kept"] and bench.kept.read_bytes() == bench.original
+
+
+# Re-check 2, finding 1: the kept copy is its own file, so writing into the policy never reaches it.
+
+@macos
+def test_a_program_that_has_the_policy_open_cannot_change_the_kept_copy(bench):
+    """It opened the policy before the run, and writes after the rename."""
+    with open(bench.policy, "r+b", buffering=0) as handle:
+        done = bench.run(bench.install)
+        assert done.returncode == 0, done.stderr
+        handle.write(b"theirs")
+    bench.installed()
+    assert bench.kept.read_bytes() == bench.original
+
+
+@macos
+def test_a_policy_written_over_in_place_leaves_the_kept_copy_whole(bench):
+    """The same, before the rename: install.sh stops, and the kept copy is the old policy still."""
+    done = bench.run_then(bench.install, "chmod discharge-policy.json.guard-new",
+                          f"printf theirs > {shlex.quote(str(bench.policy))}\n")
+    assert done.returncode == 1 and "this run has not changed it" in done.stderr, done.stderr
+    assert bench.policy.read_text() == "theirs"
+    assert bench.left() == ["kept"] and bench.kept.read_bytes() == bench.original
+
+
+@macos
+def test_the_kept_copy_has_the_policys_mode_and_uninstall_brings_it_back(bench):
+    bench.policy.chmod(0o644)
+    assert bench.run(bench.install).returncode == 0
+    assert [stat.S_IMODE(p.stat().st_mode) for p in (bench.policy, bench.kept)] == [0o644, 0o644]
+    assert bench.run(bench.uninstall).returncode == 0
+    bench.nothing_changed()
+    assert stat.S_IMODE(bench.policy.stat().st_mode) == 0o644
+
+
+@macos
+def test_a_kept_copy_that_stops_part_way_stays_and_is_named(bench):
+    """Accepted by decision 70. The policy has not been touched by then."""
+    done = bench.run(bench.install, FAIL_CAT="1")
+    assert done.returncode == 1 and "cat: failed on purpose" in done.stderr, done.stderr
+    assert f"{bench.kept} is still there, and is not known to be the old policy" in done.stderr, done.stderr
+    assert bench.policy.read_bytes() == bench.original and bench.left() == ["kept"]
+    assert bench.kept.read_bytes() == bench.original[:10]
 
 
 # uninstall.sh

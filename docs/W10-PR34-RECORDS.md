@@ -29,6 +29,13 @@ last four sections, in this order: "Disclosures", with re-check 3's entries; fro
 re-check 3 (at c8935ac)" and "Checks before the push (CLAUDE.md (h)), at c8935ac"; and, from "Codex round 1",
 "Decision 45 (19 Dec 2026): three more, built before the push".
 
+On 23 Dec 2026 (decision 68) four more moved here, word for word, from the description as it was at `caf0286` (its
+eighth version), so that it stays under 60,000 characters with Codex re-check 5 added. They follow every section
+named above, in this order: "Disclosures", with re-check 4's entries; from "How it was tested", "Codex re-check 4 (at
+caf0286)" and "Checks before the push (CLAUDE.md (h)), at caf0286"; and, from "Who decided what", the entries for
+decisions 51 to 61, under a heading of their own. Where a paragraph above says "the last four", they were the last
+when it was written.
+
 ### Before Codex round 1 (PR 1, at a18b36c)
 
 All runs are local, on invented data, at a18b36c. eaadfa1 changes only ADR text.
@@ -518,3 +525,53 @@ Claude in Cowork checked 207bcd6 on 19 Dec 2026. Shina (author/CSO) accepted the
   - The red commit's "decided again" test counted three requests where two are sent; it is corrected in 783039b.
   - tests/test_review_messages.py knows the new {units} placeholder.
 - **Docs.** ADR-013 and ui-spa/README.md say the same (db6a163, 114767c).
+
+### Disclosures
+
+Every earlier round's entries are, word for word, in [docs/W10-PR34-RECORDS.md](https://github.com/shinatxo/ai-discharge-summary/blob/caf0286e45b41dcd600d9ed03dcb25474e4e3502/docs/W10-PR34-RECORDS.md) (decisions 58, 60 and 63). This round's:
+
+- **This session.** No session record or transcript was read. No delete was made.
+- **Git.** One script compared the working tree's review-views.json with HEAD's (the banned form, a third round running); it was repeated commit to commit at cdc0c90. One `git grep` took `docs/*.md` without the glob marker, which can cross folders; it printed ADR-013 lines only.
+- **The guard** refused two commands with a line break before `git commit` (R6); each was split.
+- **A finished review.** The plan and ruling 3 expected H7 and "more than once" there. It draws no medicines list, for any entry, so neither can show; cdc0c90's test for it was wrong, and c40b998 replaces it. cdc0c90 does not type-check (its test names the new field).
+- **Beyond the plan.** The four build refusals also go at a newer view, as the 413s did; the pin test checks that "assemble" is one file; the line id is searched for too.
+
+### Codex re-check 4 (at caf0286)
+
+Local runs on invented data, in exports without the protected folders. **Red, then green** (failures on the red commit; none on the next). A2: 1d1de1c, 22 → 4c382f6. A1: cdc0c90, 14 and 3 in Python → c40b998. TI-W10-68: b4c65db, 9 → f8c3627. B1: 8fdc5a9, 5 → aa9f6b4.
+
+**Existing tests changed.** recheck1b "a message on the medicines unit that describes no list stays..." (it held a 413 to staying; now review_limit); review.test and text.test "ruling 11: ..." (for "more than once" only); test_review_messages "the view has the fields..." and "no message is empty..." (the new field, {drug}); B1's and B2's tests.
+
+**Python, the focused set.** The 72 files of re-check 3, searched again for this round's paths: 8,561 passed, 5 failed, 182 skipped (8,549, 5, 182 at c8935ac). The same 5 (FileNotFoundError) and the 182 need a saved batch; CI runs them. Eight parts side by side.
+
+**SPA.** `npm test`: 34 files, `1462 passed (1462)`, 252.5 s (at c8935ac: 33, 1398, 243.9 s). `npm run build`: passed, the same chunk warning. The sequence test in it, seed 47: 468, 300 and 700 runs, none failed; own-mark counts 38, 1, 16, as before.
+
+**M1 to M7** (own exports of b244220, the sequence test alone): each fails it at last round's runs, as often, in 232 to 286 s.
+
+**Mutations of the fixes** (own exports of b244220, their own tests; all 30 caught, the unmutated control green). A2 seven, A1 fifteen, TI-W10-68 three, B1 two (Codex's substitution one of them), B2 three. After b244220 only docs and comments change.
+
+**Other checks.** build_scenarios.py --check, cfn-lint 1.61.0, `git diff --check`: exit 0. Synthetic-data scan: nothing found (not proof of absence). pipeline_version from an export: `83ea9d4b…65fa3`.
+
+**Not run here:** the full Python suite, tests needing a saved batch, test_eval_checks.py, a browser, AWS, Bedrock.
+
+"Codex re-check 3 (at c8935ac)" moved word for word to docs/W10-PR34-RECORDS.md (decision 63), where re-check 2's is.
+
+### Checks before the push (CLAUDE.md (h)), at caf0286
+
+1. `git rev-parse --verify -q 'feat/agentic-pipeline^{commit}'` printed c042fc9464b256981a43e9e861e09aca6b7bbdbb (exit 0).
+2. `git diff --name-only feat/agentic-pipeline..HEAD -- <the 107 files>` printed exactly these 107 (exit 0): re-check 3's 106, and ui-spa/src/review/recheck4pr34.test.tsx.
+3. `git diff --quiet feat/agentic-pipeline..HEAD -- . ':(exclude)<each of the 107>'` exited 0 and printed nothing.
+
+The scorer files, the R1 paths and the v1.4 documents are unchanged since c042fc9; no commit message of this round holds a CI marker.
+
+"Checks before the push (CLAUDE.md (h)), at c8935ac" moved there too, word for word.
+
+### Who decided what: decisions 51 to 61
+
+- **Decision 51 (20 Dec 2026): deletes, before this build.** Deletes only through the delete script, inside Claude Code's temp folder; a tracked file only with plain `git rm`; a commit message naming a deleting word through `git commit -F`.
+- **Decision 52 (20 Dec 2026): Codex re-check 2.** Each finding fixed as its class, on Cowork's recommendations: a sentence belongs to the view it describes; one correction, one hold; every control disabled by the dialog; the sequence model applying the server's reset rule, sized again by mutation; the pin test reading every path, with a production check recommended, and the P3 folded in; Python's lower case from a pinned table.
+- **Decision 57 (21 Dec 2026): the delete guard installed and live-checked.**
+- **Decision 58 (21 Dec 2026): the re-check 2 plan approved, with rulings.** unit_order belongs to its view; beside a refusal's own sentence displaced_text is not shown; M7 as planned, and M8 only if the SPA resets a decision itself (it does not); the CI job stays in Backlog 8; no refusal of a stored map in the review function (rerender_mismatch already fails it closed); the stale citations not changed here; the memory note's rm advice changed; the body's four moves.
+- **Decision 59 (21 Dec 2026): the re-check 2 build at 9848501.** Accepted as built. On the other documents' panels a unit with both a displaced correction and a mark is named once by H5, not by the set-aside sentence. The ten existing tests changed to the new rules are listed by class.
+- **Decision 60 (21 Dec 2026): Codex re-check 3.** A hold; class A (A1, A2) and class B (B1 to B5) fixed in this round, each red first; three records move. From re-check 4 on, a P2 about test coverage only, with no defect in what the screen, the review function or the pipeline does, is recorded as a test issue to fix before A9 and does not by itself hold this merge; behaviour P2s and every P1 still do.
+- **Decision 61 (21 Dec 2026): the re-check 3 plan approved, with rulings.** "This editor closed..." stays when its editor is opened again; a medicines warning goes only when 5a's own condition ends; "Confirmed by you" only beside the confirmed values, the other labels left; the sequence test's seed, weights and counters kept; `apply()`'s rules listed; decisions 35 to 49 the next move.

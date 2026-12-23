@@ -41,3 +41,6 @@ Amplify.configure({
 
 export const apiBase = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 export const awsRegion = region;
+// A change of Amplify's active account in another tab ends this workspace even if the
+// account changes back before an asynchronous session read finishes. Never read its value.
+export const authUserStorageKey = `CognitoIdentityServiceProvider.${userPoolClientId}.LastAuthUser`;

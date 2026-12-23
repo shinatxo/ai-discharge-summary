@@ -36,7 +36,14 @@ const entryTick = (i: number) => within(entry(i)).getByRole('checkbox', { name: 
 const entryTicks = (i: number) => within(entry(i)).queryAllByRole('checkbox', { name: M.medicines.confirm_tick });
 const status = () => within(medicines()).getByRole('combobox', { name: M.medicines.status_label }) as HTMLSelectElement;
 const headings = () => Array.from(medicines().querySelectorAll('.entry-head strong')).map((h) => h.textContent as string);
-const said = () => within(medicines()).queryByRole('alert')?.textContent ?? null;
+const said = () => {
+  const alert = within(medicines()).queryByRole('alert');
+  return alert ? (alert.querySelector('p') ?? alert).textContent : null;      // the sentence, not its control
+};
+// Decision 48 (R-B, 19 Dec 2026): every refused decision marks its unit. While the refusal's own sentence is on
+// the list it is the one alert there (decision 45); once a change of the list clears it, the list's mark says
+// H3 in its place, until the list is confirmed again or the correction dismissed. Until then nothing was left.
+const H3 = M.medicines.redecide;
 const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
 async function confirmMedicines(): Promise<void> {
@@ -131,7 +138,7 @@ describe('a refusal that names entries does not outlive the list it was sent for
     it.each(changes)(`${kind}: cleared by %s`, async (change) => {
       const api = await refused(kind);
       CHANGES[change]();
-      expect(said()).toBeNull();
+      expect(said()).toBe(H3);
       // nothing was sent by the change, and nothing read again
       expect(api.posts()).toHaveLength(1);
       expect(api.gets()).toHaveLength(1);
@@ -152,7 +159,7 @@ describe('a refusal that names entries does not outlive the list it was sent for
     it(`${kind}: after the change, Confirm gives a fresh refusal, true of the list as it then is`, async () => {
       const api = await refused(kind);
       fireEvent.click(button(entry(0), M.buttons.put_back));
-      expect(said()).toBeNull();
+      expect(said()).toBe(H3);
       const { reply, says, sent } = RETRIES[kind];
       api.onPostReview = () => reply;
       await confirmMedicines();
@@ -181,7 +188,7 @@ describe('a refusal that names entries does not outlive the list it was sent for
     expect(api.posts()[0].body).toMatchObject(sent);
     expect(entryTicks(0)).toHaveLength(0);
     fireEvent.change(within(entry(0)).getByLabelText(M.medicines.tag_label), { target: { value: 'stopped' } });
-    expect(said()).toBeNull();
+    expect(said()).toBe(H3);
     expect([1, 2, 3].map((i) => entryTick(i).checked)).toEqual([true, true, true]);      // no tick went with it
     expect(api.posts()).toHaveLength(1);
   });
@@ -210,7 +217,7 @@ describe('Codex\'s case: amoxicillin, then two entries named ramipril, the first
     expect(headings()).toEqual(['Entry 1: ramipril', 'Entry 2: ramipril']);
     expect(entryTicks(1)).toHaveLength(0);
     expect(entryTicks(2)).toHaveLength(1);
-    expect(said()).toBeNull();
+    expect(said()).toBe(H3);
     expect(medicines().textContent).not.toContain('(entry 2) cannot be confirmed as written');
 
     // Confirm again: the server answers for the list as sent, and its entry 1 is the held ramipril.
@@ -245,22 +252,24 @@ describe('Codex\'s case: amoxicillin, then two entries named ramipril, the first
     await confirmMedicines();
     await waitFor(() => expect(said()).toBe(REFUSAL));
     fireEvent.click(entryTick(2));
-    expect(said()).toBeNull();
+    expect(said()).toBe(H3);
   });
 });
 
 describe('nothing else on the screen changes', () => {
+  // Decision 63 (22 Dec 2026): a 413 describes the list that was sent, and goes with it (recheck4pr34.test.tsx). Until
+  // then this test held "too large to save" to staying. A unit's count of decisions still describes no list.
   it('a message on the medicines unit that describes no list stays when the list changes', async () => {
     const api = await openReview(viewOf('fresh'));
-    api.onPostReview = () => ({ status: 413, body: { ok: false, error: 'review_state_too_large' } });
+    api.onPostReview = () => ({ status: 409, body: { ok: false, error: 'review_limit' } });
     fireEvent.click(button(medicines(), M.buttons.edit_medicines));
     fireEvent.click(button(entry(0), M.buttons.remove_entry));
     await confirmMedicines();
-    const large = M.review.by_status['413'].review_state_too_large.text;
-    await waitFor(() => expect(said()).toBe(large));
+    const limit = M.review.by_status['409'].review_limit.text;
+    await waitFor(() => expect(said()).toBe(limit));
     fireEvent.change(box(1, 'Frequency'), { target: { value: 'BD' } });
     fireEvent.click(button(entry(0), M.buttons.put_back));
-    expect(said()).toBe(large);
+    expect(said()).toBe(limit);
   });
 
   it('a refusal on the advice unit is not cleared by a change to the medicines list', async () => {
@@ -281,7 +290,7 @@ describe('nothing else on the screen changes', () => {
   it('the refusal clears no tick, no typed value and no attestation with it; only the sentence goes', async () => {
     const api = await refused('the still-marked refusal (S3)');
     fireEvent.change(box(1, 'Frequency'), { target: { value: 'BD' } });
-    expect(said()).toBeNull();
+    expect(said()).toBe(H3);
     expect(box(1, 'Frequency').value).toBe('BD');
     expect(medicines().querySelectorAll('.entry-removed')).toHaveLength(1);
     expect(headings()).toEqual(['Entry 1: ramipril', 'Entry 2: zyxoprine', 'Entry 3: paracetamol']);

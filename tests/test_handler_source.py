@@ -34,7 +34,7 @@ REVIEW_MODULES = {
 # a refusal of our own by its fixed code.
 ALLOWED_ERROR_FORMS = ("_aws_code(exc)", "type(exc).__name__", "failed.aws_code", "r.code")
 # "Must not contain" rules: a search is the right method for these, and only for these.
-SEARCH_ALLOWED = {"_FORBIDDEN", "_PLACEHOLDER"}
+SEARCH_ALLOWED = {"_FORBIDDEN", "_PLACEHOLDER", "_BIDI_CONTROL"}
 
 
 def _tree(path: Path) -> ast.Module:

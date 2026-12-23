@@ -95,6 +95,8 @@ WORDING = {
     "render.NOTE_STATUS_DISAGREES": RN.NOTE_STATUS_DISAGREES,
     "render.STATUS_LINES.not_documented": RN.STATUS_LINES["not_documented"],
     "render.STATUS_LINES.referenced_not_listed": RN.STATUS_LINES["referenced_not_listed"],
+    "render.REVIEW_STATUS_LINES.not_documented": RN.REVIEW_STATUS_LINES["not_documented"],
+    "render.REVIEW_STATUS_LINES.referenced_not_listed": RN.REVIEW_STATUS_LINES["referenced_not_listed"],
     "assemble.INFERRED_MARK": AS.INFERRED_MARK,
     "assemble.STATUS_INCONSISTENT": AS.STATUS_INCONSISTENT,
     "assemble.UNVERIFIED_MARK": AS.UNVERIFIED_MARK,
@@ -107,6 +109,8 @@ WORDING = {
     "assemble.C_BANNER": AS.C_BANNER.split("{", 1)[0],          # the banner's opening: before its first placeholder
     "assemble.MED_STATUS.not_documented": AS.MED_STATUS["not_documented"],
     "assemble.MED_STATUS.referenced_not_listed": AS.MED_STATUS["referenced_not_listed"],
+    "assemble.REVIEW_MED_STATUS.not_documented": AS.REVIEW_MED_STATUS["not_documented"],
+    "assemble.REVIEW_MED_STATUS.referenced_not_listed": AS.REVIEW_MED_STATUS["referenced_not_listed"],
     "route.FLAGGED_NOT_QUOTED": RT.FLAGGED_NOT_QUOTED,
     "compose.HELD_MARK": CP.HELD_MARK,
 }
@@ -140,15 +144,15 @@ def letters_and_digits(text: str) -> str:
 
 
 def test_the_flag_wording_list_is_the_ruled_constants_each_without_its_outer_brackets():
-    assert len(WORDING) == 21
+    assert len(WORDING) == 25
     assert dict(RR.FLAG_WORDING) == {name: bare(text) for name, text in WORDING.items()}
-    assert len(RR.FLAG_WORDING) == 21 and len({text for _name, text in RR.FLAG_WORDING}) == 21
+    assert len(RR.FLAG_WORDING) == 25 and len({text for _name, text in RR.FLAG_WORDING}) == 25
     for _name, text in RR.FLAG_WORDING:
         assert text == text.strip() and text[0] not in "[(" and text[-1] not in "])"
     # none is short enough to be met in ordinary words: the shortest is "notes disagree — confirm",
     # twenty letters in the form the match reads; and no two entries have the same form
     forms = [letters_and_digits(text) for _name, text in RR.FLAG_WORDING]
-    assert min(forms, key=len) == "notesdisagreeconfirm" and len(set(forms)) == 21
+    assert min(forms, key=len) == "notesdisagreeconfirm" and len(set(forms)) == 25
     assert all(form.isascii() and form.isalnum() and form == form.lower() for form in forms)
 
 
@@ -428,7 +432,7 @@ def test_s7_a_square_bracket_in_another_width_in_part_cs_final_text(c):
 def test_no_list_entry_is_in_the_fixed_text_of_a_part_c_required_block():
     """Ruling 4: the list holds no text that a released PART C must keep. It is checked against
     values and against PART C's final text only, never against PART A or PART B."""
-    fixed = [SN.ADULT_LINE, SN.PAEDIATRIC_LINE, RN.STATUS_LINES["none_required"]]
+    fixed = [SN.ADULT_LINE, SN.PAEDIATRIC_LINE, RN.STATUS_LINES["none_required"], RN.REVIEW_STATUS_LINES["none_required"]]
     for audience in RN.AUDIENCES:
         fixed += [RN.TRANSLATION_HEADER[audience], RN.TITLES[audience]] + list(RN.HEADINGS[audience].values())
     fixed += list(RN.TAG_TEXT.values()) + list(RN.FREQUENCY.values()) + list(RN.ROUTE.values())
@@ -768,8 +772,10 @@ def test_every_exclusion_names_a_string_that_exists_to_the_letter_has_a_reason_a
         found.update(strings_of(label, module_level_names(path), vars(module)))
         assert written_in_definitions(label, path) == {}       # (the two files' definitions are run with no string)
     excluded = RR.excluded_strings()
-    assert len(found) == 252 and sum(on_the_list(text) for text in found.values()) == 21
-    assert len(excluded) == 252 - 21
+    # 268 since Codex round 1 on PR #34, finding 2: assemble.CONTRADICTION_KINDS adds four keys. 269 since
+    # re-check 3: assemble.KINDS_KEY, 8a's and 8b's optional input key for the decided map (decision 48, R-A).
+    assert len(found) == 269 and sum(on_the_list(text) for text in found.values()) == 25
+    assert len(excluded) == 269 - 25
     for place, (value, reason) in excluded.items():
         assert isinstance(reason, str) and len(reason) >= 20, place
         assert found.get(place) == value, f"an exclusion for no string, or not to the letter: {place}"
@@ -819,7 +825,7 @@ def field_triggers() -> dict:
 
 
 TRIGGERS = field_triggers()
-assert len(TRIGGERS) == 6 + 9 + 21
+assert len(TRIGGERS) == 6 + 9 + 25
 
 
 @pytest.mark.parametrize("name", sorted(TRIGGERS))
@@ -1268,7 +1274,8 @@ def test_a_stored_acceptance_of_advice_that_cannot_be_confirmed_closes_the_revie
     assert status == 201
     review = _review(fake_ddb)
     review["seqs"][U5B] = 1
-    review["units"][U5B] = {"seq": 1, "action": "accepted_unchanged", "bound": v["units"][U5B]["sha256"]}
+    bound = RR.sha256_json({"advice": v["units"][U5B]["sha256"], "medicines": v["units"][U5A]["sha256"]})
+    review["units"][U5B] = {"seq": 1, "action": "accepted_unchanged", "bound": bound}
     _store_review(fake_ddb, review)
     _refused_everywhere(app, fake_ddb, 409, "not_reviewable")
 
@@ -1285,8 +1292,10 @@ def _hash_of_5a_before_this_rule(recon: dict) -> str:
 def _store_finalised(fake_ddb, v, *, bound_5a=None, bound_5b=None):
     """A finalised review as the function stores one: all five units accepted as they stand."""
     steps = [bound_5a or v["units"][U5A]["sha256"], bound_5b or v["units"][U5B]["sha256"]]
+    advice_bound = (RR.sha256_json({"advice": steps[1], "medicines": steps[0]})
+                    if v["units"][U5B]["advice_text"] else steps[1])
     units = {U5A: {"seq": 1, "action": "accepted_unchanged", "bound": steps[0]},
-             U5B: {"seq": 1, "action": "accepted_unchanged", "bound": steps[1]}}
+             U5B: {"seq": 1, "action": "accepted_unchanged", "bound": advice_bound}}
     for doc in RR.DOCS:
         units[doc] = {"seq": 1, "action": "accepted_unchanged", "bound": v["units"][doc]["sha256"], "steps": steps}
     _store_review(fake_ddb, {"v": 1, "recon": None, "advice": None, "seqs": {u: 1 for u in RR.UNITS}, "units": units,

@@ -6,6 +6,7 @@ import { App } from '../App';
 import { M } from '../review/text';
 import type { ReviewView } from '../review/types';
 import raw from './fixtures/review-views.json';
+import { clinician } from './session';
 
 /**
  * The SPA's test harness. Views, refusals, notes and hashes come from
@@ -130,7 +131,8 @@ export class FakeApi {
 export function startApp(options: { strict?: boolean } = {}): FakeApi {
   const api = new FakeApi().install();
   // StrictMode runs every effect twice, as React does in development: two reads in flight.
-  render(options.strict ? <StrictMode><App /></StrictMode> : <App />);
+  const app = <App user={clinician} />;
+  render(options.strict ? <StrictMode>{app}</StrictMode> : app);
   return api;
 }
 

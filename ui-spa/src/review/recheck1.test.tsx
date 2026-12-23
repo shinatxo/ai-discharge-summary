@@ -35,6 +35,8 @@ const tick = (within_: HTMLElement, name: string) => within(within_).getByRole('
 const own = (doc: DocKey) => panel(doc).querySelector(':scope > .controls') as HTMLElement;
 const editor = (doc: DocKey) => within(panel(doc)).getByRole('textbox', { name: TITLES[doc] }) as HTMLTextAreaElement;
 const adviceBox = () => within(advice()).getByLabelText('Advice for this patient') as HTMLTextAreaElement;
+/** Every alert in `area`, by its sentence, in the order shown (decision 48; Codex re-check 1, re-check 10). */
+const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
 const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const body = (api: FakeApi, i = 0) => api.posts()[i].body as Record<string, unknown> & { edit?: Record<string, unknown> };
 const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent ?? '');
@@ -50,7 +52,7 @@ const FAILED = {
   unknown: 'The server did not answer clearly. The screen shows what is recorded. Check it before you make the change again.',
 };
 const VERSION = 'These drafts cannot be shown, because this screen and the server are at different versions. Reload the page and start a new generation, or write the documents by hand.';
-const NO_ANSWER = 'No answer came back. Press Generate drafts again. If the first attempt reached the server, the same generation opens and no second one is started.';
+const NO_ANSWER = 'No answer came back. Press Generate drafts again. Keep the same notes and label. If a generation started, retrying within 24 hours opens it. After 24 hours a retry may start another generation.';
 const UNCERTAIN = 'The server did not answer clearly, so the generation may have started. It will not appear in this list. Press Generate drafts again to start a new one.';
 const COULD_NOT_START = 'The generation could not be started. Press Generate drafts again.';
 
@@ -310,15 +312,17 @@ describe('T3 (finding 3): "recorded" is never said, whatever the view shows', ()
     fireEvent.click(button(own('part_a'), M.buttons.confirm_document));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    return within(panel('part_a')).getByRole('alert').textContent;
+    return alertsIn(panel('part_a'));
   }
 
+  // Decision 48 (R-B): the newer view leaves the accept's outcome unclear, so A is also to be decided again (H4).
   it('T3.3 an accept, and the view shows the generated text accepted: still cannot tell', async () => {
-    expect(await lostAcceptOfA(() => undefined)).toBe(LOST.unknown);
+    expect(await lostAcceptOfA(() => undefined)).toEqual([LOST.unknown, M.screen.redecide_document]);
   });
 
   it('T3.4 an accept, and the view shows OTHER text as the final text: cannot tell', async () => {
-    expect(await lostAcceptOfA((v) => { v.units.part_a.final_text = `${v.units.part_a.final_text}Something added.\n`; })).toBe(LOST.unknown);
+    expect(await lostAcceptOfA((v) => { v.units.part_a.final_text = `${v.units.part_a.final_text}Something added.\n`; }))
+      .toEqual([LOST.unknown, M.screen.redecide_document]);
   });
 
   async function lostList(ticked: number[], change: (v: ReviewView) => void) {
@@ -336,7 +340,13 @@ describe('T3 (finding 3): "recorded" is never said, whatever the view shows', ()
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(api.gets('/review')).toHaveLength(2));
     await settle();
-    return within(medicines()).getByRole('alert').textContent;
+    // Codex round 1 on PR #34, finding 1: the newer view leaves the list's outcome unclear, so the list is
+    // also to be confirmed again or the correction dismissed (H3). "Recorded" is still never said.
+    // Exactly these two alerts (Codex re-check 1, re-check 10): a recorded-success alert beside them fails the test.
+    const alerts = alertsIn(medicines());
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toBe(M.medicines.redecide);
+    return alerts[1];
   }
 
   it('T3.5 a list with three entries confirmed, and the view shows those three confirmed: still cannot tell', async () => {
@@ -395,9 +405,13 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
     nothingSaysNotRecorded();
   });
 
-  it.each(REPLIES)('T3.9 %s, and the read brings an OLDER view, which is ignored: cannot tell', async (_name, reply, said) => {
+  // Codex re-check 2 on PR #34, finding 2: "The screen shows what is recorded" is true only of a view read after the
+  // answer. An ignored read brought none, so it is not said; the outcome stays unclear and H2 says so above.
+  it.each(REPLIES)('T3.9 %s, and the read brings an OLDER view, which is ignored: nothing claims what the screen shows; H2 does', async (_name, reply, said) => {
     const { typed } = await editOfB(reply, (view) => later(view, 'steps_decided'));
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(said.unknown);
+    expect(alertsIn(panel('part_b'))).toEqual([]);
+    expect(document.body.textContent).not.toContain(said.unknown);
+    expect(screen.getAllByRole('alert').some((a) => a.textContent?.includes(M.screen.unanswered_unknown))).toBe(true);
     nothingSaysNotRecorded();
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);
     expect(panel('part_b').querySelector(':scope > .unsent pre')?.textContent).toBe(typed);
@@ -435,7 +449,8 @@ describe('T3 (finding 4): "not recorded" and "It was not saved." are never said 
     await waitFor(() => expect(document.body.textContent).toContain('Patient label: LABEL-ONE-AA'));
     await screen.findByRole('tablist');
     await openTab(TITLES.part_b);
-    expect(within(panel('part_b')).getByRole('alert').textContent).toBe(LOST.unknown);
+    // The return's read shows a newer revision: B is also to be decided again (decision 48, R-B).
+    expect(alertsIn(panel('part_b'))).toEqual([LOST.unknown, M.screen.redecide_document]);
     expect(panel('part_b').querySelector(':scope > .unsent p')?.textContent).toBe(TYPED);
     nothingSaysNotRecorded();
     expect(document.body.textContent).not.toContain('was recorded');
@@ -625,7 +640,7 @@ describe('T5 (finding 6): the inputs cannot change while POST /generate is in fl
 describe('T6 (finding 7): a replay\'s place in time is when Generate was FIRST pressed for it', () => {
   const T0 = Date.parse('2026-12-04T10:05:00+00:00');
 
-  async function replay(retries: number, changeBeforeLast: () => void = () => undefined) {
+  async function replay(retries: number, changeBeforeLast: () => void = () => undefined, status = 200) {
     let clock = T0;
     const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
     const view = viewOf('steps_decided');
@@ -634,7 +649,7 @@ describe('T6 (finding 7): a replay\'s place in time is when Generate was FIRST p
     let n = 0;
     api.onGenerate = () => {
       n += 1;
-      return n <= retries ? 'network' : { status: 200, body: { ok: true, job_id: view.job_id, status: 'pending', idempotent_replay: true } };
+      return n <= retries ? 'network' : { status, body: { ok: true, job_id: view.job_id, status: 'pending', idempotent_replay: status === 200 } };
     };
     await generate('LABEL-ONE-AA');                                             // first pressed at 10:05
     await waitFor(() => expect(alerts()).toContain(NO_ANSWER));
@@ -670,6 +685,13 @@ describe('T6 (finding 7): a replay\'s place in time is when Generate was FIRST p
     const r = await replay(2);
     expect(r.told).toBe(T0);
     expect(r.flagged).toBe(true);
+  });
+
+  it('a 202 creation on retry starts at this press, after the other tab', async () => {
+    const r = await replay(1, undefined, 202);
+    expect(r.told).toBe(T0 + 2 * 60_000);
+    expect(r.flagged).toBe(false);
+    expect(r.row).toContain(`started ${at(T0 + 2 * 60_000)}`);
   });
 
   it('T6.3 the label changed before the retry: a new request, and its own time', async () => {

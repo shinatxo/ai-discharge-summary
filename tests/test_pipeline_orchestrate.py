@@ -209,9 +209,12 @@ def test_step_7_starts_while_5a_is_still_running():
 def test_8a_input_matches_the_offline_replay_shape():
     out, _, w, _ = go()
     inp = w.get("STEP#08a#assemble_clinical#A1")["input"]
-    assert set(inp) == AS.INPUT_KEYS_8A and inp["generated_on"] == "2026-11-05"
+    # The offline replay's shape (evals/score_assemble.py, inputs_8a), and the contradiction kinds decided on
+    # step 2's output, which 8a takes as an optional key (Codex re-check 1 on PR #34, re-check 3; ruling R-A).
+    assert set(inp) == AS.INPUT_KEYS_8A | {AS.KINDS_KEY} and inp["generated_on"] == "2026-11-05"
+    assert inp[AS.KINDS_KEY] == out.stored["units"][AS.KINDS_KEY]
     inp8b = w.get("STEP#08b#assemble_patient#A1")["input"]
-    assert set(inp8b) == AS.INPUT_KEYS_8B
+    assert set(inp8b) == AS.INPUT_KEYS_8B | {AS.KINDS_KEY} and inp8b[AS.KINDS_KEY] == inp[AS.KINDS_KEY]
     assert inp8b["lines"]["line_ids"] == ["L001", "L002", "L003", "L004"]   # by reference
 
 
@@ -596,7 +599,10 @@ def test_verify_cite_quote_too_long_path_unchanged():
 
 def test_stored_units_and_templates_are_what_a_w10_regeneration_needs():
     out, _, _, _ = go()
-    assert set(out.stored["units"]) == {"facts", "evidence", "flags", "resus", "safety_net", "reconciliation"}
+    assert set(out.stored["units"]) == {"facts", "evidence", "flags", "resus", "safety_net", "reconciliation",
+                                        "contradiction_kinds"}       # Codex round 1 on PR #34, finding 2
+    kinds = out.stored["units"]["contradiction_kinds"]
+    assert set(kinds) == {c["fact_id"] for c in out.stored["units"]["facts"]["contradictions"]}
     assert set(out.stored["templates"]) == {"composition", "patient"}
     assert out.stored["hashes"] == out.bundle["hashes"] and out.stored["generated_on"] == "2026-11-05"
 

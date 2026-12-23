@@ -18,12 +18,23 @@ export type TextField = (typeof TEXT_FIELDS)[number];
 /** The review's own mark (W10 PR B, R2): an entry the draft wrote with something no clinician
  *  could have typed into the same box. It is never confirmed: the entry is changed or removed. */
 export const MARK_NOT_TYPABLE = 'not_typable';
+/** 5a's check that a medicine is in the list more than once (pipeline/reconcile.py, `duplicate_drug`). The one check
+ *  that describes the list as it now stands: the review function works it out again after every change. */
+export const DUPLICATE_DRUG = 'duplicate_drug';
 
-export interface Cite { role: string; lines: string[] | null; quote: string | null }
+/** One citation the server lets the screen show (Codex round 1 on PR #34, finding 6). `quote` is a
+ *  string exactly when `quote_state` is "shown": the citation verified. "did_not_match": its lines
+ *  exist but its quote is not in them. "not_kept": any other citation shown by its lines alone. */
+export type QuoteState = 'shown' | 'did_not_match' | 'not_kept';
+export interface Cite { role: string; lines: string[] | null; quote: string | null; quote_state: QuoteState }
 
 export interface Entry {
   entry_id: string | null;
   drug: string | null;
+  /** The name the draft wrote for this entry, whatever it is called now; null exactly for an entry the clinician
+   *  added. The marks, reasons and citations below, and every check but `duplicate_drug`, are about this medicine
+   *  (Codex re-check 4 on PR #34). */
+  draft_drug: string | null;
   tag: string;
   dose: string | null;
   route: string | null;
@@ -36,6 +47,9 @@ export interface Entry {
   not_typable_fields: string[];
   clinician: null | 'confirmed' | 'edited' | 'added';
   cites: Cite[];
+  /** How many of the draft's citations for this entry the server left out: none of their lines
+   *  is a line of the notes (finding 6). */
+  cites_omitted: number;
   failsafe_reasons: string[];
   checks: string[];
 }
@@ -107,6 +121,8 @@ export interface ReviewView {
  *  entry the clinician added. */
 export interface Row {
   key: string;
+  /** A refusal identified this exact edited value as a restored, confirmable mark. */
+  restoredFor?: string;
   entry_id: string | null;
   drug: string;
   tag: string;
@@ -136,11 +152,13 @@ export interface MedicinesDraft { status: string; rows: Row[]; editing: boolean;
 /** What a step unit's draft was made against: the unit's hash, and its recorded decision
  *  ("seq:action", or "" for none). A newer recorded decision can leave the hash as it was
  *  (Codex re-check 1, finding 8). */
-export interface UnitBase { sha: string; decision: string }
+export interface UnitBase { sha: string; decision: string; medicines?: string }
 
 /** What is in an editor, and what the editor opened with. Only a difference between the two
  *  is something the clinician typed (Codex re-check 3, findings 3 and 5). */
-export interface Typed { text: string; opened: string }
+/** `banner`: PART C's draft banner, which the server takes off the front of a PART C text before it
+ *  releases it (review_render.final_document); absent for any other unit. */
+export interface Typed { text: string; opened: string; banner?: string }
 
 /** Advice being typed in an OPEN editor, what the editor opened with, and what it was typed
  *  against. */
@@ -166,6 +184,11 @@ export interface Recovery {
   kind: 'lost' | 'failed' | 'refused';
   /** For `refused`: the refusal's own sentence. */
   said: string;
+  /** How many views the screens of this generation had taken when the answer was heard (`Holds.views`). Every
+   *  such sentence says what the screen shows ("The screen shows what is recorded", "This review is complete"):
+   *  it is true only of a view read after the answer, so it is shown only once one has been taken (Codex
+   *  re-check 2 on PR #34, finding 2). Until then the unit's mark says what to do (H3, H4, H6). */
+  after: number;
 }
 
 /**
@@ -180,17 +203,70 @@ export interface InFlight {
    *  editor opened with. */
   typed?: Typed;
   left?: true;
+  /** The number of its record (`Sent.n`): what is set aside from it is that decision's own text (`Unsent.upTo`). */
+  n?: number;
 }
 
 /** Text the clinician typed that is no longer in an editor: set aside, read-only. Its
  *  caption makes no claim about whether it was saved (the CSO's decision C of 7 Dec 2026:
  *  that is a fact about the server the screen cannot always know). Until then it carried
  *  `saved: 'no' | 'unknown'`, to choose between two captions. */
-export interface Unsent { text: string }
+export interface Unsent {
+  text: string;
+  /** An automatically closed editor requires dismissal or a replacement. (Until decision 48 a submitted
+   *  correction with no clear outcome was held here as "submitted"; its unit's mark holds it now.) */
+  needsReview?: 'displaced';
+  /** A 201 on this unit for a decision numbered `upTo` or later settles this text: it is that decision's own text,
+   *  or it was set aside before that decision was sent. A 201 heard by the screen that sent it clears it at once;
+   *  one heard by another screen of the generation clears it when a view at the 201's revision is taken
+   *  (`Holds.saved`, drafts.ts `reconcile`; Codex re-check 2 on PR #34, finding 3). */
+  upTo?: number;
+}
 
 /** What the clinician has typed and not sent, for ONE generation (ruling a5: keyed by
  *  job id, never shown or sent under another). There is no draft that is not on screen:
  *  a draft is in an open editor, or it has been set aside into `unsent`, or it is gone. */
+/** Finding 1's class (decisions 47 and 48): the records and marks `holds.ts` keeps, and nothing else writes.
+ *  The rule they keep is written there. */
+/** One decision sent and not yet settled. */
+export interface Sent {
+  /** The tab's number for this request, in the order the requests were sent. */
+  n: number;
+  unit: UnitKey;
+  action: string;
+  /** The review_rev it was sent at: a view beyond it shows the write can no longer happen. */
+  revision: number;
+  /** It could finish the review (documentDecision). While it is unsettled the screen is read-only. */
+  final: boolean;
+  /** "waiting": no answer yet. "unknown": an answer came that did not say whether it was recorded. */
+  outcome: 'waiting' | 'unknown';
+  /** Resolves when its answer comes, whichever screen hears it; true when that answer (a 410) ended the review. */
+  settled: Promise<boolean>;
+  settle: (ended: boolean) => void;
+}
+
+export interface Holds {
+  sent: Sent[];
+  /** A unit's mark, by the number of the request whose refusal or unclear outcome set it. */
+  marks: Partial<Record<UnitKey, number>>;
+  /** The newest request on each unit answered 201. An older request's refusal does not mark the unit. */
+  recorded: Partial<Record<UnitKey, number>>;
+  /** The newest request on each unit answered 201, and the revision its view carried: the text it saved is settled
+   *  once a view at that revision is taken, whichever screen heard the 201 (`Unsent.upTo`; re-check 2, finding 3). */
+  saved: Partial<Record<UnitKey, { n: number; revision: number }>>;
+  /** The newest review_rev any screen of this generation has seen. */
+  seen: number;
+  /** How many views the screens of this generation have taken (`viewSeen`). A sentence stored with an answer is
+   *  shown only on a view taken after it (`Recovery.after`; re-check 2, finding 2). */
+  views: number;
+  next: number;
+  listeners: Set<() => void>;
+}
+
+export function emptyHolds(): Holds {
+  return { sent: [], marks: {}, recorded: {}, saved: {}, seen: -1, views: 0, next: 1, listeners: new Set() };
+}
+
 export interface JobDrafts {
   medicines?: MedicinesDraft;
   advice?: AdviceDraft;
@@ -198,8 +274,15 @@ export interface JobDrafts {
   unsent: Partial<Record<UnitKey, Unsent>>;
   recovery: Partial<Record<UnitKey, Recovery>>;
   inFlight: Partial<Record<UnitKey, InFlight>>;
+  /** Finding 1's class: every decision sent and not settled, and every unit's mark (holds.ts). A decision
+   *  that could finish the review is one of them (`final`): until it settles the screen is read-only, and a
+   *  screen that opens meanwhile waits for its answer before it reads the review. */
+  holds: Holds;
+  /** A copy to the clipboard failed and none has worked since (Codex round 1 on PR #34, finding 8).
+   *  Kept with the generation, not the panel: the clipboard is one for every document. */
+  copyFailed?: true;
 }
 
 export function emptyDrafts(): JobDrafts {
-  return { documents: {}, unsent: {}, recovery: {}, inFlight: {} };
+  return { documents: {}, unsent: {}, recovery: {}, inFlight: {}, holds: emptyHolds() };
 }

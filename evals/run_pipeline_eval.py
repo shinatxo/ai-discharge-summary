@@ -211,7 +211,7 @@ def run_pipeline(ctx: StepContext, scenario: rce.Scenario,
     if ctx_5a is not None:
         try:
             steps["reconcile_medications"] = run_step(
-                "reconcile_medications", {"lines": lines, "facts": facts, "evidence": ev}, ctx=ctx_5a)
+                "reconcile_medications", {"lines": lines, "facts": facts, "evidence": ev, "flags": flags}, ctx=ctx_5a)
         except StepError as exc:
             errors["reconcile_medications"] = exc.code
     if ctx_6 is not None:

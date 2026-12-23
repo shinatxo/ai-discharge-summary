@@ -39,8 +39,8 @@ const S6 = 'This advice cannot be confirmed as written. Something in it could no
 const S7 = 'The patient version still has a note meant for you: square brackets, or wording this system adds to flag something '
   + 'for you. The patient version cannot contain either. Remove each one from the text. If one is in the medicines or the '
   + 'advice, change the medicines list or the safety-net advice instead.';
-const S8 = 'The document cannot be saved. It cannot be empty, must be 60,000 characters or fewer, and cannot contain double '
-  + 'braces or a character that cannot be sent (usually from copying and pasting; retype that part).';
+const S8 = 'The document cannot be saved. Enter 1 to 60,000 characters. Remove double braces and hidden '
+  + 'direction marks, including any from the draft. Retype any text that cannot be sent.';
 
 const medicines = () => screen.getByRole('region', { name: M.medicines.heading });
 const advice = () => screen.getByRole('region', { name: M.advice.heading });

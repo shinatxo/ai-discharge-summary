@@ -1,8 +1,8 @@
 import { shown } from './hidden';
 import raw from './messages.json';
 import { pyStrip } from './notesHash';
-import { MARK_NOT_TYPABLE } from './types';
-import type { DocKey, Entry, RequiredBlock } from './types';
+import { DOCS, DUPLICATE_DRUG, MARK_NOT_TYPABLE, UNIT_5A, UNIT_5B } from './types';
+import type { DocKey, Entry, RequiredBlock, Row, TextField, UnitKey } from './types';
 
 /**
  * Every clinician-facing sentence comes from messages.json (wording: the CSO; the file says
@@ -31,6 +31,7 @@ const count = (n: number) => n.toLocaleString('en-GB');
 /** The limits the messages quote: the server's own constants (pinned by pytest). */
 export const LIMIT_VARS: Vars = {
   field_chars: count(M.limits.field_chars),
+  medicine_entries: count(M.limits.medicine_entries),
   advice_chars: count(M.limits.advice_chars),
   document_chars: count(M.limits.document_chars),
   notes_chars: count(M.limits.notes_chars),
@@ -96,19 +97,46 @@ export function describesTheList(status: number, code: string | null, detail: Re
 }
 
 /**
+ * On the medicines list: does this refusal's sentence describe THE EDIT that was sent (Codex re-check 4 on PR #34,
+ * finding 2; decisions 63 and 65)? Every 413 ("Shorten it."), and the four that say the change could not be built
+ * ("Change it and try again."). It goes as soon as the list on the screen changes, as a sentence of `describesTheList`
+ * does, and on Discard changes too, even where that leaves the list as it was: the edit it speaks of is gone. The
+ * unit's mark stays, and H3 shows. Asked of the medicines list only: a document that cannot be built keeps its sentence.
+ */
+export function describesTheListEdit(status: number, code: string | null): boolean {
+  if (status === 413) return true;
+  return status === 422 && (code === 'render_failed' || code === 'placeholder_unfilled' || code === 'pinned_line_missing'
+    || code === 'block_not_found');
+}
+
+/**
  * Does this refusal's sentence describe a DOCUMENT'S TEXT as it was sent (Codex round 1 on PR #26,
  * finding 4; the author's rulings of 14 Dec 2026, about 15:12 and 15:30)? A block that is missing, moved or
  * without its blank line; a note left in the patient version; a text that cannot be saved; and every 413, a
  * text too long to send or too large to keep with the generation (re-check 1, finding 3; ruling G).
  * The other half of `describesTheList`, by the same reasoning: the sentence is true of the text the server
  * was asked about, and the screen clears it as soon as that document's text changes, on "Start this edit
- * again" and when its editor closes. (A document's own refusals only, which `ReviewScreen` sees to: a 413 for
- * the medicines list or for the advice stays through all of that.)
+ * again" and when its editor closes. (`ReviewScreen` sees to the unit. A 413 for the medicines list goes with the
+ * list, `describesTheListEdit`; every message about the advice, a 413 included, goes when the advice changes.)
  */
 export function describesTheText(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
   if (status === 413) return true;
   if (status !== 422) return false;
   return code === 'required_block_missing' || code === 'clinician_note_in_part_c' || (code === 'edit_invalid' && detail.field === 'text');
+}
+
+/**
+ * Does this refusal's sentence describe THE VIEW it was given on (Codex re-check 2 on PR #34, finding 1; decision
+ * 58)? Every sentence of `describesTheList` and `describesTheText`, and unit_order, which says the steps are not
+ * yet decided: each is true of what the screen showed when it was sent. Every view taken, or read again, starts
+ * every unit again from the view (the editors, the ticks, the list), so such a sentence is shown only on the view
+ * it was given on. The unit's mark stays, and its own sentence (H3, H4, H6) shows instead. A sentence about the
+ * request alone ("It was not saved", a limit) is not one of them. (On the medicines list `ReviewScreen` adds
+ * `describesTheListEdit`: the edit it speaks of goes with the view too.)
+ */
+export function describesTheView(status: number, code: string | null, detail: Record<string, unknown> = {}): boolean {
+  if (status === 409 && code === 'unit_order') return true;
+  return describesTheList(status, code, detail) || describesTheText(status, code, detail);
 }
 
 /**
@@ -272,9 +300,21 @@ export function docTitle(doc: DocKey): string {
 }
 
 export function listOfDocs(docs: DocKey[]): string {
-  const names = docs.map((d) => M.documents[d].name);
+  return joined(docs.map((d) => M.documents[d].name));
+}
+
+function joined(names: string[]): string {
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Units as the screen names them in a sentence (decision 45, H5): the medicines list, the safety-net
+ *  advice and each document's name, in the order the review takes them, joined as listOfDocs joins. */
+export function listOfUnits(units: UnitKey[]): string {
+  const order: UnitKey[] = [UNIT_5A, UNIT_5B, ...DOCS];
+  const names = M.screen.unit_names as Record<string, string>;
+  return joined(order.filter((u) => units.includes(u))
+    .map((u) => (u === UNIT_5A || u === UNIT_5B ? names[u] : M.documents[u as DocKey].name)));
 }
 
 /** A warning's heading as the document itself prints it, so the clinician can find it. */
@@ -346,11 +386,41 @@ export function cannotBeConfirmed(entry: Entry): boolean {
 /** The checks on an entry (CSO ruling 11, 5 Dec 2026). They are shown on an entry the
  *  draft wrote, marked or not, and on one the clinician CONFIRMED unchanged: the draft
  *  still says what it said. They are not shown on an entry the clinician changed or
- *  added: they describe values that are no longer there. */
+ *  added: they describe values that are no longer there. One is shown there too: "more than
+ *  once" describes the list as it now stands, entries changed or added by hand included
+ *  (decision 44; decision 65, ruling 3: ruling 11 does not cover it). */
 export function checkSentences(entry: Entry): string[] {
-  if (entry.clinician === 'edited' || entry.clinician === 'added') return [];
+  const byHand = entry.clinician === 'edited' || entry.clinician === 'added';
   const checks = M.medicines.checks as Record<string, string>;
-  return entry.checks.filter((c) => has(checks, c)).map((c) => checks[c]);
+  return entry.checks.filter((c) => has(checks, c) && (!byHand || c === DUPLICATE_DRUG)).map((c) => checks[c]);
+}
+
+const CHANGE_TAGS = ['increased', 'decreased', 'changed'];       // reconcile.py's own; `row_checks` in the fixtures pins it
+
+/**
+ * What the view says of an entry's boxes, WHILE THEY ARE BEING EDITED (Codex re-check 3 on PR #34; decision 61, ruling
+ * 3). Three of the view's sentences describe the values in the boxes, and are shown only while they are true of them:
+ *   previous_missing             5a's own condition (reconcile.py:237-238): increased or decreased, and no earlier dose
+ *   previous_on_unchanged_tag    5a's (:239-240): an earlier dose or frequency, and no change word
+ *   not_typable, "Found in"      names the boxes that still hold what the draft wrote, to the letter; with none, no sentence
+ * So a warning does not go while another value changes and it is still true: once saved, an entry the clinician changed
+ * shows no check but "more than once", and it would not come back. Nothing is added that the view did not give. The
+ * entry stays marked, and without a confirm tick, until it is saved: that is read from the view's own entry
+ * (`cannotBeConfirmed`).
+ */
+export function stillTrueOf(entry: Entry, row: Row): Entry {
+  const blank = (value: string) => pyStrip(value) === '';        // reconcile._none_if_blank
+  const holds: Record<string, boolean> = {
+    previous_missing: ['increased', 'decreased'].includes(row.tag) && blank(row.previous_dose),
+    previous_on_unchanged_tag: !CHANGE_TAGS.includes(row.tag) && !(blank(row.previous_dose) && blank(row.previous_frequency)),
+  };
+  const fields = entry.not_typable_fields.filter((f) => row[f as TextField] === (entry[f as TextField] ?? ''));
+  return {
+    ...entry,
+    checks: entry.checks.filter((c) => !has(holds, c) || holds[c]),
+    marks: entry.marks.filter((m) => m !== MARK_NOT_TYPABLE || fields.length > 0),
+    not_typable_fields: fields,
+  };
 }
 
 /** Why a CONFIRMED entry was marked, as far as the view still says: its fail-safe

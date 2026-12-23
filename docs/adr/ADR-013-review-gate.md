@@ -163,8 +163,20 @@ therefore decided on the text below the banner (finding 5). `rev_changed` record
 
 A decision is bound to a hash. It is current only while that hash is still the hash of the
 content. An edit to 5a or 5b re-renders PART A, B and C by code. Every document whose text
-changed loses its decision and its final text, and must be decided again. A document whose text
-did not change keeps its decision, if it was accepted unchanged or rejected.
+changed loses its decision and its final text, and must be decided again. The rules below
+also cover changes that leave the rendered words identical.
+
+**Medicines and advice (Shina's decision, 15 Dec 2026).** A saved change to the content of
+5a resets approval of PART B even if only a count appears in the list. An instruction elsewhere
+in that letter can still mention the old dose. Compare the saved 5a hash in the document's
+`steps` with the current one. A rejection of an unchanged document still stands.
+
+Keep nonempty advice visible, but ask for a fresh 5b check. Its private approval binding is
+the SHA-256 of the canonical object with keys `advice` and `medicines` and the two content
+hashes as values. The public and audit content hashes are unchanged. Empty advice with just
+the fixed fallback needs no extra check. An old content-only approval of nonempty advice
+expires on read. If the review was already finalised, refuse access to it (409) since the
+fresh check cannot be proved and finalised reviews cannot be reopened.
 
 **A document the clinician edited is bound to more** (Codex round 1, finding 1). Its final text
 is not the rendered text, so the rendered text's hash cannot show that it went out of date. The
@@ -178,6 +190,17 @@ a recorded decision still stands, and it runs on every read as well as after eve
 decision.
 
 ### 7. Hand edits, and where the re-render runs
+
+**Edit accounting, 15 Dec 2026.** The audit summary needs counts and fixed section
+names. At most 250,000 line pairs use the original comparison for continuity. Larger
+comparisons strip identical ends and calculate a longest common subsequence by
+Hirschberg's algorithm with bit vectors. This avoids a quadratic table and repeated
+searches through thousands of identical lines. Where several alignments are possible
+the counts or sections can differ from the old heuristic. The final text and its hash
+are independent of this summary. Only a block's first line can introduce a section.
+The renderer supplies the protected ranges in the document body, below C's banner.
+This addresses the deferred timeout and decision 3 recorded below. Repeat the timing
+check in the deployed runtime before cut-over.
 
 - **5a.** The clinician sends the final list: each generated entry kept (confirmed or with new
   values), left out (removed), plus any added entry, and the discharge status. An entry the
@@ -272,7 +295,9 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
 ### 10. Expiry (correction B, as amended by ruling 1)
 
 - The `RES#` item is read with its `ttl`. Missing, not an integer or past: refused with 410, on
-  GET and POST. Unlike the status endpoint, a row with no `ttl` is refused.
+  GET and POST. Status also withholds the documents in these cases. Check again after
+  serialising the review response. A 410 at that boundary can follow a successful write.
+  It contains no clinical text and does not establish whether the decision was recorded.
 - Every `ResultsTable` update is conditioned on `attribute_exists(PK)` and on the review
   revision that was read. `UpdateItem` creates an item when the key does not exist; without
   `attribute_exists(PK)` a write to a deleted row would leave edited clinical text with no
@@ -285,7 +310,8 @@ does not apply to an edit: after an edit the advice is the clinician's, not the 
   outlive the 24-hour bound. With `ttl` off the list, IAM stops this role extending retention.
 - **The cost, accepted.** A write can land on a row that expired between the read and the
   write. That row keeps its `ttl`, is refused on every later read (here and at the status
-  endpoint) and is deleted by DynamoDB TTL. A test shows all three.
+  endpoint) and is eligible for later DynamoDB TTL deletion. The local tests cover access
+  and the unchanged deadline. They do not exercise the service's background deletion.
 - **Size** (Codex round 1, finding 6). The review state has its own limit, and the whole `RES#`
   item is checked against DynamoDB's 400 KB before the write, by the worker's estimate. If
   DynamoDB still cancels the transaction because the item would be too large, the answer is 413
@@ -363,6 +389,52 @@ list).
 
 ### 14. Download gating
 
+**15 Dec 2026 implementation.** Keep each workspace under one Cognito subject. Check that
+subject on each request, response and release action, and recheck on return to the tab.
+Only the Print button temporarily marks a single approved document for printing. A refused
+clipboard write warns that the clipboard may contain earlier content. The SPA holds any
+decision that would finalise review while another unit has pending changes. That includes
+the last rejection when another document would be released. Editing a step clears the
+affected attestations even before the clinician sends the change.
+
+**Pending corrections, 15 Dec recheck.** A clinician can deliberately close an editor to
+set text aside. When another action closes it, the app keeps a separate indication that the
+correction still needs review. For example, rejecting 5a or 5b closes all document editors.
+Reconfirming that step unchanged can leave the original GP approval in force. Neither
+Confirm nor Reject on the last document may then release the earlier GP letter until the
+clinician checks the correction. Saving a replacement or choosing **Dismiss this correction**
+in that unit clears the hold. Dismissal sends nothing and keeps the read-only copy visible.
+The same rule applies to advice displaced by a changed base or a refresh of another unit.
+The existing recovery caption and the rule for dropping a medicines list on refresh stand.
+
+**Submitted text with an uncertain outcome.** A correction sent from its own document
+or advice editor can also end up beside an earlier approval after a refusal, a lost reply
+or navigation. A final action elsewhere waits for a fresh decision on that unit if the
+earlier approval could be released. The clinician can check and confirm the version shown,
+edit it or reject it. The text stays read-only and the app makes no claim about whether
+the earlier request succeeded. A failed attempt to replace an automatically displaced
+correction keeps the original, stricter hold.
+
+**Navigation during a final decision, 15 Dec recheck.** Immediately after authorisation
+and before dispatch, check that the same screen, view and edits are current and the decision
+is still allowed. Leaving before dispatch cancels the send. A dispatched decision that can
+finalise review holds that generation across navigation. On return, wait for the request
+to settle and read the review again. A known refusal settles the write. If the outcome is
+uncertain, a read at the original revision can precede a late commit. Keep editing and
+decisions disabled until a newer revision is seen. The conditional write at the earlier
+revision can then no longer succeed. **Try again** sends one GET. If the revision never
+advances, a correction requires a new generation. The hold lives in this tab's workspace
+and does not affect other generations.
+
+**Combined with the 15 Dec screen changes (W10 integration, 18 Dec 2026).** The SPA's
+35-second HTTP budget ends the wait for a final decision: a decision with no answer by then
+has an uncertain outcome and is held as above, because the server can still commit it.
+While the outcome is uncertain the tabs are disabled too, so only the document on screen
+can be read (CSO decision 36, 18 Dec 2026). A 410 is the one known refusal that does not
+show the write failed: it ends the review (§10) and can follow a committed write. The
+generation is then expired in this tab, a screen waiting for that answer reads nothing more
+for it, and the only sentence shown is the expiry one, which says nothing about the decision.
+
 The gate closes the paths the app provides. PR 2 renders copy and download controls only where
 `can_release` is true. Selecting text is not blocked: HAZ-04 counts manual copy-across as
 friction, and blocking it would push a clinician to click through. The residual: selection, a
@@ -427,12 +499,21 @@ whenever the rendered document has it (`required_block_missing` otherwise, namin
 
 ### 16. The status endpoint never presents generated text as reviewed (Codex round 1, finding 4)
 
-`GET /generations/{id}` serves the worker's generated documents, before and after a review. After
-the flip its `draft` is false, and a consumer could read a rejected or since-edited document
-beside it as signed off. `draft` is kept as it is. Every response that carries `outputs` also
-carries `outputs_label` = `unreviewed_generated_draft` and `review_path`. Final texts and
-whether a document may be released are the review endpoint's to say. The review view labels
-each document's `text` with the same word.
+As amended on 15 Dec 2026, the default `GET /generations/{id}` returns status metadata.
+This stops a cached v1 client displaying originals to an operator after cut-over. It cannot
+withdraw a document already loaded in an older tab. Close old tabs as part of cut-over.
+
+The canary explicitly requests `?include=unreviewed_generated_draft` and checks the job,
+label and review path. An authenticated owner can still request those originals before or
+after review. The query expresses intent and grants no permission. `outputs_label` stays
+`unreviewed_generated_draft` even after `draft` becomes false. Only review supplies finals
+and `can_release`. The SPA never requests this opt-in.
+
+**Provenance (15 Dec).** A clinician's change of discharge status uses neutral wording in
+all three documents. It must not attribute an override to the notes. The pipeline checks
+both raw and NFC quote lengths, handles untrusted line identifiers before rendering and
+withholds affected quotes at storage. Review omits an unlocatable citation and never
+returns a whole quote for a partly withheld source. The original notes remain outside review.
 
 ### The four §7.4 hazards
 
@@ -459,6 +540,21 @@ Their hazard-log entries are the CSO's, at W11. The hazard log is not edited her
 - **Items 11 and 12** (the "notes disagree" note where no discharge medicines are documented,
   and the wording of "source not verified") are PR 3. They change the pipeline. **Built**
   (10 Dec 2026): "PR 3: the medicines wording".
+
+### Screen changes for review on 15 December 2026
+
+The [screen guide](../../ui-spa/README.md) records the deadline checks, bounded comparison,
+retry times, corrections to the medicines editor and release controls. The service's expiry
+ends access even if physical deletion is later. An open tab removes expired content using
+its local clock and treats a definitive expiry reply as terminal for the originating job.
+The limits on waiting apply to the client. A timed-out decision can still be recorded.
+A timed-out final decision therefore leaves the review read-only until a newer revision is
+seen (§14).
+
+These are local implementation changes. Shina approved the §6 reset policy. The revised
+wording and clinical changes still need CSO review and a hazard-log reassessment before W11.
+Revisit the safety case if clinical risk has changed. Earlier dated entries below describe
+the decisions as they stood at the time.
 
 ## Consequences
 
@@ -542,7 +638,9 @@ and only a released document's final text carries the marker that shows it.
 **The gate covers the app's own controls, and says so.** Text on the screen can still be
 selected and copied by hand, before review as after it (decision 14: blocking selection would
 push a clinician to click through). And **Reject needs no attestation tick**: the tick attests
-what is confirmed, and a rejection releases nothing.
+what is confirmed. Rejecting a document withholds that document only. If another document
+is approved, the final rejection releases the approved subset. The screen warns when a GP
+letter could be issued without the summary containing the full list of medicines.
 
 **What cannot be edited** (ruling a2). The view gives the names of a document's required
 blocks, not their lines, so the editor lists them, each by the label or heading the document
@@ -564,7 +662,9 @@ The view's citations carry no verified flag, so the screen calls them the draft'
 citations. Checks are shown on any entry the draft wrote, marked or not. An entry the clinician
 confirmed unchanged keeps its checks and fail-safe reasons, under "Confirmed by you": the draft
 still says what it said, and they are why the entry was marked. An entry the clinician changed
-or added shows none: they describe values that are no longer there.
+or added shows none: they describe values that are no longer there. (Since decision 65 it shows one,
+"This medicine is in the list more than once.", which describes the list: "Codex re-check 4 on PR #34"
+below.)
 
 **Warnings** (ruling a3). Each document lists its review warnings: the heading as the document
 prints it, the sentence number where there is one, and the kind in plain words, under "These
@@ -1731,9 +1831,8 @@ every route.
   draft flag): that the audit row says reviewed when the state says finalised, and that its
   `reviewed_at` is `finalised_at`; that the `REV#` items a counter stands for exist. The audit
   row is read separately from the results row.
-- **Not checked, because the history is not stored:** the `steps` of an accepted or rejected
-  document's decision are the step hashes when it was made; a later step change that leaves
-  the document's text alone is allowed, so they cannot be compared with anything now.
+- The historical `steps` of an unchanged acceptance or rejection may legitimately differ
+  after a step change. The 15 Dec amendment to §6 requires a current 5a hash for approval of B.
 - **Unchanged, by ruling:** a stale decision with no final text is dropped and not judged,
   unless the review says it is finalised. **Narrowed in PR B2** (the author's ruling 4 of 14 Dec
   2026): that now holds of a step unit's decision and of a rejected document's. A document's stale
@@ -2080,7 +2179,8 @@ Pressing Confirm again gives a fresh refusal, true of the list as it then is.
   compares it before and after every change; `ReviewScreen` clears the sentence.
 - Nothing else on the screen changes. Opening the editor is not a change of the list, and
   closing it is one only if a change is discarded. A message that describes no list stays
-  (the record being too large), and so does another unit's.
+  (the record being too large), and so does another unit's. (Since decision 63 "too large" and "too long"
+  are about the edit that was sent, and go with it: "Codex re-check 4 on PR #34" below.)
 
 **P2. The drift test still let wording escape.** A new constant "unverified" or "confirm"
 passed the lower-case identifier rule, and a new "[confirm]" inside `render.TAG_TEXT` passed
@@ -2327,6 +2427,7 @@ of another generation that block can be the first lines of a longer one only the
   stand at the lines `blocks` gives them.
 - **The SPA and the review function deploy together at W11.** Each refuses the other's earlier shape:
   the review does not open, and no wrong view is shown.
+  (Not so: nothing checks the version. See "Codex re-check 5 on PR #34" below.)
 
 ### The stored state (Codex re-check 5 on PR #24)
 
@@ -2432,7 +2533,8 @@ free text (HAZ-01, HAZ-04, HAZ-06). It bears on, by the short titles of `docs/WS
 - HAZ-09 (Silent contradiction resolution): the NOTES CONFLICT block;
 - HAZ-12 (Untranslated patient version): the LANGUAGE line and PART C's translation header;
 - HAZ-14 (Service unavailable at discharge): three more stored states close a review, and an SPA and a
-  review function of different shapes open none;
+  review function of different shapes open none
+  (Not so: nothing checks the version. See "Codex re-check 5 on PR #34" below.);
 - HAZ-15 (Wrong-patient association): the identifiers line and the "Re:" line;
 - HAZ-24 (Partial generation shown as complete): a document's decision without its text closes the
   review, where it opened with that document missing.
@@ -2442,6 +2544,444 @@ No pipeline change. `pipeline_version` stays
 
 Nothing new is stored. The refusal's detail gains fixed words and indices, and the view gains line
 numbers. Nothing new reaches the audit table, the trace or a log.
+
+## Codex round 1 on PR #34 (18 Dec 2026)
+
+Codex reviewed the W10 integration candidate at `eaadfa1` and said "Do not merge": four P1, seven P2 and
+one P3 finding. The rulings are Shina's (author/CSO), decision 44 of 18 Dec 2026. Each finding was first
+reproduced as a failing test.
+
+*(This rule is replaced by the one in "Codex re-check 1 on PR #34" below, decisions 47 and 48 of 19 Dec
+2026; the text here records round 1 as it was built.)*
+
+**An unanswered decision holds finishing (finding 1; the 8 Dec rule: the design changes).** This class
+came back for the fourth time: whole-gate finding 3, two blocker-3 findings (TI-W10-03, `c0e023a`), then
+`5f9eda2` and `e59fd94`. The hold had been made from text set aside, so a decision with nothing typed (a
+medicines change, a rejection), or with text emptied or made equal to the draft, left no hold once the
+screen was left and opened again. The rule now:
+
+- While any decision this tab sent for a review has no answer, the tab sends no decision that could
+  finish that review (Confirm on the last document; Reject where it would release). Typed text, an
+  editor, the document shown and the screen (leave and return) do not touch it.
+- The record (`JobDrafts.unanswered`) is made at dispatch, with the revision the decision was sent at,
+  and lives with the generation, which the app keeps for the life of the tab. A reload loses it: then
+  only the server's revision check guards (decision 19, Part 3c, open, not built here).
+- It clears only on that request's answer, heard by whichever screen sent it. A 201 or a 410 ends it. A
+  known refusal ends it, and the unit is decided again or dismissed before finishing, whichever screen
+  heard it (decision 45, 19 Dec 2026, TI-W10-30; round 1 had done this only when the screen that sent it
+  had gone). Any other answer leaves the outcome unknown until a view beyond the revision it was sent at
+  (Try again, or any later read); the unit is then decided again or dismissed. A decision that carried
+  typed text is set aside as typed, as before (`c0e023a`); a plain confirmation needs nothing further; a
+  medicines list refused with "stay" stays in its open editor on that screen, where the pending-changes
+  rule holds finishing for it. Where the unit's refusal sentence is on screen, it is the one alert there:
+  the sentences below are not added beside it, only "Dismiss this correction".
+- The server cannot refuse the race cheaply: both requests carry the same `review_rev`, and the
+  conditional write rightly lets one of them win. Only the tab knows that the first was sent. A server
+  guard would need a request id from the client, a stored record of it and a new refusal with its own
+  wording.
+
+The four sentences (decision 44), word for word:
+
+- beside a held final control: "An earlier decision on this review has not been answered yet. Nothing
+  that would finish the review can be sent until it is."
+- while an outcome is unknown, with Try again beside it: "An earlier decision may still take effect. You
+  can keep working, but nothing that would finish the review can be sent until Try again shows a newer
+  version of the review. If it stays unchanged, start a new generation."
+- directly under the medicines list: "Check the medicines list above to see whether your last change was
+  saved. Confirm the list again, or dismiss the correction, before finishing."
+- on a document: "Check this document to see whether your last decision was saved. Decide it again, or
+  dismiss the correction, before finishing."
+
+Decision 45 (19 Dec 2026, TI-W10-31) adds the two that round 1 left open, word for word:
+
+- beside a held final control while another unit must be decided again: "Check {units}: your last
+  decision there may not have been saved. Decide again, or dismiss the correction, before finishing."
+  {units} names the medicines list, the safety-net advice and each document as the screen does in its
+  other sentences ("the GP letter"), joined as the screen joins documents;
+- directly under the safety-net advice: "Check the safety-net advice above to see whether your last
+  decision was saved. Decide it again, or dismiss the correction, before finishing." The advice's
+  decisions with nothing typed are now decided again after a known refusal or an unclear outcome, like
+  the other units.
+
+**Pipeline (findings 2 and 3).** *(The first sentence was not true: the kind was decided on step 3's
+output, after step 3 had cleared every quote over 200 characters. Corrected in "Codex re-check 1 on PR
+#34" below.)* A contradiction's kind is decided once, on everything step 2 wrote and
+before anything is withheld (`assemble.contradiction_kinds`), and the worker stores the decision (fact id
+to kind, no text) as `contradiction_kinds` in the units; the review's re-render uses it, because the
+scrubbed facts cannot give it again. 5a now requires step 1's flags: a citation that names a flagged line
+is never verified (`flagged_line`), so its entry is unverified and marked, and an unchanged acceptance of
+5a is refused until the entry is confirmed, changed or removed. Step 3's member of that class (a field
+value supported only by a flagged line prints unmarked) is TI-W10-28: changing step 3's verifier moves the
+resuscitation route (HAZ-02), so it has its own PR and review. `pipeline_version` becomes
+`9f3f35d7fe084424925677372c19f626d53a6d31f48b83c3235c559386195216`.
+
+**The review function and the status endpoint (findings 4, 5, 6, 10, 11).** The status endpoint checks
+the `ttl` again once its response is built. A render after a 5a change keeps the original medication
+warnings of every part, counted in C's banner before PART C and its hash are made. A quote is shown as the
+draft's evidence only when its own citation verified; a citation whose lines exist but whose quote did not
+match shows "{role}, notes line {lines} (the draft's quote did not match, so it is not shown)"; one the
+notes cannot place, or with any id that is not a line of the notes, is left out whole and counted, and with
+every citation left out the entry says "The draft's citations for this entry could not be found in the
+notes, so none is shown. Check the entry against the notes." (decision 45, 19 Dec 2026, TI-W10-29; it
+replaces decision 44's "None of the lines the draft cited for this entry is in the notes.", which was not
+true of a sole citation such as L005 with L999). "The draft cited no line of the notes for this entry."
+stays for an entry that cites nothing. The duplicate-medicine check
+is worked out for the list as it now stands, entries added by hand included.
+
+**The screen (findings 7, 8, 9).** Typed text is compared as the server would release it (PART C without
+its banner; the end cut to one line break). A clipboard failure is kept with the generation and shown with
+every released document until a copy works. A review read checks its mount and its own request just
+before it is sent.
+
+**Recorded, not fixed (finding 12, P3, pre-existing).** An edit to only the GP letter's unlabelled opening
+is recorded as `sections_changed=["header"]`; the generated opening's layout position should decide it.
+
+These change clinical behaviour (the pipeline and the review gate). Each needs a hazard-log entry in the
+v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 1 on PR #34 (19 Dec 2026)
+
+Codex re-checked `114767c` and said "Do not merge": three P1, six P2 and one P3 finding. The rulings are
+Shina's (author/CSO), decisions 47 and 48 of 19 Dec 2026. Each finding was first reproduced as a failing
+test.
+
+**Finding 1's class, as the rule the code keeps (re-checks 1, 2, 7, 8 and 9; decision 47).** The class
+came back for the fifth time: a second request on a unit replaced the first one's record (re-check 1), a
+refused medicines change lost its hold when a refresh dropped its editor (re-check 2), a 201 heard by a
+screen that had gone left its unit marked (re-check 7), a Dismiss left the held controls as they were
+(re-check 8), and an unclear answer claimed a write a newer view had already ruled out (re-check 9). The
+rule replaces round 1's, and `ui-spa/src/review/holds.ts` is the only code that writes what it keeps:
+
+- (a) Every decision this tab sends has its own record, kept with the generation for the life of the tab.
+  No other request replaces it, and nothing removes it but its own answer, heard by whichever screen hears
+  it: a 201, a 410, or a refusal this app knows (which marks the unit). An answer that does not say whether
+  the decision was recorded leaves the outcome unknown until a view at a revision beyond the one it was
+  sent at: one read later, one already seen when the answer settles, or a 201's own view.
+- (b) While any record is unsettled, no decision that could finish the review is sent.
+- (c) A unit whose last decision was refused, or whose outcome a newer view left unclear, carries a mark:
+  every such decision, an accept and a typed change included (decision 48, R-B), and an unknown outcome
+  settled by a newer view marks its unit even where that view shows the decision as sent. Only a later
+  decision on that unit answered 201, wherever it is heard, or "Dismiss this correction", clears it. No
+  refresh, editor close, second request, document switch or navigation does. While any unit carries a
+  mark, nothing that could finish the review is sent, except the decision on the marked document itself:
+  deciding it is how its mark is cleared ("Decide it again", below). Decision 46's "stay" exception is
+  withdrawn: a medicines change refused with "stay" is marked whether or not its editor stays open.
+- (d) Every change to a record, a mark or the clipboard warning is announced to every mounted review
+  screen of the generation, which draws itself again whole.
+- What it replaces: the per-unit record (`JobDrafts.unanswered`), the decide-again flags (`redecide`) and
+  their two exceptions, `finishing` (a decision that could finish the review is now a record marked final;
+  the read-only screen and the read that waits for it are unchanged), the "submitted" hold on set-aside text
+  (the mark holds instead; the text is still set aside with its caption), and the panel's own copy notice.
+  The text of a decision whose screen was left is still kept apart (`inFlight`): its record can be removed
+  by its answer before any screen opens to set that text aside.
+
+Which existing sentence shows where (decision 48, R-C; no sentence is new):
+
+- "An earlier decision on this review has not been answered yet. …" only while a decision has had no
+  answer at all;
+- "An earlier decision may still take effect. …" while a decision's answer said nothing and no newer view
+  has been seen; the held final controls then say nothing more, and the sentence shows while the screen is
+  busy too, with Try again disabled;
+- a refused or unclear typed change or accept shows the unit's own decide-again sentence and, on the held
+  final control, "Check {units}: …", where it used to show the set-aside text's sentences;
+- where a refusal's own sentence is on the unit, it is the one alert there, with "Dismiss this correction"
+  beside it. On the medicines list that button clears the list's mark and nothing else: an open editor
+  keeps its rows, and the pending-changes rule then holds finishing until they are confirmed or discarded;
+- while the medicines editor is open, "This medicine is in the list more than once." describes the
+  editor's rows (below).
+
+The medicines list's decide-again sentence (decision 48, R-E), word for word: "Check the medicines list
+above to see whether your last decision was saved. Confirm the list again, or dismiss the correction,
+before finishing." It replaces "… your last change was saved. …", which was not true after a plain
+confirmation.
+
+**A contradiction's kind is decided on what step 2 wrote (re-check 3; decision 48, R-A).** Round 1
+decided it on step 3's output, and step 3 clears every quote over 200 characters, raw or after NFC
+normalisation, so an instruction or resuscitation in such a quote was never seen and the row printed
+step 2's value. The orchestrator now decides it once, right after step 3, on step 2's output grouped as
+step 3 groups it, with step 3's result used only to say whether a row may quote. The same map goes to 8a
+(the optional input key `contradiction_kinds`), to 8b's rebuild of 8a and its block check, and to storage;
+the review's re-render uses the stored map. Without the key, 8a classifies the facts it is given: the eval
+replay tools (`evals/score_assemble.py`, `evals/replay_orchestrate.py`) are unchanged, and since their
+records hold step 3's output and nothing from step 2, they classify only what step 3 left. A test reads
+every call under `src/` to code that classifies or takes the map and fails if any omits it. (That was not
+true: Codex re-check 2 passed it with a direct call, keyword dispatch and an explicit None. See "Codex
+re-check 2 on PR #34" below.)
+`pipeline_version` becomes `0112cca0ed270c7fbf8ca2a153221898c1b55d98a10709b6d4ab39e58c5a83db`.
+
+**The screen (re-checks 4 to 6).** Text is set aside only when it is a change as the server would release
+it (a document) or clean it (the advice), so no-change text never replaces a set-aside correction. While
+the medicines editor is open, the duplicate check describes its rows: removed rows out, added and renamed
+rows in, names compared as 5a compares them (`d["drug"].strip().lower()`). A copy failure heard by a panel
+that has gone reaches whichever review screen of the generation is mounted.
+
+These change clinical behaviour (the pipeline and the review gate). Each needs a hazard-log entry in the
+v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 2 on PR #34 (20 and 21 Dec 2026)
+
+Codex re-checked `f26903b` and said "Needs the listed fixes": no P1, seven P2 and one P3. It reproduced no
+release bypass. The rulings are Shina's (author/CSO): decision 52 of 20 Dec 2026, and decision 58 of 21 Dec
+2026, which approved the plan and ruled its open points. Each finding was first reproduced as a failing test
+(`ui-spa/src/review/recheck2pr34.test.tsx` and the files named below).
+
+**A stored sentence shows only on the view it describes (findings 1 and 2).** A refusal's sentence was kept
+and drawn over whatever view was on screen. But every view taken, or read again, starts every unit again
+from the view, and a sentence kept with an answer was stored before the read that makes it true. So a dose
+refusal moved from ramipril to amoxicillin after Try again, "1 entry is still marked" outlived the ticks it
+described, and "The screen now shows what is recorded" stood over the old view while the read was answered.
+Now:
+- a refusal that describes its view is shown only on the view it was given on. Those are the list's and the
+  text's refusals (`describesTheList`, `describesTheText`), every 5b notice, and unit_order (decision 58,
+  ruling 1; text.ts `describesTheView`);
+- a sentence kept with an answer ("The screen (now) shows what is recorded", "This review is complete", the
+  lost and failed sentences) is shown only once a view read after that answer is on screen. It is not shown
+  while the read is answered, nor after a read that brought nothing newer (`Recovery.after`, `Holds.views`);
+- the unit's mark is untouched, so H3, H4 or H6 shows meanwhile. A sentence about the request alone ("It
+  was not saved", a limit) is unchanged.
+
+**One correction, one hold (finding 3).** A displaced correction typed again and refused, or left unclear,
+carried a displaced hold and a mark, each with its own alert and its own "Dismiss this correction", and
+either alone left C held.
+- Now the unit has one hold block. Beside its refusal's own sentence there is only the Dismiss (decision 58,
+  ruling 2, as decision 45 does with H4). Otherwise it says displaced_text, never H4 or H6 as well, above the
+  text it calls "below".
+- Its one Dismiss ends both holds. The displaced guard, which holds an unchanged resubmission, stays until
+  that Dismiss or a 201.
+- On another document's panel such a unit is named once, by H5, and not again as text set aside. (The plan
+  said "in displaced_documents"; H5 was kept because the sequence test holds H5 to its model, which has no
+  set-aside text.)
+- The case Codex left aside, a resubmission answered 201 after the screen was left: on return the saved text
+  was set aside again, still displaced. That hold was no longer true. A 201 heard by any screen now settles
+  its unit's set-aside text as the sending screen does, once a view at the 201's revision is taken. That is
+  the decision's own text, or text set aside before it was sent (`Holds.saved`, `Unsent.upTo`, drafts.ts
+  `settleSaved`). Text typed after that decision stays.
+
+**Nothing outside the lost-edits dialog acts while it is open (finding 7).** H2's Try again was disabled by
+`busy`, not by the dialog, so it sent a read whose view cancelled the waiting decision. The read controls
+(both Try again buttons) now take `held = busy || pending`, and Copy, Download and Print take the screen's
+hold. A search of every control in the screen and its panels found the rest already took `frozen`. The
+generation list, Start another generation and Sign out leave the screen, and the waiting decision goes
+unsent.
+
+**The sequence test's model is the server's (finding 4).**
+- On a step rejection the model cleared every document's decision; review_app keeps each decision that is
+  still current. Its `apply` now transcribes review_app's reset rule, as it does `_flips`: State.is_current
+  (review_app.py:457-467), which drop_stale (:469-473) applies after each step decision (_decide_step, :830).
+  _decide_document (:839-860) drops nothing else.
+- Which documents a step edit renders again is read from the real review function's views in the fixtures,
+  and the model is held to those views (the advice rejected and reconfirmed, C then rejected and finalised,
+  the list rejected, a dose changed, the advice changed).
+- The core runs also start from the advice rejected and reconfirmed. That path is run to its end, held by a
+  record with no answer (H1) and by another unit's mark (H5). (Re-check 3: the first was never held by H1 on
+  C, and the model's numbers, actions and accepted texts were not review_app's. See below.)
+- The panel on screen is checked before any tab is switched. After a 410 or a 401 the run asserts the
+  screen's ending and that nothing more is sent. (Re-check 3: not where the generation that expired was off
+  the screen. See below.)
+- The SPA applies no reset of its own: no source file assigns a decision's `state` or `final_text`.
+  ReviewScreen's `wasReset` (`take`) is a notice computed from two views, and `documentDecision` reads the
+  view. So there is no M8 (decision 58, ruling 3).
+- Running the sequence test as its own CI job stays in Backlog 8 (ruling 4).
+
+**The pin test reads every path, and 8a fails closed (finding 5).** Rule B now reads:
+- every direct call of `assemble_clinical` or `assemble_patient` (by name, by an alias or through the module);
+- every step-runner call that names either step, by place or by keyword (`name=`, `input=`), or hands the
+  runner on.
+Its input must carry `contradiction_kinds` with a value that is not a literal. Rule A refuses any literal,
+not only None. A new rule D reports any other reference to the two steps that could run them unread: either
+function as a value outside the registry's entry, a registry lookup, or getattr. Each escape is planted in an
+invented module and reported. (Re-check 3 found others that passed: the rules listed the shapes they knew. See
+"Codex re-check 3 on PR #34" below.)
+A step named by a value computed at run time is not read. For that, 8a's input check (`_check_8a_input`,
+which 8b's rebuild also goes through) now refuses a `contradiction_kinds` key that is there and is not a
+map: bad_input. Until now None meant "classify the facts given". Without the key nothing changes, which
+keeps the replay tools.
+The review function's own renders pass the stored map (review_render.py:1495, review_app.py:647). A stored
+value that is not a map is not refused there (decision 58, ruling 5). `generated()` re-renders the released
+documents and requires them byte for byte, or the review fails closed as rerender_mismatch
+(review_render.py:1488-1500).
+`pipeline_version` becomes `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
+
+**The P3 (finding 8).** The leak assertion looked for 150 q's, and the instruction quote holds 136 or 138, so
+a leak of it could not fail the test. It now looks for the whole quote, raw and in NFC, after checking that
+step 2 wrote it. A search of every absence assertion this PR adds found no other needle missing from its own
+input.
+
+**The duplicate check lower-cases as Python 3.13 does (finding 6).** toLowerCase uses the runtime's Unicode:
+Node 22.13 (Unicode 16.0) called QZ\uA7CB and QZ\u0264 one name, and Python 3.13 (15.1.0) two.
+- The SPA now lower-cases from `ui-spa/src/review/pyLower.json`, which `tests/build_py_lower.py` writes from
+  Python's own str.lower: the mapping, and the two sets its final-sigma rule reads.
+- `tests/test_py_lower_table.py` fails if the file is not this Python's own.
+- A search of every place the SPA mirrors a server comparison found no other that depends on the runtime's
+  Unicode.
+
+These change clinical behaviour (the review gate, and the pipeline through 8a's input check). Each needs a
+hazard-log entry in the v2.0 drafts before W11; Shina (author/CSO) decides those and any safety case
+addendum.
+
+## Codex re-check 3 on PR #34 (21 Dec 2026)
+
+Codex re-checked `9848501` and said "Needs the listed fixes": no P1, seven P2 and three P3. It reproduced no
+release bypass. The rulings are Shina's (author/CSO): decision 60 of 21 Dec 2026, and decision 61 of the same
+day, which approved the plan and ruled its open points. Findings 1 to 3 and rulings 3 and 4 were first
+reproduced as failing tests (`ui-spa/src/review/recheck3pr34.test.tsx`). Findings 4 to 10 are about tests;
+each has a red commit, or a mutation that the old test passed.
+
+**A 201 settles the text it saved when it is heard (finding 1).** Re-check 2 settled that text only when a view
+was taken. If the saved revision was already on screen when the 201 came, no later view need ever come, and the
+hold on C stayed although nothing was unsaved. `settleSaved` (drafts.ts) now also runs on every answer the
+screen hears, against the view on screen, not the newest revision heard of. Text typed after that decision
+still stays.
+
+**A sentence about the screen is shown only while it is so on screen (findings 2 and 3; decision 61).**
+- "The screen (now) shows what is recorded" goes while the document shown holds a change that is not recorded,
+  and comes back when the change is undone (`locallyEdited`, drafts.ts). On the discharge summary the medicines
+  list and the advice count too, since they are shown there. A confirm tick does not count: it is a control, not
+  a recorded value. A change open in a document that is not shown does not count. The unit's mark is untouched.
+- "This editor closed while you were making a correction" was said while the editor was still open: the text
+  was set aside at once, and the editors closed only when the read was answered. They now close as the text is
+  set aside.
+- While a medicines row is being edited, three of the view's sentences about its boxes follow the boxes
+  (`stillTrueOf`, text.ts). A warning goes only when step 5a's own condition for it (reconcile.py:237-240) no
+  longer holds, blank as Python reads it: "the earlier dose is missing" stays while the change word is
+  Increased or Decreased and the earlier dose is blank; "An earlier dose or frequency is given" stays while one
+  is and the change word is none of Increased, Decreased and Changed. "Found in" names only the boxes that
+  still hold what the draft wrote. No warning appears that the view did not give. This matters because an entry
+  the clinician changed shows no checks once saved, so a warning dropped while still true would not come back.
+  (Since decision 65 it shows one, "more than once": see "Codex re-check 4 on PR #34" below.)
+  The screen's rule is held to step 5a's own answers for 105 combinations (`row_checks` in the fixtures).
+- "Confirmed by you" stands in an entry's heading only while the row holds the values that were confirmed. It
+  comes back when the change is undone or the editor is closed. "Changed by you" and "Added by you" stay.
+- No sentence is new or reworded.
+
+**The pin test reports what it cannot read (finding 4).** `tests/test_contradiction_map_calls.py` is rewritten
+with the default turned round. Every reference under `src/` to the two functions, every literal name of the two
+steps, and every input they are given is read and carries the map, is one of the orchestrator's own counted
+labels, or is reported. It follows import and local aliases, star and dotted imports, and a dictionary as
+Python builds it: the last key wins, with later spreads, `|`, item assignment, `update`, `pop`, `del` and
+conditional values. 44 planted omissions are reported and 14 correct partners are not. Over `src/` it reads 13
+references and 2 step calls, and reports nothing. Two limits remain: a step name built at run time, and a map
+value that comes from outside the function. 8a refuses a value that is there and is not a map, but not a
+missing key, which the replay tools need.
+
+**The sequence test (findings 5 to 7).**
+- A named path says, at the step itself, which document is shown, how many decisions have been sent and whether
+  H1 or H5 is said. The H1 path now leaves and opens the review again while B has no answer, so C is really
+  shown and held.
+- The model records a decision as review_app does: one counter for each unit, kept through resets
+  (review_app.py:873, :883); "accepted_unchanged" or "edited" from the content, not the button (:827, :857); an
+  accepted document takes the text rendered now, and a rejection removes it (:854-856, :844). It is held to
+  seven more views of the real review function (`counted_*` in the fixtures), final texts included. "Another
+  writer" is now a real accept of the discharge summary, or no write where the server would refuse it or it
+  would finish the review.
+- The model does not follow a document's text after a step change (it moves the hash only), nor a medicines list
+  that is the draft's again.
+- After a 410 the generation it answers is opened again, whichever was on screen. Its row says Expired, the
+  screen says so and shows no document, and nothing more is asked for it.
+- The test is in three files, run side by side by vitest, each part with its seed, size, checks and counters
+  (decision 61, ruling 6). `src/test/sequence.ts` holds the server, the model, the steps and the checks.
+
+**The P3s (findings 8 to 10).** Three tests again assert, each on its own, that no false sentence, no alert and
+no open editor is there. The leak test looks for part of a quote as well as the whole. A stored citation is read
+where it is stored, not searched for in the form a document prints.
+
+No code under `src/` changes in this round, so `pipeline_version` stays
+`83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`. Findings 1 to 3 and decision 61's rulings 3
+and 4 change clinical behaviour (the review gate's screen). Each needs a hazard-log entry in the v2.0 drafts
+before W11; Shina (author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 4 on PR #34 (22 Dec 2026)
+
+Codex re-checked `c8935ac` and said "Needs the listed fixes": no P1, two behaviour P2s, three P2s about test
+coverage and one P3. It found no reachable release bypass. The rulings are Shina's (author/CSO): decision 63 of
+22 Dec 2026, and decision 65 of the same day, which approved the plan and ruled its open points. Findings 1 and 2
+are in the base c042fc9 too. Each was first reproduced as failing tests
+(`ui-spa/src/review/recheck4pr34.test.tsx`).
+
+**Whose the draft's warnings and citations are (finding 1).** An entry shows the draft's marks, reasons and
+citations by its id, whatever the clinician now calls it. Rename ramipril to amoxicillin, and "The notes disagree
+about this medicine." and two citations about ramipril stood under "amoxicillin", before the change was saved and
+after. The evidence stays, and one new sentence, H7, names its medicine, word for word:
+
+> The draft wrote this entry for {drug}. Any warning or citation from the draft below is about {drug}.
+
+- It shows on every entry the draft wrote whose name now differs from the draft's, saved or not, a cleared name
+  included. Every such entry shows the citations block, if only to say "The draft cited no line of the notes for
+  this entry.", and that counts as something from the draft (decision 65, ruling 2).
+- Names are compared as the duplicate check compares them (`sameName`, drafts.ts), so case and outer spaces are
+  no difference. {drug} is drawn as an entry's heading draws a name.
+- It stands above the mark, the reasons and the citations. "This medicine is in the list more than once." is about
+  the name now on the entry, so it stands above H7 when both show, and stays where it was when H7 does not.
+- The review function's view gives each entry `draft_drug`, the name the draft wrote, found by the entry's id and
+  as an untouched entry shows it. It is null exactly for an entry the clinician added, and the screen reads no
+  view in which that is not so. The view's older `drug` is the name as saved, so it could not say this.
+
+**A refusal about the list edit that was sent goes with that edit (finding 2).** On the medicines list "This text
+is too long to save. Shorten it." stayed after the change was undone and the editor closed, in the place of H3.
+`describesTheListEdit` (text.ts) names the refusals of that class: every 413, and the four that say the change could
+not be built (render_failed, placeholder_unfilled, pinned_line_missing, block_not_found; decision 65, ruling 1).
+- Each goes when the list on the screen changes, on Discard changes, and when a newer view is shown. The unit's
+  mark stays, so H3 shows.
+- Discard changes that leaves the list as it was (only ticks were given) clears those and nothing else. The
+  still-marked refusals, the two status reasons and "{field} in entry {n} cannot be saved" are still true of that
+  list, and stay until it changes (ruling 4).
+- A sentence about the request alone, or a unit's count of decisions, stays, as decision 58 has it. On the documents
+  and the advice nothing changes: a document's 413 and the refusals about its text already go when the text
+  changes, and every message about the advice when the advice does.
+
+**One name twice, both entries changed or added by hand (TI-W10-68).** The view works out "more than once" for the
+list as it now stands, these entries included (decision 44), and the screen dropped it with the entry's other
+checks once the list was saved. Ruling 11 of 5 Dec hides those because they describe values that are no longer
+there; this one describes the list, so ruling 11 does not cover it (decision 65, ruling 3). Such an entry shows
+that check and no other, and no fail-safe reason. In the base neither the view nor the screen said it.
+
+A finished review draws no medicines list, so none of these sentences can show there.
+
+**Two checks that re-check 3 lost are back (findings 4 and 6).** The pin test's rule for the classifier compared the
+name only, so a function of the same name in another module passed for it. It again requires what is called to
+resolve to assemble.py's own `contradiction_kinds`; seven planted cases fail it and three correct ones pass. A
+scrubbed quote, and a malformed line id, are again searched for in the whole of what is stored, beside the check of
+the place where a citation is stored.
+
+**Recorded, not built.** Findings 3 and 5 (TI-W10-64, TI-W10-66) go to one follow-up before A9.
+
+No code under `src/generate/pipeline/` changes in this round, so `pipeline_version` stays
+`83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`. H7, finding 2's rule and TI-W10-68 change
+clinical behaviour (the review gate). Each needs a hazard-log entry in the v2.0 drafts before W11; Shina
+(author/CSO) decides those and any safety case addendum.
+
+## Codex re-check 5 on PR #34 (22 Dec 2026)
+
+Codex re-checked `caf0286` and said "Needs the listed fixes": no P1, one behaviour P2, one P2 about test
+coverage only and one P3. Re-check 4's findings 1, 2 and 6 and TI-W10-68 are resolved. The rulings are Shina's
+(author/CSO), decision 68.
+
+**Nothing checks that the screen and the review function are the same version (finding 1; TI-W10-69).** This
+ADR, the SPA's README and the pull request said that each refuses the other's earlier shape. That is not so,
+here or in the base c042fc9: the screen refuses a view only where something it needs is missing or wrong.
+- An older screen opens a newer function's views and leaves out what it does not know. The screens at c042fc9
+  and c8935ac open every saved view of this function, without H7, and without "more than once" on a saved
+  entry changed or added by hand.
+- A newer screen opens an older function's view whose medicines list is empty. The first medicine added there
+  is saved, and only then does the screen say that the versions differ. Codex demonstrated nothing incorrect
+  saved or released.
+- It takes two versions in use at once. The review function reaches the live stack only through `main`, and
+  `main` has no review screen, function or route. So it holds W11 and not the merge of PR #34, an exception to
+  decision 63.
+- The version check is its own pull request, the next after PR #34, and W11 waits for it: one version number in
+  the view and in every request, compared before the screen shows a view and before the function records a
+  decision. Until then the two are deployed together and old tabs are closed.
+
+**Recorded, not built (finding 2; TI-W10-70).** The pin test's rule for the classifier passes when the
+orchestrator defines a function of the same name over the import: the test reads the imports, and not which of
+the two the call reaches. The orchestrator does no such thing, and eight provenance tests fail when it does. It
+goes with TI-W10-64 and TI-W10-66, before A9.
+
+**Corrected (finding 3).** src/generate/README.md said that no code under `src/` changed in re-check 4.
+`review_app.py` did.
+
+Only documents change in this round, so `pipeline_version` stays
+`83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
 
 ## Considered and rejected
 

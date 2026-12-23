@@ -77,6 +77,12 @@ def _metric_map(cw):
     return {(m["MetricName"], m["Dimensions"][0]["Value"]): m["Value"] for m in cw.metric_data}
 
 
+def _complete(job_id):
+    return {"ok": True, "job_id": job_id, "status": "complete", "parse_ok": True,
+            "review_path": f"/generations/{job_id}/review", "outputs_label": "unreviewed_generated_draft",
+            "outputs": {"summary": "a", "gp_letter": "b", "patient": "c"}}
+
+
 # ---------------------------------------------------------------------------
 def test_canary_happy_path_emits_success_metrics(monkeypatch):
     cw = FakeCW()
@@ -91,8 +97,9 @@ def test_canary_happy_path_emits_success_metrics(monkeypatch):
             counter["n"] += 1
             assert idempotency_key  # fresh key per POST
             return 202, {"job_id": f"job{counter['n']}", "status": "pending"}
-        return 200, {"status": "complete", "parse_ok": True,
-                     "outputs": {"summary": "a", "gp_letter": "b", "patient": "c"}}
+        assert method == "GET"
+        assert url in {f"https://api.test/generations/job{n}?include=unreviewed_generated_draft" for n in (1, 2)}
+        return 200, _complete(url.split("?")[0].split("/")[-1])
 
     monkeypatch.setattr(app, "_http", fake_http)
     out = app.lambda_handler({}, None)
@@ -106,6 +113,29 @@ def test_canary_happy_path_emits_success_metrics(monkeypatch):
     # per-scenario latency + success present
     assert ("EndToEndLatencyMs", "S1") in m
     assert m[("EndToEndSuccess", "S2")] == 1.0
+
+
+@pytest.mark.parametrize("change", [{"outputs_label": None}, {"outputs_label": "reviewed"},
+                                     {"job_id": "other"}, {"review_path": "/generations/other/review"}])
+def test_canary_rejects_unlabelled_or_mismatched_draft_responses(monkeypatch, change, caplog):
+    cw = FakeCW()
+    app = _load_canary(monkeypatch, {"CANARY_SCENARIOS": "S1"},
+                       {"cognito-idp": FakeIdp(), "ssm": FakeSSM(), "cloudwatch": cw})
+    response = _complete("job1")
+    response["outputs"]["summary"] = "SYNTHETIC-OUTPUT-SENTINEL"
+    response.update(change)
+    if response["outputs_label"] is None:
+        del response["outputs_label"]
+
+    def fake_http(method, url, id_token, body=None, idempotency_key=None):
+        return (202, {"job_id": "job1"}) if method == "POST" else (200, response)
+
+    monkeypatch.setattr(app, "_http", fake_http)
+    with caplog.at_level("INFO"):
+        result = app.lambda_handler({}, None)
+    assert result["success"] == result["parse_ok"] == 0
+    assert _metric_map(cw)[("JobFailed", "ALL")] == 1.0
+    assert "SYNTHETIC-OUTPUT-SENTINEL" not in caplog.text
 
 
 def test_canary_auth_failure_emits_runok_zero(monkeypatch):
@@ -176,11 +206,10 @@ def test_canary_retries_throttled_job_then_succeeds(monkeypatch):
             counter["n"] += 1
             return 202, {"job_id": f"job{counter['n']}"}
         # First attempt (job1) is throttled; the retry (job2) completes.
-        if url.endswith("job1"):
+        if url.endswith("job1?include=unreviewed_generated_draft"):
             return 200, {"status": "failed", "error_code": "bedrock_error",
                          "error_message": "ThrottlingException"}
-        return 200, {"status": "complete", "parse_ok": True,
-                     "outputs": {"summary": "a", "gp_letter": "b", "patient": "c"}}
+        return 200, _complete("job2")
 
     monkeypatch.setattr(app, "_http", fake_http)
     out = app.lambda_handler({}, None)

@@ -16,8 +16,8 @@ Flow:
      authoriser accepts; `aud` = app client id is on the IdToken, not access).
   3. FAN OUT: POST /generate for every scenario, collecting job_ids. Because the
      API is async (202 in <1s), this returns almost immediately - no per-job wait.
-  4. POLL: GET /generations/{id} for all in-flight jobs until each is terminal
-     (complete/failed/expired) or the run hits its poll-timeout budget.
+  4. POLL: GET /generations/{id}?include=unreviewed_generated_draft for all
+     in-flight jobs until each is terminal or the run hits its poll-timeout budget.
   5. Score per scenario: end-to-end latency, success, parse_ok, Bedrock throttle,
      and a soft structural-drift signal.
   6. PutMetricData -> namespace DischargeAssistant/Canary (per-scenario + ALL).
@@ -42,6 +42,7 @@ from botocore.exceptions import ClientError
 # --- configuration (injected by the template) --------------------------------
 REGION = os.environ.get("AWS_REGION", "eu-west-2")
 API_BASE = os.environ["API_BASE"].rstrip("/")            # HttpApiEndpoint output
+OUTPUTS_LABEL = "unreviewed_generated_draft"
 USER_POOL_CLIENT_ID = os.environ["USER_POOL_CLIENT_ID"]  # SPA app client id
 CANARY_USERNAME = os.environ["CANARY_USERNAME"]
 CANARY_PASSWORD_PARAM = os.environ["CANARY_PASSWORD_PARAM"]  # SSM SecureString name
@@ -176,8 +177,17 @@ def _post_generate(id_token: str, notes: str):
 
 
 def _get_status(id_token: str, job_id: str):
-    status, body = _http("GET", f"{API_BASE}/generations/{job_id}", id_token)
-    return status, (body if isinstance(body, dict) else {})
+    path = f"/generations/{job_id}"
+    status, body = _http("GET", f"{API_BASE}{path}?include={OUTPUTS_LABEL}", id_token)
+    if not isinstance(body, dict):
+        return status, {}
+    # An old endpoint, a missing opt-in or a different job must fail the
+    # end-to-end signal, even if the payload happens to contain three strings.
+    if body.get("status") == "complete" and (
+            status != 200 or body.get("ok") is not True or body.get("job_id") != job_id
+            or body.get("outputs_label") != OUTPUTS_LABEL or body.get("review_path") != f"{path}/review"):
+        return status, {"status": "failed", "error_code": "invalid_draft_response"}
+    return status, body
 
 
 # -----------------------------------------------------------------------------
@@ -194,10 +204,11 @@ def _structural_ok(status_body: dict) -> bool:
     """Soft regression signal: parse_ok true AND all three outputs present and
     non-empty. Intentionally NOT a byte-hash check (temperature 0 still has minor
     non-determinism - see design doc 5)."""
-    if not status_body.get("parse_ok"):
+    if status_body.get("parse_ok") is not True or status_body.get("outputs_label") != OUTPUTS_LABEL:
         return False
-    outputs = status_body.get("outputs") or {}
-    return all((outputs.get(k) or "").strip() for k in ("summary", "gp_letter", "patient"))
+    outputs = status_body.get("outputs")
+    return isinstance(outputs, dict) and all(isinstance(outputs.get(k), str) and outputs[k].strip()
+                                             for k in ("summary", "gp_letter", "patient"))
 
 
 # -----------------------------------------------------------------------------

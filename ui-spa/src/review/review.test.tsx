@@ -196,15 +196,20 @@ describe('409 stale: refresh, show what was recorded, never send again', () => {
     expect(screen.queryByRole('button', { name: M.buttons.reject })).toBeNull();
   });
 
+  // Codex re-check 2 on PR #34, finding 2: the sentence waits for the read's view. That view is newer, so it settles
+  // an unclear outcome and marks B (decision 48, R-B): H4 stands below the sentence. A refusal's own sentence is
+  // B's one alert (decision 45). Until then this test caught the sentence before its view came.
+  const H4 = M.screen.redecide_document;
+  const alertsIn = (area: HTMLElement) => within(area).queryAllByRole('alert').map((a) => (a.querySelector('p') ?? a).textContent ?? '');
   it.each([
-    ['no answer at all (something else was recorded meanwhile)', 'network' as const, M.review.lost.unknown],
-    ['a 500 with a fixed code', { status: 500, body: { ok: false, error: 'review_write_failed' } }, M.review.failed.unknown],
-    ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }, M.review.failed.unknown],
-    ['a code this app does not know', { status: 409, body: { ok: false, error: 'brand_new_code' } }, M.review.failed.unknown],
-    ['review_record_exists', { status: 409, body: { ok: false, error: 'review_record_exists' } }, M.review.by_status['409'].review_record_exists.text],
-  ])('%s: one POST, one read, never a retry', async (_name, reply, text) => {
+    ['no answer at all (something else was recorded meanwhile)', 'network' as const, [M.review.lost.unknown, H4]],
+    ['a 500 with a fixed code', { status: 500, body: { ok: false, error: 'review_write_failed' } }, [M.review.failed.unknown, H4]],
+    ['a 502 nobody can read', { status: 502, raw: '<html>Bad Gateway</html>' }, [M.review.failed.unknown, H4]],
+    ['a code this app does not know', { status: 409, body: { ok: false, error: 'brand_new_code' } }, [M.review.failed.unknown, H4]],
+    ['review_record_exists', { status: 409, body: { ok: false, error: 'review_record_exists' } }, [M.review.by_status['409'].review_record_exists.text]],
+  ])('%s: one POST, one read, never a retry', async (_name, reply, texts) => {
     const { api } = await overtaken(() => reply);
-    await waitFor(() => expect(within(panel('part_b')).getByRole('alert').textContent).toBe(text));
+    await waitFor(() => expect(alertsIn(panel('part_b'))).toEqual(texts));
     await settle();
     expect(api.posts()).toHaveLength(1);
     expect(api.gets()).toHaveLength(2);
@@ -450,7 +455,7 @@ describe('the medicines list', () => {
     expect(view.units[UNIT_5A].entries[3]).toMatchObject({ marks: ['unverified'], failsafe_reasons: ['documented_cite_not_naming_drug'] });
     await openReview(view);
     const withReason = medicines().querySelectorAll('.entry')[3].textContent as string;
-    expect(withReason).toContain('no line it cited from them names it. This check does not recognise abbreviations or brand names (such as "Pred").');
+    expect(withReason).toContain('no verified discharge quote names it. This check does not recognise abbreviations or brand names (such as "Pred").');
     expect(withReason).not.toContain(M.medicines.marks.unverified);
 
     const plain = viewOf('fresh');
@@ -475,12 +480,14 @@ describe('the medicines list', () => {
     expect(medicines().textContent).toContain(M.medicines.cites_note);
   });
 
+  // Decision 65, ruling 3 (22 Dec 2026): "more than once" describes the list as it now stands, not values that are no
+  // longer there, so ruling 11 does not cover it. Until then this test held it to be hidden on the changed entry.
   it('ruling 11: a confirmed entry keeps why it was marked, under "Confirmed by you"; a changed or added one does not', async () => {
     const view = viewOf('medicines_edited');
     const entries = view.units[UNIT_5A].entries;
     expect(entries.map((e) => e.clinician)).toEqual(['edited', 'confirmed', 'confirmed', 'confirmed', 'added']);
     expect(entries[3].failsafe_reasons).toEqual(['documented_cite_not_naming_drug']);
-    entries[0].checks = ['duplicate_drug'];                 // on the entry the clinician changed
+    entries[0].checks = ['duplicate_drug', 'missing_dh_cite'];   // on the entry the clinician changed
     entries[0].failsafe_reasons = ['change_previous_missing'];
     entries[3].checks = ['missing_discharge_cite'];         // on an entry the clinician confirmed
     entries[4].checks = ['missing_dh_cite'];                // on the entry the clinician added
@@ -492,7 +499,8 @@ describe('the medicines list', () => {
     expect(text[3]).not.toContain(M.medicines.marked_entry);           // it is no longer marked
     expect(text[3]).not.toContain(M.medicines.marks.unverified);
     expect(text[0]).toContain('Changed by you');
-    expect(text[0]).not.toContain(M.medicines.checks.duplicate_drug);
+    expect(text[0]).toContain(M.medicines.checks.duplicate_drug);
+    expect(text[0]).not.toContain(M.medicines.checks.missing_dh_cite);
     expect(text[0]).not.toContain(M.medicines.failsafe.change_previous_missing);
     expect(text[4]).toContain('Added by you');
     expect(text[4]).not.toContain(M.medicines.checks.missing_dh_cite);
@@ -500,8 +508,9 @@ describe('the medicines list', () => {
 
   it('a citation with no quote kept, and an entry with none', async () => {
     const view = viewOf('fresh');
-    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['L005'], quote: '' }];
+    view.units[UNIT_5A].entries[0].cites = [{ role: 'discharge', lines: ['L005'], quote: null, quote_state: 'not_kept' }];
     view.units[UNIT_5A].entries[1].cites = [];
+    view.units[UNIT_5A].entries[1].cites_omitted = 0;
     await openReview(view);
     expect(medicines().querySelectorAll('.entry')[0].textContent).toContain('Discharge medicines, notes line L005 (no quote kept)');
     expect(medicines().querySelectorAll('.entry')[1].textContent).toContain(M.medicines.cites_none);
@@ -538,7 +547,7 @@ describe('the medicines list', () => {
     const first = medicines().querySelectorAll('.entry')[0] as HTMLElement;
     fireEvent.change(within(first).getByLabelText('Dose'), { target: { value: '250mg' } });
     fireEvent.click(button(first, 'Remove entry'));
-    expect(medicines().textContent).toContain('Removed. It will not be in any document. If the medicine was stopped, keep it and set Change to Stopped, so the GP is told.');
+    expect(medicines().textContent).toContain('Marked for removal. Confirm medicines to update the list, then check all three documents for other mentions. If the medicine was stopped, put it back and set Change to Stopped so the GP is told.');
     fireEvent.click(button(medicines(), 'Put back'));
     fireEvent.click(button(medicines(), 'Add entry'));
     const added = medicines().querySelectorAll('.entry')[4] as HTMLElement;
@@ -844,7 +853,7 @@ describe('review warnings (ruling a3)', () => {
     await openTab(TITLES.part_c);
     const box = within(panel('part_c')).getByLabelText('review warnings');
     expect(box.textContent).toContain('Review warnings for this document: 1');
-    expect(box.textContent).toContain('These are checks, not a complete list of problems.');
+    expect(box.textContent).toContain('Checks may miss problems. They refer to the draft and its sentence numbers. Check your edits separately.');
     expect(box.querySelectorAll('li')).toHaveLength(1);
   });
 
@@ -886,7 +895,7 @@ describe('review warnings (ruling a3)', () => {
     view.warnings = [];
     await openReview(view);
     const box = within(panel('part_a')).getByLabelText('review warnings');
-    expect(box.textContent).toBe('No review warnings for this document. These are checks, not a complete list of problems.');
+    expect(box.textContent).toBe('No review warnings for this document. ' + M.warnings.caveat);
   });
 });
 
@@ -1114,6 +1123,6 @@ describe('the flags (HAZ-15)', () => {
     await openReview(view);
     const time = new Date(view.expires_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
     expect(time).toMatch(/2026/);
-    expect(document.body.textContent).toContain(`These drafts can be opened until ${time}. After that they expire and are deleted.`);
+    expect(document.body.textContent).toContain(`This review expires at ${time}. After that it cannot be opened.`);
   });
 });

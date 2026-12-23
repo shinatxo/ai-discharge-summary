@@ -294,6 +294,61 @@ def test_a_row_deleted_between_the_read_and_the_write_is_not_recreated(gate, fak
     assert key not in fake_ddb.items and not F.rev_rows(fake_ddb)
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_the_view_never_leaves_after_the_read_deadline(gate, fake_ddb, monkeypatch, method):
+    app, _ = gate()
+    v = view(app)
+    now = [v["expires_at"] - 1]
+    monkeypatch.setattr(app.time, "time", lambda: now[0])
+    real = app.State.view
+
+    def delayed(state):
+        out = real(state)
+        now[0] += 1
+        return out
+
+    monkeypatch.setattr(app.State, "view", delayed)
+    answer = call(app, "GET")[:2] if method == "GET" else post(app, v, U5B, "accept")
+    assert answer == (410, {"ok": False, "error": "outputs_unavailable"})
+    assert len(F.rev_rows(fake_ddb)) == int(method == "POST")
+    assert F.res_row(fake_ddb)["ttl"] == {"N": str(v["expires_at"])}
+
+
+def test_a_quote_without_a_displayable_source_does_not_leave_the_service(gate, fake_ddb):
+    app, _ = gate()
+    res = F.res_row(fake_ddb)
+    units = json.loads(res["units_json"]["S"])
+    entry = units["reconciliation"]["reconciliation"][0]
+    units["flags"].append({"line": "L014"})
+    entry["dh_cites"] = [{"lines": lines, "quote": "INVISIBLE_QUOTE"} for lines in
+                         ([], None, ["[withheld]"], ["L01"], ["L００３"], ["L001\n"])]
+    entry["discharge_cites"] = [{"lines": ["L012", "[withheld]"], "quote": "INVISIBLE_QUOTE"},
+                                {"lines": ["L013"], "quote": "VISIBLE_QUOTE", "verified": True, "reason": None},
+                                {"lines": ["L014"], "quote": "INVISIBLE_QUOTE", "verified": True, "reason": None}]
+    res["units_json"] = {"S": json.dumps(units)}
+    v = view(app)
+    status, after = post(app, v, U5B, "accept")
+    assert status == 201
+    for body in (v, after):
+        assert "INVISIBLE_QUOTE" not in json.dumps(body)
+        # Codex round 1 on PR #34, finding 6: a partly withheld citation is left out whole, and
+        # counted with the six that have no line id the notes could have.
+        assert body["units"][U5A]["entries"][0]["cites"] == [
+            {"role": "discharge", "lines": ["L013"], "quote": "VISIBLE_QUOTE", "quote_state": "shown"},
+            {"role": "discharge", "lines": ["L014"], "quote": None, "quote_state": "not_kept"}]
+        assert body["units"][U5A]["entries"][0]["cites_omitted"] == 7
+
+
+def test_a_medicine_that_looks_like_a_heading_does_not_blame_the_advice(gate):
+    app, _ = gate()
+    v = view(app)
+    edit = confirm_all(v)
+    edit["entries"][0]["drug"] = "Safety net"
+    status, body = post(app, v, U5A, "edit", edit)
+    assert status == 422 and body["error"] == "render_failed"
+    assert view(app) == v
+
+
 def test_a_write_on_a_row_expired_since_the_read_leaves_ttl_alone_and_the_row_stays_refused(
         gate, fake_ddb, monkeypatch, load_status):
     """The cost ruling 1 accepts: no write names ttl, so a decision can land on a row that
@@ -421,7 +476,7 @@ def test_a_changed_discharge_status_is_recorded_and_rendered(gate, fake_ddb):
     edit["discharge_status"] = "referenced_not_listed"
     status, v = post(app, v, U5A, "edit", edit)
     assert status == 201 and changed(fake_ddb, U5A, 1)["status_changed"] is True
-    assert AS.MED_STATUS["referenced_not_listed"] in v["units"]["part_a"]["text"]
+    assert AS.REVIEW_MED_STATUS["referenced_not_listed"] in v["units"]["part_a"]["text"]
     assert v["units"][U5A]["discharge_status"] == "referenced_not_listed"
     # recorded by the fixed name only: neither the old nor the new status is in the audit item
     raw = json.dumps(rev(fake_ddb, U5A, 1))
@@ -557,7 +612,7 @@ def test_a_document_cannot_be_decided_before_both_step_units(gate, fake_ddb, ste
     assert not any("#part_" in sk for sk in F.rev_rows(fake_ddb))
 
 
-def test_a_5a_edit_resets_exactly_the_documents_it_changes(gate, fake_ddb):
+def test_a_5a_edit_resets_accepted_b_even_when_its_render_does_not_change(gate, fake_ddb):
     """HAZ-04 control 5. After the first pass PART B prints paracetamol only inside
     'Continued unchanged: 2 medicines', so a new dose for it changes A and C, not B."""
     app, _ = gate()
@@ -574,14 +629,77 @@ def test_a_5a_edit_resets_exactly_the_documents_it_changes(gate, fake_ddb):
     assert v2["units"]["part_c"]["text"] != v["units"]["part_c"]["text"]
     assert v2["units"]["part_b"]["text"] == b_before
     assert v2["units"]["part_a"]["state"] is None and v2["units"]["part_a"]["final_text"] is None
-    assert v2["units"]["part_b"]["state"] == {"action": "accepted_unchanged", "seq": 1}
-    assert v2["units"]["part_b"]["final_text"] == b_before
+    assert v2["units"]["part_b"]["state"] is None
+    assert v2["units"]["part_b"]["final_text"] is None
+    assert v2["documents_open"]  # the pinned line alone needs no additional check
     # the reset document is reviewed again, at the next sequence number; the first record stays
     status, v3 = post(app, v2, "part_a", "accept")
     assert status == 201 and v3["units"]["part_a"]["state"] == {"action": "accepted_unchanged", "seq": 2}
     first, second = rev(fake_ddb, "part_a", 1), rev(fake_ddb, "part_a", 2)
     assert first["rev_generated_sha256"] == {"S": v["units"]["part_a"]["sha256"]}
     assert second["rev_generated_sha256"] == {"S": v2["units"]["part_a"]["sha256"]}
+
+
+def test_removed_continuation_keeps_prose_checks_and_requires_fresh_gp_decision(gate, fake_ddb):
+    comp = F.composition()
+    gp = next(s for s in comp["sections"] if s["part"] == "part_b" and s["heading"] == "gp_actions")
+    gp["text"] = "- Continue zyxoprine 10mg ON."
+    app, _ = gate(composition_=comp)
+    v = _b_decided(app, "accepted_unchanged")
+    before = v["units"]["part_b"]
+    change = confirm_all(v)
+    old = change["entries"].pop(2)
+    change["entries"].append(dict(old, entry_id=None, drug="quvalimab"))
+    assert post(app, v, U5A, "edit", change)[0] == 201
+    v = view(app)
+    assert v["units"]["part_b"]["sha256"] == before["sha256"]
+    assert v["units"]["part_b"]["state"] is v["units"]["part_b"]["final_text"] is None
+    assert {"dose_outside_box", "drug_not_in_cited_facts"} <= {
+        w["kind"] for w in v["warnings"] if w["part"] == "B" and w["heading"] == "gp_actions"}
+    for doc in ("part_a", "part_c"):
+        status, v = post(app, v, doc, "reject")
+        assert status == 201 and not v["finalised"]
+    assert not view(app)["units"]["part_b"]["can_release"]
+    corrected = before["text"].replace(gp["text"], "- Review the updated medicines list.")
+    status, v = post(app, v, "part_b", "edit", {"text": corrected})
+    assert status == 201 and v["finalised"]
+    assert "zyxoprine" not in view(app)["units"]["part_b"]["final_text"]
+    assert rev(fake_ddb, "part_b", 2)["rev_final_sha256"]["S"] == sha(corrected)
+
+
+@pytest.mark.parametrize("documented", [True, False])
+def test_medicines_change_holds_nonempty_advice_but_keeps_its_text(gate, fake_ddb, documented):
+    advice = "Continue zyxoprine 10mg ON."
+    app, _ = gate(advice=advice if documented else False)
+    v = through_steps(app)
+    if not documented:
+        _, v = post(app, v, U5B, "edit", {"advice": advice})
+    _, v = post(app, v, "part_b", "accept")
+    seq = v["units"][U5B]["state"]["seq"]
+    _, same = post(app, v, U5A, "edit", confirm_all(v))
+    assert same["units"][U5B] == v["units"][U5B]
+    assert same["units"]["part_b"]["state"] == v["units"]["part_b"]["state"]
+    edit = confirm_all(same)
+    edit["entries"][2]["dose"] = "15mg"
+    status, changed = post(app, same, U5A, "edit", edit)
+    assert status == 201 and changed == view(app)
+    assert changed["units"][U5B]["state"] is None and not changed["documents_open"]
+    assert changed["units"][U5B]["advice_text"] == advice
+    assert changed["units"]["part_b"]["state"] is None
+    assert post(app, same, U5B, "accept")[1]["error"] == "stale"
+    for doc in RR.DOCS:
+        assert post(app, changed, doc, "accept")[1]["error"] == "unit_order"
+    status, v = post(app, changed, U5B, "edit", {"advice": "Check the updated list."})
+    assert status == 201 and v["documents_open"] and v["units"][U5B]["state"]["seq"] == seq + 1
+    assert v["units"]["part_b"]["state"] is None
+    for doc in RR.DOCS:
+        _, v = post(app, v, doc, "accept")
+    assert view(app)["finalised"]
+    assert all(advice not in v["units"][d]["final_text"] for d in RR.DOCS)
+    stored = _review(fake_ddb)
+    stored["units"][U5B]["bound"] = v["units"][U5B]["sha256"]  # old, content-only binding
+    _store_review(fake_ddb, stored)
+    assert call(app, "GET")[:2] == (409, {"ok": False, "error": "not_reviewable"})
 
 
 def test_a_5b_edit_resets_all_three_documents(gate, fake_ddb):
@@ -1024,9 +1142,8 @@ def test_the_unedited_re_render_is_the_released_documents_byte_for_byte(kw):
 
 
 SCRUBBED = {
-    # orchestrate.scrub clears a quote over 200 characters; 8a printed it in the contradictions block
+    # Older drafts printed a quote over 200 characters or a malformed line ID before scrub.
     "long_quote": [F._cite("L004", "ramipril 5mg OD"), F._cite("L005", "r" * 201)],
-    # ... and replaces a malformed line id; 8a printed that too
     "malformed_line_id": [F._cite("L004", "ramipril 5mg OD"),
                           dict(F._cite("L005", "ramipril 2.5mg OD"), lines=["L5"])],
 }
@@ -1035,9 +1152,29 @@ SCRUBBED = {
 @pytest.mark.parametrize("name", sorted(SCRUBBED))
 def test_when_the_stored_units_cannot_reproduce_the_documents_the_gate_fails_closed(gate, fake_ddb, name):
     app, outcome = gate(contradiction=SCRUBBED[name])
+    # What is stored of the second line, read where it is stored (Codex re-check 3 on PR #34, finding 10, P3): "[L5]" is
+    # how a document prints a line id, and the stored JSON writes it ["L5"], so a search of it for "[L5]" finds nothing.
+    stored = outcome.stored["units"]["facts"]["contradictions"][0]["cites"][1]
+    assert (stored["lines"], stored["quote"]) == ((["L005"], "") if name == "long_quote" else (["[withheld]"], ""))
+    # ... and nowhere else in what is stored (Codex re-check 4 on PR #34, finding 6, P3: re-check 3 lost this half): a copy
+    # in another field would be kept with the generation and seen by no check of the place above. Each is searched for as
+    # the stored JSON writes it, and part of the quote is as much a leak as the whole.
+    whole = json.dumps(outcome.stored["units"])
+    assert ("r" * 100 if name == "long_quote" else '"L5"') not in whole
     printed = "r" * 201 if name == "long_quote" else "[L5]"
-    assert printed in outcome.bundle["part_a"]                        # 8a released it ...
-    assert printed not in json.dumps(outcome.stored["units"])         # ... and scrub removed it
+    assert printed not in view(app)["units"]["part_a"]["text"]
+    # Recreate the earlier release with matching document hashes. Only a fresh render
+    # from the stored units can detect the mismatch. New generations agree with scrub.
+    row = F.res_row(fake_ddb)
+    hashes = json.loads(row["output_sha256_json"]["S"])
+    old = "- " + " / ".join(f'[{c["lines"][0]}] "{c["quote"]}"' for c in SCRUBBED[name])
+    current = AS.contradictions(outcome.stored["units"]["facts"], [])[0]["line"]
+    for doc in ("part_a", "part_b"):
+        text = outcome.bundle[doc].replace(current, old)
+        assert printed in text
+        row[RR.DOC_ATTRIBUTE[doc]] = {"S": text}
+        hashes[doc] = RR.sha256_text(text)
+    row["output_sha256_json"] = {"S": json.dumps(hashes)}
     before = snapshot(fake_ddb)
     assert call(app, "GET")[:2] == (409, {"ok": False, "error": "rerender_mismatch"})
     body = {"unit": U5B, "action": "accept", "review_rev": 0, "base_sha256": "0" * 64}
@@ -1164,7 +1301,7 @@ def test_the_released_text_matches_the_recorded_hash(gate, fake_ddb):
 # CLASS: a document decision whose final text depended on step content that has since changed,
 # where the document's own rendered hash cannot show it. Members: an EDITED document (its final
 # text is not the rendered text) after ANY change to the content of 5a or 5b. Not members: a
-# document accepted unchanged or rejected (its hash is the whole of what it depended on), and a
+# rejection or a document accepted unchanged outside B, and a
 # step decision that changes no content (accepted again, rejected, or an edit equal to what is
 # there).
 
@@ -1227,7 +1364,7 @@ def test_codex_case_a_dose_typed_into_part_b_does_not_survive_the_dose_being_cor
     ("edited", "5a_accepted_again", True),
     ("edited", "5b_accepted_again", True),
     ("edited", "5b_rejected", True),
-    ("accepted_unchanged", "5a_dose_corrected", True),       # B's text did not change: the hash rule
+    ("accepted_unchanged", "5a_dose_corrected", False),      # a count does not identify the medicines
     ("rejected", "5a_dose_corrected", True),
     ("accepted_unchanged", "5a_accepted_again", True),
 ])
@@ -1585,7 +1722,7 @@ def test_part_c_cannot_be_final_while_5a_says_the_medicines_are_not_listed(gate,
     status, v = post(app, v, U5A, "edit", {"discharge_status": "none_required", "entries": []})
     assert status == 201
     status, v = post(app, v, "part_c", "accept")
-    assert status == 201 and RN.STATUS_LINES["none_required"] in v["units"]["part_c"]["final_text"]
+    assert status == 201 and RN.REVIEW_STATUS_LINES["none_required"] in v["units"]["part_c"]["final_text"]
 
 
 @pytest.mark.parametrize("doc", RR.DOCS)
@@ -1636,7 +1773,12 @@ def test_after_a_flip_with_a_rejected_and_an_edited_document_the_status_endpoint
     status, v = post(app, v, "part_c", "accept")
     assert status == 201 and v["finalised"] is True
     evt = http_api_event(F.USER, method="GET", path="/generations/{id}", path_params={"id": F.JOB})
-    resp = load_status().lambda_handler(evt, None)
+    status_app = load_status()
+    metadata = json.loads(status_app.lambda_handler(evt, None)["body"])
+    assert metadata["draft"] is False and "outputs" not in metadata and "outputs_label" not in metadata
+    evt.update(rawQueryString="include=unreviewed_generated_draft",
+               queryStringParameters={"include": "unreviewed_generated_draft"})
+    resp = status_app.lambda_handler(evt, None)
     body = json.loads(resp["body"])
     assert body["draft"] is False                                    # the row says reviewed ...
     assert body["outputs_label"] == "unreviewed_generated_draft"     # ... and the text says what it is
@@ -1726,7 +1868,7 @@ def test_a_generated_contradiction_cannot_be_accepted_as_it_stands(gate, fake_dd
     if entries:
         assert RN.STATUS_LINES[status_word] not in v2["units"]["part_c"]["text"]
     else:
-        assert RN.STATUS_LINES["none_required"] in v2["units"]["part_c"]["text"]
+        assert RN.REVIEW_STATUS_LINES["none_required"] in v2["units"]["part_c"]["text"]
 
 
 def test_referenced_not_listed_with_entries_is_allowed_by_accept_too(gate, fake_ddb):
@@ -4613,3 +4755,98 @@ def test_every_invariant_holds_on_the_way_to_the_99th_decision_and_past_it(gate,
         assert status == 201, v
         v = _every_invariant_holds_and_the_state_is_read_back(app, fake_ddb, v)
     assert v["finalised"] is True and v["review_rev"] == 103 and _review(fake_ddb)["seqs"][U5B] == 99
+
+
+# Codex round 1 on PR #34, finding 10. CLASS: the duplicate-medicine check describes the list as the
+# draft wrote it, not as it now stands. "This medicine is in the list more than once." must be true of
+# the list on the screen: after a removal, after an entry added or renamed by hand (those count, as
+# ruled in decision 44), and as generated. It is shown on every entry whose name another entry in the
+# list shares (stripped and lower-cased, as 5a compares names). No other check changes.
+def _dupes(v):
+    return [("duplicate_drug" in e["checks"]) for e in v["units"][U5A]["entries"]]
+
+
+def test_the_duplicate_check_describes_the_list_as_it_now_stands(gate):
+    entries = _clean_entries("ramipril", "Ramipril ", "amoxicillin")
+    entries[1]["checks"] = ["duplicate_drug"]                   # as 5a writes it: on the later of the two
+    app, _ = gate(recon=_recon("listed", entries))
+    v = view(app)
+    assert _dupes(v) == [True, True, False]
+    rows = rows_of(v)
+    del rows[0]                                                 # remove the first of the two
+    status, after = post(app, v, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _dupes(after) == [False, False]
+    rows = rows_of(after)
+    rows.append({"entry_id": None, "drug": "AMOXICILLIN", "tag": "new", "dose": "250mg", "frequency": "TDS"})
+    status, again = post(app, after, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _dupes(again) == [False, True, True]
+    rows = rows_of(again)
+    rows[2]["drug"] = "clarithromycin"                          # renamed by hand: nothing is there twice
+    status, last = post(app, again, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _dupes(last) == [False, False, False]
+
+
+# Codex re-check 4 on PR #34, finding 1. CLASS: the draft's evidence for one medicine shown under another's name.
+# The view gives an entry the draft's citations and reasons by its id, whatever name the clinician saved for it,
+# and did not say what the draft had named. `draft_drug` is that name, as an untouched entry shows it; None for an
+# entry the clinician added.
+def _drafted(v):
+    return [e["draft_drug"] for e in v["units"][U5A]["entries"]]
+
+
+def test_the_view_says_what_the_draft_named_each_entry_whatever_it_is_called_now(gate):
+    entries = _clean_entries("ramipril", " Zyxoprine ", "Example\tSR ")
+    app, _ = gate(recon=_recon("listed", entries))
+    v = view(app)
+    drafted = ["ramipril", "Zyxoprine", "Example\tSR "]           # the third could not have been typed: as the draft wrote it
+    assert _drafted(v) == drafted == [e["drug"] for e in v["units"][U5A]["entries"]]
+    rows = rows_of(v)
+    rows[0]["drug"], rows[2]["drug"] = "amoxicillin", "example"
+    rows.append({"entry_id": None, "drug": "ramipril", "tag": "new"})
+    status, after = post(app, v, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201, after
+    assert [e["drug"] for e in after["units"][U5A]["entries"]] == ["amoxicillin", "Zyxoprine", "example", "ramipril"]
+    assert _drafted(after) == drafted + [None]
+    # Saved again under a third name, with the first entry gone: by the entry's id, not by its place.
+    rows = rows_of(after)[1:]
+    rows[0]["drug"] = "invented-third"
+    status, again = post(app, after, U5A, "edit", {"discharge_status": "listed", "entries": rows})
+    assert status == 201 and _drafted(again) == drafted[1:] + [None]
+    assert _drafted(view(app)) == drafted[1:] + [None]              # and as read back
+
+
+# Codex round 1 on PR #34, finding 5. CLASS: a warning about prose that comes from the original
+# templates but is worked out from the CURRENT 5a list, so a change to the list drops it. Members: the
+# medication warnings (dose_outside_box, drug_not_in_cited_facts) of A, B and C. A and B kept theirs
+# (6aa1eea); C's went, and with it its count in C's banner and C's hash, so a fresh approval of C could
+# release the dosing sentence under a banner that no longer counts it.
+_MED_KINDS = ("dose_outside_box", "drug_not_in_cited_facts")
+
+
+def _med_warnings(v, part):
+    return {(w["heading"], w["kind"]) for w in v["warnings"] if w["part"] == part and w["kind"] in _MED_KINDS}
+
+
+def test_removing_a_medicine_keeps_the_medication_warnings_of_every_part(gate):
+    patient = F.patient_version()
+    nxt = next(s for s in patient["sections"] if s["heading"] == "next_steps")
+    nxt["text"] = "Keep taking zyxoprine 10mg at night. Your GP will check your blood test in 1 week."
+    comp = F.composition()
+    gp = next(s for s in comp["sections"] if s["part"] == "part_b" and s["heading"] == "gp_actions")
+    gp["text"] = "- Continue zyxoprine 10mg ON."
+    app, _ = gate(composition_=comp, patient=patient)
+    v0 = view(app)
+    before = {p: _med_warnings(v0, p) for p in "ABC"}
+    assert ("next_steps", "dose_outside_box") in before["C"] and before["B"]
+    change = confirm_all(v0)
+    assert change["entries"].pop(2)["drug"] == F.SENTINEL_DRUG            # remove zyxoprine
+    status, v = post(app, v0, U5A, "edit", change)
+    assert status == 201
+    for p in "ABC":
+        assert before[p] <= _med_warnings(v, p), p
+    n_c = sum(1 for w in v["warnings"] if w["part"] == "C")
+    assert n_c >= sum(1 for w in v0["warnings"] if w["part"] == "C")
+    c = v["units"]["part_c"]
+    assert c["text"].startswith(c["banner"]) and f" {n_c} review warning" in c["banner"]
+    assert "zyxoprine 10mg at night" in c["text"]
+    assert c["sha256"] == RR.sha256_text(c["text"])

@@ -63,6 +63,7 @@ unexpected_error (an exception other than StepError inside a step); orchestrator
 
 from __future__ import annotations
 
+import copy
 import functools
 import hashlib
 import json
@@ -79,12 +80,12 @@ from typing import Any, Callable, Protocol
 from botocore.exceptions import ClientError, ReadTimeoutError
 
 from . import compose, compose_patient, extract, reconcile
-from .assemble import check_step6_structure
+from .assemble import KINDS_KEY, check_step6_structure, contradiction_kinds
 from .context import StepContext
 from .errors import StepError
 from .registry import STEPS, run_step
 from .schemas import record_facts_schema
-from .validate import QUOTE_MAX_CHARS
+from .validate import group_facts, line_id, may_quote
 
 DEADLINE_S = 270          # ADR-009 Q3 (2): internal deadline; the worker Timeout is 300 s
 START_MARGIN_S = 10       # a request starts only if read timeout + 10 s remain
@@ -118,14 +119,15 @@ def _is_raw_index(d: dict) -> bool:
                            for k, v in d.items())
 
 
-def scrub(obj: Any, notes_sha256: str) -> Any:
+def scrub(obj: Any, notes_sha256: str, *, flagged: frozenset[str] = frozenset()) -> Any:
     """Note text out, structure in (R3, CSO 5 Nov 2026).
 
     - a raw line index (under ANY key)  -> {"notes_sha256", "line_ids"} (by reference, [A6])
     - a raw "notes" string              -> {"notes_sha256", "withheld": "raw_notes"}
     - a "lines" LIST (a citation)       -> kept, but only well-formed line IDs survive; any
                                            other entry (malformed model output) -> "[withheld]"
-    - any "quote" over 200 characters   -> "" (cleared, never truncated)
+    - a quote over 200 characters (raw or NFC), or with a malformed or flagged line
+                                         -> "" (cleared, never truncated)
     Everything else is kept: fact IDs, reasons, verification flags, counts, documents."""
     if isinstance(obj, dict):
         if _is_raw_index(obj):
@@ -135,14 +137,14 @@ def scrub(obj: Any, notes_sha256: str) -> Any:
             if k == "notes" and isinstance(v, str):
                 out[k] = {"notes_sha256": notes_sha256, "withheld": "raw_notes"}
             elif k == "lines" and isinstance(v, list):
-                out[k] = [x if isinstance(x, str) and _LINE_ID.fullmatch(x) else WITHHELD for x in v]
-            elif k == "quote" and isinstance(v, str) and len(v) > QUOTE_MAX_CHARS:
+                out[k] = [x if line_id(x) else WITHHELD for x in v]
+            elif k == "quote" and not may_quote(obj, flagged):
                 out[k] = ""
             else:
-                out[k] = scrub(v, notes_sha256)
+                out[k] = scrub(v, notes_sha256, flagged=flagged)
         return out
     if isinstance(obj, list):
-        return [scrub(x, notes_sha256) for x in obj]
+        return [scrub(x, notes_sha256, flagged=flagged) for x in obj]
     return obj
 
 
@@ -277,6 +279,7 @@ class _Run:
         self.running: dict[str, str] = {}     # step name -> seq, for deadline attribution
         self.started_wall = wall()
         self.line_count: int | None = None
+        self.flagged: frozenset[str] = frozenset()
 
     # requests -------------------------------------------------------------------------
     def admit(self, step: str, read_timeout: int) -> int:
@@ -354,8 +357,8 @@ class _Run:
             "PK": f"GEN#{self.generation_id}", "SK": f"STEP#{spec.seq}#{name}#A{ATTEMPT}",
             "step_name": name, "seq": spec.seq, "kind": spec.kind, "status": status,
             "attempt": ATTEMPT, "started_at": _iso(started), "latency_ms": latency_ms,
-            "input": scrub(inp, self.notes_sha256),
-            "output": scrub(out, self.notes_sha256) if out is not None else None,
+            "input": scrub(inp, self.notes_sha256, flagged=self.flagged),
+            "output": scrub(out, self.notes_sha256, flagged=self.flagged) if out is not None else None,
             "error_code": code, "ttl": trace_ttl(self.started_wall),
         }
         if spec.kind == "model":
@@ -433,14 +436,25 @@ class _Run:
 def _phase_a(r: _Run, notes: str) -> dict:
     g = r.step("guard_input", {"notes": notes})
     r.line_count = g["line_count"]
+    r.flagged = frozenset(f["line"] for f in g["flags"])
     lines = g["lines"]
     x = r.step("extract_facts", {"lines": lines})
     v = r.step("validate_facts", {"facts": x["facts"], "lines": lines})
     facts = v["facts"]
+    # Each contradiction's kind, decided ONCE, here, on step 2's output as it wrote it: step 3 has
+    # already cleared every quote over 200 characters (raw or after NFC), and the scrub clears more
+    # before anything is stored (Codex re-check 1 on PR #34, re-check 3). Step 3's output gives only the
+    # fact ids and whether each citation verified. The map (fact id -> kind, no text) goes to 8a, to 8b
+    # and to storage, unchanged.
+    try:
+        kinds = contradiction_kinds(group_facts(copy.deepcopy(x["facts"]))["contradictions"],
+                                    facts["contradictions"], g["flags"])
+    except StepError as exc:
+        raise _Failed("assemble_clinical", exc.code) from None
     ev = r.step("retrieve_evidence", {"facts": facts, "lines": lines, "flags": g["flags"]})
     rr = r.step("route_resus", {"facts": facts, "evidence": ev, "lines": lines})
     sn = r.step("select_safety_net", {"facts": facts, "flags": g["flags"]})
-    return {"guard": g, "facts": facts, "evidence": ev, "resus": rr, "safety_net": sn}
+    return {"guard": g, "facts": facts, "evidence": ev, "resus": rr, "safety_net": sn, "kinds": kinds}
 
 
 def _preflight(comp: dict) -> dict:
@@ -468,7 +482,7 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
 
     running = {
         "reconcile_medications": ex.submit(r.step, "reconcile_medications",
-                                           {"lines": lines, "facts": facts, "evidence": ev}),
+                                           {"lines": lines, "facts": facts, "evidence": ev, "flags": g["flags"]}),
         "compose_clinical": ex.submit(r.step, "compose_clinical", {"facts": facts}),  # never the notes
     }
     outs: dict = {}
@@ -485,7 +499,7 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
             inp8a = {"facts": facts, "flags": g["flags"], "language": ev.get("language") or [],
                      "resus": a["resus"], "reconciliation": outs["reconcile_medications"],
                      "safety_net": a["safety_net"], "composition": outs["compose_clinical"],
-                     "generated_on": generated_on}
+                     "generated_on": generated_on, KINDS_KEY: a["kinds"]}
             if r.cancel.is_set():
                 raise _Failed("assemble_clinical", "cancelled")
             # beside step 7, on the pool: under the deadline watch like every other step
@@ -504,11 +518,15 @@ def _coordinate(r: _Run, ex: ThreadPoolExecutor, notes: str, generated_on: str) 
     stored = {
         # What a W10 regeneration (5a -> 8a -> 8b, reusing step 7) and hand-edit
         # propagation need — never from TraceTable (ADR-009 (c)).
+        # `contradiction_kinds`: the map decided in phase A on step 2's output, the one 8a and 8b were
+        # given (fact id -> kind, no text). Neither step 3's output nor the scrubbed facts can give it
+        # again (Codex round 1 on PR #34, finding 2; re-check 1, re-check 3).
         "units": scrub({"facts": facts, "evidence": ev, "flags": g["flags"], "resus": a["resus"],
-                        "safety_net": a["safety_net"], "reconciliation": outs["reconcile_medications"]},
-                       r.notes_sha256),
+                        "safety_net": a["safety_net"], "reconciliation": outs["reconcile_medications"],
+                        KINDS_KEY: a["kinds"]},
+                       r.notes_sha256, flagged=r.flagged),
         "templates": scrub({"composition": outs["compose_clinical"], "patient": outs["compose_patient"]},
-                           r.notes_sha256),
+                           r.notes_sha256, flagged=r.flagged),
         "warnings": o8b["warnings"],
         "hashes": o8b["hashes"],
         "generated_on": generated_on,

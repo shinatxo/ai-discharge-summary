@@ -115,7 +115,8 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 - In-repo docs are updated in the same PR as the code they describe.
 - New architecture decisions get one file each in `docs/adr/` with Status, Context, Decision
   and Consequences. ADR-011 is reserved for the WS7 design; ADR-012 (the 5a fail-safe) and
-  ADR-013 (the review gate) are taken; any other new decision takes ADR-014 onward.
+  ADR-013 (the review gate) are taken; ADR-014 protected facts (PR #31), ADR-015 ledger
+  recovery; new decisions ADR-016 onward.
 - ADR-001 to ADR-009 stay in `docs/ADR-phase1.md`. See `docs/adr/README.md`.
 
 ## g) Data rule
@@ -153,10 +154,12 @@ CI and on Shina's machine. Never report a test as passed unless you ran it.
 
 ### The git rule
 
-From 17 Nov 2026; `-q` added 19 Nov 2026. In a locked session git sees the protected folders as
-deleted, so:
+From 17 Nov 2026; `-q` added 19 Nov 2026; the start folder and error output added 18 Dec 2026. In a
+locked session git sees the protected folders as deleted, so:
 
-- use `-q` on every branch switch;
+- Claude Code is started from `~/Projects/ai-discharge-summary` (decision 40, 18 Dec 2026);
+- any git command that can change the working tree (switch, merge, checkout) runs with `-q` and keeps
+  its error output out of the session (decision 40, 18 Dec 2026);
 - compare commit to commit, never against the working tree;
 - pathspec-limit every git command that lists files;
 - stage named paths only (never `git add -A`, `git add .` or `git commit -a`);

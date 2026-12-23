@@ -30,6 +30,7 @@ from conftest import http_api_event
 
 import review_render as RR  # noqa: E402  (review_fixture put src/generate on the path)
 from pipeline import assemble as AS  # noqa: E402
+from pipeline import reconcile as RC  # noqa: E402
 from pipeline import render as RN  # noqa: E402
 from pipeline import route as RT  # noqa: E402
 from pipeline import safety_net as SN  # noqa: E402
@@ -207,6 +208,48 @@ def strip_code_points() -> list[int]:
     return [c for c in range(0x110000) if not 0xD800 <= c <= 0xDFFF and (chr(c) + "a" + chr(c)).strip() == "a"]
 
 
+# Codex re-check 2 on PR #34, finding 6: the contexts of str.lower's final-sigma rule, and the pair Node 22's Unicode 16
+# calls one name and Python 3.13's Unicode 15.1 two (U+A7CB, which 16 added, lower-cases to U+0264 there).
+SIGMA_CONTEXTS = ("\u03a3\u0391\u03a3", "\u0391\u03a3", "\u0391\u03a3 \u0391", "\u03a3", "\u0391\u03a3\u0391", "\u0391'\u03a3",
+                  "\u0391\u0301\u03a3", "\u0391\u03a3\u0301", "\u0391\u03a3\u0301\u0391", "1\u03a3", "\u0391\u03a31",
+                  "\u0391.\u03a3", "\u0391\u03a3.\u0391", "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3")
+UNICODE_16_PAIR = ("QZ\ua7cb", "QZ\u0264")
+
+
+def lower_cases() -> list[dict]:
+    """Python's own str.lower on: every character it changes, in one string; the final-sigma contexts; and the
+    Unicode 16 pair. The SPA's pyLower must give the same, to the letter (pyLower.test.ts)."""
+    every = " ".join(chr(c) for c in range(0x110000) if chr(c).lower() != chr(c))
+    return [{"text": t, "lower": t.lower()} for t in (every, *SIGMA_CONTEXTS, *UNICODE_16_PAIR)]
+
+
+def name_pairs() -> list[dict]:
+    """Two names, and whether 5a calls them one name (`strip().lower()`): the SPA's duplicate check must agree
+    (drafts.test.ts)."""
+    pairs = [UNICODE_16_PAIR, ("\u03a3\u0391\u03a3", "\u03c3\u03b1\u03c2"), ("\u0391\u03a3", "\u03b1\u03c3"),
+             ("\u0391'\u03a3", "\u03b1'\u03c2"), ("\u0130nsulin", "i\u0307nsulin"), (" Ramipril\u3000", "ramipril")]
+    return [{"a": a, "b": b, "same": a.strip().lower() == b.strip().lower()} for a, b in pairs]
+
+
+ROW_CHECKS = ("previous_missing", "previous_on_unchanged_tag")
+
+
+def row_checks() -> list[dict]:
+    """Step 5a's own answer (reconcile.group_reconciliation) to the two checks that read an entry's change word and its
+    earlier values alone, for every change word and for boxes blank and not blank as Python reads them (U+FEFF is not
+    blank to it; U+001C is). While an entry is edited the screen shows each only where 5a would still give it (Codex
+    re-check 3 on PR #34, decision 61, ruling 3; recheck3pr34.test.tsx)."""
+    cases = [(tag, dose, frequency) for tag in RC.record_reconciliation_schema()["properties"]["drugs"]["items"]["properties"]["tag"]["enum"]
+             for dose in ("", " \u3000", "\x1c", "\ufeff", "5mg") for frequency in ("", "\u2003", "OD")]
+    wire = {"drugs": [{"drug": f"invented {i}", "tag": tag, "basis": "documented", "dose": "", "route": "", "frequency": "",
+                       "previous_dose": dose, "previous_frequency": frequency, "conflict": False, "cites": []}
+                      for i, (tag, dose, frequency) in enumerate(cases)]}
+    entries, _ = RC.group_reconciliation(wire, {"L001": "An invented line."}, frozenset())
+    return [{"tag": tag, "previous_dose": dose, "previous_frequency": frequency,
+             "checks": [c for c in entry["checks"] if c in ROW_CHECKS]}
+            for (tag, dose, frequency), entry in zip(cases, entries, strict=True)]
+
+
 def notes_hash_cases() -> list[dict]:
     def case(name, notes):
         stripped = notes.strip()
@@ -321,6 +364,26 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     v = edit_b(job, post(job, steps(job), "part_a", "accept"))
     views["before_step_edit"] = v
     views["after_step_edit"] = post(job, v, U5B, "edit", {"advice": "Come back if you feel worse."})
+
+    # Codex re-check 2 on PR #34, finding 4: what review_app's reset rule keeps when a step unit is decided again, from
+    # two_documents_decided (A accepted, B edited). The sequence test's model of the server is held to these
+    # (sequence.test.tsx). A step rejection keeps every decision whose content is current; confirmed again
+    # unchanged, the review can finish from it (A and B kept, C rejected).
+    job = seed("reset_advice", **RICH)
+    v = edit_b(job, post(job, steps(job), "part_a", "accept"))
+    views["reset_advice_rejected"] = v = post(job, v, U5B, "reject")
+    views["reset_advice_reconfirmed"] = v = post(job, v, U5B, "accept")
+    views["reset_finished"] = v = post(job, v, "part_c", "reject")
+    assert v["finalised"] is True
+    job = seed("reset_medicines", **RICH)
+    v = edit_b(job, post(job, steps(job), "part_a", "accept"))
+    views["reset_medicines_rejected"] = post(job, v, U5A, "reject")
+    job = seed("reset_medicines_changed", **RICH)
+    v = edit_b(job, post(job, steps(job), "part_a", "accept"))
+    changed = rows(v)
+    changed[0]["dose"] = "250mg"
+    views["reset_medicines_changed"] = post(job, v, U5A, "edit", {"discharge_status": v["units"][U5A]["discharge_status"],
+                                                                  "entries": changed})
 
     job = seed("finalised_mixed", **RICH)
     v = post(job, edit_b(job, post(job, steps(job), "part_a", "accept")), "part_c", "reject")
@@ -610,12 +673,58 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     retry("status_active_first_put_back", "none_required", (1, 2, 3), 409)
     retry("edit_invalid_first_put_back", "listed", (), 422, lambda rows_: rows_[3].update(dose="x" * (RR.MAX_FIELD_CHARS + 1)))
 
+    # Codex re-check 3 on PR #34, finding 6: what review_app records when a unit is decided again, from
+    # two_documents_decided. One counter per unit, kept when a reset drops its decision; "edited" or "accepted_unchanged"
+    # from the content and not from the button; and a document accepted is the text rendered now, never an earlier
+    # correction. The sequence test's model is held to these (sequence.test.tsx). Last, so that no job id above moves.
+    def two_decided(name):
+        job = seed(name, **RICH)
+        return job, edit_b(job, post(job, steps(job), "part_a", "accept"))
+
+    job, v = two_decided("counted_medicines")
+    listed = rows(v)
+    listed[0]["dose"] = "250mg"
+    v = post(job, v, U5A, "edit", {"discharge_status": v["units"][U5A]["discharge_status"], "entries": listed})
+    views["counted_advice_confirmed"] = v = post(job, v, U5B, "accept")
+    views["counted_medicines_confirmed"] = post(job, v, U5A, "accept")
+    job, v = two_decided("counted_letter")
+    views["counted_letter_rejected"] = v = post(job, v, "part_b", "reject")
+    views["counted_letter_accepted"] = post(job, v, "part_b", "accept")
+    job, v = two_decided("counted_letter_typed_back")
+    views["counted_letter_typed_back"] = post(job, v, "part_b", "edit", {"text": v["units"]["part_b"]["text"]})
+    job, v = two_decided("counted_advice")
+    drafted = v["units"][U5B]["advice_text"]
+    v = post(job, v, U5B, "edit", {"advice": "Come back if you feel worse."})
+    views["counted_advice_edited_confirmed"] = v = post(job, v, U5B, "accept")
+    views["counted_advice_typed_back"] = post(job, v, U5B, "edit", {"advice": drafted})
+
+    # Codex re-check 4 on PR #34 (decisions 63 and 65). A saved rename: amoxicillin taken out and ramipril's entry
+    # given its name. And one name in the list twice, by hand both times (one entry renamed, one added), as saved and
+    # in a finished review. Last again, so that no job id above moves.
+    job = seed("renamed", **RICH)
+    v = get(job)
+    _, *kept = rows(v)
+    kept[0]["drug"] = "amoxicillin"
+    views["renamed"] = post(job, v, U5A, "edit", {"discharge_status": "listed", "entries": kept})
+    job = seed("named_twice", **RICH)
+    v = get(job)
+    listed = rows(v)
+    listed[0]["drug"] = F.SENTINEL_EDIT
+    listed.append({"entry_id": None, "drug": F.SENTINEL_EDIT, "tag": "new"})
+    views["named_twice"] = v = post(job, v, U5A, "edit", {"discharge_status": "listed", "entries": listed})
+    v = post(job, v, U5B, "accept")
+    for doc, action in (("part_a", "accept"), ("part_b", "reject"), ("part_c", "reject")):
+        v = post(job, v, doc, action)
+    assert v["finalised"] is True
+    views["named_twice_finished"], released["named_twice_finished"] = v, final_hashes(job, v)
+
     return copy.deepcopy({
         "about": "Built by tests/build_review_views.py from the real review function on an invented "
                  "generation. Do not edit by hand.",
         "views": views, "refusals": refusals, "released_final_sha256": released, "inputs": inputs,
         "sent": sent, "block_names": block_names(),
         "notes_hash_cases": notes_hash_cases(), "strip_code_points": strip_code_points(),
+        "lower_cases": lower_cases(), "name_pairs": name_pairs(), "row_checks": row_checks(),
         "normal_cases": {"documents": documents, "advice": advice, "fields": fields, "fields_refused": fields_refused},
     })
 

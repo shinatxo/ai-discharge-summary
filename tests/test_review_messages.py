@@ -261,7 +261,10 @@ def test_every_warning_kind_the_code_can_emit_has_a_sentence_and_none_is_spare(m
 
 def test_the_warning_headings_are_the_labels_the_documents_print(messages):
     heads = messages["warnings"]["headings"]
-    assert heads["ab"] == {h: AS.label(h) for h in dict.fromkeys(A_HEADINGS + B_HEADINGS)}
+    # PART B opens in free text. 8a never prints an OPENING: heading.
+    expected = {h: AS.label(h) for h in dict.fromkeys(A_HEADINGS + B_HEADINGS)}
+    expected["opening"] = "Opening paragraph of the GP letter"
+    assert heads["ab"] == expected
     assert heads["c"] == {key: list(dict.fromkeys(RN.HEADINGS[a][key] for a in RN.AUDIENCES))
                           for key in RN.ORDER}
 
@@ -327,9 +330,14 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
         assert isinstance(view["units"]["part_c"]["banner"], str)
         meds = view["units"][RR.UNIT_5A]
         for entry in meds["entries"]:
-            assert {"entry_id", "tag", "marks", "clinician", "cites", "failsafe_reasons", "checks",
-                    "not_typable_fields"} <= set(entry)
-            assert all(set(c) == {"role", "lines", "quote"} for c in entry["cites"])
+            assert {"entry_id", "tag", "marks", "clinician", "cites", "cites_omitted", "failsafe_reasons", "checks",
+                    "not_typable_fields", "draft_drug"} <= set(entry)
+            # Codex re-check 4 on PR #34: the draft's own name, there exactly for an entry the draft wrote.
+            assert isinstance(entry["draft_drug"], str) is (entry["entry_id"] is not None) is (entry["draft_drug"] is not None)
+            assert all(set(c) == {"role", "lines", "quote", "quote_state"} for c in entry["cites"])
+            assert all(c["quote_state"] in ("shown", "did_not_match", "not_kept") for c in entry["cites"])
+            assert all((c["quote_state"] == "shown") is isinstance(c["quote"], str) for c in entry["cites"])
+            assert type(entry["cites_omitted"]) is int and entry["cites_omitted"] >= 0
             # W10 PR B: field names only, the server's own; and there exactly with the mark.
             assert set(entry["not_typable_fields"]) <= set(RR.TEXT_FIELDS)
             assert bool(entry["not_typable_fields"]) is (RR.MARK_NOT_TYPABLE in entry["marks"])
@@ -428,6 +436,7 @@ def test_the_limits_in_the_messages_are_the_servers_constants(messages):
     assert limits["field_chars"] == RR.MAX_FIELD_CHARS
     assert limits["advice_chars"] == RR.MAX_ADVICE_CHARS
     assert limits["document_chars"] == RR.MAX_DOCUMENT_CHARS
+    assert limits["medicine_entries"] == RR.MAX_ENTRIES
 
 
 def test_the_character_rules_in_the_messages_are_the_servers_patterns(messages):
@@ -504,10 +513,12 @@ def test_every_refusal_the_status_endpoint_can_send_has_a_message(messages):
 def test_no_message_is_empty_or_carries_an_unknown_placeholder(messages):
     known = {"label", "time", "state", "age", "documents", "id", "n", "error_code", "names", "field",
              "block", "found", "role", "lines", "quote", "heading", "text", "line",
-             "field_chars", "advice_chars", "document_chars", "notes_chars",
+             "field_chars", "advice_chars", "document_chars", "notes_chars", "medicine_entries",
              "fields", "held", "them",          # W10 PR B: S1's {fields}; S3 (c)'s {held} and {them}
              "name",                            # Codex round 1 on PR #25: "{name} (entry {n})"
-             "before", "after"}                 # W10 PR B2: S9's two neighbours
+             "before", "after",                 # W10 PR B2: S9's two neighbours
+             "units",                           # decision 45 (PR #34): H5's units to decide again
+             "drug"}                            # decision 63 (PR #34): H7's medicine, as the draft named it
     composed = 0
 
     def walk(node, path):
@@ -558,8 +569,8 @@ S6 = ("This advice cannot be confirmed as written. Something in it could not hav
 S7 = ("The patient version still has a note meant for you: square brackets, or wording this system adds to flag "
       "something for you. The patient version cannot contain either. Remove each one from the text. If one is in "
       "the medicines or the advice, change the medicines list or the safety-net advice instead.")
-S8 = ("The document cannot be saved. It cannot be empty, must be {document_chars} characters or fewer, and cannot "
-      "contain double braces or a character that cannot be sent (usually from copying and pasting; retype that part).")
+S8 = ("The document cannot be saved. Enter 1 to {document_chars} characters. Remove double braces and hidden "
+      "direction marks, including any from the draft. Retype any text that cannot be sent.")
 
 
 def test_the_sentences_ruled_on_13_dec_2026_are_in_the_file_word_for_word(messages):
@@ -575,6 +586,12 @@ def test_the_sentences_ruled_on_13_dec_2026_are_in_the_file_word_for_word(messag
     assert review["by_status"]["422"]["clinician_note_in_part_c"] == {"text": S7, "after": "stay"}
     assert review["edit_invalid"]["text"] == S8
     assert "13 Dec" in messages["_about"]
+
+
+def test_h7_is_in_the_file_word_for_word(messages):
+    """Ruled on 22 Dec 2026 (decision 63, after Codex re-check 4 on PR #34)."""
+    assert messages["medicines"]["drafted_as"] == (
+        "The draft wrote this entry for {drug}. Any warning or citation from the draft below is about {drug}.")
 
 
 def test_the_sentences_that_were_not_ruled_again_are_as_they_were(messages):

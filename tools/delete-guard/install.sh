@@ -95,7 +95,8 @@ fi
 # recorded once made, and recover() removes only what is recorded: a file or a folder
 # that appeared here after the checks is not this run's. In a folder this run made, it
 # removes the names this script installs, whether or not the copying finished. An
-# interrupt between making one and recording it leaves it there, and recover() names it.
+# interrupt between making one and recording it leaves it there, as does a kept copy that
+# stops part-way, and recover() names it.
 kept_made= dest_made= guard_made= ours=none
 recover() {
   trap - EXIT
@@ -155,10 +156,12 @@ compare() {   # one file it wrote or kept against its pin: $1 reads the sha256 o
 }
 trap recover EXIT
 ours=$(file_id "$new")               # noted before the rename: no interrupt can leave this behind
-as_shina link "$policy" "$kept"      # it fails if the name exists, a folder included; the rename parts the two
+# The kept copy is a file of its own, so that writing into the policy never reaches it. set -C makes
+# the copy fail if the name exists, a folder included.
+as_shina sh -c 'umask 077 && set -C && cat "$1" > "$2"' sh "$policy" "$kept"
 kept_made=yes
 [ "$(sha_as_shina "$kept")" = "$OLD_POLICY_SHA" ]
-as_shina chmod "$(stat -f %Lp "$policy")" "$new"
+as_shina chmod "$(stat -f %Lp "$policy")" "$kept" "$new"
 [ "$(sha_as_shina "$policy")" = "$OLD_POLICY_SHA" ]      # a last look: the rename overwrites what is there
 as_shina mv -f "$new" "$policy"
 mkdir -m 0755 "$dest"

@@ -461,6 +461,9 @@ LIMITS = [
     ("a closing word followed by a space", "repo", "cat <<EOF\ntext\nEOF "),
     ("another language's comment, joined to a word", "repo",
      "python -c 'a=1# note\\\nos.remove(\"x\")'"),
+    ("a # after a process substitution", "repo", "cat <(ls)#x; git commit -m x"),
+    ("a # inside an unquoted expansion", "repo", "echo ${x:-a #b}; git commit -m x"),
+    ("a directory change after such a #", "repo", "cat <(ls)#x && cd docs\ngit rm -r _local"),
 ]
 
 

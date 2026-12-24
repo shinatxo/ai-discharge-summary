@@ -1,5 +1,5 @@
 #!/bin/sh
-# The delete guard's installer (decisions 51, 54, 55, 57, 64, 67 and 70, Dec 2026). Shina runs
+# The delete guard's installer (decisions 51, 54, 55, 57, 64, 67, 70 and 74, Dec 2026). Shina runs
 # it, never a Claude session, with the one line in the PR body, which checks this
 # file's sha256 first. It changes two things:
 #   1. /Library/Application Support/ClaudeCode/ (root-owned): managed-settings.json,
@@ -27,9 +27,9 @@
 #  - the kept copy goes only when the policy has the same sha256 as it. Otherwise it
 #    may be the last copy of the old policy: it stays, and recover() says where;
 #  - the hook goes first, and its scripts only once it is gone (decision 70).
-# It trusts that no other program writes the policy while it runs (decision 70), so
-# every Claude Code session is closed first. README.md says what can be overwritten if
-# one does write it, and what Ctrl-C can leave.
+# It trusts that no other program writes the policy, or makes anything at the names it
+# uses beside it, while it runs (decisions 70 and 74), so every Claude Code session is
+# closed first. README.md says what can happen if one does, and what Ctrl-C can leave.
 # uninstall.sh, installed with the guard, takes away only what this put there.
 set -eu
 
@@ -162,7 +162,8 @@ compare() {   # one file it wrote or kept against its pin: $1 reads the sha256 o
 trap recover EXIT
 ours=$(file_id "$new")               # noted before the rename: no interrupt can leave this behind
 # The kept copy is a file of its own, so that writing into the policy never reaches it. set -C makes
-# the copy fail if the name exists, a folder included.
+# the copy fail if a file or a folder has the name, or a link to one or to nothing. It does not refuse a
+# pipe or a device: the trust above covers those. The policy is not touched until the copy's sha256 matches.
 as_shina sh -c 'umask 077 && set -C && cat "$1" > "$2"' sh "$policy" "$kept"
 kept_made=yes
 [ "$(sha_as_shina "$kept")" = "$OLD_POLICY_SHA" ]

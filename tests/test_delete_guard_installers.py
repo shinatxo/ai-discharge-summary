@@ -89,29 +89,39 @@ def test_every_file_names_the_same_install_folder(name):
     assert INSTALLED in (TOOL / name).read_text()
 
 
-def test_the_readmes_command_rebuilds_the_old_policy_from_the_new_one(tmp_path):
-    """Decision 70: the README's own line, beside the last resort, run on the stand-in policy. Its
-    sha256 is the pinned one; here the stand-in's takes its place."""
+def test_the_readmes_command_rebuilds_the_old_policy_and_a_second_run_leaves_it_alone(tmp_path):
+    """Decisions 70 and 74: the README's own line, beside the last resort, run twice on the stand-in
+    policy, which another program changes in between. The second run fails its check, and leaves the
+    good copy that the first one made, because each run makes a file of its own. The line's sha256 is
+    the pinned one; here the stand-in's takes its place."""
     old_sha = constants(TOOL / "install.sh")["OLD_POLICY_SHA"]
     resort = (TOOL / "README.md").read_text().split("3. The last resort")[1].split("\n## ")[0]
-    [command] = re.findall(r"`(p=~/\.claude/discharge-policy\.json; sed [^`]*)`", resort)
+    [command] = re.findall(r"`(p=~/\.claude/discharge-policy\.json; [^`]*)`", resort)
     assert command.count(old_sha) == 1
+    command = command.replace(old_sha, hashlib.sha256(stand_in().encode()).hexdigest())
     policy = tmp_path / ".claude" / "discharge-policy.json"
     policy.parent.mkdir()
-    new = subprocess.run(["awk", "-f", str(TOOL / "policy-c.awk")], input=stand_in(),
-                         capture_output=True, text=True, check=True).stdout
-    policy.write_text(new)
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
 
-    def run(sha):
-        return subprocess.run(["/bin/sh", "-c", command.replace(old_sha, sha)], env=env,
+    def run(holds):
+        """The line, run while the policy holds this: how it ended, and every file beside the policy."""
+        policy.write_text(holds)
+        done = subprocess.run(["/bin/sh", "-c", command], env=env,
                               capture_output=True, text=True, timeout=60)
+        assert policy.read_text() == holds      # it only reads the policy
+        return done, {p.name: p.read_text() for p in policy.parent.iterdir() if p != policy}
 
-    done = run(hashlib.sha256(stand_in().encode()).hexdigest())
-    assert done.returncode == 0 and done.stdout.endswith(": OK\n"), done.stderr
-    assert (tmp_path / ".claude" / "discharge-policy.json.rebuilt").read_text() == stand_in() != new
-    assert policy.read_text() == new
-    assert run(old_sha).returncode != 0         # another policy's lines do not pass the check
+    new = subprocess.run(["awk", "-f", str(TOOL / "policy-c.awk")], input=stand_in(),
+                         capture_output=True, text=True, check=True).stdout
+    changed = new.replace('"~/invented/read-6"', '"~/invented/another-programs"')
+    assert len({stand_in(), new, changed}) == 3
+    first, made = run(new)
+    assert first.returncode == 0 and first.stdout.endswith(": OK\n"), first.stderr
+    assert list(made.values()) == [stand_in()]
+    second, both = run(changed)
+    assert second.returncode == 1 and second.stdout.endswith(": FAILED\n"), second.stderr
+    assert {name: both[name] for name in made} == made      # the first run's file is still the old policy
+    assert len(both) == 2                                   # and the second run made one of its own
 
 
 # The bench: a fixture home, the stubs, and the test copies.

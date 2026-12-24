@@ -59,6 +59,10 @@ as `.claude/worktrees/w1`) is covered. A worktree outside them (such as `../wt`)
     - between uninstall.sh's checks and its rename.
 
     One put there just after the old policy is back stays, but leaves no copy of the old one.
+
+    They trust the same of the names they use beside the policy (decision 74). A pipe or a device that
+    another program makes at the kept copy's name, after install.sh's checks, is not refused: it takes
+    the copy, or holds the run up. The policy is not touched until the copy's sha256 matches.
   - If a step fails after install.sh's changes began, or Ctrl-C ends it there, it puts the old
     policy back and removes what that run made (decision 67).
     - It goes by what the policy holds, not by a record that Ctrl-C can leave out of date. A policy
@@ -154,8 +158,9 @@ Recovery, for Shina, in a terminal outside Claude Code:
      They do no harm without the hook.
    - The old policy can be rebuilt from the new one (decision 70). Lines 28 to 32 and 47 to 49 are what
      `policy-c.awk` adds. This line takes them out, writes the rest to a new file beside the policy,
-     and checks its sha256. `OK` means that the new file is the old policy:
-     `p=~/.claude/discharge-policy.json; sed -e 28,32d -e 47,49d "$p" > "$p.rebuilt" && echo "4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242  $p.rebuilt" | shasum -a 256 -c`
+     and checks its sha256. `OK` means that the file it names is the old policy. Each run makes a file
+     of its own, so a second run leaves the first one's alone (decision 74):
+     `p=~/.claude/discharge-policy.json; n=$(mktemp "$p.rebuilt.XXXXXX") && sed -e 28,32d -e 47,49d "$p" > "$n" && echo "4c15108ca21ec09d749aff6843d2230537ad2283af42176d4cd2874a8007f242  $n" | shasum -a 256 -c`
 
 ## What it refuses
 

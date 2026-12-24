@@ -109,6 +109,9 @@ DOC_ATTRIBUTE = {"part_a": "summary", "part_b": "gp_letter", "part_c": "patient"
 
 VALUE_FIELDS = ("drug", "tag", "dose", "route", "frequency", "previous_dose", "previous_frequency")
 TEXT_FIELDS = tuple(f for f in VALUE_FIELDS if f != "tag")
+# The keys of a medicines edit, and those one of its entries may hold.
+LIST_EDIT_KEYS = ("discharge_status", "entries")
+ROW_KEYS = VALUE_FIELDS + ("entry_id", "confirmed")
 MARK_CONFLICT, MARK_INFERRED, MARK_UNVERIFIED = "notes_disagree", "inferred", "unverified"
 # The review's own mark (W10 PR B, R2): an entry the draft wrote with something no clinician
 # could have typed into the same box. Not one 8a / 8b print, so `entry_marks` does not give it:
@@ -702,7 +705,7 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     values that pass the typed check it is recorded as edited, even where they are the held
     value with its ends stripped: the value as written fails the check, so one that passes is
     a change (ruling 9)."""
-    if not isinstance(payload, dict) or set(payload) != {"discharge_status", "entries"}:
+    if not isinstance(payload, dict) or set(payload) != set(LIST_EDIT_KEYS):
         raise ReviewError("edit_invalid", {"field": "edit"})
     status, rows = payload["discharge_status"], payload["entries"]
     # Types first, everywhere: a list or an object in a field must never reach a lookup.
@@ -713,7 +716,7 @@ def apply_5a_edit(generated: dict, payload) -> dict:
     by_id = {e["entry_id"]: e for e in generated["entries"]}
     seen, out, unconfirmed, never = set(), [], [], []
     for i, row in enumerate(rows):
-        if not isinstance(row, dict) or not set(row) <= set(VALUE_FIELDS) | {"entry_id", "confirmed"}:
+        if not isinstance(row, dict) or not set(row) <= set(ROW_KEYS):
             raise _field_error(i, "entry")
         values = {f: _text_field(row.get(f), i, f, required=(f == "drug")) for f in VALUE_FIELDS if f != "tag"}
         values["tag"] = row.get("tag")

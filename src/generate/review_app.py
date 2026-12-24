@@ -181,11 +181,19 @@ STATE_VERSION = 1
 # field whose meaning changes and whose shape does not: whoever makes that change raises the number.
 CONTRACT = 1
 ACTIONS_IN = ("accept", "edit", "reject")
+# The keys a decision may hold, and those of an edit of the advice and of a document. (A medicines edit's are
+# review_render.LIST_EDIT_KEYS and ROW_KEYS.)
+REQUEST_KEYS = ("unit", "action", "review_rev", "base_sha256", "edit")
+ADVICE_EDIT_KEYS = ("advice",)
+DOCUMENT_EDIT_KEYS = ("text",)
 UNPROCESSABLE = ("edit_invalid", "clinician_note_in_part_c", "required_block_missing",
                  "advice_not_readable", "render_failed", "placeholder_unfilled", "pinned_line_missing",
                  "block_not_found")
 # What a document's `text` is, in the view: never the reviewed text (that is `final_text`).
 DRAFT_LABEL = "unreviewed_generated_draft"
+# A citation's role in the view, by the list of 5a's that it comes from; and what the view says of its quote.
+CITE_LISTS = {"dh": "dh_cites", "discharge": "discharge_cites"}
+QUOTE_SHOWN, QUOTE_DID_NOT_MATCH, QUOTE_NOT_KEPT = "shown", "did_not_match", "not_kept"
 NOT_FOUND_BODY = {"ok": False, "error": "not_found", "message": "no such generation for this user"}
 
 logger = logging.getLogger()
@@ -249,7 +257,7 @@ def _visible_cites(entry: dict, flagged: frozenset[str]) -> tuple[list[dict], in
       withheld included), is left out and counted. A partly withheld citation is not shown in part.
     """
     out, omitted = [], 0
-    for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites")):
+    for role, key in CITE_LISTS.items():
         for cite in entry.get(key) or []:
             lines = cite.get("lines") if isinstance(cite, dict) else None
             if (not isinstance(lines, list) or not lines or not all(line_id(s) for s in lines)
@@ -257,9 +265,9 @@ def _visible_cites(entry: dict, flagged: frozenset[str]) -> tuple[list[dict], in
                 omitted += 1
                 continue
             if cite.get("verified") is True and may_quote(cite, flagged):
-                out.append({"role": role, "lines": list(lines), "quote": cite["quote"], "quote_state": "shown"})
+                out.append({"role": role, "lines": list(lines), "quote": cite["quote"], "quote_state": QUOTE_SHOWN})
             else:
-                state = "did_not_match" if cite.get("reason") == "quote_not_found" else "not_kept"
+                state = QUOTE_DID_NOT_MATCH if cite.get("reason") == "quote_not_found" else QUOTE_NOT_KEPT
                 out.append({"role": role, "lines": list(lines), "quote": None, "quote_state": state})
     return out, omitted
 
@@ -797,7 +805,7 @@ def _parse_body(event) -> dict:
             raw = json.loads(raw) if raw else {}
         except (ValueError, RecursionError):     # all json.loads raises on a str (a deep body too)
             raise Refuse(400, "bad_request") from None
-    if not isinstance(raw, dict) or not set(raw) <= {"unit", "action", "review_rev", "base_sha256", "edit"}:
+    if not isinstance(raw, dict) or not set(raw) <= set(REQUEST_KEYS):
         raise Refuse(400, "bad_request")
     rev, base = raw.get("review_rev"), raw.get("base_sha256")
     if (raw.get("unit") not in RR.UNITS or raw.get("action") not in ACTIONS_IN
@@ -819,7 +827,7 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
         elif action == "accept":
             RR.check_5a(st.cur_5a)       # no mark left, no status that contradicts an entry
     elif action == "edit":
-        if not isinstance(edit, dict) or set(edit) != {"advice"}:
+        if not isinstance(edit, dict) or set(edit) != set(ADVICE_EDIT_KEYS):
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
         text = RR.clean_advice(edit["advice"])
         advice = None if st.is_draft_advice(text) else text
@@ -863,7 +871,7 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
                 "changed": {"kind": "document", "rejected": True}, "bound": generated_sha}
     text = None
     if action == "edit":
-        if not isinstance(edit, dict) or set(edit) != {"text"}:
+        if not isinstance(edit, dict) or set(edit) != set(DOCUMENT_EDIT_KEYS):
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
         text = edit["text"]
         if not isinstance(text, str):       # None would read as "accepted as rendered" below

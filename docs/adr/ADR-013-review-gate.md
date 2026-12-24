@@ -2767,8 +2767,8 @@ unsent.
 **The sequence test's model is the server's (finding 4).**
 - On a step rejection the model cleared every document's decision; review_app keeps each decision that is
   still current. Its `apply` now transcribes review_app's reset rule, as it does `_flips`: State.is_current
-  (review_app.py:474-484), which drop_stale (:486-490) applies after each step decision (_decide_step, :847).
-  _decide_document (:856-877) drops nothing else.
+  (review_app.py:482-492), which drop_stale (:494-498) applies after each step decision (_decide_step, :855).
+  _decide_document (:864-885) drops nothing else.
 - Which documents a step edit renders again is read from the real review function's views in the fixtures,
   and the model is held to those views (the advice rejected and reconfirmed, C then rejected and finalised,
   the list rejected, a dose changed, the advice changed).
@@ -2796,10 +2796,10 @@ A step named by a value computed at run time is not read. For that, 8a's input c
 which 8b's rebuild also goes through) now refuses a `contradiction_kinds` key that is there and is not a
 map: bad_input. Until now None meant "classify the facts given". Without the key nothing changes, which
 keeps the replay tools.
-The review function's own renders pass the stored map (review_render.py:1495, review_app.py:664). A stored
+The review function's own renders pass the stored map (review_render.py:1498, review_app.py:672). A stored
 value that is not a map is not refused there (decision 58, ruling 5). `generated()` re-renders the released
 documents and requires them byte for byte, or the review fails closed as rerender_mismatch
-(review_render.py:1488-1500).
+(review_render.py:1491-1503).
 `pipeline_version` becomes `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
 
 **The P3 (finding 8).** The leak assertion looked for 150 q's, and the instruction quote holds 136 or 138, so
@@ -2869,8 +2869,8 @@ missing key, which the replay tools need.
   H1 or H5 is said. The H1 path now leaves and opens the review again while B has no answer, so C is really
   shown and held.
 - The model records a decision as review_app does: one counter for each unit, kept through resets
-  (review_app.py:890, :900); "accepted_unchanged" or "edited" from the content, not the button (:844, :874); an
-  accepted document takes the text rendered now, and a rejection removes it (:871-873, :861). It is held to
+  (review_app.py:898, :908); "accepted_unchanged" or "edited" from the content, not the button (:852, :882); an
+  accepted document takes the text rendered now, and a rejection removes it (:879-881, :869). It is held to
   seven more views of the real review function (`counted_*` in the fixtures), final texts included. "Another
   writer" is now a real accept of the discharge summary, or no write where the server would refuse it or it
   would finish the review.

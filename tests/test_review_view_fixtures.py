@@ -7,18 +7,36 @@ byte for byte, so the SPA's tests cannot pass on a view the API no longer return
     REVIEW_FIXTURES_WRITE=1 python -m pytest -p no:cacheprovider -q tests/test_review_view_fixtures.py
 
 writes the file (after a deliberate change to the review API).
+
+THE NUMBER (TI-W10-69, decision 68; ADR-013, "The version check"). The second half of this file holds
+`tests/review_contract.json`: what the review screen and the review function agree on, recorded under the
+number they agree on it by. If what they agree on changes and the number does not, the test fails and says
+to raise it. The rule, and the command that writes the record again, are RULE and COMMAND below.
 """
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
+import re
+from collections import Counter
+
+import pytest
 
 import build_review_views as B
 import review_fixture as F
+import test_review_messages as M
+from test_review import call, confirm_all, view
 
+import review_record as REC  # noqa: E402  (review_fixture put src/generate on the path)
 import review_render as RR  # noqa: E402
+from pipeline import assemble as AS  # noqa: E402
+from pipeline import reconcile as RC  # noqa: E402
+from pipeline import render as RN  # noqa: E402
+from pipeline import safety_net as SN  # noqa: E402
+from pipeline.compose import A_HEADINGS, B_HEADINGS  # noqa: E402
 
 
 def test_the_committed_fixtures_are_what_the_review_function_returns(
@@ -157,3 +175,397 @@ def test_the_strip_list_is_pythons_and_differs_from_javascripts_trim_as_recorded
     cps = data["strip_code_points"]
     assert cps == [c for c in range(0x110000) if chr(c).isspace()] and len(cps) == 29
     assert {0x1C, 0x1D, 0x1E, 0x1F, 0x85} <= set(cps) and 0xFEFF not in cps
+
+
+# --- what the two sides agree on, recorded under its number ----------------------------------------------
+
+RECORD = B.ROOT / "tests" / "review_contract.json"
+RULE = ("Raise the number, in both homes and in the same commit, with any change to what the view, a request or a "
+        "refusal holds or means.")
+HOMES = ("CONTRACT in src/generate/review_app.py", '"contract" under "rules" in ui-spa/src/review/messages.json')
+COMMAND = ("REVIEW_CONTRACT_WRITE=1 REVIEW_FIXTURES_WRITE=1 python -m pytest -p no:cacheprovider -q "
+           "tests/test_review_view_fixtures.py")
+
+JSON_TYPES = {type(None): "null", bool: "boolean", int: "integer", float: "number", str: "string", list: "array",
+              dict: "object"}
+
+
+def fields(objects) -> dict[str, str]:
+    """Every field of some JSON objects and the types it has in them, one line each: `units.part_a.final_text` ->
+    "null or string". The members of a list are `[]`. A field that is not in every object at its place says so."""
+    types, inside, seen, held = {}, {}, Counter(), Counter()
+
+    def walk(value, path):
+        types.setdefault(path, set()).add(JSON_TYPES[type(value)])
+        if isinstance(value, dict):
+            seen[path] += 1
+            for key, inner in value.items():
+                at = f"{path}.{key}" if path else key
+                inside[at] = path
+                held[at] += 1
+                walk(inner, at)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner, f"{path}[]")
+    for each in objects:
+        walk(each, "")
+    return {path: " or ".join(sorted(types[path])) + (", not in every one" if held[path] < seen[inside.get(path)] else "")
+            for path in sorted(types) if path}
+
+
+# THE FIXED SETS, READ FROM THE CODE (decision 75, addition a), as tests/test_review_messages.py reads them, and never
+# from the views, which hold only some of the words of a set. Where the word stands -> (the set's name in the code, how
+# it is read). A `*` is any one unit. Each is read when asked, so that a control can change the code under it.
+
+def _named(module, prefix):
+    """The words of every constant of `module` whose name starts with `prefix`: a new one is in the set by its name."""
+    return [v for k, v in vars(module).items() if k.startswith(prefix) and isinstance(v, str)]
+
+
+def _warning_parts():
+    """The first argument of each `_warn` call of 8a: a word, or the name the line above gives one of two words to."""
+    tree, words = M._tree(M.ASSEMBLE), set()
+    for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+        given = {n.targets[0].id: n.value for n in ast.walk(fn)
+                 if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)}
+        for node in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and M._name(n.func) == "_warn"):
+            part = node.args[0]
+            for word in ([part] if isinstance(part, ast.Constant) else [given[part.id].body, given[part.id].orelse]):
+                assert M._const(word, str), f"a part of a warning that this cannot read: {ast.unparse(node)}"
+                words.add(word.value)
+    return words
+
+
+def _refused_fields():
+    """`detail.field`: the words written where an edit is refused, and the list's own fields, which a loop gives."""
+    app = [n for n in ast.walk(M._tree(M.REVIEW_APP))
+           if isinstance(n, ast.FunctionDef) and n.name in ("_decide_step", "_decide_document")]
+    assert len(app) == 2
+    words = set(RR.VALUE_FIELDS)
+    for node in (n for tree in [M._tree(M.REVIEW_RENDER), *app] for n in ast.walk(tree)):
+        said = [v for k, v in zip(node.keys, node.values) if M._const(k, str) == "field"] if isinstance(node, ast.Dict) else []
+        said += [node.args[1]] if isinstance(node, ast.Call) and M._name(node.func) == "_field_error" else []
+        for word in said:
+            assert M._const(word, str) or ast.unparse(word) == "field", f"a refused field that this cannot read: {ast.unparse(node)}"
+            words |= {word.value} if M._const(word, str) else set()
+    return words
+
+
+ENTRY = "units.reconcile_medications.entries[]"
+VIEW_SETS = {
+    "units.*.state.action": ("review_record.ACTIONS", lambda app: REC.ACTIONS),
+    "units.*.text_label": ("review_app.DRAFT_LABEL", lambda app: [app.DRAFT_LABEL]),
+    "units.*.required_blocks[].block": ("review_render.BLOCK_NAMES", lambda app: RR.BLOCK_NAMES),
+    "units.reconcile_medications.discharge_status": ("pipeline.assemble.MED_STATUSES", lambda app: AS.MED_STATUSES),
+    "units.reconcile_medications.reconciliation_check": (
+        "every answer of pipeline.reconcile.reconciliation_check, asked of each status with no entry and with each tag",
+        lambda app: {RC.reconciliation_check(s, entries) for s in AS.MED_STATUSES
+                     for entries in [[], *([{"tag": tag}] for tag in AS.TAG_WORD)]}),
+    f"{ENTRY}.tag": ("pipeline.assemble.TAG_WORD", lambda app: AS.TAG_WORD),
+    f"{ENTRY}.clinician": ("review_render.CLINICIAN_STATES", lambda app: RR.CLINICIAN_STATES),
+    f"{ENTRY}.marks[]": ("review_render.MARK_*", lambda app: _named(RR, "MARK_")),
+    f"{ENTRY}.not_typable_fields[]": ("review_render.TEXT_FIELDS", lambda app: RR.TEXT_FIELDS),
+    f"{ENTRY}.failsafe_reasons[]": ("pipeline.reconcile.FAILSAFE_REASONS", lambda app: RC.FAILSAFE_REASONS),
+    f"{ENTRY}.checks[]": ("pipeline.reconcile.CHECKS", lambda app: RC.CHECKS),
+    f"{ENTRY}.cites[].role": ("review_app.CITE_LISTS", lambda app: app.CITE_LISTS),
+    f"{ENTRY}.cites[].quote_state": ("review_app.QUOTE_*", lambda app: _named(app, "QUOTE_")),
+    "units.select_safety_net.route": ("pipeline.safety_net.DOCUMENTED and FALLBACK", lambda app: [SN.DOCUMENTED, SN.FALLBACK]),
+    "units.select_safety_net.audience": (
+        "every audience of pipeline.safety_net.select_safety_net, asked of each of its AGE_GROUPS",
+        lambda app: {SN.select_safety_net({"facts": {"documented_advice": [], "age_group": g}, "flags": []})["audience"]
+                     for g in SN.AGE_GROUPS}),
+    "warnings[].part": ("the parts that pipeline.assemble gives its _warn calls", lambda app: _warning_parts()),
+    "warnings[].heading": ("pipeline.compose.A_HEADINGS and B_HEADINGS, and pipeline.render.ORDER",
+                           lambda app: [*A_HEADINGS, *B_HEADINGS, *RN.ORDER]),
+    "warnings[].kind": ("pipeline.assemble.WARNING_KINDS", lambda app: AS.WARNING_KINDS),
+}
+REQUEST_SETS = {
+    "unit": ("review_render.UNITS", lambda app: RR.UNITS),
+    "action": ("review_app.ACTIONS_IN", lambda app: app.ACTIONS_IN),
+    "edit.discharge_status": ("pipeline.assemble.MED_STATUSES", lambda app: AS.MED_STATUSES),
+    "edit.entries[].tag": ("pipeline.assemble.TAG_WORD", lambda app: AS.TAG_WORD),
+}
+REFUSAL_SETS = {
+    "detail.field": ("the fields named where review_render, _decide_step and _decide_document refuse an edit, and "
+                     "review_render.VALUE_FIELDS", lambda app: _refused_fields()),
+    "detail.reason": ("review_render.REASON_*", lambda app: _named(RR, "REASON_")),
+    "detail.block": ("review_render.BLOCK_NAMES", lambda app: RR.BLOCK_NAMES),
+    "detail.before.block": ("review_render.BLOCK_NAMES", lambda app: RR.BLOCK_NAMES),
+    "detail.after.block": ("review_render.BLOCK_NAMES", lambda app: RR.BLOCK_NAMES),
+}
+# The view's other text: the documents' own words, a value or an id. No set of words to hold.
+FREE_TEXT = ("job_id", "generated_on", "completed_at", "finalised_at", "units.*.sha256", "units.*.text", "units.*.final_text",
+             "units.part_c.banner", "units.select_safety_net.advice_text", "units.select_safety_net.pinned_line",
+             *(f"{ENTRY}.{f}" for f in ("entry_id", "draft_drug", *RR.TEXT_FIELDS)), f"{ENTRY}.cites[].quote", f"{ENTRY}.cites[].lines[]")
+
+
+def sets(app) -> dict:
+    return {side: {place: {"set": name, "values": sorted(set(read(app)))} for place, (name, read) in table.items()}
+            for side, table in (("view", VIEW_SETS), ("request", REQUEST_SETS), ("refusal", REFUSAL_SETS))}
+
+
+# What no fixture generation has, so that no field of the record has an unknown type (decision 75, point 3): one more
+# view, for the record only, built by the review function itself from an invented generation. And the one refusal whose
+# detail no fixture has, answered by the function when a layout step refuses the list.
+
+def seldom_seen() -> dict:
+    """An invented list with a route, an earlier frequency and a quote that is not in the line it cites; and prose
+    that repeats a dose, which 8a warns of by the sentence's number."""
+    recon, comp = F.reconciliation(), F.composition()
+    first, second = recon["reconciliation"][:2]
+    first["route"], second["previous"] = "PO", {"dose": "5mg", "frequency": "BD"}
+    first["discharge_cites"] += [dict(F._cite("L005", "amoxicillin 2g"), verified=False, reason="quote_not_found")]
+    first.update(citation_status="citation_unverified", reason="quote_not_found")
+    [treatment] = [s for s in comp["sections"] if (s["part"], s["heading"]) == ("part_a", "treatment")]
+    treatment["text"] = "Treated with amoxicillin 500mg."
+    return {"recon": recon, "composition_": comp}
+
+
+def as_it_is_now(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> dict:
+    """What the two sides agree on, as the code has it: the record's own form. The views and the refusals are the
+    fixture file's, built again, and the two above."""
+    built = B.build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch)
+    views, refusals = list(built["views"].values()), list(built["refusals"].values())
+    outcome, notes, _trace = F.released(**seldom_seen())
+    F.seed(fake_ddb, load_dispatcher(), load_worker(), outcome, notes)
+    app = load_review()
+    views.append(view(app))
+    laid_out = RR.recon_for_render
+    with monkeypatch.context() as step:
+        step.setattr(RR, "recon_for_render", lambda stored, content: dict(laid_out(stored, content), discharge_status="?"))
+        status, refused, _ = call(app, "POST", {"unit": RR.UNIT_5A, "action": "edit", "review_rev": 0, "edit": confirm_all(views[-1]),
+                                                "base_sha256": views[-1]["units"][RR.UNIT_5A]["sha256"]})
+    assert (status, refused["error"]) == (422, "render_failed"), refused
+    refusals.append(refused)
+    details: dict = {}
+    for r in refusals:
+        details.setdefault(r["error"], []).append(r.get("detail"))
+    return {
+        "contract": app.CONTRACT,
+        "view": fields(views),
+        "request": {
+            "query": F.contract_query(app)["rawQueryString"].replace(str(app.CONTRACT), "<the number>"),
+            "a decision": sorted(app.REQUEST_KEYS), "edit of the medicines list": sorted(RR.LIST_EDIT_KEYS),
+            "edit of the medicines list, each entry": sorted(RR.ROW_KEYS), "edit of the advice": sorted(app.ADVICE_EDIT_KEYS),
+            "edit of a document": sorted(app.DOCUMENT_EDIT_KEYS)},
+        "refusals": {
+            "codes": {str(status): sorted(c for s, c in M.expected_review_pairs() if s == status)
+                      for status in sorted({s for s, _c in M.expected_review_pairs()})},
+            "body": {k: v for k, v in fields(refusals).items() if not re.search(r"[.\[]", k)},
+            "detail": {code: fields(found) for code, found in sorted(details.items()) if any(found)}},
+        "fixed sets": sets(app),
+    }
+
+
+def changes(was, now, at=()) -> list[str]:
+    """Every difference between two records, one line each. A field that was renamed is one removed and one added."""
+    here = " / ".join(at)
+    if isinstance(was, dict) and isinstance(now, dict):
+        out = []
+        for key in sorted(was.keys() | now.keys()):
+            if key not in now:
+                out.append(f"{' / '.join((*at, key))}: removed")
+            elif key not in was:
+                out.append(f"{' / '.join((*at, key))}: added ({json.dumps(now[key], ensure_ascii=False)})")
+            else:
+                out += changes(was[key], now[key], (*at, key))
+        return out
+    if isinstance(was, list) and isinstance(now, list):
+        return [f"{here}: {v} removed" for v in was if v not in now] + [f"{here}: {v} added" for v in now if v not in was]
+    return [] if was == now else [f"{here}: {was} is now {now}"]
+
+
+def what_to_do(record: dict, now: dict) -> str | None:
+    """None where the record holds. Otherwise what has changed and what to do."""
+    was_number, number = record["contract"], now["contract"]
+    changed = changes(dict(record, contract=None), dict(now, contract=None))
+    listed = "".join(f"\n  {line}" for line in changed)
+    if number == was_number and not changed:
+        return None
+    if number == was_number:
+        return (f"What the review screen and the review function agree on has changed, and the number is still {number}:{listed}"
+                f"\n{RULE}\nThe homes: {HOMES[0]}; {HOMES[1]}.\nThen write the record and the fixtures again:\n  {COMMAND}")
+    if number < was_number:
+        return f"The number only goes up. It is {number}, and {RECORD.name} was written at {was_number}."
+    return (f"The number is {number}, and {RECORD.name} was written at {was_number}. Write it and the fixtures again:"
+            f"\n  {COMMAND}{listed}")
+
+
+def written_again(record: dict | None, now: dict) -> str:
+    """The record's new text. It is written again only under a higher number: never to make the test above pass."""
+    assert record is None or now["contract"] > record["contract"], (
+        f"{RECORD.name} was written at {record['contract']}, and the number is {now['contract']}. {RULE}")
+    return json.dumps(now, indent=1, ensure_ascii=False) + "\n"
+
+
+@pytest.fixture
+def now(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch):
+    """`as_it_is_now()` from an empty table, with the review function changed first by `change(app)`, where a control
+    gives one."""
+    def _now(change=lambda app: None):
+        def loaded():
+            app = load_review()
+            change(app)
+            return app
+        fake_ddb.items.clear()
+        return as_it_is_now(fake_ddb, load_dispatcher, load_worker, loaded, monkeypatch)
+    return _now
+
+
+def the_record() -> dict:
+    return json.loads(RECORD.read_text(encoding="utf-8"))
+
+
+def test_what_the_two_sides_agree_on_has_not_changed_without_the_number(now):
+    found = now()
+    if os.environ.get("REVIEW_CONTRACT_WRITE") == "1":
+        RECORD.write_text(written_again(the_record() if RECORD.exists() else None, found), encoding="utf-8")
+    problem = what_to_do(the_record(), found)
+    assert problem is None, problem
+
+
+# The controls: the change made in the review function, the views built again, and the test above red. Each is held to
+# the function as it is and not to the record, so that a change nobody recorded turns the test above red and not these.
+
+def with_one_more(folder, path, call):
+    """A copy of the source file at `path` with one more call in it, for what is read from a file's own text."""
+    copy = folder / path.name
+    copy.write_text(f"{path.read_text(encoding='utf-8')}\n\ndef one_more():\n    return {call}\n", encoding="utf-8")
+    return copy
+
+
+def _view_with(change):
+    def in_the_function(app):
+        real = app.State.view
+
+        def view_(self):
+            v = real(self)
+            change(v)
+            return v
+        app.State.view = view_
+    return in_the_function
+
+
+CONTROLS = {
+    "a field added": (_view_with(lambda v: v.update(seen_by="x")), ['view / seen_by: added ("string")']),
+    "a field added to one kind of entry only": (
+        _view_with(lambda v: [e.update(seen_by="x") for e in v["units"][RR.UNIT_5A]["entries"][:1]]),
+        [f'view / {ENTRY}.seen_by: added ("string, not in every one")']),
+    "a field removed": (_view_with(lambda v: v.pop("documents_open")), ["view / documents_open: removed"]),
+    "a field renamed": (_view_with(lambda v: v.update(made_on=v.pop("generated_on"))),
+                        ["view / generated_on: removed", 'view / made_on: added ("string")']),
+    "a type changed": (_view_with(lambda v: v.update(expires_at=str(v["expires_at"]))),
+                       ["view / expires_at: integer is now string"]),
+    "a type changed in some views only": (_view_with(lambda v: v.update(completed_at=None) if v["review_rev"] else None),
+                                          ["view / completed_at: string is now null or string"]),
+    "a value added to a fixed set": (lambda app: setattr(app, "QUOTE_WITHDRAWN", "withdrawn"),
+                                     [f"fixed sets / view / {ENTRY}.cites[].quote_state / values: withdrawn added"]),
+    "a key added to the request": (lambda app: setattr(app, "REQUEST_KEYS", (*app.REQUEST_KEYS, "note")),
+                                   ["request / a decision: note added"]),
+}
+
+
+@pytest.mark.parametrize("name", list(CONTROLS))
+def test_the_check_above_is_red_positive_control(now, name):
+    change, lines = CONTROLS[name]
+    problem = what_to_do(now(), now(change))
+    assert problem is not None and [line.strip() for line in problem.split("\n")[1:1 + len(lines)]] == lines, problem
+    # It says what to do, in the words of the rule, and where.
+    assert "the number is still" in problem and RULE in problem and all(home in problem for home in HOMES) and COMMAND in problem
+
+
+def test_the_check_above_is_red_for_a_new_refusal_code_positive_control(now, monkeypatch, tmp_path):
+    """The codes are read from the function's source (decision 75, point 2), so this control is a changed copy of it."""
+    unchanged = now()
+    monkeypatch.setattr(M, "REVIEW_APP", with_one_more(tmp_path, M.REVIEW_APP, 'Refuse(409, "one_more")'))
+    problem = what_to_do(unchanged, now())
+    assert problem is not None and problem.split("\n")[1:3] == ["  refusals / codes / 409: one_more added", RULE], problem
+
+
+def test_every_fixed_set_of_words_is_read_from_the_code_and_not_from_the_views(load_review, monkeypatch, tmp_path):
+    """For each of the sets, one word more in the code: the record differs in that set and says so. No view is built,
+    so none holds the new word."""
+    app = load_review()
+    unchanged = sets(app)
+    modules = {"review_app": app, "review_record": REC, "review_render": RR, "pipeline.assemble": AS, "pipeline.reconcile": RC}
+    not_one_constant = {
+        f"{ENTRY}.marks[]": (RR, "MARK_ONE_MORE", "one_more"),
+        f"{ENTRY}.cites[].quote_state": (app, "QUOTE_ONE_MORE", "one_more"),
+        "units.reconcile_medications.reconciliation_check": (RC, "reconciliation_check", lambda status, entries: "one_more"),
+        "units.select_safety_net.route": (SN, "FALLBACK", "one_more"),
+        "units.select_safety_net.audience": (SN, "select_safety_net", lambda inp: {"audience": "one_more"}),
+        "warnings[].part": (M, "ASSEMBLE", with_one_more(tmp_path, M.ASSEMBLE, '_warn("one_more", "", "", None)')),
+        "warnings[].heading": (RN, "ORDER", (*RN.ORDER, "one_more")),
+        "detail.field": (M, "REVIEW_RENDER", with_one_more(tmp_path, M.REVIEW_RENDER, '_field_error(0, "one_more")')),
+        "detail.reason": (RR, "REASON_ONE_MORE", "one_more"),
+    }
+    for side, place, name in [(side, place, said["set"]) for side, places in unchanged.items() for place, said in places.items()]:
+        if place in not_one_constant:
+            module, constant, value = not_one_constant[place]
+        else:                                                # the constant that the record names
+            module, constant = modules[name.rpartition(".")[0]], name.rpartition(".")[2]
+            held = getattr(module, constant)
+            value = {**held, "one_more": ""} if isinstance(held, dict) else "one_more" if isinstance(held, str) else (*held, "one_more")
+        with monkeypatch.context() as change:
+            change.setattr(module, constant, value, raising=False)
+            assert f"{side} / {place} / values: one_more added" in changes(unchanged, sets(app)), (place, name)
+
+
+def _matches(place: str, path: str) -> bool:
+    return re.fullmatch(re.escape(place).replace(r"\*", r"[a-z_]+"), path) is not None
+
+
+def test_the_record_leaves_nothing_of_the_view_or_of_a_refusals_detail_unsaid():
+    """Every code that the source gives a detail has its fields in the record. Every field has a type (none is null, or
+    an empty list, wherever it was seen). Every field of the view that is text either has its set of words or is
+    listed as free text, and not both. And what the views and the refusals hold at a set's place is in that set, so
+    each set stands at the right place."""
+    record = the_record()
+    given = {M._const(n.args[0], str) for path in (M.REVIEW_APP, M.REVIEW_RENDER) for n in ast.walk(M._tree(path))
+             if isinstance(n, ast.Call) and M._name(n.func) == "ReviewError" and len(n.args) == 2}
+    assert given == set(record["refusals"]["detail"]) and len(given) == 5
+    lines = {**record["view"], **{f"{code}: {k}": v for code, d in record["refusals"]["detail"].items() for k, v in d.items()}}
+    assert [k for k, types in lines.items() if types.startswith("null") and "or" not in types] == []
+    assert [k for k, types in lines.items() if "array" in types and f"{k}[]" not in lines] == []
+    text = [k for k, types in record["view"].items() if "string" in types]
+    assert len(text) > 40
+    for path in text:
+        assert sum(_matches(place, path) for place in (*VIEW_SETS, *FREE_TEXT)) == 1, path
+    for place in (*VIEW_SETS, *FREE_TEXT):
+        assert any(_matches(place, path) for path in text), f"no field of the view is at {place}"
+
+    held: dict = {}
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(inner, f"{path}.{key}" if path else key)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner, f"{path}[]")
+        elif isinstance(value, str):
+            held.setdefault(path, set()).add(value)
+    data = json.loads(B.OUT.read_text(encoding="utf-8"))
+    for v in data["views"].values():
+        walk(v, "")
+    for r in data["refusals"].values():
+        walk({"refusal": r}, "")
+    for side, prefix in (("view", ""), ("refusal", "refusal.")):
+        for place, said in record["fixed sets"][side].items():
+            found = set().union(*(words for path, words in held.items() if _matches(prefix + place, path)))
+            assert found and found <= set(said["values"]), (place, found - set(said["values"]))
+
+
+def test_the_record_is_written_again_only_under_a_higher_number():
+    record = the_record()
+    n = record["contract"]
+    for same_or_lower in (n, n - 1):
+        with pytest.raises(AssertionError, match="Raise the number, in both homes"):
+            written_again(record, dict(record, contract=same_or_lower, view={}))
+    assert json.loads(written_again(record, dict(record, contract=n + 1)))["contract"] == n + 1
+    assert written_again(None, record) == written_again(dict(record, contract=n - 1), record) == RECORD.read_text(encoding="utf-8")
+    # ... and a number raised or lowered without the record is said to be so, whatever else changed.
+    assert what_to_do(record, record) is None
+    assert what_to_do(record, dict(record, contract=n + 1)).startswith(f"The number is {n + 1}, and review_contract.json was written at {n}. Write it")
+    assert COMMAND in what_to_do(record, dict(record, contract=n + 1, view={}))
+    assert what_to_do(record, dict(record, contract=n - 1)).startswith("The number only goes up.")

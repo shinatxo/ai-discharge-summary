@@ -339,7 +339,7 @@ def test_the_view_has_the_fields_the_spa_requires_of_it():
     are built from the review function), so a renamed field fails here, not in a browser."""
     views = json.loads(FIXTURES.read_text(encoding="utf-8"))["views"]
     for name, view in views.items():
-        assert {"job_id", "review_rev", "finalised", "documents_open", "expires_at", "units", "warnings"} <= set(view)
+        assert {"contract", "job_id", "review_rev", "finalised", "documents_open", "expires_at", "units", "warnings"} <= set(view)
         for doc in RR.DOCS:
             unit = view["units"][doc]
             assert {"sha256", "state", "text", "final_text", "can_release", "required_blocks"} <= set(unit), (name, doc)

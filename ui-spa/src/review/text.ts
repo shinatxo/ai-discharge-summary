@@ -42,12 +42,14 @@ const has = (table: object, key: string) => Object.prototype.hasOwnProperty.call
 /** The entry for a status and a code. A refusal is read by its STATUS first (Codex round 1,
  *  finding 11): where the code is missing or not one this app knows, and that status has
  *  exactly one known meaning (401 signed out, 404 not found, 410 expired ...), that meaning
- *  is used. A status with several meanings and no known code has none here. */
+ *  is used. A status with several meanings and no known code has none here.
+ *  `contract_mismatch` is never read from a status: that the versions differ is said only where
+ *  the server says it. So a 400 without it keeps its one meaning, `bad_request`. */
 function lookup<T>(table: Record<string, Record<string, T>>, status: number, code: string | null): T | undefined {
   const byCode = has(table, String(status)) ? table[String(status)] : undefined;
   if (!byCode) return undefined;
   if (code !== null && has(byCode, code)) return byCode[code];
-  const known = Object.keys(byCode);
+  const known = Object.keys(byCode).filter((c) => c !== 'contract_mismatch');
   return known.length === 1 ? byCode[known[0]] : undefined;
 }
 

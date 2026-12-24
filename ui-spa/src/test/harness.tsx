@@ -23,6 +23,8 @@ export function viewOf(name: ViewName): ReviewView {
 
 export const NOTES = raw.inputs.fresh.notes;
 export const NOTES_SHA = raw.inputs.fresh.input_sha256;
+/** The one query the review function takes: its own number, as the real function put it in the fixture views. */
+const CONTRACT_QUERY = `?contract=${raw.views.fresh.contract}`;
 /** Text that must never reach the screen: the status endpoint's `outputs`. */
 export const STATUS_OUTPUT_SENTINEL = 'STATUS-ENDPOINT-DRAFT-QQ7';
 
@@ -95,6 +97,8 @@ export class FakeApi {
     // Only a review call has a query.
     if (query !== '' && !review) throw new Error(`FakeApi: unknown route ${method} ${url}`);
     if (path === '/generate' && method === 'POST') return this.onGenerate(call);
+    // ... and must have the function's, exactly, as the function asks (tests/test_review_contract.py).
+    if (review && query !== CONTRACT_QUERY) return { status: 400, body: { ok: false, error: 'contract_mismatch' } };
     if (review && method === 'GET') return this.onGetReview(review[1]);
     if (review && method === 'POST') return this.onPostReview(review[1], call.body as Record<string, unknown>);
     if (status && method === 'GET') return this.onStatus(status[1]);

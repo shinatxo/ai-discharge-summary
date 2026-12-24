@@ -98,6 +98,8 @@ export interface DocumentUnit {
 export interface Warning { part: string; heading: string; kind: string; sentence: number | null }
 
 export interface ReviewView {
+  /** The number this screen and the review function agree on (`rules.contract`), read before any other field. */
+  contract: number;
   ok: true;
   job_id: string;
   review_rev: number;

@@ -48,7 +48,18 @@ the path value. Only after the GEN# row is found does a log line name the job id
 The id is checked with `fullmatch` (`match` with a `$` passes a final newline), so a
 malformed id takes that 404 before any read.
 
-PRECEDENCE. A request behind the stored revision is `stale` whatever else is true (an
+THE VERSION CHECK (TI-W10-69, decision 68; ADR-013, "The version check"). The review screen and
+this function agree on one whole number, CONTRACT, for everything between them: what the view, a
+request and a refusal hold and mean. Every view carries it. A request carries it as one exact
+query, `?contract=<CONTRACT>`. Anything else (none, another number, two, another spelling, any
+other parameter) is 400 `contract_mismatch`: nothing is read, nothing is recorded, and what was
+sent is not repeated in the answer or a log line. That refusal is the one thing here that no
+number may change: a screen has to recognise it whatever number this function is at.
+
+PRECEDENCE. The sign-in (401). Then the number (400 `contract_mismatch`), before the id in the
+path is looked at: a malformed id, an unknown one, another user's and the caller's own get the
+same bytes. Then the id (404), the method (405), the body (400 or 413), and the tables last.
+A request behind the stored revision is `stale` whatever else is true (an
 identical retry is behind it); then `finalised`; then a hash that is behind is `stale`.
 A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#), from
 ONE table (_CANCELLED): every combination of reasons has exactly one answer. A validation
@@ -131,7 +142,7 @@ CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. O
 UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
 field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the body itself.
 
-Fixed error codes: unauthenticated, method_not_allowed, not_found, not_complete,
+Fixed error codes: unauthenticated, contract_mismatch, method_not_allowed, not_found, not_complete,
 outputs_unavailable, not_reviewable, rerender_mismatch, bad_request, payload_too_large,
 stale, finalised, unit_order, review_limit, marks_unresolved, status_contradicts_entries,
 advice_not_typable, edit_invalid, clinician_note_in_part_c, required_block_missing, advice_not_readable,
@@ -163,6 +174,12 @@ MAX_BODY_BYTES = 200_000
 MAX_STATE_BYTES = 150_000        # review_json alone
 RESULTS_ITEM_MAX_BYTES = 400_000  # the whole RES# item, by the worker's estimate (src/generate/app.py)
 STATE_VERSION = 1
+# THE NUMBER THE REVIEW SCREEN AND THIS FUNCTION AGREE ON (the docstring's VERSION CHECK). Its other home is
+# "contract" under "rules" in ui-spa/src/review/messages.json; tests/test_review_messages.py holds the two equal.
+# Raise the number, in both homes and in the same commit, with any change to what the view, a request or a
+# refusal holds or means. tests/test_review_view_fixtures.py asks for it when a shape changes. It cannot see a
+# field whose meaning changes and whose shape does not: whoever makes that change raises the number.
+CONTRACT = 1
 ACTIONS_IN = ("accept", "edit", "reject")
 UNPROCESSABLE = ("edit_invalid", "clinician_note_in_part_c", "required_block_missing",
                  "advice_not_readable", "render_failed", "placeholder_unfilled", "pinned_line_missing",
@@ -729,7 +746,7 @@ class State:
         documents["part_a"]["blocks"] = self.render["blocks"]
         documents["part_c"]["banner"] = self.render["banner"]
         return {
-            "ok": True, "job_id": self.job_id, "review_rev": self.review_rev,
+            "ok": True, "contract": CONTRACT, "job_id": self.job_id, "review_rev": self.review_rev,
             "finalised_at": self.review.get("finalised_at"), "finalised": released,
             "expires_at": self.ttl, "generated_on": self.generated_on, "completed_at": self.completed_at,
             "documents_open": self.steps_decided() and not released,
@@ -1014,6 +1031,14 @@ def _cancelled(reasons, *, flipping: bool) -> Refuse:
 
 # --- handler ------------------------------------------------------------------------------
 
+def _same_contract(event: dict) -> bool:
+    """The request is this version's screen's: its query is the number, once, to the letter, and nothing else.
+    HTTP API payload 2.0 gives the query as it was sent and as the pairs read from it. Both are held to it, so
+    that another spelling of the number (`01`, `%31`) or a second one is refused too."""
+    return (event.get("rawQueryString") == f"contract={CONTRACT}"
+            and event.get("queryStringParameters") == {"contract": str(CONTRACT)})
+
+
 def lambda_handler(event, context):
     started = time.time()
     rc = (event or {}).get("requestContext") or {}
@@ -1029,8 +1054,10 @@ def lambda_handler(event, context):
     rid = rc.get("requestId")
     seen = {"request_id": rid if isinstance(rid, str) and _REQUEST_ID.fullmatch(rid) else "unavailable"}
     method = http.get("method") if http.get("method") in ("GET", "POST") else "other"
-    job_id = (event.get("pathParameters") or {}).get("id")
     try:
+        if not _same_contract(event):        # first: nothing else of the request has been looked at
+            raise Refuse(400, "contract_mismatch")
+        job_id = (event.get("pathParameters") or {}).get("id")
         if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
             raise Refuse(404, "not_found")
         if method == "GET":

@@ -299,6 +299,7 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         evt = http_api_event(user, body=body, method=method, path="/generations/{id}/review",
                              path_params={"id": job})
         evt["requestContext"]["requestId"] = "req-fixture"
+        evt.update(F.contract_query(app()))
         resp = app().lambda_handler(evt, None)
         return resp["statusCode"], json.loads(resp["body"])
 

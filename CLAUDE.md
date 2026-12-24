@@ -165,7 +165,8 @@ locked session git sees the protected folders as deleted, so:
 - Claude Code is started from `~/Projects/ai-discharge-summary` (decision 40, 18 Dec 2026);
 - any git command that can change the working tree (switch, merge, checkout) runs with `-q` and keeps
   its error output out of the session (decision 40, 18 Dec 2026);
-- compare commit to commit, never against the working tree;
+- compare commit to commit. One exception (decision 71, 23 Dec 2026): git diff and git status limited to files that are
+  each named in full, none of them in a protected folder. Never a folder, a wildcard or no path at all;
 - pathspec-limit every git command that lists files;
 - stage named paths only (never `git add -A`, `git add .` or `git commit -a`);
 - before every push, run and report all three, with the PR's files written out in full (in zsh

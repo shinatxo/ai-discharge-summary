@@ -384,6 +384,13 @@
      "paediatric"
     ]
    },
+   "units.select_safety_net.pinned_line": {
+    "set": "pipeline.safety_net.ADULT_LINE and PAEDIATRIC_LINE",
+    "values": [
+     "If you have been given a number to call, use that first. Otherwise, if you are worried about your child, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency."
+    ]
+   },
    "warnings[].part": {
     "set": "the parts that pipeline.assemble gives its _warn calls",
     "values": [
@@ -473,6 +480,28 @@
    }
   },
   "refusal": {
+   "message": {
+    "set": "review_app.NOT_FOUND_BODY",
+    "values": [
+     "no such generation for this user"
+    ]
+   },
+   "detail.step_code": {
+    "set": "the codes of the StepErrors in pipeline.assemble, pipeline.render and pipeline.compose_patient.patient_input",
+    "values": [
+     "assembly_check_error",
+     "bad_input",
+     "box_structure",
+     "clinical_stale",
+     "contradictions_block_mismatch",
+     "gate_cannot_read_a",
+     "placeholder_unfilled",
+     "required_heading_missing",
+     "resus_text_outside",
+     "safety_net_gate_failed",
+     "translation_marker_mismatch"
+    ]
+   },
    "detail.field": {
     "set": "the fields named where review_render, _decide_step and _decide_document refuse an edit, and review_render.VALUE_FIELDS",
     "values": [

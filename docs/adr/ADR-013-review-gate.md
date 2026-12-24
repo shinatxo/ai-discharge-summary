@@ -3039,9 +3039,9 @@ refuses to write it under the same number.
   layout step refused.
 - **The request** is its query and the keys that each of its parts may hold.
 - **The fixed sets of words** are read from the code, never from what the views hold (addition a). The record names
-  each, and none was left out. Four are not read from constants alone: the parts of a warning and the fields of a
-  refused edit come from the source's own calls, and the medicines check and the audience from asking the two
-  functions that answer them.
+  each, and none was left out. Five are not read from constants alone: the parts of a warning, the fields of a
+  refused edit and the codes of a failed step come from the source's own calls, and the medicines check and the
+  audience from asking the two functions that answer them.
 
 **What it cannot catch.** Whoever makes one of these changes raises the number:
 - a field whose meaning changes and whose shape does not, or a field that the screen receives and does not draw;

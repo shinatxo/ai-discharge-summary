@@ -236,6 +236,17 @@ def _warning_parts():
     return words
 
 
+def _step_codes():
+    """The codes of the steps that lay the documents out again (review_render._laid_out): 8a, 8b, and the one function of
+    step 7 that 8a calls. A code that `render_failed` names is one of these."""
+    step_7 = [n for n in ast.walk(M._tree(STEP_7)) if isinstance(n, ast.FunctionDef) and n.name == "patient_input"]
+    assert len(step_7) == 1
+    codes = [n.args[0] for tree in (M._tree(M.ASSEMBLE), M._tree(STEP_8B), *step_7) for n in ast.walk(tree)
+             if isinstance(n, ast.Call) and M._name(n.func) == "StepError"]
+    assert codes and all(M._const(c, str) for c in codes)
+    return {c.value for c in codes}
+
+
 def _refused_fields():
     """`detail.field`: the words written where an edit is refused, and the list's own fields, which a loop gives."""
     app = [n for n in ast.walk(M._tree(M.REVIEW_APP))
@@ -251,6 +262,7 @@ def _refused_fields():
     return words
 
 
+STEP_7, STEP_8B = (B.ROOT / "src" / "generate" / "pipeline" / name for name in ("compose_patient.py", "render.py"))
 ENTRY = "units.reconcile_medications.entries[]"
 VIEW_SETS = {
     "units.*.state.action": ("review_record.ACTIONS", lambda app: REC.ACTIONS),
@@ -274,6 +286,8 @@ VIEW_SETS = {
         "every audience of pipeline.safety_net.select_safety_net, asked of each of its AGE_GROUPS",
         lambda app: {SN.select_safety_net({"facts": {"documented_advice": [], "age_group": g}, "flags": []})["audience"]
                      for g in SN.AGE_GROUPS}),
+    "units.select_safety_net.pinned_line": ("pipeline.safety_net.ADULT_LINE and PAEDIATRIC_LINE",
+                                            lambda app: [SN.ADULT_LINE, SN.PAEDIATRIC_LINE]),
     "warnings[].part": ("the parts that pipeline.assemble gives its _warn calls", lambda app: _warning_parts()),
     "warnings[].heading": ("pipeline.compose.A_HEADINGS and B_HEADINGS, and pipeline.render.ORDER",
                            lambda app: [*A_HEADINGS, *B_HEADINGS, *RN.ORDER]),
@@ -286,6 +300,9 @@ REQUEST_SETS = {
     "edit.entries[].tag": ("pipeline.assemble.TAG_WORD", lambda app: AS.TAG_WORD),
 }
 REFUSAL_SETS = {
+    "message": ("review_app.NOT_FOUND_BODY", lambda app: [app.NOT_FOUND_BODY["message"]]),
+    "detail.step_code": ("the codes of the StepErrors in pipeline.assemble, pipeline.render and "
+                         "pipeline.compose_patient.patient_input", lambda app: _step_codes()),
     "detail.field": ("the fields named where review_render, _decide_step and _decide_document refuse an edit, and "
                      "review_render.VALUE_FIELDS", lambda app: _refused_fields()),
     "detail.reason": ("review_render.REASON_*", lambda app: _named(RR, "REASON_")),
@@ -293,9 +310,9 @@ REFUSAL_SETS = {
     "detail.before.block": ("review_render.BLOCK_NAMES", lambda app: RR.BLOCK_NAMES),
     "detail.after.block": ("review_render.BLOCK_NAMES", lambda app: RR.BLOCK_NAMES),
 }
-# The view's other text: the documents' own words, a value or an id. No set of words to hold.
+# The view's other text: the documents' own words, a value or an id. No set of words to hold. (A refusal has none.)
 FREE_TEXT = ("job_id", "generated_on", "completed_at", "finalised_at", "units.*.sha256", "units.*.text", "units.*.final_text",
-             "units.part_c.banner", "units.select_safety_net.advice_text", "units.select_safety_net.pinned_line",
+             "units.part_c.banner", "units.select_safety_net.advice_text",
              *(f"{ENTRY}.{f}" for f in ("entry_id", "draft_drug", *RR.TEXT_FIELDS)), f"{ENTRY}.cites[].quote", f"{ENTRY}.cites[].lines[]")
 
 
@@ -321,22 +338,35 @@ def seldom_seen() -> dict:
     return {"recon": recon, "composition_": comp}
 
 
-def as_it_is_now(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> dict:
-    """What the two sides agree on, as the code has it: the record's own form. The views and the refusals are the
-    fixture file's, built again, and the two above."""
-    built = B.build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch)
-    views, refusals = list(built["views"].values()), list(built["refusals"].values())
-    outcome, notes, _trace = F.released(**seldom_seen())
-    F.seed(fake_ddb, load_dispatcher(), load_worker(), outcome, notes)
-    app = load_review()
-    views.append(view(app))
-    laid_out = RR.recon_for_render
-    with monkeypatch.context() as step:
-        step.setattr(RR, "recon_for_render", lambda stored, content: dict(laid_out(stored, content), discharge_status="?"))
-        status, refused, _ = call(app, "POST", {"unit": RR.UNIT_5A, "action": "edit", "review_rev": 0, "edit": confirm_all(views[-1]),
-                                                "base_sha256": views[-1]["units"][RR.UNIT_5A]["sha256"]})
-    assert (status, refused["error"]) == (422, "render_failed"), refused
-    refusals.append(refused)
+@pytest.fixture
+def answers(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch):
+    """The review function with its views and its refusals: the fixture file's, built again from an empty table, and the
+    two above. `change(app)` changes the function first, where a control gives one."""
+    def _answers(change=lambda app: None):
+        def loaded():
+            app = load_review()
+            change(app)
+            return app
+        fake_ddb.items.clear()
+        built = B.build(fake_ddb, load_dispatcher, load_worker, loaded, monkeypatch)
+        views, refusals = list(built["views"].values()), list(built["refusals"].values())
+        outcome, notes, _trace = F.released(**seldom_seen())
+        F.seed(fake_ddb, load_dispatcher(), load_worker(), outcome, notes)
+        app = loaded()
+        views.append(view(app))
+        laid_out = RR.recon_for_render
+        with monkeypatch.context() as step:
+            step.setattr(RR, "recon_for_render", lambda stored, content: dict(laid_out(stored, content), discharge_status="?"))
+            status, refused, _ = call(app, "POST", {
+                "unit": RR.UNIT_5A, "action": "edit", "review_rev": 0, "edit": confirm_all(views[-1]),
+                "base_sha256": views[-1]["units"][RR.UNIT_5A]["sha256"]})
+        assert (status, refused["error"]) == (422, "render_failed"), refused
+        return app, views, [*refusals, refused]
+    return _answers
+
+
+def as_a_record(app, views, refusals) -> dict:
+    """What the two sides agree on, as the code has it now, in the record's own form."""
     details: dict = {}
     for r in refusals:
         details.setdefault(r["error"], []).append(r.get("detail"))
@@ -399,17 +429,8 @@ def written_again(record: dict | None, now: dict) -> str:
 
 
 @pytest.fixture
-def now(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch):
-    """`as_it_is_now()` from an empty table, with the review function changed first by `change(app)`, where a control
-    gives one."""
-    def _now(change=lambda app: None):
-        def loaded():
-            app = load_review()
-            change(app)
-            return app
-        fake_ddb.items.clear()
-        return as_it_is_now(fake_ddb, load_dispatcher, load_worker, loaded, monkeypatch)
-    return _now
+def now(answers):
+    return lambda *change: as_a_record(*answers(*change))
 
 
 def the_record() -> dict:
@@ -488,14 +509,18 @@ def test_every_fixed_set_of_words_is_read_from_the_code_and_not_from_the_views(l
     app = load_review()
     unchanged = sets(app)
     modules = {"review_app": app, "review_record": REC, "review_render": RR, "pipeline.assemble": AS, "pipeline.reconcile": RC}
+    assemble = with_one_more(tmp_path, M.ASSEMBLE, '_warn("one_more", "", "", StepError("one_more"))')
     not_one_constant = {
         f"{ENTRY}.marks[]": (RR, "MARK_ONE_MORE", "one_more"),
         f"{ENTRY}.cites[].quote_state": (app, "QUOTE_ONE_MORE", "one_more"),
         "units.reconcile_medications.reconciliation_check": (RC, "reconciliation_check", lambda status, entries: "one_more"),
         "units.select_safety_net.route": (SN, "FALLBACK", "one_more"),
         "units.select_safety_net.audience": (SN, "select_safety_net", lambda inp: {"audience": "one_more"}),
-        "warnings[].part": (M, "ASSEMBLE", with_one_more(tmp_path, M.ASSEMBLE, '_warn("one_more", "", "", None)')),
+        "warnings[].part": (M, "ASSEMBLE", assemble),
+        "units.select_safety_net.pinned_line": (SN, "ADULT_LINE", "one_more"),
         "warnings[].heading": (RN, "ORDER", (*RN.ORDER, "one_more")),
+        "message": (app, "NOT_FOUND_BODY", {"message": "one_more"}),
+        "detail.step_code": (M, "ASSEMBLE", assemble),
         "detail.field": (M, "REVIEW_RENDER", with_one_more(tmp_path, M.REVIEW_RENDER, '_field_error(0, "one_more")')),
         "detail.reason": (RR, "REASON_ONE_MORE", "one_more"),
     }
@@ -515,24 +540,30 @@ def _matches(place: str, path: str) -> bool:
     return re.fullmatch(re.escape(place).replace(r"\*", r"[a-z_]+"), path) is not None
 
 
-def test_the_record_leaves_nothing_of_the_view_or_of_a_refusals_detail_unsaid():
+def test_the_record_leaves_nothing_of_a_view_or_of_a_refusal_unsaid(answers):
     """Every code that the source gives a detail has its fields in the record. Every field has a type (none is null, or
-    an empty list, wherever it was seen). Every field of the view that is text either has its set of words or is
-    listed as free text, and not both. And what the views and the refusals hold at a set's place is in that set, so
-    each set stands at the right place."""
-    record = the_record()
+    an empty list, wherever it was seen). Every field that is text has its set of words, or is listed as free text, and
+    not both; in a refusal none is free text. And what the views and the refusals hold at a set's place is in that set,
+    so each set stands at the right place."""
+    app, views, refusals = answers()
+    record = as_a_record(app, views, refusals)
+    detail = record["refusals"]["detail"]
     given = {M._const(n.args[0], str) for path in (M.REVIEW_APP, M.REVIEW_RENDER) for n in ast.walk(M._tree(path))
              if isinstance(n, ast.Call) and M._name(n.func) == "ReviewError" and len(n.args) == 2}
-    assert given == set(record["refusals"]["detail"]) and len(given) == 5
-    lines = {**record["view"], **{f"{code}: {k}": v for code, d in record["refusals"]["detail"].items() for k, v in d.items()}}
-    assert [k for k, types in lines.items() if types.startswith("null") and "or" not in types] == []
-    assert [k for k, types in lines.items() if "array" in types and f"{k}[]" not in lines] == []
-    text = [k for k, types in record["view"].items() if "string" in types]
-    assert len(text) > 40
-    for path in text:
-        assert sum(_matches(place, path) for place in (*VIEW_SETS, *FREE_TEXT)) == 1, path
-    for place in (*VIEW_SETS, *FREE_TEXT):
-        assert any(_matches(place, path) for path in text), f"no field of the view is at {place}"
+    assert given == set(detail) and len(given) == 5
+    refusal = {**record["refusals"]["body"], **{f"detail.{k}": types for d in detail.values() for k, types in d.items()}}
+    for lines in (record["view"], refusal):
+        assert [k for k, types in lines.items() if types.startswith("null") and "or" not in types] == []
+        assert [k for k, types in lines.items() if "array" in types and f"{k}[]" not in lines] == []
+
+    text = {side: [k for k, types in lines.items() if "string" in types] for side, lines in (("view", record["view"]), ("refusal", refusal))}
+    places = {"view": (*VIEW_SETS, *FREE_TEXT), "refusal": ("error", *REFUSAL_SETS)}      # `error`: the codes themselves
+    assert len(text["view"]) > 40 and len(text["refusal"]) == 8
+    for side, paths in text.items():
+        for path in paths:
+            assert sum(_matches(place, path) for place in places[side]) == 1, (side, path)
+        for place in places[side]:
+            assert any(_matches(place, path) for path in paths), f"no text of a {side} is at {place}"
 
     held: dict = {}
 
@@ -545,10 +576,9 @@ def test_the_record_leaves_nothing_of_the_view_or_of_a_refusals_detail_unsaid():
                 walk(inner, f"{path}[]")
         elif isinstance(value, str):
             held.setdefault(path, set()).add(value)
-    data = json.loads(B.OUT.read_text(encoding="utf-8"))
-    for v in data["views"].values():
+    for v in views:
         walk(v, "")
-    for r in data["refusals"].values():
+    for r in refusals:
         walk({"refusal": r}, "")
     for side, prefix in (("view", ""), ("refusal", "refusal.")):
         for place, said in record["fixed sets"][side].items():

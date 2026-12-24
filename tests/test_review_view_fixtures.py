@@ -569,3 +569,10 @@ def test_the_record_is_written_again_only_under_a_higher_number():
     assert what_to_do(record, dict(record, contract=n + 1)).startswith(f"The number is {n + 1}, and review_contract.json was written at {n}. Write it")
     assert COMMAND in what_to_do(record, dict(record, contract=n + 1, view={}))
     assert what_to_do(record, dict(record, contract=n - 1)).startswith("The number only goes up.")
+
+
+def test_the_rule_is_said_in_the_same_words_beside_the_number_and_where_a_session_reads_it():
+    """The comment above CONTRACT, CLAUDE.md section (d) and ADR-013 give the rule in the words of this file's message."""
+    for path in (M.REVIEW_APP, B.ROOT / "CLAUDE.md", B.ROOT / "docs" / "adr" / "ADR-013-review-gate.md"):
+        words = " ".join(re.sub(r"^\s*(#|>|-) ?", "", line).strip() for line in path.read_text(encoding="utf-8").split("\n"))
+        assert RULE in re.sub(r"\s+", " ", words).replace("**", ""), path.name

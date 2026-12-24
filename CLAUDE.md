@@ -91,6 +91,11 @@ Use Python 3.13 (the `discharge-313` environment).
 - The SPA's fixtures are built from the real review function. After a deliberate change to
   the review API, write them again with
   `REVIEW_FIXTURES_WRITE=1 python -m pytest -p no:cacheprovider -q tests/test_review_view_fixtures.py`.
+- The review screen and the review function agree on one number: `CONTRACT` in `src/generate/review_app.py`, and
+  `contract` under `rules` in `ui-spa/src/review/messages.json` (ADR-013, "The version check"). Raise the number, in
+  both homes and in the same commit, with any change to what the view, a request or a refusal holds or means.
+  `tests/test_review_view_fixtures.py` asks for it when a shape changes, and says how. It cannot see a change of
+  meaning.
 
 The full suite cannot pass inside a locked Claude session, because some tests read
 `evals/runs/` and that folder is blocked. That is expected. Claude runs focused tests only: the

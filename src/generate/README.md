@@ -97,6 +97,10 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   from the stored unit.
 - `review_record.py` — the `REV#` item and `check_clean`, the last check before a write: a
   string outside the fixed vocabulary is refused.
+- **The version comes first.** The review screen and this function agree on one whole number, `CONTRACT`. Every
+  view carries it as `contract`. A request whose query is not exactly `?contract=<that number>` is 400
+  `contract_mismatch`, after the sign-in and before the id, the method, the body and every read. When to raise it:
+  CLAUDE.md (d); why, and in what order to deploy: ADR-013, "The version check".
 - **Rules a caller meets:** both step units before any document (`unit_order`); 5a cannot be
   accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts its
   list (`status_contradicts_entries`: nothing-to-list beside an active entry, or `listed` over
@@ -204,7 +208,8 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   dispatcher keep the same rule.
 - **The status endpoint** serves the generated documents only when asked with exactly
   `?include=unreviewed_generated_draft`, after a review as before it. It labels them
-  `outputs_label: unreviewed_generated_draft` and gives `review_path`. A read that fails there is
+  `outputs_label: unreviewed_generated_draft` and gives `review_path`. That path carries no version number, and
+  nothing follows it: the screen builds its own, and the canary only compares it. A read that fails there is
   500 `lookup_failed`, never `expired`. `expired` is a `RES#` item that is missing, has no `ttl`,
   has a `ttl` that is not a non-negative integer of type N, or whose `ttl` has passed. The `ttl` is
   checked when the item is read and again once the response is built.

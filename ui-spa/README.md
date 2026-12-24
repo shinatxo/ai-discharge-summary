@@ -5,7 +5,7 @@ talks to the HTTP API on the same origin:
 
 - `POST /generate` — returns 202 and a `job_id`; the dispatcher starts the worker.
 - `GET /generations/{id}` — polled until the generation is complete, failed or expired.
-- `GET` and `POST /generations/{id}/review` — the clinician review gate (W10, ADR-013).
+- `GET` and `POST /generations/{id}/review?contract=<number>` — the clinician review gate (W10, ADR-013).
   **This branch only.** Nothing on `feat/agentic-pipeline` is live before the W11 cut-over.
 
 The app is deployed by hand with the `discharge-web` stack. CI builds and tests it and does not
@@ -263,11 +263,14 @@ In short:
   every message about the advice goes when the advice changes. All stay through anything else done in another
   unit; any decision that is sent clears the message on the screen. `text.ts` says which refusals those are
   (`describesTheList`, `describesTheListEdit`, `describesTheText`).
-- **The SPA and the review function are deployed together** (W11), with old tabs closed. Nothing checks that
-  the two are the same version (Codex re-check 5 on PR #34; TI-W10-69). The screen refuses a view only where
-  something it needs is missing or wrong. So an older screen opens a newer function's views and leaves out
-  what it does not know, and a newer screen opens an older function's view whose medicines list is empty. A
-  version check is its own pull request, before W11.
+- **The screen and the review function check that they are the same version** (TI-W10-69; ADR-013, "The version
+  check"). They agree on one whole number, `contract` under `rules` in `messages.json`. The screen sends it with
+  every review request, and compares the view's with it before any other field. The function refuses a request at
+  any other number before it reads or records anything. Either refusal closes the review with one sentence and no
+  "Try again". When to raise the number: CLAUDE.md (d). Starting a generation and asking for its status carry no
+  number, so an old tab can start a generation that it cannot open.
+- **When a review closes, what was typed and not saved is no longer shown,** for this refusal or any other, and a
+  reload loses it. To keep it readable is a task of its own, before any clinical use (decision 75).
 - **Every view clears every tick.** A confirm tick on a medicine also goes when that entry
   changes: it was given against the values on screen. A tick the view itself records comes back
   whenever the entry has the view's values again, unless the clinician took it off.
@@ -300,7 +303,7 @@ In short:
 | `src/review/text.ts` | Picks a message by HTTP status **and** code, and fills it in. Names a block from its own first line. |
 | `src/review/notesHash.ts` | Python's `str.strip()` and the SHA-256 the dispatcher records. |
 | `src/review/ReviewScreen.tsx` | One generation's review: the view, one request per decision, the refresh after a refusal. |
-| `src/review/validate.ts` | Reads an answer strictly: the job id asked for, known values, expected types. |
+| `src/review/validate.ts` | Reads an answer strictly: this screen's version number first, then the job id asked for, known values, expected types. |
 | `src/review/drafts.ts` | What is typed and not sent: held to every view; the lost-answer comparison; the line diff. |
 | `src/review/DocumentPanel.tsx` | One document: the draft, the editor, the decision, and the released text. |
 | `src/review/MedicinesUnit.tsx`, `AdviceUnit.tsx` | The two step units, inline in the discharge summary. |

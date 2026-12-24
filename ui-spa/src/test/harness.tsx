@@ -44,7 +44,10 @@ export function deferred(): { promise: Promise<Reply>; resolve: (reply: Reply) =
 
 export interface Call {
   method: string;
+  /** Without its query. */
   path: string;
+  /** The query as it was sent, with its `?`; '' where there was none. */
+  query: string;
   headers: Record<string, string>;
   body: unknown;
   rawBody: string | null;
@@ -80,14 +83,18 @@ export class FakeApi {
   private async route(url: string, init: RequestInit): Promise<Reply> {
     const method = (init.method ?? 'GET').toUpperCase();
     const rawBody = typeof init.body === 'string' ? init.body : null;
+    const [path] = url.split('?', 1);
+    const query = url.slice(path.length);
     const call: Call = {
-      method, path: url, headers: { ...(init.headers as Record<string, string>) },
+      method, path, query, headers: { ...(init.headers as Record<string, string>) },
       body: rawBody === null ? null : JSON.parse(rawBody), rawBody, redirect: init.redirect,
     };
     this.calls.push(call);
-    const review = /^\/generations\/([^/]+)\/review$/.exec(url);
-    const status = /^\/generations\/([^/]+)$/.exec(url);
-    if (url === '/generate' && method === 'POST') return this.onGenerate(call);
+    const review = /^\/generations\/([^/]+)\/review$/.exec(path);
+    const status = /^\/generations\/([^/]+)$/.exec(path);
+    // Only a review call has a query.
+    if (query !== '' && !review) throw new Error(`FakeApi: unknown route ${method} ${url}`);
+    if (path === '/generate' && method === 'POST') return this.onGenerate(call);
     if (review && method === 'GET') return this.onGetReview(review[1]);
     if (review && method === 'POST') return this.onPostReview(review[1], call.body as Record<string, unknown>);
     if (status && method === 'GET') return this.onStatus(status[1]);

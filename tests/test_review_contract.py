@@ -198,6 +198,132 @@ def test_the_echo_check_above_can_fire_positive_control(gate, caplog, monkeypatc
     assert F.SENTINEL_LABEL in resp["body"] and F.SENTINEL_LABEL in caplog.text
 
 
+# --- the number in the body of a decision (Codex round 1, finding 1; decision 77) ------------------------
+
+NOT_TAKEN = {"ok": False, "error": "bad_request"}
+MISSING = object()
+
+
+def other_numbers(n: int) -> dict:
+    """What a body can hold where the whole number `n` should be. To Python `True` and `1.0` equal 1, so the rows
+    "true" and "decimal" are what a comparison alone would let in."""
+    return {
+        "missing": MISSING, "null": None, "true": True, "false": False, "decimal": float(n), "half_more": n + 0.5,
+        "text": str(n), "empty_text": "", "word": "latest", "lower": n - 1, "higher": n + 1, "longer": int(f"{n}0"),
+        "minus": -n, "enormous": 10 ** 40, "not_a_number": float("nan"), "a_list": [n], "an_object": {"contract": n},
+    }
+
+
+def accepted(app, v, unit, **over) -> dict:
+    """The body that accepts `unit` on the view `v`, as this version's screen sends it."""
+    return {"unit": unit, "action": "accept", "review_rev": v["review_rev"],
+            "base_sha256": v["units"][unit]["sha256"], "contract": app.CONTRACT, **over}
+
+
+def without(body: dict) -> dict:
+    return {k: x for k, x in body.items() if k != "contract"}
+
+
+@pytest.mark.parametrize("unit", [U5B, "part_a"], ids=["a_step", "a_document"])
+@pytest.mark.parametrize("name", sorted(other_numbers(1)))
+def test_a_decision_whose_body_does_not_hold_the_number_is_refused(gate, untouched, caplog, name, unit):  # noqa: F811
+    """400 `bad_request`, as for any body the function does not take: nothing read, nothing recorded, and one log line
+    by its code. The partner, last: the same decision with the number is recorded."""
+    app, _ = gate()
+    v = through_steps(app)
+    right, value = accepted(app, v, unit), other_numbers(app.CONTRACT)[name]
+    wrong = without(right) if value is MISSING else dict(right, contract=value)
+    untouched.start()
+    with caplog.at_level("DEBUG"):
+        caplog.clear()
+        status, out, resp = ask(app, "POST", wrong, sent=same(app))
+    assert (status, out) == (400, NOT_TAKEN)
+    assert resp["headers"]["cache-control"] == "no-store"
+    untouched.holds()
+    lines = [json.loads(r.getMessage()) for r in caplog.records]
+    assert [(line["event"], line["method"], line["code"]) for line in lines] == [("review_refused", "POST", "bad_request")]
+    assert set(lines[0]) == {"event", "request_id", "method", "code", "latency_ms"}
+    status, after, _ = ask(app, "POST", right, sent=same(app))
+    assert (status, after.get("review_rev")) == (201, v["review_rev"] + 1)
+
+
+@pytest.mark.parametrize("value", [F.SENTINEL_LABEL, "Zyxa Quvalim 01-02-1950", 7770001111, [F.SENTINEL_LABEL],
+                                   {F.SENTINEL_LABEL: 1}], ids=["a_label", "a_name", "digits", "a_list", "a_key"])
+def test_what_a_body_holds_as_its_number_is_never_repeated_in_the_answer_or_the_log(gate, caplog, value):  # noqa: F811
+    """(That such a check can fire is the positive control above.)"""
+    app, _ = gate()
+    body = accepted(app, through_steps(app), "part_a", contract=value)
+    typed = next(iter(value)) if isinstance(value, (list, dict)) else str(value)
+    with caplog.at_level("DEBUG"):
+        caplog.clear()
+        status, out, resp = ask(app, "POST", body, sent=same(app))
+    assert (status, out) == (400, NOT_TAKEN) and caplog.text.count("bad_request") == 1
+    assert typed in json.dumps(body)
+    assert typed not in resp["body"] + json.dumps(resp["headers"]) + caplog.text
+
+
+@pytest.mark.parametrize("name", OTHERS)
+def test_the_query_is_asked_before_the_number_in_the_body(gate, untouched, name):  # noqa: F811
+    """So a screen at another number is still told that the versions differ, whatever its body holds."""
+    app, _ = gate()
+    right = accepted(app, through_steps(app), "part_a")
+    sent = others(app.CONTRACT)[name]
+    untouched.start()
+    for value in (app.CONTRACT, app.CONTRACT + 1, app.CONTRACT - 1, True, None):
+        assert ask(app, "POST", dict(right, contract=value), sent=sent)[:2] == (400, REFUSED)
+    assert ask(app, "POST", without(right), sent=sent)[:2] == (400, REFUSED)
+    untouched.holds()
+
+
+# THE RULE OF EVERY FUNCTION FROM BEFORE THE CHECK, written out: what a decision's body could hold. Such a function
+# looks at no query, so this rule alone decides whether it records what this version's screen sends.
+HELD_BEFORE = {"unit", "action", "review_rev", "base_sha256", "edit"}
+
+
+def taken_before(body: dict) -> bool:
+    return set(body) <= HELD_BEFORE
+
+
+ACTIONS = ("accept", "edit", "reject")
+KINDS = [(unit, action) for unit in (U5A, U5B, "part_a", "part_b", "part_c") for action in ACTIONS]
+
+
+def of_kind(app, v, unit, action) -> dict:
+    """A decision of that kind on the view `v`, whose two steps are decided, as this version's screen sends it."""
+    body = dict(accepted(app, v, unit), action=action)
+    if action == "edit":
+        body["edit"] = (confirm_all(v) if unit == U5A else {"advice": "Rest at home."} if unit == U5B
+                        else {"text": v["units"][unit]["text"] + "\nRest at home.\n"})
+    return body
+
+
+@pytest.mark.parametrize("unit, action", KINDS)
+def test_a_function_from_before_the_check_takes_no_decision_that_this_one_records(gate, fake_ddb, unit, action):  # noqa: F811
+    app, _ = gate()
+    assert set(KINDS) == {(u, a) for u in app.RR.UNITS for a in app.ACTIONS_IN}          # each unit, each action
+    v = through_steps(app)
+    body, recorded = of_kind(app, v, unit, action), len(F.rev_rows(fake_ddb))
+    status, after, _ = ask(app, "POST", body, sent=same(app))
+    assert (status, after.get("review_rev")) == (201, v["review_rev"] + 1)
+    assert len(F.rev_rows(fake_ddb)) == recorded + 1
+    assert not taken_before(body)
+    assert taken_before(without(body))          # the partner: the number is what it refuses, and nothing else
+
+
+@pytest.mark.parametrize("last", ACTIONS)
+def test_nor_the_last_decision_of_a_review(gate, last):  # noqa: F811
+    """The decision that would let the documents be copied, downloaded and printed."""
+    app, _ = gate()
+    v = through_steps(app)
+    for doc in ("part_a", "part_b"):
+        status, v, _ = ask(app, "POST", of_kind(app, v, doc, "accept"), sent=same(app))
+        assert status == 201, v
+    body = of_kind(app, v, "part_c", last)
+    assert v["finalised"] is False and not taken_before(body) and taken_before(without(body))
+    status, v, _ = ask(app, "POST", body, sent=same(app))
+    assert status == 201 and v["finalised"] is True
+
+
 # --- where the check stands (the function's own PRECEDENCE) --------------------------------------------
 
 def test_the_sign_in_is_asked_first(gate, untouched):  # noqa: F811
@@ -251,7 +377,7 @@ def test_the_number_is_asked_before_the_method_and_before_the_body(gate, untouch
     app, _ = gate()
     wrong, right = others(app.CONTRACT)["higher"], same(app)
     bodies = {"not_json": "{not json", "not_an_object": "[1, 2]", "empty": "", "a_field_missing": '{"unit": "part_a"}',
-              "an_extra_key": '{"contract": 1}', "cannot_be_encoded": "\ud800",
+              "an_extra_key": '{"attested": true}', "the_number_alone": '{"contract": 1}', "cannot_be_encoded": "\ud800",
               "too_large": '{"unit":"' + "x" * 200_001 + '"}'}
     untouched.start()
     for method in ("PUT", "DELETE", F.SENTINEL_LABEL):

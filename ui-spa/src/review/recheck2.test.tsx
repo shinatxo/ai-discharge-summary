@@ -951,7 +951,7 @@ describe('U7 (finding 8): an entry the view records as confirmed is confirmed wh
     const { api, view } = await open();
     fireEvent.change(field(RAMIPRIL, 'Dose'), { target: { value: '5mg' } });
     fireEvent.click(button(medicines(), 'Discard changes'));
-    expect(await confirm(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256 });
+    expect(await confirm(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256, contract: M.rules.contract });
   });
 
   it('U7.1 change its dose, discard, then change another entry: it is sent as confirmed', async () => {

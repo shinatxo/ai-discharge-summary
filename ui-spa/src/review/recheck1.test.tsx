@@ -92,7 +92,7 @@ describe('T1 (finding 1): an entry tick lasts only while the entry is as it was 
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(api.posts()).toHaveLength(1));
     // Nothing on screen differs from the view, so it is an accept; no entry is sent as confirmed.
-    expect(body(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256 });
+    expect(body(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256, contract: M.rules.contract });
   });
 
   it.each(['Medicine', 'Dose', 'Route', 'Frequency', 'Previous dose', 'Previous frequency'])(
@@ -801,7 +801,7 @@ describe('T8 (finding 9): a change the server would not see is not a change', ()
       fireEvent.change(field(0, 'Dose'), { target: { value: `${field(0, 'Dose').value} ` } }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect(api.posts()).toHaveLength(1));
-    expect(body(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256 });
+    expect(body(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256, contract: M.rules.contract });
   });
 
   const WRAPS: [string, (v: string) => string][] = [

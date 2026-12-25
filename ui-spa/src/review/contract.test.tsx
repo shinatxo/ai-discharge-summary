@@ -113,13 +113,13 @@ const DECISIONS: [string, UnitKey, () => Promise<void>][] = [
 
 // --- what the screen sends -----------------------------------------------------------------------------------
 
-describe('the screen sends its number with every review request, and with nothing else', () => {
+describe('the screen sends its number with every review request and in every decision, and with nothing else', () => {
   it('is a whole number from 1', () => {
     expect(Number.isInteger(NUMBER) && NUMBER >= 1).toBe(true);
   });
 
   it.each(LISTS.flatMap(([list, name]) => DECISIONS.map(([decision, unit, act]) => [list, decision, name, unit, act] as const)))(
-    '%s, %s: the GET and the POST carry exactly the number; the body is as it was', async (_list, _decision, name, unit, act) => {
+    '%s, %s: the query of the GET and of the POST is exactly the number, and the decision\'s body holds it too', async (_list, _decision, name, unit, act) => {
       const view = viewOf(name);
       const api = await openReview(view);
       api.onPostReview = () => ({ status: 201, body: bumped(view) });
@@ -128,7 +128,8 @@ describe('the screen sends its number with every review request, and with nothin
       expect(reviewCalls(api).map((c) => [c.method, c.query])).toEqual([['GET', QUERY], ['POST', QUERY]]);
       const sent = api.posts()[0].body as Loose;
       expect(sent.unit).toBe(unit);
-      expect(Object.keys(sent).filter((k) => k !== 'edit').sort()).toEqual(['action', 'base_sha256', 'review_rev', 'unit']);
+      expect(Object.keys(sent).filter((k) => k !== 'edit').sort()).toEqual(['action', 'base_sha256', 'contract', 'review_rev', 'unit']);
+      expect(sent.contract).toBe(NUMBER);
       // A generation is started, and its status asked, without it (ADR-013, "What still runs at mixed versions").
       const rest = api.calls.filter((c) => !c.path.endsWith('/review'));
       expect(new Set(rest.map((c) => c.path))).toEqual(new Set(['/generate', `/generations/${view.job_id}`]));
@@ -279,6 +280,95 @@ describe('the function changes while a review is open', () => {
     expect(advice().textContent).toContain(M.review.failed.unknown);
     expect(reviewCalls(api).map((c) => c.method)).toEqual(['GET', 'POST', 'GET']);
   });
+});
+
+// --- a function from before the check (Codex round 1, finding 1; decision 77) -----------------------------------------
+
+describe('the function is put back to one from before the check while a review is open', () => {
+  /** THE RULE OF EVERY SUCH FUNCTION, written out: what a decision's body could hold. It looks at no query. */
+  const HELD_BEFORE = ['unit', 'action', 'review_rev', 'base_sha256', 'edit'];
+
+  /** The function under `api` is now such a one. It records a decision whose body holds nothing else, and answers with
+   *  the view it had, which has no number. Returns what it did with each decision. */
+  function putBack(api: FakeApi, view: ReviewView): string[] {
+    const did: string[] = [];
+    const answer = bumped(view, (v) => { delete v.contract; });
+    api.onGetReview = () => ({ status: 200, body: answer });
+    api.onPostReview = (_job, body) => {
+      const takes = Object.keys(body).every((key) => HELD_BEFORE.includes(key));
+      did.push(takes ? 'recorded' : 'refused');
+      return takes ? { status: 201, body: answer } : { status: 400, body: { ok: false, error: 'bad_request' } };
+    };
+    return did;
+  }
+
+  type Kind = [UnitKey, 'accept' | 'edit' | 'reject', () => Promise<void>];
+  const above = (name: string) => (DECISIONS.find(([n]) => n === name) as (typeof DECISIONS)[number])[2];
+  const onDocument = (doc: DocKey, action: Kind[1]): Kind => [doc, action, async () => {
+    await openTab(TITLES[doc]);
+    if (action === 'reject') {
+      press(own(doc), M.buttons.reject);
+      return;
+    }
+    if (action === 'edit') {
+      press(own(doc), M.buttons.edit_document);
+      const box = within(panel(doc)).getByRole('textbox', { name: TITLES[doc] }) as HTMLTextAreaElement;
+      fireEvent.change(box, { target: { value: `${box.value}\n${TYPED}` } });
+    }
+    tick(own(doc), M.screen.attest_document);
+    press(own(doc), M.buttons.confirm_document);
+  }];
+  /** Every kind of decision there is: each unit, each action. */
+  const KINDS: Kind[] = [
+    [UNIT_5A, 'accept', above('the medicines confirmed')],
+    [UNIT_5A, 'edit', above('the medicines edited')],
+    [UNIT_5A, 'reject', async () => { press(medicines(), M.buttons.reject); }],
+    [UNIT_5B, 'accept', async () => {
+      tick(advice(), M.screen.attest_advice);
+      press(advice(), M.buttons.confirm_advice);
+    }],
+    [UNIT_5B, 'edit', above('the advice edited')],
+    [UNIT_5B, 'reject', above('the advice rejected')],
+    ...DOCS.flatMap((doc) => (['accept', 'edit', 'reject'] as const).map((action) => onDocument(doc, action))),
+  ];
+  const CASES: [string, UnitKey, string, ViewName, () => Promise<void>][] = [
+    ...KINDS.map(([unit, action, act]): (typeof CASES)[number] => ['a decision', unit, action, 'steps_decided', act]),
+    // The two others are decided, so this one would finish the review and let its documents out.
+    ...KINDS.filter(([unit]) => unit === 'part_c')
+      .map(([unit, action, act]): (typeof CASES)[number] => ['the last decision of a review', unit, action, 'two_documents_decided', act]),
+  ];
+
+  it('the rows below are every kind of decision, and the last of a review by each action', () => {
+    const units = [UNIT_5A, UNIT_5B, ...DOCS];
+    expect(KINDS.map(([unit, action]) => `${unit} ${action}`)).toEqual(units.flatMap((u) => ['accept', 'edit', 'reject'].map((a) => `${u} ${a}`)));
+    expect(CASES).toHaveLength(18);
+    const last = viewOf('two_documents_decided');
+    expect(DOCS.filter((doc) => last.units[doc].state === null)).toEqual(['part_c']);
+  });
+
+  it.each(CASES)('%s, %s %s: it is refused; one message, nothing sent or read again, and no document can be released',
+    async (_which, unit, action, name, act) => {
+      const view = viewOf(name);
+      const api = await openReview(view);
+      const did = putBack(api, view);
+      await act();
+      await waitFor(() => expect(did).toHaveLength(1));
+      await settle();
+      expect(did).toEqual(['refused']);
+      const sent = api.posts()[0].body as Loose;
+      expect([sent.unit, sent.action, sent.contract]).toEqual([unit, action, NUMBER]);
+      // One message, where the decision was made. The review stays open.
+      expect(alerts()).toEqual([NOT_ACCEPTED]);
+      for (const doc of DOCS) {
+        await openTab(TITLES[doc]);
+        for (const control of [M.buttons.copy, M.buttons.download, M.buttons.print]) expect(screen.queryByRole('button', { name: control })).toBeNull();
+        // The server answered, so nothing says that the decision may have been recorded.
+        for (const text of [M.screen.finish_unknown, M.screen.unanswered_unknown, M.review.failed.unknown, M.review.lost.unknown]) {
+          expect(document.body.textContent).not.toContain(text);
+        }
+      }
+      expect(reviewCalls(api).map((c) => c.method)).toEqual(['GET', 'POST']);
+    });
 });
 
 // --- what was typed (decision 75, point 4) --------------------------------------------------------------------------

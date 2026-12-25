@@ -169,7 +169,7 @@ describe('a refusal that names entries does not outlive the list it was sent for
       const view = viewOf('fresh');
       expect(api.posts()).toHaveLength(2);
       expect(api.posts()[1].body).toEqual({
-        unit: UNIT_5A, review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256, ...sent,
+        unit: UNIT_5A, review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256, contract: M.rules.contract, ...sent,
       });
     });
   }

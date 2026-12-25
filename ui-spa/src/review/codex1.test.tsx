@@ -99,7 +99,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     fireEvent.click(tick(medicines(), M.screen.attest_medicines));
     fireEvent.click(button(medicines(), M.buttons.confirm_medicines));
     await waitFor(() => expect(api.posts()).toHaveLength(1));
-    expect(body(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256 });
+    expect(body(api)).toEqual({ unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256, contract: M.rules.contract });
     expect(api.posts()[0].rawBody).not.toContain('HIDDEN');
   });
 
@@ -143,7 +143,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     fireEvent.click(tick(advice(), M.screen.attest_advice));
     fireEvent.click(button(advice(), M.buttons.confirm_advice));
     await waitFor(() => expect(api.posts()).toHaveLength(1));
-    expect(body(api)).toEqual({ unit: UNIT_5B, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5B].sha256 });
+    expect(body(api)).toEqual({ unit: UNIT_5B, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5B].sha256, contract: M.rules.contract });
   });
 
   it.each(DOCS)('A2.4 %s: text typed, the editor closed, then Confirm: accept; the typed text is set aside in view', async (doc) => {
@@ -159,7 +159,7 @@ describe('A2 (finding 2): a closed editor holds nothing', () => {
     fireEvent.click(tick(own(doc), M.screen.attest_document));
     fireEvent.click(button(own(doc), M.buttons.confirm_document));
     await waitFor(() => expect(api.posts()).toHaveLength(1));
-    expect(body(api)).toEqual({ unit: doc, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[doc].sha256 });
+    expect(body(api)).toEqual({ unit: doc, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[doc].sha256, contract: M.rules.contract });
     expect(api.posts()[0].rawBody).not.toContain('HIDDEN');
   });
 
@@ -272,7 +272,7 @@ describe('A3 (finding 3): Confirm sends what the clinician sees', () => {
     fireEvent.click(button(own(doc), M.buttons.confirm_document));
     await waitFor(() => expect(api.posts()).toHaveLength(1));
     expect(body(api)).toEqual({
-      unit: doc, action: 'edit', review_rev: view.review_rev, base_sha256: view.units[doc].sha256,
+      unit: doc, action: 'edit', review_rev: view.review_rev, base_sha256: view.units[doc].sha256, contract: M.rules.contract,
       edit: { text: view.units[doc].final_text },
     });
   });
@@ -301,7 +301,7 @@ describe('A3 (finding 3): Confirm sends what the clinician sees', () => {
     fireEvent.click(tick(own(doc), M.screen.attest_document));
     fireEvent.click(button(own(doc), M.buttons.confirm_document));
     await waitFor(() => expect(api.posts()).toHaveLength(1));
-    expect(body(api)).toEqual({ unit: doc, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[doc].sha256 });
+    expect(body(api)).toEqual({ unit: doc, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[doc].sha256, contract: M.rules.contract });
   });
 });
 
@@ -394,7 +394,7 @@ describe('A4 (finding 4): nothing changes between a decision being built and bei
     fireEvent.click(screen.getByRole('button', { name: M.buttons.lost_go }));
     await waitFor(() => expect(api.posts()).toHaveLength(1));
     expect(body(api)).toEqual({
-      unit: UNIT_5B, action: 'edit', review_rev: view.review_rev, base_sha256: view.units[UNIT_5B].sha256,
+      unit: UNIT_5B, action: 'edit', review_rev: view.review_rev, base_sha256: view.units[UNIT_5B].sha256, contract: M.rules.contract,
       edit: { advice: 'OLD-ADVICE come back.' },
     });
   });

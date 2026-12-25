@@ -28,6 +28,8 @@ Built in three pull requests into `feat/agentic-pipeline`:
 6. `task/w10-review-view` — the sentences a refused document is told, and the lines each required
    block stands on: the review function and the SPA. **Built** (14 Dec 2026): see "PR B2: the
    view's sentences and line ranges".
+7. `task/review-version-check` — the screen and the review function check that they are the same
+   version: the review function and the SPA. **Built** (24 Dec 2026): see "The version check".
 
 Nothing on `feat/agentic-pipeline` is live before the W11 cut-over. The review gate is clinical
 behaviour (CLAUDE.md (h2)): it needs a hazard-log re-assessment entry, and a safety case addendum
@@ -74,8 +76,9 @@ own function with its own role. It has no Bedrock grant and no `TraceTable` gran
 receives the notes.
 
 A request names the unit, an action (`accept`, `edit` or `reject`), the review revision the
-client read and the hash of the content it read. A request that is behind either one is refused
-(`stale`) and writes nothing. That is the two-tab case.
+client read, the hash of the content it read and, since 25 Dec 2026, the version number ("The
+version check" below). A request that is behind the revision or the hash is refused (`stale`) and
+writes nothing. That is the two-tab case.
 
 **Nothing the caller sent is repeated before it is known to be theirs** (Codex round 1,
 finding 2). The id in the path is text the caller typed until a row has been read under the
@@ -83,6 +86,12 @@ caller's own key. So a malformed id, an unknown id and another user's id all get
 body that does not contain the id, here and at the status endpoint, and a log line for a refused
 request carries API Gateway's request id, not the path value. Once the `GEN#` row is found, a
 log line may name the job id.
+
+**The version comes first** (decisions 68 and 75; built 24 Dec 2026). The order is: the sign-in
+(401), the version number in the query (400 `contract_mismatch`), the id (404), the method (405), the
+body and the number in it (400 or 413), and then the reads. So with a wrong number in the query a
+malformed id, an unknown one, another user's and the caller's own all get the same bytes. See "The
+version check" below.
 
 **Which refusal, when more than one applies** (finding 7). A request behind the stored revision
 is `stale`, first: that is what an identical retry is. `finalised` is for a request at the
@@ -2427,7 +2436,8 @@ of another generation that block can be the first lines of a longer one only the
   stand at the lines `blocks` gives them.
 - **The SPA and the review function deploy together at W11.** Each refuses the other's earlier shape:
   the review does not open, and no wrong view is shown.
-  (Not so: nothing checks the version. See "Codex re-check 5 on PR #34" below.)
+  (Not so when this was written: nothing checked the version. It is so since 24 Dec 2026: see "The
+  version check" below.)
 
 ### The stored state (Codex re-check 5 on PR #24)
 
@@ -2534,7 +2544,8 @@ free text (HAZ-01, HAZ-04, HAZ-06). It bears on, by the short titles of `docs/WS
 - HAZ-12 (Untranslated patient version): the LANGUAGE line and PART C's translation header;
 - HAZ-14 (Service unavailable at discharge): three more stored states close a review, and an SPA and a
   review function of different shapes open none
-  (Not so: nothing checks the version. See "Codex re-check 5 on PR #34" below.);
+  (Not so when this was written: nothing checked the version. It is so since 24 Dec 2026: see "The
+  version check" below.);
 - HAZ-15 (Wrong-patient association): the identifiers line and the "Re:" line;
 - HAZ-24 (Partial generation shown as complete): a document's decision without its text closes the
   review, where it opened with that document missing.
@@ -2767,8 +2778,8 @@ unsent.
 **The sequence test's model is the server's (finding 4).**
 - On a step rejection the model cleared every document's decision; review_app keeps each decision that is
   still current. Its `apply` now transcribes review_app's reset rule, as it does `_flips`: State.is_current
-  (review_app.py:457-467), which drop_stale (:469-473) applies after each step decision (_decide_step, :830).
-  _decide_document (:839-860) drops nothing else.
+  (review_app.py:488-498), which drop_stale (:500-504) applies after each step decision (_decide_step, :862).
+  _decide_document (:871-892) drops nothing else.
 - Which documents a step edit renders again is read from the real review function's views in the fixtures,
   and the model is held to those views (the advice rejected and reconfirmed, C then rejected and finalised,
   the list rejected, a dose changed, the advice changed).
@@ -2796,10 +2807,10 @@ A step named by a value computed at run time is not read. For that, 8a's input c
 which 8b's rebuild also goes through) now refuses a `contradiction_kinds` key that is there and is not a
 map: bad_input. Until now None meant "classify the facts given". Without the key nothing changes, which
 keeps the replay tools.
-The review function's own renders pass the stored map (review_render.py:1495, review_app.py:647). A stored
+The review function's own renders pass the stored map (review_render.py:1498, review_app.py:678). A stored
 value that is not a map is not refused there (decision 58, ruling 5). `generated()` re-renders the released
 documents and requires them byte for byte, or the review fails closed as rerender_mismatch
-(review_render.py:1488-1500).
+(review_render.py:1491-1503).
 `pipeline_version` becomes `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
 
 **The P3 (finding 8).** The leak assertion looked for 150 q's, and the instruction quote holds 136 or 138, so
@@ -2869,8 +2880,8 @@ missing key, which the replay tools need.
   H1 or H5 is said. The H1 path now leaves and opens the review again while B has no answer, so C is really
   shown and held.
 - The model records a decision as review_app does: one counter for each unit, kept through resets
-  (review_app.py:873, :883); "accepted_unchanged" or "edited" from the content, not the button (:827, :857); an
-  accepted document takes the text rendered now, and a rejection removes it (:854-856, :844). It is held to
+  (review_app.py:905, :915); "accepted_unchanged" or "edited" from the content, not the button (:859, :889); an
+  accepted document takes the text rendered now, and a rejection removes it (:886-888, :876). It is held to
   seven more views of the real review function (`counted_*` in the fixtures), final texts included. "Another
   writer" is now a real accept of the discharge summary, or no write where the server would refuse it or it
   would finish the review.
@@ -2971,6 +2982,7 @@ here or in the base c042fc9: the screen refuses a view only where something it n
 - The version check is its own pull request, the next after PR #34, and W11 waits for it: one version number in
   the view and in every request, compared before the screen shows a view and before the function records a
   decision. Until then the two are deployed together and old tabs are closed.
+- **Built** on 24 Dec 2026: see "The version check" below.
 
 **Recorded, not built (finding 2; TI-W10-70).** The pin test's rule for the classifier passes when the
 orchestrator defines a function of the same name over the import: the test reads the imports, and not which of
@@ -2982,6 +2994,141 @@ goes with TI-W10-64 and TI-W10-66, before A9.
 
 Only documents change in this round, so `pipeline_version` stays
 `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
+
+## The version check (TI-W10-69, 24 Dec 2026)
+
+Codex re-check 5 on PR #34, finding 1: nothing checked that the review screen and the review function are the same
+version. The rulings are Shina's (author/CSO): decision 68, that the check is a pull request of its own and that
+W11 waits for it; decision 75 of 24 Dec 2026, which approved the plan and ruled its points; and decision 77 of
+25 Dec 2026, on Codex's round 1 of this pull request (one P1 and five P2s at 3e64827).
+
+**One whole number, `contract`, starting at 1,** stands for everything the two sides agree on: what the view, a
+request and a refusal hold and mean. Its two homes are `CONTRACT` in `src/generate/review_app.py` and `contract`
+under `rules` in `ui-spa/src/review/messages.json`; a test holds them equal. It is not `review_rev` (one
+review's), `STATE_VERSION` (what is stored) or `rev_schema_version` (the record's).
+
+- **Every view carries it,** at its top level, on GET and on POST. The screen compares it before any other field.
+  So a view of another version is refused whatever its medicines list holds, and whichever generation it is of.
+- **Every review request carries it in its query,** as `?contract=1`, exactly. No number, another number, two,
+  another spelling of the same one or any other parameter is refused, after the sign-in and before the id, the
+  method, the body and every read (decision 2). Nothing is read, nothing is recorded, and what was sent is repeated
+  neither in the answer nor in a log line.
+- **A decision carries it in its body as well,** as `contract`, beside the unit, the action, the revision and the
+  hash (Codex round 1, finding 1). The function takes no body without its own number, as a whole number. Missing,
+  null, `true`, `1.0`, `"1"` and any other number are 400 `bad_request`, as a key it does not know is. Again
+  nothing is read or recorded, and what was sent is not repeated.
+- **The size of a body is asked before what it holds** (Codex re-check 1; decision 78). Over 200,000 bytes it is 413
+  `payload_too_large`, here and in every function from before the check. The number counts, so the longest decision
+  that can be sent is 13 bytes shorter than before the check. That is accepted, and the limit stays. A document may
+  have 60,000 characters. Of three bytes each, as in Hindi or Chinese, they make about 180,000 bytes, and in English
+  fewer. Only some 20,000 characters of four bytes, such as emoji, bring a document to the limit. Then nothing is
+  saved, and the screen says "This text is too long to save. Shorten it." (Worked out once, on 25 Dec 2026. No test
+  holds it: TI-W10-72, for the follow-up before A9.)
+- **Why both.** The query comes first, a GET has no body, and only the query's refusal says that the versions
+  differ. The body is for a function from before the check, which looks at no query. Put back while a review is
+  open, it would record this screen's decisions, the last one included, and a mismatch must always hold the
+  documents (decision 75). But it takes no body with a key it does not know, so it refuses each of them with
+  `bad_request`, or with 413 where the body is over the size limit. On `bad_request` the screen says "The app sent
+  something the server did not accept. Nothing was saved. Reload the page." Either way it sends nothing again, and
+  lets no document be copied, downloaded or printed. (Tests hold this for `bad_request` on both sides, against that
+  function's rule written out. That each of the 32 versions of `review_app.py` from before the check has the rule was
+  tried once, on 25 Dec 2026.)
+- **A query.** A header would need a line in the API's CORS list, a GET has no body, and a number in the path would
+  need new routes. Nothing in `infra/` changes.
+- **What closes a review at once** is a 400 `contract_mismatch`, or a view read at another number. It closes with the
+  sentence the screen had for a view it cannot use (`screen.view_version`), and no "Try again". No sentence is new.
+- **A 201 whose view this screen cannot use does not** (finding 3), because the decision may have been recorded. The
+  screen sends nothing again and reads the view once. At its own number, the review stays open and shows what is
+  recorded. At another number, or on 400 `contract_mismatch`, it closes. If that read gets no answer, or the server
+  fails it, the screen offers "Try again", which only reads.
+- **The refusal is 400 `contract_mismatch`,** with the body `{"ok": false, "error": "contract_mismatch"}`, and it
+  never changes, whatever the number: a screen has to recognise it whatever number the function is at. A test
+  holds it to those bytes. The status is 400 (point 1) because of the screens built before the check, which do not
+  know the code. At 400 such a screen says that the app sent something the server did not accept, that nothing was
+  saved, and to reload the page. At 409 it says that the server failed, and offers "Try again".
+- **When it is a decision that is refused, such a screen says more than that** (finding 2). It keeps the review open.
+  It says "Nothing was saved", and also that the decision may still take effect. It offers "Try again", which is
+  refused too. Nothing is recorded. (Codex and Cowork each saw this on the screen at 2122fb8. No test here holds what
+  such a screen does, and no such screen is live.)
+
+### When the number is raised
+
+**Raise the number, in both homes and in the same commit, with any change to what the view, a request or a refusal
+holds or means.** CLAUDE.md section (d), the comment above `CONTRACT` and the test below say the same.
+
+`tests/review_contract.json` records what the two sides agree on, under the number they agree on it by.
+`tests/test_review_view_fixtures.py` works it out again and fails if it has changed and the number has not. The
+message says what changed, the rule, the two homes and the command that writes the record again. That command
+refuses to write it under the same number. (The number in a decision's body was added at 1, and not at 2, because
+nothing at number 1 had been merged or deployed: decision 77. The record was made again in a scratch copy without it.)
+
+- **The fields of the view and their types** are those of the 38 fixture views and one more, which the review
+  function builds from an invented generation for this test only (decision 75, point 3). It has what no fixture
+  view has: a route, an earlier frequency, a quote that is not in the line it cites, and a warning about one sentence.
+- **The refusals** are every status and code the function can answer, and the fields of their details (point 2: a
+  new code raises the number). The details are those of the 45 fixture refusals and one more, a render that a
+  layout step refused.
+- **The request** is its query and the keys that each of its parts may hold, `contract` in a decision's body among
+  them.
+- **The fixed sets of words** are read from the code, never from what the views hold (addition a). The record names
+  each, and none was left out. Five are not read from constants alone: the parts of a warning, the fields of a
+  refused edit and the codes of a failed step come from the source's own calls, and the medicines check and the
+  audience from asking the two functions that answer them.
+
+**What it cannot catch.** Whoever makes one of these changes raises the number:
+- a field whose meaning changes and whose shape does not, or a field that the screen receives and does not draw;
+- a change to the limits, the rules on typed text, the form of an id, or the document lines that the screen checks.
+  Tests hold the two sides equal on these in one commit, and nothing asks for the number;
+- a refusal, a refused field, a warning's part or a step's code that is written in a form the test does not read, such
+  as `dict(error=...)` or another name for the class; or a new detail on a refusal that no fixture refusal shows. The
+  code has none today (Codex round 1, findings 5 and 6: TI-W10-71, for the follow-up before A9).
+
+Nor can it catch a record that somebody edits by hand. The diff shows that: the record has changed, and its number
+has not.
+
+### Deploying a new number
+
+The function first, with the new screen built from the same commit and ready (point 5).
+
+- **No screen and no function from before the check is ever deployed,** at W11 or in a rollback (decision 77). A
+  rollback goes to v1, which has no review, or to a version that has the check.
+- CI deploys the function on a push to `main`. The screen is uploaded by hand.
+- **In between,** an open review closes at its next request, and that request records nothing. "Reload the page" brings
+  back the old screen until the new `index.html` is uploaded. A generation started then costs money and cannot be
+  opened. The sentence's last words, "write the documents by hand", are right throughout.
+- **Then a reload brings the new screen,** because `index.html` is uploaded with `no-cache, must-revalidate`
+  (`infra/SLICE_4C_DEPLOY_AND_SMOKE.md`) and names the new files. But for about a second after the upload a reload can
+  still bring back the old page (finding 4): CloudFront's CachingOptimized policy (`infra/web-template.yaml`) keeps
+  each object for at least one second, even with `no-cache`.
+- **The screen first is worse.** A reload or a new tab is refused until CI has tested and deployed the function, and
+  stays refused if that deploy fails.
+- That guide deletes the old files before it uploads `index.html`, so for a moment the page that a reload brings back
+  can name files that are gone. The W11 runbook should upload the new files first, then `index.html`, and delete the
+  old files last, some minutes after that.
+- **At W11 itself the check has nothing to refuse:** `main` has no review screen. Old v1 tabs are closed at the
+  cut-over (decision 16).
+
+### What still runs at mixed versions
+
+`POST /generate` and `GET /generations/{id}` carry no number. So an old tab can start a generation, pay for it, see it
+become ready, and then be unable to open it. This is stated and not built. The status answer's `review_path` carries
+no number either, and nothing follows it: the screen builds its own path, and the canary only compares it.
+
+### What was typed when a review closes
+
+When a review closes, for this refusal or any other, what was typed and not saved is no longer shown, and a reload
+loses it. Every deploy that raises the number does this to a review that is open. What was recorded stays on the
+server until the 24 hours end.
+
+To keep that text readable is a task of its own, not in this pull request and not before W11, and it is built before
+any clinical use (point 4). What it shows, and its sentence, are ruled then: a document's text is the whole
+unreviewed draft, and showing it under a closed review is a HAZ-04 question.
+
+### Change control
+
+Clinical behaviour (CLAUDE.md (h2): the review gate). HAZ-04, HAZ-09 and HAZ-14 need hazard-log entries before it goes
+live; Shina (author/CSO) decides those and any safety case addendum. No code under `src/generate/pipeline/` changes, so
+`pipeline_version` stays `83ea9d4bb56a9fff03d521f1ee8c8b893f47fb0477e5b3ca5669c01a97f65fa3`.
 
 ## Considered and rejected
 

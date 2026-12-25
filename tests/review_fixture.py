@@ -257,6 +257,19 @@ def seed(fake_ddb, dispatcher_app, worker_app, outcome, notes, *, user=USER, job
     assert worker_app._flip_complete(user, job, outcome) == "complete"
 
 
+def contract_query(review_app) -> dict:
+    """The one query the review function takes, as API Gateway gives it (payload 2.0): what the screen of the
+    function's own version sends with every review request (ADR-013, "The version check")."""
+    number = str(review_app.CONTRACT)
+    return {"rawQueryString": f"contract={number}", "queryStringParameters": {"contract": number}}
+
+
+def with_number(review_app, body):
+    """A decision's body with the number in it too, as that screen sends it. A body that says what its number is,
+    and one that is not an object, is left as it is."""
+    return {"contract": review_app.CONTRACT, **body} if isinstance(body, dict) else body
+
+
 def gen_row(fake_ddb, *, user=USER, job=JOB):
     return fake_ddb.items[(AUDIT, f"USER#{user}", f"GEN#{job}")]
 

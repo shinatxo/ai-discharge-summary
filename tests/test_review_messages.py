@@ -315,12 +315,31 @@ def test_the_values_the_spa_treats_as_known_are_the_servers_sets(messages, load_
         assert re.fullmatch(rules["job_id_pattern"], dispatcher._ulid())
 
 
+def test_the_version_number_is_the_same_in_its_two_homes(messages, load_review):
+    """One whole number for everything the two sides agree on: what the view, a request and a refusal hold and mean
+    (TI-W10-69, decision 68). The function's home is CONTRACT, the screen's is `rules.contract`."""
+    screens, functions = messages["rules"]["contract"], load_review().CONTRACT
+    assert type(screens) is int and type(functions) is int
+    assert screens == functions >= 1
+
+
+VIEW_VERSION = ("These drafts cannot be shown, because this screen and the server are at different versions. Reload the "
+                "page and start a new generation, or write the documents by hand.")
+
+
+def test_the_two_refusals_of_a_version_are_the_one_sentence_the_screen_had(messages):
+    """The function refuses a request, or the screen a view it has read: one sentence, word for word, and no "Try again"
+    (`closed`). It is the sentence the screen had for a view it cannot use; none was written for this."""
+    assert messages["screen"]["view_version"] == VIEW_VERSION
+    assert messages["review"]["by_status"]["400"]["contract_mismatch"] == {"text": VIEW_VERSION, "after": "closed"}
+
+
 def test_the_view_has_the_fields_the_spa_requires_of_it():
     """validate.ts refuses a view without these. They are read from a real view (the fixtures
     are built from the review function), so a renamed field fails here, not in a browser."""
     views = json.loads(FIXTURES.read_text(encoding="utf-8"))["views"]
     for name, view in views.items():
-        assert {"job_id", "review_rev", "finalised", "documents_open", "expires_at", "units", "warnings"} <= set(view)
+        assert {"contract", "job_id", "review_rev", "finalised", "documents_open", "expires_at", "units", "warnings"} <= set(view)
         for doc in RR.DOCS:
             unit = view["units"][doc]
             assert {"sha256", "state", "text", "final_text", "can_release", "required_blocks"} <= set(unit), (name, doc)

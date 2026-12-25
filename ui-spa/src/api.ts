@@ -2,15 +2,16 @@ import { apiBase } from './amplify-config';
 import { before } from './deadline';
 import type { Session } from './session';
 import type { ReviewView, UnitKey } from './review/types';
-import { isOtherJob, isUlid, readView, token } from './review/validate';
+import { CONTRACT, isOtherJob, isUlid, readView, token } from './review/validate';
 
 /**
  * The SPA's client for the HTTP API. Four calls:
  *
  *   - postGenerate(session, notes, idempotencyKey)  POST /generate
  *   - getStatus(session, jobId)                     GET  /generations/{id}
- *   - getReview(session, jobId)                     GET  /generations/{id}/review
- *   - postReview(session, jobId, decision)          POST /generations/{id}/review
+ *   - getReview(session, jobId)                     GET  /generations/{id}/review?contract=<number>
+ *   - postReview(session, jobId, decision)          POST /generations/{id}/review?contract=<number>,
+ *                                                   and the number in the body
  *
  * Every call returns an Answer and never throws. A refusal carries the HTTP status AND
  * the server's fixed code: the messages are keyed on both (ADR-013; CSO ruling a4). The
@@ -36,9 +37,10 @@ export type Answer<T> =
   | { kind: 'ok'; status: number; body: T }
   /** The server answered and refused. `code` is null when the answer could not be read. */
   | { kind: 'refused'; status: number; code: string | null; detail: Record<string, unknown>;
-      /** Set by this client, never by the server: the answer was read, and it is a view of
-       *  this generation that this app cannot use (an unknown value, a wrong type). The
-       *  screen and the server are at different versions; reading again cannot mend it. */
+      /** Set by this client, never by the server: the answer was read, and it is a view that
+       *  this app cannot use: one at another number (`readView`), or one of this generation with
+       *  an unknown value or a wrong type. The screen and the server are at different versions;
+       *  reading again cannot mend it. */
       local?: 'version' }
   /** No answer came back at all. */
   | { kind: 'network' };
@@ -196,25 +198,38 @@ function asView(answer: Answer<Record<string, unknown>>, jobId: string): Answer<
   const view = readView(answer.body, jobId);
   if (view) return { kind: 'ok', status: answer.status, body: view };
   const refused = { kind: 'refused' as const, status: answer.status, code: null, detail: {} };
-  // A view of ANOTHER generation is an answer to another request: reading again may mend it.
+  // A view of ANOTHER generation, at this screen's number, is an answer to another request: reading
+  // again may mend it.
   return isOtherJob(answer.body, jobId) ? refused : { ...refused, local: 'version' as const };
 }
 
+/** The review of one generation, asked for at this screen's version. The review function takes exactly this
+ *  query, before it reads anything, and refuses any other (ADR-013, "The version check"). */
+function reviewPath(jobId: string): string {
+  return `/generations/${encodeURIComponent(jobId)}/review?contract=${CONTRACT}`;
+}
+
 export async function getReview(session: Session, jobId: string, canStart: () => boolean): Promise<Answer<ReviewView>> {
-  return asView(await request(session, 'GET', `/generations/${encodeURIComponent(jobId)}/review`, undefined, {}, canStart), jobId);
+  return asView(await request(session, 'GET', reviewPath(jobId), undefined, {}, canStart), jobId);
 }
 
 /** ONE decision on ONE unit. The body is exactly what the server accepts: an extra key
- *  is `bad_request`, so the attestation and the patient label can never be in it. */
+ *  is `bad_request`, so the attestation and the patient label can never be in it.
+ *
+ *  This screen's number is in the query AND in the body. A review function from before the
+ *  version check looks at no query, but it takes no body with a key it does not know. So if one
+ *  is put back while a review is open, it refuses the decision and records nothing (ADR-013,
+ *  "The version check"; Codex round 1 on PR #41, finding 1). */
 export async function postReview(session: Session, jobId: string, decision: Decision, canStart: () => boolean): Promise<Answer<ReviewView>> {
   const body: Record<string, unknown> = {
     unit: decision.unit,
     action: decision.action,
     review_rev: decision.review_rev,
     base_sha256: decision.base_sha256,
+    contract: CONTRACT,
   };
   if (decision.action === 'edit') body.edit = decision.edit;
-  const answer = asView(await request(session, 'POST', `/generations/${encodeURIComponent(jobId)}/review`, body, {}, canStart), jobId);
+  const answer = asView(await request(session, 'POST', reviewPath(jobId), body, {}, canStart), jobId);
   // Every recorded decision moves the revision on. A 201 whose revision is not greater than
   // the one that was sent is not the answer to this decision, whatever else it holds: it is
   // an answer nobody can read (Codex re-check 1, finding 2).

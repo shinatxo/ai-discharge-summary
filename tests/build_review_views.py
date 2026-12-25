@@ -296,9 +296,10 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
         return job
 
     def call(job, method, body=None, user=F.USER):
-        evt = http_api_event(user, body=body, method=method, path="/generations/{id}/review",
+        evt = http_api_event(user, body=F.with_number(app(), body), method=method, path="/generations/{id}/review",
                              path_params={"id": job})
         evt["requestContext"]["requestId"] = "req-fixture"
+        evt.update(F.contract_query(app()))
         resp = app().lambda_handler(evt, None)
         return resp["statusCode"], json.loads(resp["body"])
 
@@ -658,7 +659,7 @@ def build(fake_ddb, load_dispatcher, load_worker, load_review, monkeypatch) -> d
     v = views["steps_accepted"]
     status, refusals["review_state_too_large"] = call(jobs["steps_accepted"], "POST", json.dumps({
         "unit": "part_a", "action": "edit", "review_rev": v["review_rev"], "base_sha256": v["units"]["part_a"]["sha256"],
-        "edit": {"text": v["units"]["part_a"]["text"] + "\u20ac" * 51_000}}, ensure_ascii=False))
+        "contract": app().CONTRACT, "edit": {"text": v["units"]["part_a"]["text"] + "\u20ac" * 51_000}}, ensure_ascii=False))
     assert status == 413, refusals["review_state_too_large"]
 
     # Codex re-check 2 on PR #25, P2: the retry after an entry was put back, with the list the medicines

@@ -10,6 +10,7 @@
     "stale_minutes": 60
   },
   "rules": {
+    "contract": 1,
     "forbidden_in_fields_and_advice": "[]{}",
     "forbidden_in_documents": "{{}}",
     "part_c_blocked_statuses": ["not_documented", "referenced_not_listed"],
@@ -359,7 +360,8 @@
     },
     "by_status": {
       "400": {
-        "bad_request": { "text": "The app sent something the server did not accept. Nothing was saved. Reload the page.", "after": "stay" }
+        "bad_request": { "text": "The app sent something the server did not accept. Nothing was saved. Reload the page.", "after": "stay" },
+        "contract_mismatch": { "text": "These drafts cannot be shown, because this screen and the server are at different versions. Reload the page and start a new generation, or write the documents by hand.", "after": "closed" }
       },
       "401": {
         "unauthenticated": { "text": "You are signed out. Sign in again.", "after": "closed" }

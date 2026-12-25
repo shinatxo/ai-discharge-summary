@@ -49,9 +49,12 @@ GONE = {"ok": False, "error": "not_found", "message": "no such generation for th
 
 
 def call(app, method, body=None, *, user=F.USER, job=F.JOB, request_id=REQUEST_ID):
-    evt = http_api_event(user, body=body, method=method, path="/generations/{id}/review",
+    """One request as the screen of the function's own version sends it: the number in the query, and in the body
+    of a decision. (Any other number is tests/test_review_contract.py's.)"""
+    evt = http_api_event(user, body=F.with_number(app, body), method=method, path="/generations/{id}/review",
                          path_params={"id": job})
     evt["requestContext"]["requestId"] = request_id
+    evt.update(F.contract_query(app))
     resp = app.lambda_handler(evt, None)
     return resp["statusCode"], json.loads(resp["body"]), resp
 
@@ -1249,6 +1252,7 @@ def test_a_malformed_request_is_400_and_writes_nothing(gate, fake_ddb, name, cha
     before = snapshot(fake_ddb)
     assert call(app, "POST", body)[:2] == (400, {"ok": False, "error": "bad_request"})
     assert fake_ddb.items == before
+    assert call(app, "POST", _valid(view(app)))[0] == 201        # the partner: the change is what was refused
 
 
 @pytest.mark.parametrize("raw,status", [("{not json", 400), ("[1, 2]", 400), ("", 400),
@@ -1256,6 +1260,7 @@ def test_a_malformed_request_is_400_and_writes_nothing(gate, fake_ddb, name, cha
 def test_a_body_that_is_not_a_json_object_or_is_too_large(gate, raw, status):
     app, _ = gate()
     evt = http_api_event(F.USER, body=raw, method="POST", path="/x", path_params={"id": F.JOB})
+    evt.update(F.contract_query(app))
     assert app.lambda_handler(evt, None)["statusCode"] == status
 
 

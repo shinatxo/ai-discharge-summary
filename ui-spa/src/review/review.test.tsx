@@ -61,7 +61,7 @@ describe('documents are read from the review view, never from the status endpoin
 });
 
 describe('one decision is one POST with exactly the server\'s keys', () => {
-  it('accept: unit, action, review_rev, base_sha256, and nothing typed in the browser', async () => {
+  it('accept: unit, action, review_rev, base_sha256, the version\'s number, and nothing typed in the browser', async () => {
     const view = viewOf('steps_decided');
     const api = await openReview(view, 'LABEL-SENTINEL-77');
     api.onPostReview = () => ({ status: 201, body: later(view, 'one_document_decided') });
@@ -73,6 +73,7 @@ describe('one decision is one POST with exactly the server\'s keys', () => {
     expect(api.posts()[0].path).toBe(`/generations/${view.job_id}/review`);
     expect(api.posts()[0].body).toEqual({
       unit: 'part_a', action: 'accept', review_rev: view.review_rev, base_sha256: view.units.part_a.sha256,
+      contract: M.rules.contract,
     });
     expect(api.gets()).toHaveLength(1);              // the 201 carries the view: no read after a success
   });
@@ -588,6 +589,7 @@ describe('the medicines list', () => {
     await waitFor(() => expect(api.posts()).toHaveLength(1));
     expect(api.posts()[0].body).toEqual({
       unit: UNIT_5A, action: 'accept', review_rev: view.review_rev, base_sha256: view.units[UNIT_5A].sha256,
+      contract: M.rules.contract,
     });
     expect(medicines().textContent).toContain('Confirmed by you');
   });

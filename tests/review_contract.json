@@ -1,0 +1,585 @@
+{
+ "contract": 1,
+ "view": {
+  "completed_at": "string",
+  "contract": "integer",
+  "documents_open": "boolean",
+  "expires_at": "integer",
+  "finalised": "boolean",
+  "finalised_at": "null or string",
+  "generated_on": "string",
+  "job_id": "string",
+  "ok": "boolean",
+  "review_rev": "integer",
+  "units": "object",
+  "units.part_a": "object",
+  "units.part_a.blocks": "object",
+  "units.part_a.blocks.reconcile_medications": "object",
+  "units.part_a.blocks.reconcile_medications.end_line": "integer",
+  "units.part_a.blocks.reconcile_medications.start_line": "integer",
+  "units.part_a.blocks.select_safety_net": "object",
+  "units.part_a.blocks.select_safety_net.end_line": "integer",
+  "units.part_a.blocks.select_safety_net.start_line": "integer",
+  "units.part_a.can_release": "boolean",
+  "units.part_a.final_text": "null or string",
+  "units.part_a.required_blocks": "array",
+  "units.part_a.required_blocks[]": "object",
+  "units.part_a.required_blocks[].block": "string",
+  "units.part_a.required_blocks[].end_line": "integer",
+  "units.part_a.required_blocks[].start_line": "integer",
+  "units.part_a.sha256": "string",
+  "units.part_a.state": "null or object",
+  "units.part_a.state.action": "string",
+  "units.part_a.state.seq": "integer",
+  "units.part_a.text": "string",
+  "units.part_a.text_label": "string",
+  "units.part_b": "object",
+  "units.part_b.can_release": "boolean",
+  "units.part_b.final_text": "null or string",
+  "units.part_b.required_blocks": "array",
+  "units.part_b.required_blocks[]": "object",
+  "units.part_b.required_blocks[].block": "string",
+  "units.part_b.required_blocks[].end_line": "integer",
+  "units.part_b.required_blocks[].start_line": "integer",
+  "units.part_b.sha256": "string",
+  "units.part_b.state": "null or object",
+  "units.part_b.state.action": "string",
+  "units.part_b.state.seq": "integer",
+  "units.part_b.text": "string",
+  "units.part_b.text_label": "string",
+  "units.part_c": "object",
+  "units.part_c.banner": "string",
+  "units.part_c.can_release": "boolean",
+  "units.part_c.final_text": "null or string",
+  "units.part_c.required_blocks": "array",
+  "units.part_c.required_blocks[]": "object",
+  "units.part_c.required_blocks[].block": "string",
+  "units.part_c.required_blocks[].end_line": "integer",
+  "units.part_c.required_blocks[].start_line": "integer",
+  "units.part_c.sha256": "string",
+  "units.part_c.state": "null or object",
+  "units.part_c.state.action": "string",
+  "units.part_c.state.seq": "integer",
+  "units.part_c.text": "string",
+  "units.part_c.text_label": "string",
+  "units.reconcile_medications": "object",
+  "units.reconcile_medications.discharge_status": "string",
+  "units.reconcile_medications.edited": "boolean",
+  "units.reconcile_medications.entries": "array",
+  "units.reconcile_medications.entries[]": "object",
+  "units.reconcile_medications.entries[].checks": "array",
+  "units.reconcile_medications.entries[].checks[]": "string",
+  "units.reconcile_medications.entries[].cites": "array",
+  "units.reconcile_medications.entries[].cites[]": "object",
+  "units.reconcile_medications.entries[].cites[].lines": "array",
+  "units.reconcile_medications.entries[].cites[].lines[]": "string",
+  "units.reconcile_medications.entries[].cites[].quote": "null or string",
+  "units.reconcile_medications.entries[].cites[].quote_state": "string",
+  "units.reconcile_medications.entries[].cites[].role": "string",
+  "units.reconcile_medications.entries[].cites_omitted": "integer",
+  "units.reconcile_medications.entries[].clinician": "null or string",
+  "units.reconcile_medications.entries[].dose": "null or string",
+  "units.reconcile_medications.entries[].draft_drug": "null or string",
+  "units.reconcile_medications.entries[].drug": "string",
+  "units.reconcile_medications.entries[].entry_id": "null or string",
+  "units.reconcile_medications.entries[].failsafe_reasons": "array",
+  "units.reconcile_medications.entries[].failsafe_reasons[]": "string",
+  "units.reconcile_medications.entries[].frequency": "null or string",
+  "units.reconcile_medications.entries[].marks": "array",
+  "units.reconcile_medications.entries[].marks[]": "string",
+  "units.reconcile_medications.entries[].not_typable_fields": "array",
+  "units.reconcile_medications.entries[].not_typable_fields[]": "string",
+  "units.reconcile_medications.entries[].previous_dose": "null or string",
+  "units.reconcile_medications.entries[].previous_frequency": "null or string",
+  "units.reconcile_medications.entries[].route": "null or string",
+  "units.reconcile_medications.entries[].tag": "string",
+  "units.reconcile_medications.reconciliation_check": "string",
+  "units.reconcile_medications.sha256": "string",
+  "units.reconcile_medications.state": "null or object",
+  "units.reconcile_medications.state.action": "string",
+  "units.reconcile_medications.state.seq": "integer",
+  "units.reconcile_medications.unresolved": "array",
+  "units.reconcile_medications.unresolved[]": "integer",
+  "units.select_safety_net": "object",
+  "units.select_safety_net.advice_text": "string",
+  "units.select_safety_net.audience": "string",
+  "units.select_safety_net.can_confirm": "boolean",
+  "units.select_safety_net.edited": "boolean",
+  "units.select_safety_net.pinned_line": "string",
+  "units.select_safety_net.route": "string",
+  "units.select_safety_net.sha256": "string",
+  "units.select_safety_net.state": "null or object",
+  "units.select_safety_net.state.action": "string",
+  "units.select_safety_net.state.seq": "integer",
+  "warnings": "array",
+  "warnings[]": "object",
+  "warnings[].heading": "string",
+  "warnings[].kind": "string",
+  "warnings[].part": "string",
+  "warnings[].sentence": "integer or null"
+ },
+ "request": {
+  "query": "contract=<the number>",
+  "a decision": [
+   "action",
+   "base_sha256",
+   "contract",
+   "edit",
+   "review_rev",
+   "unit"
+  ],
+  "edit of the medicines list": [
+   "discharge_status",
+   "entries"
+  ],
+  "edit of the medicines list, each entry": [
+   "confirmed",
+   "dose",
+   "drug",
+   "entry_id",
+   "frequency",
+   "previous_dose",
+   "previous_frequency",
+   "route",
+   "tag"
+  ],
+  "edit of the advice": [
+   "advice"
+  ],
+  "edit of a document": [
+   "text"
+  ]
+ },
+ "refusals": {
+  "codes": {
+   "400": [
+    "bad_request",
+    "contract_mismatch"
+   ],
+   "401": [
+    "unauthenticated"
+   ],
+   "404": [
+    "not_found"
+   ],
+   "405": [
+    "method_not_allowed"
+   ],
+   "409": [
+    "advice_not_readable",
+    "advice_not_typable",
+    "block_not_found",
+    "clinician_note_in_part_c",
+    "edit_invalid",
+    "finalised",
+    "marks_unresolved",
+    "not_complete",
+    "not_reviewable",
+    "pinned_line_missing",
+    "placeholder_unfilled",
+    "render_failed",
+    "required_block_missing",
+    "rerender_mismatch",
+    "review_limit",
+    "review_record_exists",
+    "stale",
+    "status_contradicts_entries",
+    "unit_order"
+   ],
+   "410": [
+    "outputs_unavailable"
+   ],
+   "413": [
+    "payload_too_large",
+    "review_state_too_large"
+   ],
+   "422": [
+    "advice_not_readable",
+    "block_not_found",
+    "clinician_note_in_part_c",
+    "edit_invalid",
+    "pinned_line_missing",
+    "placeholder_unfilled",
+    "render_failed",
+    "required_block_missing"
+   ],
+   "500": [
+    "lookup_failed",
+    "review_error",
+    "review_record_invalid",
+    "review_write_failed"
+   ]
+  },
+  "body": {
+   "detail": "object, not in every one",
+   "error": "string",
+   "message": "string, not in every one",
+   "ok": "boolean"
+  },
+  "detail": {
+   "edit_invalid": {
+    "entry": "integer, not in every one",
+    "field": "string"
+   },
+   "marks_unresolved": {
+    "entries": "array",
+    "entries[]": "integer",
+    "not_typable": "array, not in every one",
+    "not_typable[]": "integer"
+   },
+   "render_failed": {
+    "step_code": "string"
+   },
+   "required_block_missing": {
+    "after": "object, not in every one",
+    "after.at": "integer",
+    "after.block": "string",
+    "at": "integer",
+    "before": "object, not in every one",
+    "before.at": "integer",
+    "before.block": "string",
+    "block": "string",
+    "reason": "string, not in every one"
+   },
+   "status_contradicts_entries": {
+    "entries": "array",
+    "entries[]": "integer",
+    "reason": "string"
+   }
+  }
+ },
+ "fixed sets": {
+  "view": {
+   "units.*.state.action": {
+    "set": "review_record.ACTIONS",
+    "values": [
+     "accepted_unchanged",
+     "edited",
+     "rejected"
+    ]
+   },
+   "units.*.text_label": {
+    "set": "review_app.DRAFT_LABEL",
+    "values": [
+     "unreviewed_generated_draft"
+    ]
+   },
+   "units.*.required_blocks[].block": {
+    "set": "review_render.BLOCK_NAMES",
+    "values": [
+     "contradictions",
+     "held_back",
+     "identifiers_line",
+     "language_line",
+     "medications",
+     "pinned_line",
+     "re_line",
+     "resuscitation_status",
+     "safety_net",
+     "sign_off",
+     "translation_header"
+    ]
+   },
+   "units.reconcile_medications.discharge_status": {
+    "set": "pipeline.assemble.MED_STATUSES",
+    "values": [
+     "listed",
+     "none_required",
+     "not_documented",
+     "referenced_not_listed"
+    ]
+   },
+   "units.reconcile_medications.reconciliation_check": {
+    "set": "every answer of pipeline.reconcile.reconciliation_check, asked of each status with no entry and with each tag",
+    "values": [
+     "drugs_where_none_documented",
+     "ok"
+    ]
+   },
+   "units.reconcile_medications.entries[].tag": {
+    "set": "pipeline.assemble.TAG_WORD",
+    "values": [
+     "changed",
+     "continued",
+     "decreased",
+     "increased",
+     "new",
+     "stopped",
+     "withheld"
+    ]
+   },
+   "units.reconcile_medications.entries[].clinician": {
+    "set": "review_render.CLINICIAN_STATES",
+    "values": [
+     "added",
+     "confirmed",
+     "edited"
+    ]
+   },
+   "units.reconcile_medications.entries[].marks[]": {
+    "set": "review_render.MARK_*",
+    "values": [
+     "inferred",
+     "not_typable",
+     "notes_disagree",
+     "unverified"
+    ]
+   },
+   "units.reconcile_medications.entries[].not_typable_fields[]": {
+    "set": "review_render.TEXT_FIELDS",
+    "values": [
+     "dose",
+     "drug",
+     "frequency",
+     "previous_dose",
+     "previous_frequency",
+     "route"
+    ]
+   },
+   "units.reconcile_medications.entries[].failsafe_reasons[]": {
+    "set": "pipeline.reconcile.FAILSAFE_REASONS",
+    "values": [
+     "change_no_verified_discharge_cite",
+     "change_previous_missing",
+     "documented_cite_not_naming_drug"
+    ]
+   },
+   "units.reconcile_medications.entries[].checks[]": {
+    "set": "pipeline.reconcile.CHECKS",
+    "values": [
+     "conflict_one_side",
+     "duplicate_drug",
+     "inferred_not_continued",
+     "missing_dh_cite",
+     "missing_discharge_cite",
+     "previous_missing",
+     "previous_on_unchanged_tag"
+    ]
+   },
+   "units.reconcile_medications.entries[].cites[].role": {
+    "set": "review_app.CITE_LISTS",
+    "values": [
+     "dh",
+     "discharge"
+    ]
+   },
+   "units.reconcile_medications.entries[].cites[].quote_state": {
+    "set": "review_app.QUOTE_*",
+    "values": [
+     "did_not_match",
+     "not_kept",
+     "shown"
+    ]
+   },
+   "units.select_safety_net.route": {
+    "set": "pipeline.safety_net.DOCUMENTED and FALLBACK",
+    "values": [
+     "documented",
+     "fallback"
+    ]
+   },
+   "units.select_safety_net.audience": {
+    "set": "every audience of pipeline.safety_net.select_safety_net, asked of each of its AGE_GROUPS",
+    "values": [
+     "adult",
+     "paediatric"
+    ]
+   },
+   "units.select_safety_net.pinned_line": {
+    "set": "pipeline.safety_net.ADULT_LINE and PAEDIATRIC_LINE",
+    "values": [
+     "If you have been given a number to call, use that first. Otherwise, if you are worried about your child, contact your GP or call NHS 111. Call 999 if it is an emergency.",
+     "If you have been given a number to call, use that first. Otherwise, if you are worried, contact your GP or call NHS 111. Call 999 if it is an emergency."
+    ]
+   },
+   "warnings[].part": {
+    "set": "the parts that pipeline.assemble gives its _warn calls",
+    "values": [
+     "A",
+     "B",
+     "C"
+    ]
+   },
+   "warnings[].heading": {
+    "set": "pipeline.compose.A_HEADINGS and B_HEADINGS, and pipeline.render.ORDER",
+    "values": [
+     "admission_summary",
+     "allergies",
+     "diagnosis",
+     "follow_up",
+     "gp_actions",
+     "key_investigations",
+     "medication_conflicts",
+     "medications",
+     "medicines",
+     "next_steps",
+     "opening",
+     "pending_results",
+     "presenting_complaint",
+     "resuscitation_status",
+     "risk_assessment",
+     "safety_net",
+     "treatment",
+     "vte_assessment",
+     "what_we_did",
+     "why_in_hospital"
+    ]
+   },
+   "warnings[].kind": {
+    "set": "pipeline.assemble.WARNING_KINDS",
+    "values": [
+     "cause_added",
+     "certainty_added",
+     "diagnosis_unreached",
+     "dose_outside_box",
+     "drug_not_in_cited_facts",
+     "qualifier_dropped",
+     "test_term_added",
+     "unit_added"
+    ]
+   }
+  },
+  "request": {
+   "unit": {
+    "set": "review_render.UNITS",
+    "values": [
+     "part_a",
+     "part_b",
+     "part_c",
+     "reconcile_medications",
+     "select_safety_net"
+    ]
+   },
+   "action": {
+    "set": "review_app.ACTIONS_IN",
+    "values": [
+     "accept",
+     "edit",
+     "reject"
+    ]
+   },
+   "edit.discharge_status": {
+    "set": "pipeline.assemble.MED_STATUSES",
+    "values": [
+     "listed",
+     "none_required",
+     "not_documented",
+     "referenced_not_listed"
+    ]
+   },
+   "edit.entries[].tag": {
+    "set": "pipeline.assemble.TAG_WORD",
+    "values": [
+     "changed",
+     "continued",
+     "decreased",
+     "increased",
+     "new",
+     "stopped",
+     "withheld"
+    ]
+   }
+  },
+  "refusal": {
+   "message": {
+    "set": "review_app.NOT_FOUND_BODY",
+    "values": [
+     "no such generation for this user"
+    ]
+   },
+   "detail.step_code": {
+    "set": "the codes of the StepErrors in pipeline.assemble, pipeline.render and pipeline.compose_patient.patient_input",
+    "values": [
+     "assembly_check_error",
+     "bad_input",
+     "box_structure",
+     "clinical_stale",
+     "contradictions_block_mismatch",
+     "gate_cannot_read_a",
+     "placeholder_unfilled",
+     "required_heading_missing",
+     "resus_text_outside",
+     "safety_net_gate_failed",
+     "translation_marker_mismatch"
+    ]
+   },
+   "detail.field": {
+    "set": "the fields named where review_render, _decide_step and _decide_document refuse an edit, and review_render.VALUE_FIELDS",
+    "values": [
+     "advice",
+     "confirmed",
+     "discharge_status",
+     "dose",
+     "drug",
+     "edit",
+     "entries",
+     "entry",
+     "entry_id",
+     "frequency",
+     "previous_dose",
+     "previous_frequency",
+     "route",
+     "tag",
+     "text"
+    ]
+   },
+   "detail.reason": {
+    "set": "review_render.REASON_*",
+    "values": [
+     "active_entry_under_no_list",
+     "listed_without_entries",
+     "no_blank_line_after",
+     "out_of_order"
+    ]
+   },
+   "detail.block": {
+    "set": "review_render.BLOCK_NAMES",
+    "values": [
+     "contradictions",
+     "held_back",
+     "identifiers_line",
+     "language_line",
+     "medications",
+     "pinned_line",
+     "re_line",
+     "resuscitation_status",
+     "safety_net",
+     "sign_off",
+     "translation_header"
+    ]
+   },
+   "detail.before.block": {
+    "set": "review_render.BLOCK_NAMES",
+    "values": [
+     "contradictions",
+     "held_back",
+     "identifiers_line",
+     "language_line",
+     "medications",
+     "pinned_line",
+     "re_line",
+     "resuscitation_status",
+     "safety_net",
+     "sign_off",
+     "translation_header"
+    ]
+   },
+   "detail.after.block": {
+    "set": "review_render.BLOCK_NAMES",
+    "values": [
+     "contradictions",
+     "held_back",
+     "identifiers_line",
+     "language_line",
+     "medications",
+     "pinned_line",
+     "re_line",
+     "resuscitation_status",
+     "safety_net",
+     "sign_off",
+     "translation_header"
+    ]
+   }
+  }
+ }
+}

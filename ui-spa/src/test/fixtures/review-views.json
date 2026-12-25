@@ -2301,6 +2301,7 @@
  "views": {
   "advice_changed_later": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796466900,
    "finalised": false,
@@ -2560,6 +2561,7 @@
   },
   "advice_not_typable": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466690,
    "finalised": false,
@@ -2825,6 +2827,7 @@
   },
   "after_step_edit": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796465130,
    "finalised": false,
@@ -3121,6 +3124,7 @@
   },
   "all_rejected": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796466090,
    "finalised": false,
@@ -3426,6 +3430,7 @@
   },
   "before_step_edit": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796465130,
    "finalised": false,
@@ -3728,6 +3733,7 @@
   },
   "counted_advice_confirmed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796467020,
    "finalised": false,
@@ -4024,6 +4030,7 @@
   },
   "counted_advice_edited_confirmed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796467560,
    "finalised": false,
@@ -4320,6 +4327,7 @@
   },
   "counted_advice_typed_back": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796467560,
    "finalised": false,
@@ -4616,6 +4624,7 @@
   },
   "counted_letter_accepted": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796467230,
    "finalised": false,
@@ -4918,6 +4927,7 @@
   },
   "counted_letter_rejected": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796467230,
    "finalised": false,
@@ -5220,6 +5230,7 @@
   },
   "counted_letter_typed_back": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796467410,
    "finalised": false,
@@ -5522,6 +5533,7 @@
   },
   "counted_medicines_confirmed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796467020,
    "finalised": false,
@@ -5818,6 +5830,7 @@
   },
   "finalised_all": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796465940,
    "finalised": true,
@@ -6123,6 +6136,7 @@
   },
   "finalised_mixed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796465790,
    "finalised": true,
@@ -6428,6 +6442,7 @@
   },
   "fresh": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796464860,
    "finalised": false,
@@ -6728,6 +6743,7 @@
   },
   "held_entries": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466660,
    "finalised": false,
@@ -7002,6 +7018,7 @@
   },
   "held_entries_changed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466660,
    "finalised": false,
@@ -7260,6 +7277,7 @@
   },
   "held_one": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466690,
    "finalised": false,
@@ -7484,6 +7502,7 @@
   },
   "medicines_accepted_again": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796466810,
    "finalised": false,
@@ -7743,6 +7762,7 @@
   },
   "medicines_edited": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466390,
    "finalised": false,
@@ -8054,6 +8074,7 @@
   },
   "named_twice": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796467800,
    "finalised": false,
@@ -8369,6 +8390,7 @@
   },
   "named_twice_finished": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796467800,
    "finalised": true,
@@ -8696,6 +8718,7 @@
   },
   "one_document_decided": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796464920,
    "finalised": false,
@@ -8995,6 +9018,7 @@
   },
   "part_c_blocked": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796466420,
    "finalised": false,
@@ -9137,6 +9161,7 @@
   },
   "renamed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796467770,
    "finalised": false,
@@ -9403,6 +9428,7 @@
   },
   "reset_advice_reconfirmed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796465280,
    "finalised": false,
@@ -9705,6 +9731,7 @@
   },
   "reset_advice_rejected": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796465280,
    "finalised": false,
@@ -10007,6 +10034,7 @@
   },
   "reset_finished": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796465280,
    "finalised": true,
@@ -10312,6 +10340,7 @@
   },
   "reset_medicines_changed": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796465640,
    "finalised": false,
@@ -10605,6 +10634,7 @@
   },
   "reset_medicines_rejected": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796465490,
    "finalised": false,
@@ -10907,6 +10937,7 @@
   },
   "same_names": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466690,
    "finalised": false,
@@ -11108,6 +11139,7 @@
   },
   "step_rejected": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466360,
    "finalised": false,
@@ -11411,6 +11443,7 @@
   },
   "steps_accepted": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796466750,
    "finalised": false,
@@ -11670,6 +11703,7 @@
   },
   "steps_decided": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796464860,
    "finalised": false,
@@ -11966,6 +12000,7 @@
   },
   "two_alike": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": false,
    "expires_at": 1796466690,
    "finalised": false,
@@ -12197,6 +12232,7 @@
   },
   "two_documents_decided": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796465010,
    "finalised": false,
@@ -12499,6 +12535,7 @@
   },
   "two_pointers": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796466690,
    "finalised": false,
@@ -12768,6 +12805,7 @@
   },
   "two_rejected": {
    "completed_at": "2026-12-04T10:01:00+00:00",
+   "contract": 1,
    "documents_open": true,
    "expires_at": 1796466240,
    "finalised": false,

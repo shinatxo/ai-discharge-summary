@@ -6,6 +6,11 @@ import type { ReviewView } from './types';
 /**
  * Reading an answer (Codex round 1, findings 1, 5 and 9; CSO rulings of 5 Dec 2026).
  *
+ * A VIEW IS OF THIS SCREEN'S VERSION, OR IT IS NOT READ (TI-W10-69; ADR-013, "The version check").
+ * The screen and the review function agree on one whole number for what the view, a request and
+ * a refusal hold and mean. The view's is compared before any other field, so a view of another
+ * version is refused whatever its medicines list holds, and whichever generation it is of.
+ *
  * AN ANSWER BELONGS TO ITS REQUEST. A review view is used only if its `job_id` is the id
  * that was asked for. A job id is a ULID, the dispatcher's format, or it is not a job id.
  *
@@ -190,15 +195,22 @@ function documentOk(v: unknown, doc: string): boolean {
   return true;
 }
 
+/** This screen's number, exactly: what it sends in the query of every review request and in the body of every
+ *  decision, and what a view must carry. */
+export const CONTRACT = raw.rules.contract;
+const sameContract = (body: unknown): body is Obj => isObj(body) && body.contract === CONTRACT;
+
 /** True when `body` says it is about another generation: a well-formed job id that is not
- *  the one asked for. (No id, or one that is not a job id, is a body this app cannot use.) */
+ *  the one asked for. (No id, or one that is not a job id, is a body this app cannot use; so
+ *  is one of another version, whichever generation it is of: reading again cannot mend it.) */
 export function isOtherJob(body: unknown, jobId: string): boolean {
-  return isObj(body) && isUlid(body.job_id) && body.job_id !== jobId;
+  return sameContract(body) && isUlid(body.job_id) && body.job_id !== jobId;
 }
 
 /** The view, if `body` is a readable view of the generation `jobId`; otherwise null. */
 export function readView(body: unknown, jobId: string): ReviewView | null {
-  if (!isObj(body) || body.job_id !== jobId || !isUlid(body.job_id)) return null;
+  if (!sameContract(body)) return null;
+  if (body.job_id !== jobId || !isUlid(body.job_id)) return null;
   if (!isInt(body.review_rev) || body.review_rev < 0) return null;
   if (typeof body.finalised !== 'boolean' || typeof body.documents_open !== 'boolean') return null;
   if (!isInt(body.expires_at) || !Number.isFinite(new Date(body.expires_at * 1000).getTime())) return null;

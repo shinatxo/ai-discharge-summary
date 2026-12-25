@@ -48,7 +48,24 @@ the path value. Only after the GEN# row is found does a log line name the job id
 The id is checked with `fullmatch` (`match` with a `$` passes a final newline), so a
 malformed id takes that 404 before any read.
 
-PRECEDENCE. A request behind the stored revision is `stale` whatever else is true (an
+THE VERSION CHECK (TI-W10-69, decisions 68 and 77; ADR-013, "The version check"). The screen and
+this function agree on one whole number, CONTRACT, for everything between them: what the view, a
+request and a refusal hold and mean. Every view carries it. A request carries it as one exact
+query, `?contract=<CONTRACT>`. Anything else (none, another number, two, another spelling, any
+other parameter) is 400 `contract_mismatch`: nothing is read, nothing is recorded, and what was
+sent is not repeated in the answer or a log line. That refusal is the one thing here that no
+number may change: a screen has to recognise it whatever number this function is at.
+A decision holds the number in its body too, as `contract`: this function's own, as a whole number,
+or the body is 400 `bad_request`, as one with an unknown key is. (A body over MAX_BODY_BYTES, the
+number included, is 413 before that.) Here the query has already been asked. The body's number is for
+a function from before the check, put back while a review is open: that one looks at no query, but it
+takes no body with a key it does not know, so it records nothing that this version's screen sends.
+
+PRECEDENCE. The sign-in (401). Then the number (400 `contract_mismatch`), before the id in the
+path is looked at: a malformed id, an unknown one, another user's and the caller's own get the
+same bytes. Then the id (404), the method (405), the body and the number in it (400 or 413), and
+the tables last.
+A request behind the stored revision is `stale` whatever else is true (an
 identical retry is behind it); then `finalised`; then a hash that is behind is `stale`.
 A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#), from
 ONE table (_CANCELLED): every combination of reasons has exactly one answer. A validation
@@ -131,7 +148,7 @@ CALLER STRINGS. No string a caller sent reaches an encode or a hash unchecked. O
 UTF-8 cannot encode (a lone surrogate; JSON carries it as an escape) is refused as the bad
 field it is: 422 `edit_invalid` with the field, or 400 `bad_request` for the body itself.
 
-Fixed error codes: unauthenticated, method_not_allowed, not_found, not_complete,
+Fixed error codes: unauthenticated, contract_mismatch, method_not_allowed, not_found, not_complete,
 outputs_unavailable, not_reviewable, rerender_mismatch, bad_request, payload_too_large,
 stale, finalised, unit_order, review_limit, marks_unresolved, status_contradicts_entries,
 advice_not_typable, edit_invalid, clinician_note_in_part_c, required_block_missing, advice_not_readable,
@@ -163,12 +180,26 @@ MAX_BODY_BYTES = 200_000
 MAX_STATE_BYTES = 150_000        # review_json alone
 RESULTS_ITEM_MAX_BYTES = 400_000  # the whole RES# item, by the worker's estimate (src/generate/app.py)
 STATE_VERSION = 1
+# THE NUMBER THE REVIEW SCREEN AND THIS FUNCTION AGREE ON (the docstring's VERSION CHECK). Its other home is
+# "contract" under "rules" in ui-spa/src/review/messages.json; tests/test_review_messages.py holds the two equal.
+# Raise the number, in both homes and in the same commit, with any change to what the view, a request or a
+# refusal holds or means. tests/test_review_view_fixtures.py asks for it when a shape changes. It cannot see a
+# field whose meaning changes and whose shape does not: whoever makes that change raises the number.
+CONTRACT = 1
 ACTIONS_IN = ("accept", "edit", "reject")
+# The keys a decision may hold, and those of an edit of the advice and of a document. (A medicines edit's are
+# review_render.LIST_EDIT_KEYS and ROW_KEYS.) Every decision holds the first five.
+REQUEST_KEYS = ("unit", "action", "review_rev", "base_sha256", "contract", "edit")
+ADVICE_EDIT_KEYS = ("advice",)
+DOCUMENT_EDIT_KEYS = ("text",)
 UNPROCESSABLE = ("edit_invalid", "clinician_note_in_part_c", "required_block_missing",
                  "advice_not_readable", "render_failed", "placeholder_unfilled", "pinned_line_missing",
                  "block_not_found")
 # What a document's `text` is, in the view: never the reviewed text (that is `final_text`).
 DRAFT_LABEL = "unreviewed_generated_draft"
+# A citation's role in the view, by the list of 5a's that it comes from; and what the view says of its quote.
+CITE_LISTS = {"dh": "dh_cites", "discharge": "discharge_cites"}
+QUOTE_SHOWN, QUOTE_DID_NOT_MATCH, QUOTE_NOT_KEPT = "shown", "did_not_match", "not_kept"
 NOT_FOUND_BODY = {"ok": False, "error": "not_found", "message": "no such generation for this user"}
 
 logger = logging.getLogger()
@@ -232,7 +263,7 @@ def _visible_cites(entry: dict, flagged: frozenset[str]) -> tuple[list[dict], in
       withheld included), is left out and counted. A partly withheld citation is not shown in part.
     """
     out, omitted = [], 0
-    for role, key in (("dh", "dh_cites"), ("discharge", "discharge_cites")):
+    for role, key in CITE_LISTS.items():
         for cite in entry.get(key) or []:
             lines = cite.get("lines") if isinstance(cite, dict) else None
             if (not isinstance(lines, list) or not lines or not all(line_id(s) for s in lines)
@@ -240,9 +271,9 @@ def _visible_cites(entry: dict, flagged: frozenset[str]) -> tuple[list[dict], in
                 omitted += 1
                 continue
             if cite.get("verified") is True and may_quote(cite, flagged):
-                out.append({"role": role, "lines": list(lines), "quote": cite["quote"], "quote_state": "shown"})
+                out.append({"role": role, "lines": list(lines), "quote": cite["quote"], "quote_state": QUOTE_SHOWN})
             else:
-                state = "did_not_match" if cite.get("reason") == "quote_not_found" else "not_kept"
+                state = QUOTE_DID_NOT_MATCH if cite.get("reason") == "quote_not_found" else QUOTE_NOT_KEPT
                 out.append({"role": role, "lines": list(lines), "quote": None, "quote_state": state})
     return out, omitted
 
@@ -729,7 +760,7 @@ class State:
         documents["part_a"]["blocks"] = self.render["blocks"]
         documents["part_c"]["banner"] = self.render["banner"]
         return {
-            "ok": True, "job_id": self.job_id, "review_rev": self.review_rev,
+            "ok": True, "contract": CONTRACT, "job_id": self.job_id, "review_rev": self.review_rev,
             "finalised_at": self.review.get("finalised_at"), "finalised": released,
             "expires_at": self.ttl, "generated_on": self.generated_on, "completed_at": self.completed_at,
             "documents_open": self.steps_decided() and not released,
@@ -780,10 +811,11 @@ def _parse_body(event) -> dict:
             raw = json.loads(raw) if raw else {}
         except (ValueError, RecursionError):     # all json.loads raises on a str (a deep body too)
             raise Refuse(400, "bad_request") from None
-    if not isinstance(raw, dict) or not set(raw) <= {"unit", "action", "review_rev", "base_sha256", "edit"}:
+    if not isinstance(raw, dict) or not set(raw) <= set(REQUEST_KEYS):
         raise Refuse(400, "bad_request")
-    rev, base = raw.get("review_rev"), raw.get("base_sha256")
-    if (raw.get("unit") not in RR.UNITS or raw.get("action") not in ACTIONS_IN
+    rev, base, number = raw.get("review_rev"), raw.get("base_sha256"), raw.get("contract")
+    if (type(number) is not int or number != CONTRACT       # by type too: in Python, True == 1 == 1.0
+            or raw.get("unit") not in RR.UNITS or raw.get("action") not in ACTIONS_IN
             or not isinstance(rev, int) or isinstance(rev, bool)
             or not isinstance(base, str) or not _HEX64.fullmatch(base)
             or (raw["action"] == "edit") != ("edit" in raw)):
@@ -802,7 +834,7 @@ def _decide_step(st: State, unit: str, action: str, edit) -> dict:
         elif action == "accept":
             RR.check_5a(st.cur_5a)       # no mark left, no status that contradicts an entry
     elif action == "edit":
-        if not isinstance(edit, dict) or set(edit) != {"advice"}:
+        if not isinstance(edit, dict) or set(edit) != set(ADVICE_EDIT_KEYS):
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
         text = RR.clean_advice(edit["advice"])
         advice = None if st.is_draft_advice(text) else text
@@ -846,7 +878,7 @@ def _decide_document(st: State, doc: str, action: str, edit) -> dict:
                 "changed": {"kind": "document", "rejected": True}, "bound": generated_sha}
     text = None
     if action == "edit":
-        if not isinstance(edit, dict) or set(edit) != {"text"}:
+        if not isinstance(edit, dict) or set(edit) != set(DOCUMENT_EDIT_KEYS):
             raise RR.ReviewError("edit_invalid", {"field": "edit"})
         text = edit["text"]
         if not isinstance(text, str):       # None would read as "accepted as rendered" below
@@ -1014,6 +1046,14 @@ def _cancelled(reasons, *, flipping: bool) -> Refuse:
 
 # --- handler ------------------------------------------------------------------------------
 
+def _same_contract(event: dict) -> bool:
+    """The request is this version's screen's: its query is the number, once, to the letter, and nothing else.
+    HTTP API payload 2.0 gives the query as it was sent and as the pairs read from it. Both are held to it, so
+    that another spelling of the number (`01`, `%31`) or a second one is refused too."""
+    return (event.get("rawQueryString") == f"contract={CONTRACT}"
+            and event.get("queryStringParameters") == {"contract": str(CONTRACT)})
+
+
 def lambda_handler(event, context):
     started = time.time()
     rc = (event or {}).get("requestContext") or {}
@@ -1029,8 +1069,10 @@ def lambda_handler(event, context):
     rid = rc.get("requestId")
     seen = {"request_id": rid if isinstance(rid, str) and _REQUEST_ID.fullmatch(rid) else "unavailable"}
     method = http.get("method") if http.get("method") in ("GET", "POST") else "other"
-    job_id = (event.get("pathParameters") or {}).get("id")
     try:
+        if not _same_contract(event):        # first: nothing else of the request has been looked at
+            raise Refuse(400, "contract_mismatch")
+        job_id = (event.get("pathParameters") or {}).get("id")
         if not isinstance(job_id, str) or not _ULID_RE.fullmatch(job_id):
             raise Refuse(404, "not_found")
         if method == "GET":

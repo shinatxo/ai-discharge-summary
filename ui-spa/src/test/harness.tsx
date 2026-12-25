@@ -23,6 +23,8 @@ export function viewOf(name: ViewName): ReviewView {
 
 export const NOTES = raw.inputs.fresh.notes;
 export const NOTES_SHA = raw.inputs.fresh.input_sha256;
+/** The one query the review function takes: its own number, as the real function put it in the fixture views. */
+const CONTRACT_QUERY = `?contract=${raw.views.fresh.contract}`;
 /** Text that must never reach the screen: the status endpoint's `outputs`. */
 export const STATUS_OUTPUT_SENTINEL = 'STATUS-ENDPOINT-DRAFT-QQ7';
 
@@ -44,7 +46,10 @@ export function deferred(): { promise: Promise<Reply>; resolve: (reply: Reply) =
 
 export interface Call {
   method: string;
+  /** Without its query. */
   path: string;
+  /** The query as it was sent, with its `?`; '' where there was none. */
+  query: string;
   headers: Record<string, string>;
   body: unknown;
   rawBody: string | null;
@@ -80,16 +85,27 @@ export class FakeApi {
   private async route(url: string, init: RequestInit): Promise<Reply> {
     const method = (init.method ?? 'GET').toUpperCase();
     const rawBody = typeof init.body === 'string' ? init.body : null;
+    const [path] = url.split('?', 1);
+    const query = url.slice(path.length);
     const call: Call = {
-      method, path: url, headers: { ...(init.headers as Record<string, string>) },
+      method, path, query, headers: { ...(init.headers as Record<string, string>) },
       body: rawBody === null ? null : JSON.parse(rawBody), rawBody, redirect: init.redirect,
     };
     this.calls.push(call);
-    const review = /^\/generations\/([^/]+)\/review$/.exec(url);
-    const status = /^\/generations\/([^/]+)$/.exec(url);
-    if (url === '/generate' && method === 'POST') return this.onGenerate(call);
+    const review = /^\/generations\/([^/]+)\/review$/.exec(path);
+    const status = /^\/generations\/([^/]+)$/.exec(path);
+    // Only a review call has a query.
+    if (query !== '' && !review) throw new Error(`FakeApi: unknown route ${method} ${url}`);
+    if (path === '/generate' && method === 'POST') return this.onGenerate(call);
+    // ... and must have the function's, exactly, as the function asks (tests/test_review_contract.py).
+    if (review && query !== CONTRACT_QUERY) return { status: 400, body: { ok: false, error: 'contract_mismatch' } };
     if (review && method === 'GET') return this.onGetReview(review[1]);
-    if (review && method === 'POST') return this.onPostReview(review[1], call.body as Record<string, unknown>);
+    if (review && method === 'POST') {
+      const body = call.body as Record<string, unknown>;
+      // A decision's body must hold the function's number too, or the function takes no decision from it.
+      if (body.contract !== raw.views.fresh.contract) return { status: 400, body: { ok: false, error: 'bad_request' } };
+      return this.onPostReview(review[1], body);
+    }
     if (status && method === 'GET') return this.onStatus(status[1]);
     throw new Error(`FakeApi: unknown route ${method} ${url}`);
   }

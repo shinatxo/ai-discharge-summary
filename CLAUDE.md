@@ -91,6 +91,11 @@ Use Python 3.13 (the `discharge-313` environment).
 - The SPA's fixtures are built from the real review function. After a deliberate change to
   the review API, write them again with
   `REVIEW_FIXTURES_WRITE=1 python -m pytest -p no:cacheprovider -q tests/test_review_view_fixtures.py`.
+- The review screen and the review function agree on one number: `CONTRACT` in `src/generate/review_app.py`, and
+  `contract` under `rules` in `ui-spa/src/review/messages.json` (ADR-013, "The version check"). Raise the number, in
+  both homes and in the same commit, with any change to what the view, a request or a refusal holds or means.
+  `tests/test_review_view_fixtures.py` asks for it when a shape changes, and says how. It cannot see a change of
+  meaning.
 
 The full suite cannot pass inside a locked Claude session, because some tests read
 `evals/runs/` and that folder is blocked. That is expected. Claude runs focused tests only: the
@@ -160,7 +165,8 @@ locked session git sees the protected folders as deleted, so:
 - Claude Code is started from `~/Projects/ai-discharge-summary` (decision 40, 18 Dec 2026);
 - any git command that can change the working tree (switch, merge, checkout) runs with `-q` and keeps
   its error output out of the session (decision 40, 18 Dec 2026);
-- compare commit to commit, never against the working tree;
+- compare commit to commit. One exception (decision 71, 23 Dec 2026): git diff and git status limited to files that are
+  each named in full, none of them in a protected folder. Never a folder, a wildcard or no path at all;
 - pathspec-limit every git command that lists files;
 - stage named paths only (never `git add -A`, `git add .` or `git commit -a`);
 - before every push, run and report all three, with the PR's files written out in full (in zsh

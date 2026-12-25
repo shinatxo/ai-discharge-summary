@@ -55,11 +55,11 @@ query, `?contract=<CONTRACT>`. Anything else (none, another number, two, another
 other parameter) is 400 `contract_mismatch`: nothing is read, nothing is recorded, and what was
 sent is not repeated in the answer or a log line. That refusal is the one thing here that no
 number may change: a screen has to recognise it whatever number this function is at.
-A decision holds the number in its body too, as `contract`: this function's own, as a whole
-number, or the body is 400 `bad_request`, as one with an unknown key is. The query has already
-been asked, so here the body's number stops nothing more. It is there for a function from before
-the check, put back while a review is open: that one looks at no query, but it takes no body with
-a key it does not know, so it records nothing that this version's screen sends.
+A decision holds the number in its body too, as `contract`: this function's own, as a whole number,
+or the body is 400 `bad_request`, as one with an unknown key is. (A body over MAX_BODY_BYTES, the
+number included, is 413 before that.) Here the query has already been asked. The body's number is for
+a function from before the check, put back while a review is open: that one looks at no query, but it
+takes no body with a key it does not know, so it records nothing that this version's screen sends.
 
 PRECEDENCE. The sign-in (401). Then the number (400 `contract_mismatch`), before the id in the
 path is looked at: a malformed id, an unknown one, another user's and the caller's own get the

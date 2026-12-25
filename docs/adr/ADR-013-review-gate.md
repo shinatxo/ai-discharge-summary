@@ -3017,14 +3017,22 @@ review's), `STATE_VERSION` (what is stored) or `rev_schema_version` (the record'
   hash (Codex round 1, finding 1). The function takes no body without its own number, as a whole number. Missing,
   null, `true`, `1.0`, `"1"` and any other number are 400 `bad_request`, as a key it does not know is. Again
   nothing is read or recorded, and what was sent is not repeated.
+- **The size of a body is asked before what it holds** (Codex re-check 1; decision 78). Over 200,000 bytes it is 413
+  `payload_too_large`, here and in every function from before the check. The number counts, so the longest decision
+  that can be sent is 13 bytes shorter than before the check. That is accepted, and the limit stays. A document may
+  have 60,000 characters. Of three bytes each, as in Hindi or Chinese, they make about 180,000 bytes, and in English
+  fewer. Only some 20,000 characters of four bytes, such as emoji, bring a document to the limit. Then nothing is
+  saved, and the screen says "This text is too long to save. Shorten it." (Worked out once, on 25 Dec 2026. No test
+  holds it: TI-W10-72, for the follow-up before A9.)
 - **Why both.** The query comes first, a GET has no body, and only the query's refusal says that the versions
   differ. The body is for a function from before the check, which looks at no query. Put back while a review is
   open, it would record this screen's decisions, the last one included, and a mismatch must always hold the
   documents (decision 75). But it takes no body with a key it does not know, so it refuses each of them with
-  `bad_request`. The screen then says "The app sent something the server did not accept. Nothing was saved. Reload
-  the page.", sends nothing again, and lets no document be copied, downloaded or printed. (Tests hold this on both
-  sides, against that function's rule written out. That each of the 32 versions of `review_app.py` from before the
-  check has the rule was tried once, on 25 Dec 2026.)
+  `bad_request`, or with 413 where the body is over the size limit. On `bad_request` the screen says "The app sent
+  something the server did not accept. Nothing was saved. Reload the page." Either way it sends nothing again, and
+  lets no document be copied, downloaded or printed. (Tests hold this for `bad_request` on both sides, against that
+  function's rule written out. That each of the 32 versions of `review_app.py` from before the check has the rule was
+  tried once, on 25 Dec 2026.)
 - **A query.** A header would need a line in the API's CORS list, a GET has no body, and a number in the path would
   need new routes. Nothing in `infra/` changes.
 - **What closes a review at once** is a 400 `contract_mismatch`, or a view read at another number. It closes with the

@@ -211,6 +211,43 @@ What this means for Claude Code:
 - `docs/WS4-RELEASE-LOG.md` is on `main` only, until the W11 merge. Refer to it by name; do not
   create it on this branch.
 
+## h3) Deletes
+
+Decided by Shina (author/CSO) on 20 and 21 Dec 2026 (decision 51, with decisions 54, 55 and 57),
+after decisions 43, 45 and 49. The rule holds whether or not the guard is installed.
+
+- Claude deletes files only with the delete script, and only inside Claude Code's temp folder
+  (`/tmp/claude-<uid>`, on Shina's Mac `/private/tmp/claude-501`):
+  `~/.venvs/discharge-313/bin/python -I -S '/Library/Application Support/ClaudeCode/discharge-guard/delete.py' PATH...`
+  Until it is installed, that means no deletes at all: leave scratch files in place and list them.
+- A tracked file goes with plain `git rm`, the one exception. Plain means:
+  - written as `git rm` at the start of a command;
+  - run from the session's working folder: no `-C` or other git option, no `cd` before it in the
+    command;
+  - no `-f`, no protected folder, no broad pathspec.
+
+  `tools/delete-guard/README.md` gives the list.
+- Shina does any other delete.
+- A `git commit` comes first in its command or after `&&` only, never after `;`, `||`, `&`, `|`
+  or a bare line break. That holds inside `sh -c`, `eval`, `$( )` and heredocs fed to a shell
+  too.
+- A commit message that names rm, rmdir, unlink, srm, shred, trash or rimraf is refused in `-m`.
+  Write it with the Write tool to a file in Claude Code's temp folder, then run `git commit -F`
+  with that file's path.
+- The delete guard (`tools/delete-guard/`, a managed-settings hook that Shina installs) refuses the
+  forms its README lists. It is there to stop habit slips in ordinary commands (decision 57). It
+  acts in sessions whose project folder or working folder is inside
+  `~/Projects/ai-discharge-summary` or `~/Projects/ai-discharge-review`, worktrees inside them
+  included.
+  - It cannot catch what its README lists under "What it cannot catch". The rule holds there all
+    the same.
+  - A refusal is never routed around: not with another tool, a script, a wrapper or a subagent.
+    Tell Shina instead.
+- If the venv's Python is missing or broken, the guard refuses every Bash and Monitor call in every
+  Claude Code session on the Mac (finding 18, accepted). That lasts until the venv is rebuilt or
+  uninstall.sh is run. The README gives the recovery and the last resort, which Shina runs in a
+  terminal outside Claude Code.
+
 ## i) No spend, no deploys
 
 No AWS deploy, no Bedrock call and no command that costs money without Shina's explicit yes in

@@ -8,12 +8,14 @@ import { DOCS, UNIT_5A, UNIT_5B } from './types';
 import type { DocKey, ReviewView, UnitKey } from './types';
 
 /**
- * The version check, the screen's half (TI-W10-69, decision 68; ADR-013, "The version check").
+ * The version check, the screen's half (TI-W10-69, decisions 68 and 77; ADR-013, "The version check").
  *
  * The screen and the review function agree on one whole number for what the view, a request and a refusal hold and
- * mean. The screen sends its number with every review request, and compares the view's with it before any other
- * field, so that the length of the medicines list no longer matters. Either refusal is the one sentence the screen
- * had, with no "Try again". The function's half is tests/test_review_contract.py.
+ * mean. The screen sends its number in the query of every review request and in the body of every decision, and
+ * compares the view's with it before any other field, so that the length of the medicines list no longer matters.
+ * What closes a review at once is the function's refusal of the query, or a view read at another number: the one
+ * sentence the screen had, with no "Try again". An answer to a decision that this screen cannot use does not,
+ * because the decision may have been recorded. The function's half is tests/test_review_contract.py.
  */
 
 const NUMBER = M.rules.contract;
@@ -250,10 +252,12 @@ describe('the function refuses this screen\'s number', () => {
 // --- the number changes between the GET and the POST --------------------------------------------------------------
 
 describe('the function changes while a review is open', () => {
-  // Put back at a version without the check, the function reads no number: it records the decision, and answers with
-  // a view this screen cannot use. (A function that has the check records nothing: the rows above.)
+  // A decision answered 201 by a view that this screen cannot use. It may have been recorded, so the review does not
+  // close at once: nothing is sent again, and the view is read once. No version of the function answers this screen so:
+  // one that has the check, at another number, refuses the query (the rows above), and one from before it takes no body
+  // that holds the number (the rows below).
   it.each(LISTS.flatMap(([list, name]) => OTHER_NUMBERS.slice(0, 3).map(([number, change]) => [list, number, name, change] as const)))(
-    '%s, a recorded decision is answered by a view with %s: one read, then the sentence; nothing sent again',
+    '%s, a decision is answered 201 by a view with %s: one read, then the sentence; nothing sent again',
     async (_list, _number, name, change) => {
       const view = viewOf(name);
       const api = await openReview(view);
@@ -279,6 +283,38 @@ describe('the function changes while a review is open', () => {
     expect(document.body.textContent).not.toContain(VERSION);
     expect(advice().textContent).toContain(M.review.failed.unknown);
     expect(reviewCalls(api).map((c) => c.method)).toEqual(['GET', 'POST', 'GET']);
+  });
+
+  it('where that one read is refused for the number, the review closes with the sentence', async () => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    api.onPostReview = () => ({ status: 201, body: bumped(view, (v) => { delete v.contract; }) });
+    api.onGetReview = () => REFUSED;
+    press(advice(), M.buttons.reject);
+    await waitFor(() => expect(alerts()).toEqual([VERSION]));
+    await settle();
+    onlyTheSentence(view);
+    expect(reviewCalls(api).map((c) => c.method)).toEqual(['GET', 'POST', 'GET']);
+  });
+
+  it.each<[string, Reply, string]>([
+    ['no answer', 'network', M.screen.load_no_answer],
+    ['a server failure', { status: 500, body: { ok: false, error: 'review_error' } }, M.screen.load_server_failed],
+  ])('where that one read gets %s, "Try again" is offered, and it only reads', async (_what, reply, says) => {
+    const view = viewOf('steps_decided');
+    const api = await openReview(view);
+    api.onPostReview = () => ({ status: 201, body: bumped(view, (v) => { delete v.contract; }) });
+    api.onGetReview = () => reply;
+    press(advice(), M.buttons.reject);
+    // (While that read is on its way, the open review has a "Try again" of its own. This is the closed review's.)
+    await waitFor(() => expect(screen.queryByRole('tablist')).toBeNull());
+    expect(alerts()).toHaveLength(1);
+    expect(alerts()[0]).toContain(says);
+    api.onGetReview = () => ({ status: 200, body: bumped(view, (v) => { ((v.units as Loose)[UNIT_5B] as Loose).state = { action: 'rejected', seq: 2 }; }) });
+    fireEvent.click(screen.getByRole('button', { name: M.buttons.try_again }));
+    await waitFor(() => expect(advice().textContent).toContain(M.screen.step_rejected));
+    expect(advice().textContent).toContain(M.review.failed.unknown);
+    expect(reviewCalls(api).map((c) => c.method)).toEqual(['GET', 'POST', 'GET', 'GET']);
   });
 });
 

@@ -1,9 +1,11 @@
-"""The version check, the review function's half (TI-W10-69, decision 68; ADR-013, "The version check").
+"""The version check, the review function's half (TI-W10-69, decisions 68 and 77; ADR-013, "The version check").
 
 The review function and the review screen agree on one whole number for everything between them: what the view, a
-request and a refusal hold and mean. The function puts it in every view. It refuses a request that does not carry
-exactly it, before it reads the id, a table or the body, and records nothing. The screen's half is
-ui-spa/src/review/contract.test.tsx, and tests/test_review_view_fixtures.py holds the number to what it stands for.
+request and a refusal hold and mean. The function puts it in every view. It refuses a request whose query is not
+exactly it, before it reads the id, a table or the body, and records nothing. It takes no decision whose body does
+not hold it too: that is for a function from before the check, which looks at no query (the rule is written out
+below). The screen's half is ui-spa/src/review/contract.test.tsx, and tests/test_review_view_fixtures.py holds the
+number to what it stands for.
 
 Every row that says "nothing was read or recorded" is asked of every kind of call the fake table has.
 """
@@ -275,7 +277,7 @@ def test_the_query_is_asked_before_the_number_in_the_body(gate, untouched, name)
 
 
 # THE RULE OF EVERY FUNCTION FROM BEFORE THE CHECK, written out: what a decision's body could hold. Such a function
-# looks at no query, so this rule alone decides whether it records what this version's screen sends.
+# looks at no query, so this rule is what stops it from recording the decisions of this version's screen.
 HELD_BEFORE = {"unit", "action", "review_rev", "base_sha256", "edit"}
 
 

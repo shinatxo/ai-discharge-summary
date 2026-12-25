@@ -99,8 +99,11 @@ A second Lambda is packaged from this folder: `review_app.lambda_handler`, behin
   string outside the fixed vocabulary is refused.
 - **The version comes first.** The review screen and this function agree on one whole number, `CONTRACT`. Every
   view carries it as `contract`. A request whose query is not exactly `?contract=<that number>` is 400
-  `contract_mismatch`, after the sign-in and before the id, the method, the body and every read. When to raise it:
-  CLAUDE.md (d); why, and in what order to deploy: ADR-013, "The version check".
+  `contract_mismatch`, after the sign-in and before the id, the method, the body and every read. A decision's body
+  holds the number too, as a whole number, or it is 400 `bad_request`. That is for a function from before the check,
+  put back while a review is open: it looks at no query, but it takes no body with a key it does not know, so it
+  records nothing that this version's screen sends. When to raise the number: CLAUDE.md (d); why, and in what order
+  to deploy: ADR-013, "The version check".
 - **Rules a caller meets:** both step units before any document (`unit_order`); 5a cannot be
   accepted while an entry is marked (`marks_unresolved`) or with a status that contradicts its
   list (`status_contradicts_entries`: nothing-to-list beside an active entry, or `listed` over

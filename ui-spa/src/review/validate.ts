@@ -195,7 +195,8 @@ function documentOk(v: unknown, doc: string): boolean {
   return true;
 }
 
-/** This screen's number, exactly: what it sends with every review request, and what a view must carry. */
+/** This screen's number, exactly: what it sends in the query of every review request and in the body of every
+ *  decision, and what a view must carry. */
 export const CONTRACT = raw.rules.contract;
 const sameContract = (body: unknown): body is Obj => isObj(body) && body.contract === CONTRACT;
 

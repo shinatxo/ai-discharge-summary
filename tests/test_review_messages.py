@@ -328,7 +328,7 @@ VIEW_VERSION = ("These drafts cannot be shown, because this screen and the serve
 
 
 def test_the_two_refusals_of_a_version_are_the_one_sentence_the_screen_had(messages):
-    """The function refuses a request, or the screen refuses a view: one sentence, word for word, and no "Try again"
+    """The function refuses a request, or the screen a view it has read: one sentence, word for word, and no "Try again"
     (`closed`). It is the sentence the screen had for a view it cannot use; none was written for this."""
     assert messages["screen"]["view_version"] == VIEW_VERSION
     assert messages["review"]["by_status"]["400"]["contract_mismatch"] == {"text": VIEW_VERSION, "after": "closed"}

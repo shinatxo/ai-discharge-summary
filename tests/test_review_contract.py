@@ -93,11 +93,17 @@ def ask(app, method, body=None, *, sent, user=F.USER, job=F.JOB):
     return resp["statusCode"], json.loads(resp["body"]), resp
 
 
+def accepted(app, v, unit, **over) -> dict:
+    """The body that accepts `unit` on the view `v`, as this version's screen sends it."""
+    return {"unit": unit, "action": "accept", "review_rev": v["review_rev"],
+            "base_sha256": v["units"][unit]["sha256"], "contract": app.CONTRACT, **over}
+
+
 def a_decision(app) -> dict:
     """A decision the function would record: the advice accepted, on the view as it is."""
     status, v, _ = ask(app, "GET", sent=same(app))
     assert status == 200, v
-    return {"unit": U5B, "action": "accept", "review_rev": v["review_rev"], "base_sha256": v["units"][U5B]["sha256"]}
+    return accepted(app, v, U5B)
 
 
 def table_calls(fake_ddb) -> dict[str, int]:
@@ -137,8 +143,7 @@ def test_a_finished_review_carries_it_and_a_refusal_does_not(gate):  # noqa: F81
     app, _ = gate()
     v = finalise(app)
     assert v["finalised"] is True and v["contract"] == app.CONTRACT
-    status, refused, _ = ask(app, "POST", {"unit": "part_a", "action": "reject", "review_rev": v["review_rev"],
-                                           "base_sha256": v["units"]["part_a"]["sha256"]}, sent=same(app))
+    status, refused, _ = ask(app, "POST", accepted(app, v, "part_a", action="reject"), sent=same(app))
     assert (status, refused) == (409, {"ok": False, "error": "finalised"})
 
 
@@ -212,12 +217,6 @@ def other_numbers(n: int) -> dict:
         "text": str(n), "empty_text": "", "word": "latest", "lower": n - 1, "higher": n + 1, "longer": int(f"{n}0"),
         "minus": -n, "enormous": 10 ** 40, "not_a_number": float("nan"), "a_list": [n], "an_object": {"contract": n},
     }
-
-
-def accepted(app, v, unit, **over) -> dict:
-    """The body that accepts `unit` on the view `v`, as this version's screen sends it."""
-    return {"unit": unit, "action": "accept", "review_rev": v["review_rev"],
-            "base_sha256": v["units"][unit]["sha256"], "contract": app.CONTRACT, **over}
 
 
 def without(body: dict) -> dict:
@@ -398,8 +397,7 @@ def test_the_number_is_asked_before_the_generation_is_read_whatever_state_it_is_
     the answer each had."""
     app, _ = gate()
     v = finalise(app)
-    body = ({"unit": "part_a", "action": "reject", "review_rev": v["review_rev"],
-             "base_sha256": v["units"]["part_a"]["sha256"]} if method == "POST" else None)
+    body = accepted(app, v, "part_a", action="reject") if method == "POST" else None
     for expired in (False, True):
         if expired:
             F.res_row(fake_ddb)["ttl"] = {"N": "1"}
@@ -427,11 +425,11 @@ def test_a_number_that_changes_between_the_get_and_the_post_records_nothing(
         {"unit": U5A, "action": "edit", "edit": edit}, {"unit": U5A, "action": "reject"},
         {"unit": U5B, "action": "accept"}, {"unit": U5B, "action": "edit", "edit": {"advice": "Rest at home."}},
         {"unit": "part_a", "action": "accept"}, {"unit": "part_c", "action": "reject"}]
+    bodies = [dict(accepted(app, v, d["unit"]), **d) for d in decisions]    # the open screen's, at its own number
     before, calls = snapshot(fake_ddb), table_calls(fake_ddb)
     monkeypatch.setattr(app, "CONTRACT", app.CONTRACT + deployed)
-    for d in decisions:
-        body = dict(d, review_rev=v["review_rev"], base_sha256=v["units"][d["unit"]]["sha256"])
-        assert ask(app, "POST", body, sent=screen)[:2] == (400, REFUSED), d
+    for body in bodies:
+        assert ask(app, "POST", body, sent=screen)[:2] == (400, REFUSED), body
     assert ask(app, "GET", sent=screen)[:2] == (400, REFUSED)                     # "Try again" finds nothing either
     assert fake_ddb.items == before and table_calls(fake_ddb) == calls and F.rev_rows(fake_ddb) == {}
     # The screen of the deployed function opens the same review, at the revision it was left at.
@@ -447,13 +445,13 @@ def test_what_was_recorded_before_the_number_changed_is_kept(gate, fake_ddb, mon
     v = through_steps(app)
     recorded = snapshot(fake_ddb)
     assert v["review_rev"] == 2 and len(F.rev_rows(fake_ddb)) == 2
+    body = accepted(app, v, "part_a")
     monkeypatch.setattr(app, "CONTRACT", app.CONTRACT + deployed)
-    body = {"unit": "part_a", "action": "accept", "review_rev": 2, "base_sha256": v["units"]["part_a"]["sha256"]}
     assert ask(app, "POST", body, sent=screen)[:2] == (400, REFUSED)
     assert fake_ddb.items == recorded
     status, reopened, _ = ask(app, "GET", sent=same(app))
     assert status == 200 and dict(reopened, contract=None) == dict(v, contract=None)
-    status, after, _ = ask(app, "POST", body, sent=same(app))
+    status, after, _ = ask(app, "POST", accepted(app, v, "part_a"), sent=same(app))
     assert status == 201 and after["review_rev"] == 3
 
 

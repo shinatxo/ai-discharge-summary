@@ -48,17 +48,23 @@ the path value. Only after the GEN# row is found does a log line name the job id
 The id is checked with `fullmatch` (`match` with a `$` passes a final newline), so a
 malformed id takes that 404 before any read.
 
-THE VERSION CHECK (TI-W10-69, decision 68; ADR-013, "The version check"). The review screen and
+THE VERSION CHECK (TI-W10-69, decisions 68 and 77; ADR-013, "The version check"). The screen and
 this function agree on one whole number, CONTRACT, for everything between them: what the view, a
 request and a refusal hold and mean. Every view carries it. A request carries it as one exact
 query, `?contract=<CONTRACT>`. Anything else (none, another number, two, another spelling, any
 other parameter) is 400 `contract_mismatch`: nothing is read, nothing is recorded, and what was
 sent is not repeated in the answer or a log line. That refusal is the one thing here that no
 number may change: a screen has to recognise it whatever number this function is at.
+A decision holds the number in its body too, as `contract`: this function's own, as a whole
+number, or the body is 400 `bad_request`, as one with an unknown key is. The query has already
+been asked, so here the body's number stops nothing more. It is there for a function from before
+the check, put back while a review is open: that one looks at no query, but it takes no body with
+a key it does not know, so it records nothing that this version's screen sends.
 
 PRECEDENCE. The sign-in (401). Then the number (400 `contract_mismatch`), before the id in the
 path is looked at: a malformed id, an unknown one, another user's and the caller's own get the
-same bytes. Then the id (404), the method (405), the body (400 or 413), and the tables last.
+same bytes. Then the id (404), the method (405), the body and the number in it (400 or 413), and
+the tables last.
 A request behind the stored revision is `stale` whatever else is true (an
 identical retry is behind it); then `finalised`; then a hash that is behind is `stale`.
 A cancelled transaction is read reason by reason, by position (REV#, RES#, GEN#), from
@@ -182,8 +188,8 @@ STATE_VERSION = 1
 CONTRACT = 1
 ACTIONS_IN = ("accept", "edit", "reject")
 # The keys a decision may hold, and those of an edit of the advice and of a document. (A medicines edit's are
-# review_render.LIST_EDIT_KEYS and ROW_KEYS.)
-REQUEST_KEYS = ("unit", "action", "review_rev", "base_sha256", "edit")
+# review_render.LIST_EDIT_KEYS and ROW_KEYS.) Every decision holds the first five.
+REQUEST_KEYS = ("unit", "action", "review_rev", "base_sha256", "contract", "edit")
 ADVICE_EDIT_KEYS = ("advice",)
 DOCUMENT_EDIT_KEYS = ("text",)
 UNPROCESSABLE = ("edit_invalid", "clinician_note_in_part_c", "required_block_missing",
@@ -807,8 +813,9 @@ def _parse_body(event) -> dict:
             raise Refuse(400, "bad_request") from None
     if not isinstance(raw, dict) or not set(raw) <= set(REQUEST_KEYS):
         raise Refuse(400, "bad_request")
-    rev, base = raw.get("review_rev"), raw.get("base_sha256")
-    if (raw.get("unit") not in RR.UNITS or raw.get("action") not in ACTIONS_IN
+    rev, base, number = raw.get("review_rev"), raw.get("base_sha256"), raw.get("contract")
+    if (type(number) is not int or number != CONTRACT       # by type too: in Python, True == 1 == 1.0
+            or raw.get("unit") not in RR.UNITS or raw.get("action") not in ACTIONS_IN
             or not isinstance(rev, int) or isinstance(rev, bool)
             or not isinstance(base, str) or not _HEX64.fullmatch(base)
             or (raw["action"] == "edit") != ("edit" in raw)):

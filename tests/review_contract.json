@@ -123,6 +123,7 @@
   "a decision": [
    "action",
    "base_sha256",
+   "contract",
    "edit",
    "review_rev",
    "unit"

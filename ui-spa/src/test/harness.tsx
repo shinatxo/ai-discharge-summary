@@ -100,7 +100,12 @@ export class FakeApi {
     // ... and must have the function's, exactly, as the function asks (tests/test_review_contract.py).
     if (review && query !== CONTRACT_QUERY) return { status: 400, body: { ok: false, error: 'contract_mismatch' } };
     if (review && method === 'GET') return this.onGetReview(review[1]);
-    if (review && method === 'POST') return this.onPostReview(review[1], call.body as Record<string, unknown>);
+    if (review && method === 'POST') {
+      const body = call.body as Record<string, unknown>;
+      // A decision's body must hold the function's number too, or the function takes no decision from it.
+      if (body.contract !== raw.views.fresh.contract) return { status: 400, body: { ok: false, error: 'bad_request' } };
+      return this.onPostReview(review[1], body);
+    }
     if (status && method === 'GET') return this.onStatus(status[1]);
     throw new Error(`FakeApi: unknown route ${method} ${url}`);
   }

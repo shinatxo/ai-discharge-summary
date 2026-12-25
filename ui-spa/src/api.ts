@@ -10,7 +10,8 @@ import { CONTRACT, isOtherJob, isUlid, readView, token } from './review/validate
  *   - postGenerate(session, notes, idempotencyKey)  POST /generate
  *   - getStatus(session, jobId)                     GET  /generations/{id}
  *   - getReview(session, jobId)                     GET  /generations/{id}/review?contract=<number>
- *   - postReview(session, jobId, decision)          POST /generations/{id}/review?contract=<number>
+ *   - postReview(session, jobId, decision)          POST /generations/{id}/review?contract=<number>,
+ *                                                   and the number in the body
  *
  * Every call returns an Answer and never throws. A refusal carries the HTTP status AND
  * the server's fixed code: the messages are keyed on both (ADR-013; CSO ruling a4). The
@@ -213,13 +214,19 @@ export async function getReview(session: Session, jobId: string, canStart: () =>
 }
 
 /** ONE decision on ONE unit. The body is exactly what the server accepts: an extra key
- *  is `bad_request`, so the attestation and the patient label can never be in it. */
+ *  is `bad_request`, so the attestation and the patient label can never be in it.
+ *
+ *  This screen's number is in the query AND in the body. A review function from before the
+ *  version check looks at no query, but it takes no body with a key it does not know. So if one
+ *  is put back while a review is open, it refuses the decision and records nothing (ADR-013,
+ *  "The version check"; Codex round 1 on PR #41, finding 1). */
 export async function postReview(session: Session, jobId: string, decision: Decision, canStart: () => boolean): Promise<Answer<ReviewView>> {
   const body: Record<string, unknown> = {
     unit: decision.unit,
     action: decision.action,
     review_rev: decision.review_rev,
     base_sha256: decision.base_sha256,
+    contract: CONTRACT,
   };
   if (decision.action === 'edit') body.edit = decision.edit;
   const answer = asView(await request(session, 'POST', reviewPath(jobId), body, {}, canStart), jobId);

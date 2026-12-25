@@ -3070,7 +3070,10 @@ nothing at number 1 had been merged or deployed: decision 77. The record was mad
 **What it cannot catch.** Whoever makes one of these changes raises the number:
 - a field whose meaning changes and whose shape does not, or a field that the screen receives and does not draw;
 - a change to the limits, the rules on typed text, the form of an id, or the document lines that the screen checks.
-  Tests hold the two sides equal on these in one commit, and nothing asks for the number.
+  Tests hold the two sides equal on these in one commit, and nothing asks for the number;
+- a refusal, a refused field, a warning's part or a step's code that is written in a form the test does not read, such
+  as `dict(error=...)` or another name for the class. The code has none today (Codex round 1, findings 5 and 6:
+  TI-W10-71, for the follow-up before A9).
 
 Nor can it catch a record that somebody edits by hand. The diff shows that: the record has changed, and its number
 has not.

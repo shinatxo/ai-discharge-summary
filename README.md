@@ -1,9 +1,9 @@
 # 🩺 AI Discharge Summary Assistant
 
 > [!WARNING]
-> **Known clinical safety issues · 15 December 2026 · Synthetic demonstrations only**
+> **Known clinical safety issues · Updated 26 December 2026 · Synthetic demonstrations only**
 >
-> Evaluation of the released configuration identified two safety-critical generation failures, **INC-2026-001** and **INC-2026-002**, both linked to **HAZ-06**. Both remain open pending corrective action and verification. **Clinical use is withheld.**
+> Evaluation of the released configuration identified safety-critical generation failures, logged as **INC-2026-001**, **INC-2026-002** and **INC-2026-005**, all linked to **HAZ-06**. INC-2026-005 is the October 2026 test run, where the medicines check failed in 15 of 90 outputs. All three remain open pending corrective action and verification. **Clinical use is withheld.**
 >
 > Disclose these limitations before each demonstration. Use synthetic data only. Never use drafts for clinical decisions or copy them into a patient record. See [pinned notice #28](https://github.com/shinatxo/ai-discharge-summary/issues/28), the [incident log](docs/WS4-SAFETY-INCIDENT-LOG.md) and the [safety-case addendum](docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md).
 

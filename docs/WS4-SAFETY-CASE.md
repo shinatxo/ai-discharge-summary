@@ -15,6 +15,7 @@ Health IT Systems) as the **Manufacturer**.
 | Risk-scoring scheme | **Declared at §6**, and **verified cell-for-cell against DCB0129 Implementation Guidance v3.2 Tables 7–10 on 18 Sep 2026**. It is in the Guidance — explicitly as an *example* — and **not** in the Specification; **not** the NHS England DPIA 5×5 — §6.1, §6.5 |
 | Clinical Safety Officer | Shina Oguntoye, **GMC 7646070** — `docs/WS4-CSO-APPOINTMENT.md` v1.3 |
 | **Safety statement** | **§12.** Safe in its current use as a **synthetic-data demonstration**; **NOT released for clinical use** |
+| Known issue since approval | **26 Dec 2026 — §12.3 conditions 3 and 5:** the full 18-scenario run under v0.7 was done on 7 Oct 2026. Condition 5 is not met and condition 3 is partly met (details at §12.3). Recorded against approved v1.4 without re-scoring |
 | Regulatory position re-verified | **17 September 2026** — primary sources at §15 |
 | Standards baseline | DCB0129 v4.2 / DCB0160 v3.2 remain the current published standards. NHS England's national review closed 11 Sep 2026; **re-checked 17 Sep 2026 — no consultation response report, no revised standard, no publication date announced** |
 | Verification | **Three passes.** Two independent adversarial passes on 17 Sep 2026 — omissions (against the standard) and fact-check (against the repository). **A third on 18 Sep 2026 against the DCB0129 and DCB0160 Implementation Guidance**, obtained after v1.1 was issued and now at `docs/DCB0129-Implementation-Guidance-v3.2.pdf` and `docs/DCB0160-Implementation-Guidance-v4.2.pdf`. **v1.2 applies all three.** §16 |
@@ -1365,6 +1366,21 @@ stays no.
 | 5 | **Re-run the full 18-scenario corpus under v0.7**, and extend it to mental health and oncology | HAZ-01 residual, HAZ-22 | A `SUMMARY.md` with ≥18 scenarios, gate PASS on all, entered in the run log | Author / W4 (18-scenario re-run as the v1 baseline) · Jan 2027 (MH/oncology) |
 | 6 | **Surface a patient identifier on every output**; expire or flag stale polls | HAZ-15 | A generated output displays the identifier from its own notes | Author / W10, 7 Dec 2026 *(was Oct)* |
 | 7 | **Write the Clinical Risk Management Plan (§3.2), the Safety Incident Management Log and its reporting route (§3.6.1, §7.2.1–7.2.5), and the release audit trail (§7.3.4)** | The four §10.3 non-conformances | The files exist, CSO-approved; a published incident-reporting contact; a release register | Author (CSO role) / **W1** incident log + published contact · **W7** release register · **Jan 2027** CRM Plan *(was all Oct)*. **v1.4: incident log and published contact done, 27 Sep 2026** |
+
+**Known issue (recorded 26 Dec 2026): condition 5 has been tested and is not met. Condition 3 is partly met.**
+On 7 Oct 2026, ten days after v1.4 was approved, all 18 scenarios were run with the released prompts,
+model and settings, five times each. The safety-net gate passed 89 of the 90 outputs, and condition 5
+needs every one. Drug reconciliation (D4) failed in 15 of 90. Later that month an AI judge, calibrated
+against the CSO's blind scores, scored the same outputs on a stricter rubric. 78 of 90 failed for content
+the notes don't contain (54 of those had a year added to a date), and 4 of 90 failed on resuscitation
+status. That scoring is also condition 3's baseline for HAZ-16, HAZ-17 and HAZ-18; its scenarios are not
+built yet.
+
+`main` has held these results since October in ADR-009's [W4](ADR-phase1.md#build-record--w4-38-oct-2026)
+and [W5](ADR-phase1.md#build-record--w5-923-oct-2026) build records, but this Report did not point to
+them. They are now in the [run log](../evals/EVAL_RESULTS.md#5-run-log), with their limits. v1.4 is not
+re-scored here: the CSO re-assesses the hazards concerned by 31 Jan 2027 (`WS4-CSO-DECISION-LOG.md`,
+GOV-08). §12.2 stands: the system is **not released for clinical use**.
 
 **Tier 2 — required, cheaper than Tier 1, no reason to wait.**
 

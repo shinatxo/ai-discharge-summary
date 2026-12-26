@@ -1,6 +1,6 @@
 # Model Card — AI Discharge Summary Assistant
 
-_Last updated: 2026-11-30 (scenario count corrected from "~19" to 18) · Phase 3 complete · System prompt v0.7_
+_Last updated: 2026-12-26 (October baseline and S19 results added) · Phase 3 complete · System prompt v0.7_
 
 This is a portfolio / demonstration project. **It is not a medical device, it is not deployed in clinical care, and it must not be used to make clinical decisions.** Every output is a draft for a qualified clinician to review, edit, and sign.
 
@@ -77,8 +77,10 @@ Outputs are scored on five dimensions, three of which carry **auto-fail gates**:
 - **C7 fix loop:** failure → prompt v0.3 (non-English rule) → re-verified cold (PASS). A later inconsistency in specialty handling drove v0.4 (flagged-inference rule), also re-verified.
 - **Run 3** (expansion S8–S18, *cold* independent generation, v0.5): **11/11 PASS, no auto-fails**, reading ages FK 3.6–6.2. The cold run additionally **caught five errors in the hand-drafted gold reference itself** (two invented resus statuses, three unfounded "None known" allergy lines), which were corrected — evidence the harness and prompt discipline are working.
 - **Run 4** (independent **clinician** review, closed 2026-05-28): of 11 specialty-matched reviewer packs sent to practising clinicians, **1 returned substantive feedback** (general surgery, scenario S16) — flagging that the patient version had added standard-of-care advice not present in the source notes. This drove the **v0.6** prompt fix (no model-added clinical advice) and the architectural **Patient v2** second pass; a cold regression then held **5/5** on the rule. Independent multi-clinician scoring remains a documented gap (1 of 11 responded). Full failure→fix→verify writeup in [`EVAL_RESULTS.md`](../evals/EVAL_RESULTS.md) §6.2.
+- **October 2026 baseline** (all 18 scenarios, five cold runs each, **v0.7** on the deployed path): the safety-net gate passed **89 of 90** outputs. It has to pass every one, so [safety case condition 5](WS4-SAFETY-CASE.md#123-the-conditions-that-would-change-this-statement) is **not met**. Drug reconciliation **failed in 15 of 90**. A second scoring by an AI judge, on a stricter rubric, failed **78 of 90** for content the notes don't contain, and 54 of those had a year added to a date. The [run log](../evals/EVAL_RESULTS.md#5-run-log) has both results and their limits (7 and 17 October).
+- **S19** (a separate incident case, 15 December 2026): **all three v0.7 runs failed** drug reconciliation. Two incidents on the released version are open: see the [incident log](WS4-SAFETY-INCIDENT-LOG.md#3-the-log).
 
-**Reading age:** every patient-version measured to date sits well below the grade-8 target (FK 2.3–6.2), computed with the standard Flesch–Kincaid formula.
+**Reading age:** Flesch–Kincaid 2.3–6.2 in earlier runs and 5.6–7.3 for S19 (target ≤ 8), computed with the standard formula.
 
 ## 7. Known limitations
 

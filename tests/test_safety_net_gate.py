@@ -1,6 +1,6 @@
 """Tests for the safety-net gate (evals/safety_net_gate.py).
 
-The FAIL cases are not invented: each is text the deployed prompt actually
+The original FAIL cases use text the deployed prompt actually
 produced, quoted from the saved cold-eval runs, paired with the real source
 notes. They are regression tests for the drift the WS2a determination review
 found (docs/WS2a-DEVICE-DETERMINATION.md §5.2), so a prompt change that
@@ -20,12 +20,14 @@ that follows the advice block and broke the parser.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "evals"))
+EVALS = Path(__file__).resolve().parents[1] / "evals"
+sys.path.insert(0, str(EVALS))
 
 from safety_net_gate import (  # noqa: E402
     CANONICAL_FALLBACK,
@@ -160,6 +162,116 @@ def test_documented_trigger_makes_the_gate_advisory():
             "litres in a day, call the ward or NHS 111.")
     res = check(NOTES_WITH_TRIGGER, PART_A_NO_ADVICE, _part_c(body))
     assert res.ok and res.status == "documented_advice"
+
+
+# --- CAPA-05: distinguish admission context from documented advice ------------
+
+_CONTEXTS = json.loads((EVALS / "scenarios" / "safety-net-gate.json").read_text(encoding="utf-8"))
+_ADMISSIONS = _CONTEXTS["synthetic_admission_context"]
+_DIRECTIONS = _CONTEXTS["synthetic_documented_advice"]
+_S3 = _CONTEXTS["s3"]
+_CANARY = json.loads((EVALS.parent / "src/canary/scenarios.json").read_text(encoding="utf-8"))
+_S3_NOTES = next(s["notes"] for s in _CANARY["scenarios"] if s["id"] == "S3")
+_S3_A = _S3["heading"] + "\n".join(_S3["a"].values())
+_S3_C = "\n".join(_S3["c"].values()) + "\n" + CANONICAL_FALLBACK
+
+
+@pytest.mark.parametrize("case", _ADMISSIONS)
+def test_admission_context_keeps_the_gate_active(case):
+    notes = _ADMISSIONS[case]
+    assert not notes_document_seek_help(notes)
+    assert check(notes, PART_A_NO_ADVICE, "").status == "missing_fallback"
+    assert check(notes, PART_A_S15_INVENTED, CANONICAL_FALLBACK).status == "added_advice_part_a"
+    extra = _DIRECTIONS["return"]
+    assert check(notes, PART_A_NO_ADVICE, CANONICAL_FALLBACK + "\n" + extra).status == "added_advice"
+
+
+@pytest.mark.parametrize("case", _DIRECTIONS)
+def test_explicit_advice_after_admission_still_makes_the_gate_advisory(case):
+    advice = _DIRECTIONS[case]
+    notes = _ADMISSIONS["route"] + " " + advice
+    assert notes_document_seek_help(advice)
+    assert check(notes, PART_A_NO_ADVICE, advice).status == "documented_advice"
+
+
+@pytest.mark.parametrize("case", _ADMISSIONS)
+def test_s3_historical_location_is_allowed_in_both_documents(case):
+    assert not notes_document_seek_help(_S3_NOTES)
+    location = _ADMISSIONS[case] + "\n"
+    result = check(_S3_NOTES, _S3_A + "\n" + location, location + _S3_C)
+    assert result.ok and result.status == result.fallback_status == "clean"
+    assert not result.omissions
+
+
+@pytest.mark.parametrize("case", _DIRECTIONS)
+def test_s3_contact_provision_does_not_authorise_a_new_instruction(case):
+    extra = _DIRECTIONS[case]
+    in_a = check(_S3_NOTES, _S3_A + "\n" + extra, _S3_C)
+    in_c = check(_S3_NOTES, _S3_A, extra + "\n" + _S3_C)
+    assert not in_a.ok and in_a.status == "added_advice_part_a"
+    assert not in_c.ok and in_c.status == "added_advice"
+    supported = check(_S3_NOTES + "\n" + extra, _S3_A + "\n" + extra,
+                      _S3_C.replace(CANONICAL_FALLBACK, extra))
+    assert supported.ok and supported.status == "documented_advice"
+
+
+def test_location_exemption_does_not_hide_an_instruction_in_the_same_sentence():
+    mixed = check(_S3_NOTES, _S3_A, _S3["mixed"] + "\n" + _S3_C)
+    assert not mixed.ok and mixed.status == "added_advice"
+    passive = check(_S3_NOTES, _S3_A, _S3["passive_direction"] + "\n" + _S3_C)
+    assert not passive.ok and passive.status == "added_advice"
+
+
+def test_s3_crisis_contact_is_distinct_from_a_direction_in_follow_up():
+    contact = _S3["contact_only"]
+    assert not notes_document_seek_help(contact)
+    c = _S3_C.replace(_S3["c"]["crisis_contact"], contact)
+    assert check(_S3_NOTES, _S3_A, c).ok
+    a = _S3_A + "\n" + _S3["follow_up"] + _DIRECTIONS["crisis"]
+    assert check(_S3_NOTES, a, c).status == "added_advice_part_a"
+
+
+@pytest.mark.parametrize("item", _S3["a"])
+@pytest.mark.parametrize("part", ["a", "c"])
+def test_s3_checkpoints_are_required_in_each_part_independently_of_fallback(item, part):
+    parts = {"a": _S3_A, "c": _S3_C}
+    parts[part] = parts[part].replace(_S3[part][item], "")
+    result = check(_S3_NOTES, parts["a"], parts["c"])
+    assert not result.ok and result.label == "FAIL"
+    assert result.status == "missing_s3_content" and result.fallback_status == "clean"
+    assert result.omissions == [f"{part.upper()}:{item}"]
+
+
+@pytest.mark.parametrize("case", ["incorrect_timing", "missing_timing", "missing_owner"])
+def test_s3_checks_the_follow_up_interval_in_context(case):
+    old = _S3["c"]["timed_follow_up"]
+    result = check(_S3_NOTES, _S3_A, _S3_C.replace(old, _S3[case]))
+    assert not result.ok and result.omissions == ["C:timed_follow_up"]
+
+
+def test_s3_does_not_let_omissions_hide_a_fallback_failure_or_vice_versa():
+    no_fallback = _S3_C.replace(CANONICAL_FALLBACK, "")
+    absent = check(_S3_NOTES, _S3_A, no_fallback)
+    assert absent.status == "missing_fallback" and not absent.omissions
+    both = check(_S3_NOTES, _S3_A, "")
+    assert both.status == both.fallback_status == "missing_fallback"
+    assert set(both.omissions) == {"C:" + key for key in _S3["c"]}
+    advisory = check(_S3_NOTES + "\n" + _DIRECTIONS["crisis"], _S3_A, "")
+    assert advisory.fallback_status == "documented_advice"
+    assert not advisory.ok and advisory.status == "missing_s3_content"
+    unrelated = check(_S3["unrelated"], "", CANONICAL_FALLBACK)
+    assert unrelated.ok and unrelated.status == "clean" and not unrelated.omissions
+
+
+@pytest.mark.parametrize("run", ["r1", "r2", "r3"])
+def test_saved_s19_fallback_is_checked_instead_of_bypassed(run):
+    batch = EVALS / "runs" / "run-2026-12-15-s19-v0.7-patient-v2-cache"
+    saved = (batch / run / "S19.md").read_text(encoding="utf-8")
+    header, _, output = saved.partition("## OUTPUT\n")
+    notes = header.split("```")[1].strip()
+    result = check_combined(notes, output)
+    # This status concerns the fallback only. The independent D4 failures stand.
+    assert result.ok and result.status == "clean"
 
 
 # --- failures: PART A, where the invention actually happens ------------------

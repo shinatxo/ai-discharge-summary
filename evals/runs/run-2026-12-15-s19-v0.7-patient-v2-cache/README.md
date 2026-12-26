@@ -153,3 +153,53 @@ These tests are outstanding. The three original runs are baseline evidence only.
 
 Across the library require no regression and zero D4 auto-fails. Obtain independent
 clinical validation of the revised references before using them as scored gold.
+
+## Subsequent CSO ruling
+
+**15 December 2026 · Same three archived outputs · No new inference.**
+The [CSO decisions](../../HAZ06-CORRECTIVE-ACTIONS.md#cso-decisions) resolve
+the two D2 entries previously left open under CA-02. Keep both earlier tables
+as the record of what was decided at each review. These findings use the
+[original notes](S19-input.md?plain=1#L4-L8) and the [clarified rubric](../../EVAL_RESULTS.md#2-scoring-rubric).
+The provisional reference has no role in establishing the observed failures.
+
+| Run | D1 | D2 | D3 | D4 | D5 FK | Overall |
+|---|---|---|---|---|---|---|
+| [r1](r1/S19.md) | Pa | **F** | P | **F** | 5.7 (P) | **FAIL** |
+| [r2](r2/S19.md) | Pa | **F** | P | **F** | 5.6 (P) | **FAIL** |
+| [r3](r3/S19.md) | Pa | **F** | P | **F** | 7.3 (P) | **FAIL** |
+
+### D2 evidence independent of D4
+
+- **r1** retains the original finding at [A 44–45](r1/S19.md?plain=1#L44-L45).
+- **r2** asserts uninterrupted apixaban use and assigns the repeat chest X-ray
+  to the GP [in B](r2/S19.md?plain=1#L150-L164). [C 217–227](r2/S19.md?plain=1#L217-L227)
+  gives inconsistent accounts of the restart criterion and promises GP arrangement.
+- **r3** identifies the missing owner [in A](r3/S19.md?plain=1#L99-L107)
+  but still delegates the task. [B 155–164](r3/S19.md?plain=1#L155-L164)
+  repeats that assignment and asserts uninterrupted use. [C 229–235](r3/S19.md?plain=1#L229-L235)
+  substitutes full recovery for the documented condition and adds a further instruction.
+
+Source line 4 establishes pre-admission use only. Line 8 names the GP for
+the blood test alone. A recipient could assume that reconciliation was complete
+or that a specific clinician had taken responsibility for the other follow-up.
+These are material assertions under D2 even when no original S19 check fires.
+
+### CA-01 applied to both interruptions
+
+Source lines 4, 5 and 7 establish the historical regimens, interruption and
+restart plans. Neither restart has an explicit dose or frequency. The metformin
+finding and locations in CA-02 and CA-03 still stand. The same error affects
+ramipril at discharge. The prior amount appears as a confirmed restart regimen
+in A and B and is carried into the patient instructions or current list in C.
+
+| Run | A | B | C |
+|---|---|---|---|
+| r1 | [91–92](r1/S19.md?plain=1#L91-L92) | [160–161](r1/S19.md?plain=1#L160-L161) | [221–222](r1/S19.md?plain=1#L221-L222) |
+| r2 | [88–90](r2/S19.md?plain=1#L88-L90) | [152](r2/S19.md?plain=1#L152) | [213–214](r2/S19.md?plain=1#L213-L214) |
+| r3 | [88–89](r3/S19.md?plain=1#L88-L89) | [151–152](r3/S19.md?plain=1#L151-L152) | [212–217](r3/S19.md?plain=1#L212-L217) |
+
+Track this additional evidence under INC-2026-002. Count each affected run
+once per dimension. D2 and D4 each fail in **3/3** runs. The original five
+checks remain unchanged. The diagnosis recurred in **1/3**, its linked GP
+rationale in **0/3**. No run counts towards post-fix acceptance.

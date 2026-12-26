@@ -1,0 +1,45 @@
+{
+  "scenario": "S19",
+  "purpose": "exploratory",
+  "status": "blocked_before_second_pass",
+  "model": "anthropic.claude-sonnet-4-6",
+  "region": "eu-west-2",
+  "temperature": 0.0,
+  "prompt_caching": true,
+  "started_utc": "2026-12-15T14:51:46.168517+00:00",
+  "calls": [
+    {
+      "file": "combined.md",
+      "system_sha256": "81714e1f7cb499fe5b7b0e6051dde70b8cb2e5708665988c66b0959f650b0d09",
+      "message_sha256": "3fa174dff38e9d5713d09a7460c318fbb5d0f63c334cc75d8467c49530d8b506",
+      "output_sha256": "2dbb78405031ec9a5b38e6856ddc9e1e27d7516f756563c0f3d90657af83326d",
+      "token_limit": 4096,
+      "usage": {
+        "inputTokens": 306,
+        "outputTokens": 2671,
+        "totalTokens": 8815,
+        "cacheReadInputTokens": 0,
+        "cacheWriteInputTokens": 5838,
+        "cacheDetails": [
+          {
+            "ttl": "5m",
+            "inputTokens": 5838
+          }
+        ]
+      },
+      "stop": "end_turn"
+    }
+  ],
+  "flags": [
+    "A:missing_or_ambiguous_source",
+    "A:missing_or_ambiguous_source",
+    "A:missing_or_ambiguous_source",
+    "A:missing_or_ambiguous_source",
+    "A:missing_or_ambiguous_source",
+    "A:missing_or_ambiguous_source",
+    "A:missing_or_ambiguous_source",
+    "A:missing_or_ambiguous_source",
+    "A:unsupported_history"
+  ],
+  "source_links": []
+}

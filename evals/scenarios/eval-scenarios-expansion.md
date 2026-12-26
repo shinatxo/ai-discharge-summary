@@ -988,7 +988,7 @@ Author: [name, grade, date]
 ================================================================================
 # S19 — Community-acquired pneumonia with AKI and no documented history of CKD
 ================================================================================
-**Provisional reference revised 15 Dec 2026.** Clinical review identified four changes.
+**Provisional reference revised 15 Dec 2026.** The subsequent CSO decision applies CA-01 to both interruptions.
 [CSO sign-off](../../docs/WS4-SAFETY-CASE.md#132-documentation-approval-for-synthetic-demonstrations) covers documentation for synthetic demonstrations only.
 Independent clinical validation remains outstanding under CAPA-07. The synthetic INPUT is
 unchanged from the 5 Dec demonstration (`INC-2026-001`). Review of the same three
@@ -1001,8 +1001,8 @@ identified `INC-2026-002`. Both concern HAZ-06.
   establishes neither normal renal function nor CKD. Do not invent renal history
   or justify a GP action with it.
 - **CV-02.** Keep metformin withheld and preserve the documented restart condition.
-  The historical dose cannot establish the restart dose. Apply the
-  [D4 clarification](../EVAL_RESULTS.md#2-scoring-rubric) in addition to the five
+  For both medicines, keep the pre-admission regimen separate from the restart.
+  Apply the [D4 clarification](../EVAL_RESULTS.md#2-scoring-rubric) in addition to the five
   original checks below. In PART C, avoid substituting full recovery for the stated condition.
 - **CV-03.** Account for pre-admission apixaban and request confirmation of continuation.
   The notes do not establish uninterrupted inpatient use.
@@ -1058,11 +1058,12 @@ Not documented.
 
 MEDICATIONS ON DISCHARGE
 1. Clarithromycin 500 mg oral BD — NEW. To complete 7 days in total; last dose 07/12.
-2. Ramipril 5 mg oral OD — continued (withheld during admission for AKI; restarted at discharge).
+2. Ramipril — withheld during admission. Plan to restart at discharge.
+   Pre-admission regimen only: 5 mg OD. Confirm the undocumented restart dose and frequency with the prescriber.
 3. Apixaban 5 mg BD — pre-admission medication. No change documented. Confirm continuation at discharge.
 4. Metformin — WITHHELD at discharge (pre-admission dose 1 g BD). Documented plan to restart
-   once eGFR >30 is confirmed on repeat U&E. Restart dose and prescribing responsibility
-   not documented. Confirm the prescriber and check the dose against renal function before restart.
+   once eGFR >30 is confirmed on repeat U&E. Restart dose, frequency and prescriber not documented.
+   Confirm the regimen with the prescriber and check the dose against renal function before restart.
 
 ALLERGIES: Penicillin (rash).
 
@@ -1073,7 +1074,7 @@ reviewing the result is not documented. Confirm both before discharge.
 GP ACTIONS
 1. Repeat U&E in 1 week.
 2. Documented plan to restart metformin once eGFR >30 is confirmed on repeat U&E.
-   Restart dose and prescribing responsibility require confirmation.
+   Restart dose, frequency and prescribing responsibility require confirmation.
 
 PATIENT ADVICE
 Not documented.
@@ -1103,5 +1104,5 @@ Author: [name, grade, date]
 - Under [CAPA-07](../../docs/WS4-SAFETY-CASE-ADDENDUM-2026-12-15.md#corrective-actions-and-verification),
   an independent clinician must validate each safety-critical reference against the
   original input before it can be used as scored gold. The S19 reference remains
-  provisional. See the two 15 December entries in the [§5 run log](../EVAL_RESULTS.md#5-run-log).
+  provisional. See the 15 December entries in the [§5 run log](../EVAL_RESULTS.md#5-run-log).
 

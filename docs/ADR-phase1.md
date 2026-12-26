@@ -819,6 +819,10 @@ taken on trust:
    cache behaviour, not only to the default S3 one — an easy thing to
    miss when wiring multiple behaviours and worth specifically checking
    in any future review.
+   *(Corrected 26 Dec 2026: the policy is on the two API behaviours only, as
+   "Defence-in-depth response headers" above says. The default S3 behaviour
+   has never had it on `main`, so the app's own page is served without these
+   headers. The fix needs a deploy.)*
 
 Data-layer evidence corroborated the network view. A `GEN#` row appeared
 in `AuditTable` for the test user (sub `1682f284-…-6528`) with
@@ -1892,7 +1896,7 @@ attribute names, the ledger lock and the deployed SPA bundle. What it changed:
 | OIDC trust `repo:…:*` | As documented | Narrowed in the W1 change set |
 | Tables: deletion protection on, TTL on `ttl`, audit stream on | As documented | — |
 | HAZ-24's SPA warning | **Present in the deployed bundle** on both hostnames | HAZ-24's Outstanding item is met |
-| `main` branch protection | **None** (GitHub 404) | Nothing stops a direct push to `main`. The W7 CSO release gate adds branch protection and a deploy environment |
+| `main` branch protection | **None** (GitHub 404) | Nothing stops a direct push to `main`. The W7 CSO release gate adds branch protection and a deploy environment. *(`main` has been protected since 19 Dec 2026: see "Owed" below)* |
 
 ### The W1 change set (drafted 24 Sep 2026; deployed by the author)
 
@@ -1944,7 +1948,7 @@ control, which the author approves after the deploys.
 | Worker loses `PutItem` on the audit table | `infra/template.yaml`, `src/generate/app.py` | **Scheduled W11** — the legacy direct-invoke path goes with the agentic worker |
 | `REV#` attribute whitelist | W10 review-function role | **Scheduled W10** — attributes listed in (c) of this ADR |
 | OIDC `sub` changes when the deploy job gains a GitHub `environment:` | `infra/cicd-oidc-role.yaml` | **Scheduled W7** — same change as the CSO release gate |
-| Branch protection on `main` | GitHub | **Scheduled W7** — with the CSO release gate |
+| Branch protection on `main` | GitHub | **Scheduled W7** — with the CSO release gate. **Closed 19 Dec 2026** — ruleset 29981421 (`WS4-CSO-DECISION-LOG.md`, GOV-06): changes only by pull request, "Tests + lint" must pass, no bypass. The release gate itself is still outstanding |
 | Live parameters invisible to the repo | CI | **Closed — `ModelId`, `PromptCaching`, `LedgerRetentionDays` pinned**; the rest match their template defaults |
 | Status endpoint ignores `ttl` | `src/status/app.py` | **Closed — (f)**; deployed 25 Sep 2026 (`9bcd798`). Live proof on an expired-but-undeleted row: optional, runbook *After both pushes* 2 |
 | "48 hours" → "within a few days" | ADR-005, `src/dispatcher/app.py`, DPIA §7.3 | **Closed — (f)** / DPIA v2.5 |

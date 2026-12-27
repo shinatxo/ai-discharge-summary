@@ -736,7 +736,8 @@ stack parameter — another reason to keep things in eu-west-2 for now.
 
 ### Defence-in-depth response headers
 
-A `ResponseHeadersPolicy` is attached to both API path behaviours:
+A `ResponseHeadersPolicy` is attached to both API path behaviours and, since
+27 Dec 2026, to the default behaviour that serves the app's own page:
 HSTS (1 year, includeSubdomains), `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`,
 and a minimal CSP that allows same-origin scripts/styles, same-origin XHR
@@ -819,10 +820,9 @@ taken on trust:
    cache behaviour, not only to the default S3 one — an easy thing to
    miss when wiring multiple behaviours and worth specifically checking
    in any future review.
-   *(Corrected 26 Dec 2026: the policy is on the two API behaviours only, as
-   "Defence-in-depth response headers" above says. The default S3 behaviour
-   has never had it on `main`, so the app's own page is served without these
-   headers. The fix needs a deploy.)*
+   *(Corrected 26 Dec 2026: the policy was then on the two API behaviours
+   only, so the app's own page was served without these headers. Fixed
+   27 Dec 2026: `282f236`, with `discharge-web` deployed by hand.)*
 
 Data-layer evidence corroborated the network view. A `GEN#` row appeared
 in `AuditTable` for the test user (sub `1682f284-…-6528`) with

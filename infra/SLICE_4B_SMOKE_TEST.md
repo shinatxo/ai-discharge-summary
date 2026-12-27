@@ -1,5 +1,14 @@
 # Slice 4b — Deploy & smoke test
 
+> **Historical: a record of slice 4b, from May 2026.** Don't use it to deploy, or
+> to test the live app.
+> - Only CI deploys `discharge-audit` now, from `main` ([release log](../docs/WS4-RELEASE-LOG.md), §1), so don't
+>   run step 1.
+> - The app has changed, so some expected results are out of date. The worker now
+>   has 240 seconds, not 60, and a generation usually takes about 50.
+> - Steps 2, 9 and 10, which make and delete logins, were made safe on
+>   27 Dec 2026 (GOV-13).
+
 What we're verifying:
 
 - `POST /generate` now returns **202 + `{job_id, status: "pending"}`** in **&lt; 1 s**.
@@ -19,9 +28,16 @@ What we're verifying:
 Run these from `ai-discharge-summary/infra/`. Region = `eu-west-2`, stack =
 `discharge-audit`.
 
+In a Mac's Terminal, run this line first. Without it the comments in the blocks
+below are read as commands, and those lines fail:
+
+```bash
+setopt interactivecomments
+```
+
 ---
 
-## 1) Package + deploy
+## 1) Package + deploy (historical: CI does this now)
 
 ```bash
 cd infra
@@ -73,22 +89,12 @@ export LEDGER_BUCKET=$(aws cloudformation describe-stacks --stack-name discharge
 ## 2) Re-use the slice-4a demo user (or create one)
 
 If you have just come from `SLICE_4A_SMOKE_TEST.md` in this same terminal, skip
-this block. Otherwise run it. If the user already exists, the first command fails
-with `UsernameExistsException`: carry on, and the second gives the user a new
-password.
+this step's first block. In a new terminal, paste `new_login` from step 2 of that
+guide, then make a login for this run. If it says STOP, don't go on:
 
 ```bash
-export DEMO_EMAIL="demo+slice4a@example.invalid"
-export DEMO_PASSWORD="$(openssl rand -base64 18)Aa1_"
-
-aws cognito-idp admin-create-user \
-  --user-pool-id "$USER_POOL_ID" --username "$DEMO_EMAIL" \
-  --user-attributes Name=email,Value="$DEMO_EMAIL" Name=email_verified,Value=true \
-  --message-action SUPPRESS --region eu-west-2
-
-aws cognito-idp admin-set-user-password \
-  --user-pool-id "$USER_POOL_ID" --username "$DEMO_EMAIL" \
-  --password "$DEMO_PASSWORD" --permanent --region eu-west-2
+unset DEMO_EMAIL DEMO_PASSWORD
+new_login slice4b && export DEMO_EMAIL="$NEW_EMAIL" DEMO_PASSWORD="$NEW_PASSWORD"
 ```
 
 Get an IdToken:
@@ -267,23 +273,19 @@ Expect: at least two new objects timestamped within the last minute.
 ## 9) Cross-user 404 — existence is not leaked across users
 
 Create a second demo user, get their IdToken, then GET the first user's
-`job_id`. Must return 404 (NOT 403).
+`job_id`. Must return 404 (NOT 403). `new_login` is step 2's. If it says STOP,
+don't go on:
 
 ```bash
-export OTHER_PASSWORD="$(openssl rand -base64 18)Aa1_"
+unset OTHER_EMAIL OTHER_PASSWORD
+new_login other && export OTHER_EMAIL="$NEW_EMAIL" OTHER_PASSWORD="$NEW_PASSWORD"
+```
 
-aws cognito-idp admin-create-user --user-pool-id "$USER_POOL_ID" \
-  --username 'demo+other@example.invalid' \
-  --user-attributes Name=email,Value='demo+other@example.invalid' Name=email_verified,Value=true \
-  --message-action SUPPRESS --region eu-west-2
-aws cognito-idp admin-set-user-password --user-pool-id "$USER_POOL_ID" \
-  --username 'demo+other@example.invalid' --password "$OTHER_PASSWORD" \
-  --permanent --region eu-west-2
-
+```bash
 OTHER_RAW=$(aws cognito-idp initiate-auth \
   --client-id "$CLIENT_ID" \
   --auth-flow USER_PASSWORD_AUTH \
-  --auth-parameters USERNAME='demo+other@example.invalid',PASSWORD="$OTHER_PASSWORD" \
+  --auth-parameters USERNAME="$OTHER_EMAIL",PASSWORD="$OTHER_PASSWORD" \
   --region eu-west-2)
 OTHER_TOKEN=$(echo "$OTHER_RAW" | python3 -c 'import sys,json;print(json.load(sys.stdin)["AuthenticationResult"]["IdToken"])')
 
@@ -300,18 +302,25 @@ across users.
 
 ## 10) Delete the second demo user
 
-It was made for step 9 only:
+It was made for step 9 only. This deletes only a login that step 9 made, in this
+terminal:
 
 ```bash
-aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
-  --username 'demo+other@example.invalid' --region eu-west-2
+case "$OTHER_EMAIL" in
+  demo+other-[0-9]*@example.invalid)
+    aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
+      --username "$OTHER_EMAIL" --region eu-west-2 \
+      && echo "Deleted $OTHER_EMAIL" && unset OTHER_EMAIL OTHER_PASSWORD
+    ;;
+  *) echo "Nothing was deleted: step 9 made no login in this terminal." ;;
+esac
 ```
 
 Slice 4c signs in as the first one. When you have finished with it, delete it too:
 `SLICE_4A_SMOKE_TEST.md`, step 8.
 
-> **Corrected 26 Dec 2026.** This guide used to hold two fixed passwords. See the
-> note in `SLICE_4A_SMOKE_TEST.md`, step 8.
+> **Corrected 26 and 27 Dec 2026.** This guide used to hold two fixed passwords
+> and two fixed addresses. See the notes in `SLICE_4A_SMOKE_TEST.md`, step 8.
 
 ---
 

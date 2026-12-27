@@ -1,5 +1,14 @@
 # Slice 4a — Deploy & smoke test
 
+> **Historical: a record of slice 4a, from May 2026.** Don't use it to deploy, or
+> to test the live app.
+> - Only CI deploys `discharge-audit` now, from `main` ([release log](../docs/WS4-RELEASE-LOG.md), §1), so don't
+>   run step 1.
+> - The app has changed. `POST /generate` now answers 202 with a job ID, not 200
+>   with the drafts, so step 5's expected result is out of date.
+> - Steps 2 and 8, which make and delete a login, were made safe on 27 Dec 2026
+>   (GOV-13).
+
 What we're verifying: a clinician's IdToken, obtained from the Cognito User
 Pool, lets them call `POST /generate` through the HTTP API; an unauthenticated
 caller gets 401; the audit row records the `sub` from the **JWT**, not from the
@@ -8,9 +17,16 @@ request body; and one new ledger object lands in the WORM bucket as a result.
 Run these from `ai-discharge-summary/infra/`. Region = `eu-west-2`, stack =
 `discharge-audit`.
 
+In a Mac's Terminal, run this line first. Without it the comments in the blocks
+below are read as commands, and those lines fail:
+
+```bash
+setopt interactivecomments
+```
+
 ---
 
-## 1) Package + deploy
+## 1) Package + deploy (historical: CI does this now)
 
 ```bash
 cd infra
@@ -76,25 +92,49 @@ We admin-create the user (no self-signup), suppress the welcome email, then
 admin-set a permanent password so the user can sign in immediately without the
 "new password required" challenge.
 
+`new_login` makes a login with a new address each time. It stops if that address
+exists, if no random password was made, or if Cognito refuses the password. So
+it can't change a login that was already there.
+
 ```bash
-# Use a throwaway email; no real mail is sent because MessageAction=SUPPRESS.
-# The password is random each time; its last four characters meet the pool's rules.
-export DEMO_EMAIL="demo+slice4a@example.invalid"
-export DEMO_PASSWORD="$(openssl rand -base64 18)Aa1_"
+# new_login NAME sets NEW_EMAIL and NEW_PASSWORD, or says STOP and sets neither.
+new_login() {
+  local email="demo+$1-$(date -u +%Y%m%d%H%M%S)@example.invalid" random
+  NEW_EMAIL=""
+  NEW_PASSWORD=""
+  random=$(openssl rand -base64 18)
+  if [ "${#random}" -ne 24 ]; then
+    echo "STOP: no random password was made."
+    return 1
+  fi
+  # No real mail is sent, because MessageAction=SUPPRESS.
+  if ! aws cognito-idp admin-create-user \
+      --user-pool-id "$USER_POOL_ID" --username "$email" \
+      --user-attributes Name=email,Value="$email" Name=email_verified,Value=true \
+      --message-action SUPPRESS --region eu-west-2 > /dev/null; then
+    echo "STOP: $email was not created."
+    return 1
+  fi
+  # The last four characters meet the pool's password rules.
+  if ! aws cognito-idp admin-set-user-password \
+      --user-pool-id "$USER_POOL_ID" --username "$email" \
+      --password "${random}Aa1_" --permanent --region eu-west-2; then
+    echo "STOP: Cognito refused the password. Deleting $email again."
+    aws cognito-idp admin-delete-user \
+      --user-pool-id "$USER_POOL_ID" --username "$email" --region eu-west-2
+    return 1
+  fi
+  NEW_EMAIL="$email"
+  NEW_PASSWORD="${random}Aa1_"
+  echo "Made $email"
+}
+```
 
-aws cognito-idp admin-create-user \
-  --user-pool-id "$USER_POOL_ID" \
-  --username "$DEMO_EMAIL" \
-  --user-attributes Name=email,Value="$DEMO_EMAIL" Name=email_verified,Value=true \
-  --message-action SUPPRESS \
-  --region eu-west-2
+Then make one for this run. If it says STOP, don't go on:
 
-aws cognito-idp admin-set-user-password \
-  --user-pool-id "$USER_POOL_ID" \
-  --username "$DEMO_EMAIL" \
-  --password "$DEMO_PASSWORD" \
-  --permanent \
-  --region eu-west-2
+```bash
+unset DEMO_EMAIL DEMO_PASSWORD
+new_login slice4a && export DEMO_EMAIL="$NEW_EMAIL" DEMO_PASSWORD="$NEW_PASSWORD"
 ```
 
 Slice 4b uses the same user, so stay in this terminal for it. Slice 4c signs in
@@ -163,6 +203,9 @@ Expect: **`HTTP/2 401`**.
 ---
 
 ## 5) The real call — authenticated, expect 200 + three outputs
+
+> **Out of date.** Since slice 4b this call answers 202 with a job ID. See
+> `SLICE_4B_SMOKE_TEST.md`, step 4.
 
 ```bash
 curl -s -X POST "$API_ENDPOINT/generate" \
@@ -239,18 +282,27 @@ within the last minute.
 ## 8) Delete the demo user
 
 When you have finished with this user (slices 4b and 4c sign in as it too),
-delete it, so that no test login stays on the live app:
+delete it, so that no test login stays on the live app. This deletes only a
+login that this guide or slice 4b's made, in this terminal:
 
 ```bash
-aws cognito-idp admin-delete-user \
-  --user-pool-id "$USER_POOL_ID" \
-  --username "$DEMO_EMAIL" \
-  --region eu-west-2
+case "$DEMO_EMAIL" in
+  demo+slice4[ab]-[0-9]*@example.invalid)
+    aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
+      --username "$DEMO_EMAIL" --region eu-west-2 \
+      && echo "Deleted $DEMO_EMAIL" && unset DEMO_EMAIL DEMO_PASSWORD
+    ;;
+  *) echo "Nothing was deleted: no login was made in this terminal." ;;
+esac
 ```
 
 > **Corrected 26 Dec 2026.** This guide used to hold a fixed password and never
 > deleted the user, so a password published here could still open the live app.
 > It was replaced that day (`docs/WS4-CSO-DECISION-LOG.md`, GOV-09).
+>
+> **Corrected 27 Dec 2026.** It also used one fixed address, so following it could
+> give an existing demo login a new password and then delete it. Each run now
+> makes and deletes a login of its own (GOV-13).
 
 ---
 

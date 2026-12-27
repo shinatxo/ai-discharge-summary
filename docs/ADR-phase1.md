@@ -835,11 +835,10 @@ taken on trust:
    cache behaviour, not only to the default S3 one — an easy thing to
    miss when wiring multiple behaviours and worth specifically checking
    in any future review.
-   *(Corrected 26 Dec 2026: the policy is on the two API behaviours only, as
-   "Defence-in-depth response headers" above says. The default S3 behaviour
-   has never had it on `main`, so the app's own page is served without these
-   headers. The fix needs a deploy. On this branch the template has had it on
-   the default behaviour too since 15 Dec 2026, `5ecbbb1`.)*
+   *(Corrected 26 Dec 2026: on that day the live policy was on the two API
+   behaviours only, as "Defence-in-depth response headers" above says, so the
+   app's own page was served without these headers. On this branch the template
+   has had it on the default behaviour too since 15 Dec 2026, `5ecbbb1`.)*
 
 Data-layer evidence corroborated the network view. A `GEN#` row appeared
 in `AuditTable` for the test user (sub `1682f284-…-6528`) with

@@ -70,7 +70,7 @@ Ledger Lambda ──► S3 LedgerBucket (Object Lock / WORM, versioned, KMS-CMK)
 
 - **Threat:** the service is overwhelmed or made unavailable, or runaway cost is induced.
 - **Mitigations:** on 26 Dec 2026 only AWS's own account limits capped the load on the live app: 10 Lambda functions running at once, shared by the whole account, and the Bedrock request quota. For the live app's current position, see [`main`'s copy of this file](https://github.com/shinatxo/ai-discharge-summary/blob/main/docs/THREAT_MODEL.md#d--denial-of-service-availability). CloudFront in front of the static frontend; Cognito's built-in rate limiting. A WAF on CloudFront/API Gateway is a recommended addition.
-- **Residual / to do:** on 26 Dec 2026 the live app set no limit of its own on requests or on generations running at once. So one signed-in user could use up the service for everyone and run up the Bedrock bill. Both limits are in this branch's `infra/template.yaml` and are not live from it before the W11 cut-over. Add WAF rules. The $80 monthly budget alert ([cost guide](COST_OPTIMISATION_GUIDE.md)) only sends an email.
+- **Residual / to do:** on 26 Dec 2026 the live app set no limit of its own on requests or on generations running at once. So one signed-in user could use up the service for everyone and run up the Bedrock bill. Both limits are in this branch's `infra/template.yaml` and are not live from it before the W11 cut-over. All users share them, so a limit per user is still to be built before then. Add WAF rules. The $80 monthly budget alert ([cost guide](COST_OPTIMISATION_GUIDE.md)) only sends an email.
 
 ### E — Elevation of privilege
 

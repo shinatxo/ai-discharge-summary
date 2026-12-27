@@ -12,7 +12,7 @@ Produced under **DCB0129 v4.2** as the **Manufacturer**: the release and patch a
 | Baseline | The configuration approved with `WS4-HAZARD-LOG.md` and `WS4-SAFETY-CASE.md` **v1.4** (CSO, 27 Sep 2026): commit `3186da4`, stack `UPDATE_COMPLETE` 27 Sep 2026 06:57 UTC. Row 1 |
 | Non-conformances | **§7.3.4 stays open.** This log starts the audit trail; whether it closes the non-conformance is the **CSO's decision at the v2.0 re-issue (W11 cut-over)**. §7.3.3 (a safety case report for any modification that changes clinical risk) also stays open |
 | Rules | Set by Shina (author/CSO), 30 Nov 2026: §1 |
-| Last checked against the CI runs | **17 Dec 2026 17:44 UTC** (flagship session-start check): 13 deploys from the baseline (row 1) on, all in §3 once row 13 is added |
+| Last checked against the CI runs | **27 Dec 2026 16:00 UTC** (after row 14's deploy): 14 deploys from the baseline (row 1) on, all in §3 once row 14 is added |
 
 ## 1. How this log is kept
 
@@ -59,9 +59,9 @@ Shina (author/CSO), 30 Nov 2026.
   commit on `main` since 20 Sep 2026.
 - **Pins as approved**: `ci-cd.yml` passes `ModelId=anthropic.claude-sonnet-4-6`,
   `PatientV2SecondPass=on`, `PromptCaching=on`, `LedgerRetentionDays=183`, `CanaryEnabled=on`,
-  `CanaryMaxConcurrency=4`, `Environment=demo`, identical at `3186da4`, `28bf741` and `50ea301`; every
-  other parameter keeps its previous value, and `infra/template.yaml` was unchanged from `3186da4`
-  until `50ea301` (row 13).
+  `CanaryMaxConcurrency=4`, `Environment=demo`, identical at `3186da4`, `28bf741`, `50ea301` and
+  `282f236`; every other parameter keeps its previous value. `infra/template.yaml` was unchanged from
+  `3186da4` until `50ea301` (row 13), and changed again at `282f236` (row 14).
 - **No release approval recorded**: pushed to `main` by Shina; no procedure for approving a release
   existed (the §7.3.4 non-conformance).
 
@@ -82,6 +82,7 @@ Shina (author/CSO), 30 Nov 2026.
 | 11 | 2026-11-08 15:56 | `05d13da` | CI run 42497240394, push: docs | R5. Prompts and pins as approved | None | Not needed | No release approval recorded |
 | 12 | 2026-11-30 16:06 | `28bf741` | CI run 46457671499, push: **the merge commit of PR #14** (docs only: `README.md`, `docs/MODEL_CARD.md`, `docs/WS2b-DTAC-EVIDENCE-MAP.md`, `docs/WS3-DPIA.md`). **Unplanned**: the PR's commit `45fcf32` carried `[skip ci]`; the merge commit did not | R5 (16:05:53–16:06:27). Prompts as approved, **verified by sha256 inside the live package**. Pins as approved; live model and flags as approved | None | Not needed | Merged by Shina; not approved as a release. Recorded 1 Dec 2026 |
 | 13 | 2026-12-17 15:50 | `50ea301` | CI run 50092957961, push to `main`: squash merge of PR #32 | **Alarm email delivery (INC-2026-004).** Added `AlertsKey` (KMS, customer-managed, rotation enabled) and `AlertsTopicPolicy`, both limited to alarms named `discharge-audit-*` (decision 34); `AlertsTopic` moved from `alias/aws/sns` to that key, same ARN; and R5. Subscription and seven alarms unchanged. Prompts and pins as approved | Monitoring only; no clinical behaviour changed. HAZ-14 control 3 restored: forced ALARM on `discharge-audit-dispatcher-errors` at 15:50:38 UTC; alarm history 15:50:38 UTC, "Successfully executed action arn:aws:sns:eu-west-2:061051247394:discharge-audit-alerts"; test alarm email received 15:50 UTC | v1.4 not re-scored; the 30 Nov known issue against HAZ-14 control 3 is resolved. The v2.0 draft keeps HAZ-14 at level 2 until decision 28's other condition (hold frequency measured in A4 and A9) is met. INC-2026-004 closes on this row (decision 24). | Shina (author/CSO): decisions 24, 33 and 34, 17 Dec 2026; deploy approved 17 Dec 2026 15:47 UTC (the merge) |
+| 14 | 2026-12-27 15:56 | `282f236` | CI run 52133466294, push to `main`: squash merge of PR #46 | **Usage limits (INC-2026-006).** `GenerateFunction` reserves 5 concurrent executions, which is also its maximum. The API stage sets a limit on `POST /generate`: 1 request a second, with a burst of 5. And R5. Same commit: each action in `ci-cd.yml` pinned to the commit that run 50092957961 used, and one line in `infra/web-template.yaml`, which CI does not deploy. It puts the security headers on the app's own page (`discharge-web`, deployed by hand the same day, 15:59 UTC). Prompts and pins as approved | No clinical behaviour changed. HAZ-14 control 6 is now built. Read back at 15:56 UTC: worker reserved concurrency 5; `POST /generate` burst 5, rate 1; the approved settings unchanged. At 15:57 UTC ten signed-in requests with empty notes were sent together: 1 was refused with 429 and 9 were let through, because AWS treats the request limit as a target. No generation ran | v1.4 not re-scored; the 26 Dec known issue against HAZ-14 control 6 is resolved. CSO re-assessment of HAZ-14 by 31 Jan 2027 stands (GOV-09). INC-2026-006 closes on this row (GOV-10) | Shina (author/CSO): plan approved 27 Dec 2026 (GOV-11); deploy approved 27 Dec 2026 15:39 UTC, merged 15:54 UTC |
 
 Pushes to `main` that did not deploy, so have no row: `744b1e6` and `1691e7a` (30 Nov 2026, the HAZ-14
 known issue, both `[skip ci]`); `7fa265d` (1 Dec 2026, this log, `[skip ci]`); the squash merge that

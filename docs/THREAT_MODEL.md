@@ -6,7 +6,7 @@ This is a lightweight STRIDE-style threat model for a portfolio NHS-flavoured ap
 
 > ⚠️ **Corrected 11 Sep 2026.** The diagram and the spoofing mitigations below previously described an **S3 documents bucket** holding generated outputs, reachable by short-lived signed URLs with a Glacier lifecycle. **No such bucket has ever existed** — outputs live in a 24-hour-TTL DynamoDB table, and the only S3 bucket in the stack is the WORM ledger. The signed-URL line was the more serious of the two: it credited this analysis with a control that was never deployed. Both are corrected in place; retention is now specified in **ADR-007**.
 
-> ⚠️ **Corrected 26 Dec 2026.** The denial-of-service mitigations below previously listed API Gateway throttling and usage plans, and a Lambda concurrency limit. **None of them was ever built**, and an HTTP API, the type used here, has no usage plans. The gap is a known issue at [HAZ-14](WS4-HAZARD-LOG.md#haz-14--service-unavailable-at-the-point-of-discharge) in the hazard log.
+> ⚠️ **Corrected 26 Dec 2026.** The denial-of-service mitigations below previously listed API Gateway throttling and usage plans, and a Lambda concurrency limit. **None of them was ever built**, and an HTTP API, the type used here, has no usage plans. The gap is a known issue at [HAZ-14](WS4-HAZARD-LOG.md#haz-14--service-unavailable-at-the-point-of-discharge) in the hazard log. A request limit and a concurrency limit went live on 27 Dec 2026.
 
 ## System summary (what we are protecting)
 
@@ -69,8 +69,8 @@ Ledger Lambda ──► S3 LedgerBucket (Object Lock / WORM, versioned, KMS-CMK)
 ### D — Denial of service (availability)
 
 - **Threat:** the service is overwhelmed or made unavailable, or runaway cost is induced.
-- **Mitigations:** only AWS's own account limits cap the load: 10 Lambda functions running at once, shared by the whole account (read 26 Dec 2026), and the Bedrock request quota. CloudFront in front of the static frontend; Cognito's built-in rate limiting. A WAF on CloudFront/API Gateway is a recommended addition.
-- **Residual / to do:** the app sets no limit of its own on requests or on generations running at once. So one signed-in user can use up the service for everyone and run up the Bedrock bill. Build both limits; add WAF rules. The $80 monthly budget alert ([cost guide](COST_OPTIMISATION_GUIDE.md)) only sends an email.
+- **Mitigations:** at most five generations run at once, and `POST /generate` is limited to one request a second in bursts of five, for all users together (live since 27 Dec 2026). AWS treats the request limit as a target: when ten requests were sent together, nine got through. Above these are AWS's own account limits: 1,000 Lambda functions running at once (read 27 Dec 2026) and the Bedrock request quota. CloudFront in front of the static frontend; Cognito's built-in rate limiting. A WAF on CloudFront/API Gateway is a recommended addition.
+- **Residual / to do:** all users share both limits, so one signed-in user can still fill all five slots while others wait. There is no limit per user or per day, so the limits slow the Bedrock bill but don't cap it. Build a daily limit per user; add WAF rules. The $80 monthly budget alert ([cost guide](COST_OPTIMISATION_GUIDE.md)) only sends an email.
 
 ### E — Elevation of privilege
 

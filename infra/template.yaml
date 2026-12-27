@@ -1363,8 +1363,9 @@ Resources:
       StageName: $default
       AutoDeploy: true
       Description: Default stage for the discharge HTTP API.
-      # One new generation a second, in bursts of up to five, for all users together
-      # (HAZ-14, control 6). Over that, API Gateway answers 429 before the dispatcher runs.
+      # A target for all users together: one POST /generate request a second, in bursts
+      # of up to five (HAZ-14, control 6). AWS can let a few more through. A refused
+      # request gets a 429 from API Gateway, before the dispatcher runs.
       RouteSettings:
         "POST /generate":
           ThrottlingBurstLimit: 5

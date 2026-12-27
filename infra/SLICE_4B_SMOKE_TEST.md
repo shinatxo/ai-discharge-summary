@@ -72,12 +72,14 @@ export LEDGER_BUCKET=$(aws cloudformation describe-stacks --stack-name discharge
 
 ## 2) Re-use the slice-4a demo user (or create one)
 
-If you already created the demo user from `SLICE_4A_SMOKE_TEST.md`, skip
-this. Otherwise:
+If you have just come from `SLICE_4A_SMOKE_TEST.md` in this same terminal, skip
+this block. Otherwise run it. If the user already exists, the first command fails
+with `UsernameExistsException`: carry on, and the second gives the user a new
+password.
 
 ```bash
 export DEMO_EMAIL="demo+slice4a@example.invalid"
-export DEMO_PASSWORD='Demo-Slice4a-Passw0rd!'
+export DEMO_PASSWORD="$(openssl rand -base64 18)Aa1_"
 
 aws cognito-idp admin-create-user \
   --user-pool-id "$USER_POOL_ID" --username "$DEMO_EMAIL" \
@@ -268,18 +270,20 @@ Create a second demo user, get their IdToken, then GET the first user's
 `job_id`. Must return 404 (NOT 403).
 
 ```bash
+export OTHER_PASSWORD="$(openssl rand -base64 18)Aa1_"
+
 aws cognito-idp admin-create-user --user-pool-id "$USER_POOL_ID" \
   --username 'demo+other@example.invalid' \
   --user-attributes Name=email,Value='demo+other@example.invalid' Name=email_verified,Value=true \
   --message-action SUPPRESS --region eu-west-2
 aws cognito-idp admin-set-user-password --user-pool-id "$USER_POOL_ID" \
-  --username 'demo+other@example.invalid' --password 'Demo-Other-Passw0rd!' \
+  --username 'demo+other@example.invalid' --password "$OTHER_PASSWORD" \
   --permanent --region eu-west-2
 
 OTHER_RAW=$(aws cognito-idp initiate-auth \
   --client-id "$CLIENT_ID" \
   --auth-flow USER_PASSWORD_AUTH \
-  --auth-parameters USERNAME='demo+other@example.invalid',PASSWORD='Demo-Other-Passw0rd!' \
+  --auth-parameters USERNAME='demo+other@example.invalid',PASSWORD="$OTHER_PASSWORD" \
   --region eu-west-2)
 OTHER_TOKEN=$(echo "$OTHER_RAW" | python3 -c 'import sys,json;print(json.load(sys.stdin)["AuthenticationResult"]["IdToken"])')
 
@@ -291,6 +295,23 @@ Expect: `HTTP/2 404` with `{"ok": false, "error": "not_found", ...}`. The
 job DOES exist, just not for this user — the 404 is uniform with "no such
 job", which is the correct posture for not confirming/denying existence
 across users.
+
+---
+
+## 10) Delete the second demo user
+
+It was made for step 9 only:
+
+```bash
+aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
+  --username 'demo+other@example.invalid' --region eu-west-2
+```
+
+Slice 4c signs in as the first one. When you have finished with it, delete it too:
+`SLICE_4A_SMOKE_TEST.md`, step 8.
+
+> **Corrected 26 Dec 2026.** This guide used to hold two fixed passwords. See the
+> note in `SLICE_4A_SMOKE_TEST.md`, step 8.
 
 ---
 

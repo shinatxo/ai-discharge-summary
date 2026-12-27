@@ -580,7 +580,7 @@ Encrypted in transit at every hop.
 
 | Hop | Protection |
 |---|---|
-| Browser → CloudFront | TLS, ACM certificate; **HSTS** response header |
+| Browser → CloudFront | TLS, ACM certificate; **HSTS** response header, on API responses only (below) |
 | CloudFront → S3 (SPA) | **Origin Access Control**; bucket private, not directly reachable |
 | CloudFront → API Gateway | TLS; `AllViewerExceptHostHeader` origin request policy |
 | API Gateway → Lambda; Lambda → DynamoDB / S3 / KMS / Bedrock | TLS, AWS internal, regional endpoints |
@@ -588,7 +588,9 @@ Encrypted in transit at every hop.
 | Clinician → EPR (F10) | **Manual copy-and-paste by the clinician.** Outside the product; governed by the trust's own controls |
 
 Browser-side hardening: **CSP**, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, HSTS
-(`infra/web-template.yaml` response-headers policy). No third-party script origins.
+(`infra/web-template.yaml` response-headers policy), **on API responses only**. The app's own page is
+served without them, so another site can still show it inside a frame *(corrected 26 Dec 2026: this
+section did not say so; the fix needs a deploy)*. No third-party script origins.
 
 ## 6.4 How will you ensure that information is safe and secure?
 
@@ -1198,7 +1200,7 @@ risk to the project.
 | **R-06** | Clinicians unaware their generations are attributed and retained | C | 5 | 2 | **10** | **None today.** Nothing in the product or its documentation tells them | **5×2 = 10 → 1×2 = 2 on publishing Annex B.** ICO transparency here is a *must*; a line in a threat model does not satisfy it | Manufacturer |
 | **R-07** | Monitoring record repurposed for performance management | C | 3 | 3 | **9** | Purpose limitation at §7.5 and Annex B; flat access model — no supervisor view exists to make it easy | **2×3 = 6** until it is in binding terms | Controller + manufacturer |
 | **R-08** | An unreviewed or inaccurate draft reaches the patient record; no record of human override | I | 4 | 4 | **16** | Draft flag on every generation; prompt v0.7 restatement-only rule; manual copy-across as a natural review point; offline eval gate and rubric *(`safety_net_gate.py` runs in CI and cold evals — **not** in any Lambda)* | **3×4 = 12 — the review-gate UI is NOT BUILT.** Tied for the highest residual in this document with R-03, R-04, R-09, R-17 and R-19 — and the only one of the six that is *also* WS4's principal clinical hazard. Also WS4's principal clinical hazard, and one of the conditions the non-device determination rests on (`WS2a` §6 item 10) | Manufacturer |
-| **R-09** | Unauthorised access to the account goes undetected | C, I | 3 | 4 | **12** | Cognito authoriser; OAC-only S3; hardened headers; 7 CloudWatch alarms of which 3 watch real traffic | **3×4 = 12 — unchanged. No CloudTrail, no API Gateway or CloudFront access logs, Cognito sign-ins not exported.** Generations are audited; *access* is not — which is DTAC C3.6's own floor | Manufacturer |
+| **R-09** | Unauthorised access to the account goes undetected | C, I | 3 | 4 | **12** | Cognito authoriser; OAC-only S3; hardened headers on API responses only (§6.3); 7 CloudWatch alarms of which 3 watch real traffic | **3×4 = 12 — unchanged. No CloudTrail, no API Gateway or CloudFront access logs, Cognito sign-ins not exported.** Generations are audited; *access* is not — which is DTAC C3.6's own floor | Manufacturer |
 | **R-10** | Account persists after the clinician leaves the role | C | 3 | 3 | **9** | Admin-only account creation | **3×3 = 9** — no offboarding procedure, no access review, no CIS2 federation | Controller |
 | **R-11** | Clinician credential compromise | C | 3 | 4 | **12** | 12-character policy with complexity; `PreventUserExistenceErrors`; SRP; TOTP available | **2×4 = 8** — **`MfaConfiguration: OPTIONAL`.** The template states MFA *must* be used for any system with patient data, so this is a prerequisite, not an improvement. `ON` is one property; `ALLOW_USER_PASSWORD_AUTH` should also be disabled | Manufacturer |
 | **R-12** | Developer static credential compromised | C, I | 2 | 4 | **8** | Console MFA enforced; CI uses OIDC with no stored keys; deploy only from `main` | **2×4 = 8** — one long-lived access key remains; swap to IAM Identity Center | Manufacturer |

@@ -671,6 +671,9 @@ Resources:
       Architectures:
         - arm64
       MemorySize: 512
+      # At most five generations run at once (HAZ-14, control 6). A sixth waits in
+      # Lambda's queue, for up to MaximumEventAgeInSeconds (below).
+      ReservedConcurrentExecutions: 5
       # Worker runs behind the async 202+poll path (ADR-005), so it has NO API
       # Gateway 30s cap - it can take as long as a generation needs. Cold-eval
       # latencies are 50-83s for the combined call, and Patient v2 adds a second
@@ -1688,11 +1691,19 @@ Resources:
   # ---------------------------------------------------------------------------
   HttpApiStage:
     Type: AWS::ApiGatewayV2::Stage
+    # The stage sets a limit on this route, so the route is made first.
+    DependsOn: GenerateRoute
     Properties:
       ApiId: !Ref HttpApi
       StageName: $default
       AutoDeploy: true
       Description: Default stage for the discharge HTTP API.
+      # One new generation a second, in bursts of up to five, for all users together
+      # (HAZ-14, control 6). Over that, API Gateway answers 429 before the dispatcher runs.
+      RouteSettings:
+        "POST /generate":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 1
 
   # ---------------------------------------------------------------------------
   # 17) Lambda invoke permissions.

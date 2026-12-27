@@ -78,8 +78,9 @@ admin-set a permanent password so the user can sign in immediately without the
 
 ```bash
 # Use a throwaway email; no real mail is sent because MessageAction=SUPPRESS.
+# The password is random each time; its last four characters meet the pool's rules.
 export DEMO_EMAIL="demo+slice4a@example.invalid"
-export DEMO_PASSWORD='Demo-Slice4a-Passw0rd!'   # meets the 12-char policy
+export DEMO_PASSWORD="$(openssl rand -base64 18)Aa1_"
 
 aws cognito-idp admin-create-user \
   --user-pool-id "$USER_POOL_ID" \
@@ -95,6 +96,10 @@ aws cognito-idp admin-set-user-password \
   --permanent \
   --region eu-west-2
 ```
+
+Slice 4b uses the same user, so stay in this terminal for it. Slice 4c signs in
+through the browser: `printf %s "$DEMO_PASSWORD" | pbcopy` puts the password on
+the clipboard.
 
 ---
 
@@ -228,6 +233,24 @@ aws s3 ls "s3://${LEDGER_BUCKET}/ledger/" --recursive --region eu-west-2 | tail 
 
 Expect: a new `ledger/year=YYYY/month=MM/day=DD/...json` object timestamped
 within the last minute.
+
+---
+
+## 8) Delete the demo user
+
+When you have finished with this user (slices 4b and 4c sign in as it too),
+delete it, so that no test login stays on the live app:
+
+```bash
+aws cognito-idp admin-delete-user \
+  --user-pool-id "$USER_POOL_ID" \
+  --username "$DEMO_EMAIL" \
+  --region eu-west-2
+```
+
+> **Corrected 26 Dec 2026.** This guide used to hold a fixed password and never
+> deleted the user, so a password published here could still open the live app.
+> It was replaced that day (`docs/WS4-CSO-DECISION-LOG.md`, GOV-09).
 
 ---
 

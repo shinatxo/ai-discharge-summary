@@ -27,9 +27,9 @@ jobs:
     # Node 24 anyway; these majors are built for it (ADR-009 Owed, W2).
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
 
@@ -52,7 +52,7 @@ jobs:
       # `npm ci` installs exactly what package-lock.json pins. `npm test` is
       # `vitest run`: run mode only, no watch, no UI, no API server. `npm run
       # build` type-checks the app and its tests (tsc -b) and builds the bundle.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -78,10 +78,10 @@ jobs:
       id-token: write   # mint the OIDC token
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure AWS credentials via OIDC (no stored keys)
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::061051247394:role/GitHubActionsDischargeDeploy
           aws-region: eu-west-2

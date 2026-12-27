@@ -15,7 +15,7 @@ STACK=discharge-audit
 REGION=eu-west-2
 CANARY_USER=canary@synthetic.invalid       # matches the CanaryUsername param default
 PARAM_NAME=/discharge/canary/password       # matches CanaryPasswordParamName default
-CANARY_PW='ReplaceMe-Strong12+Chars!'       # choose a strong password; do NOT reuse a real one
+CANARY_PW="$(openssl rand -base64 18)Aa1_"   # random each time; step 3 stores it
 
 POOL_ID=$(aws cloudformation describe-stacks --stack-name $STACK --region $REGION \
   --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)

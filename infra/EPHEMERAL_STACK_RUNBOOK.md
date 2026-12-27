@@ -76,6 +76,7 @@ echo ${#STACK}
 aws sts get-caller-identity --query Arn --output text
 aws cloudformation describe-stacks --stack-name $STACK 2>&1 | tail -1
 aws s3api head-bucket --bucket $STACK-ledger-061051247394-eu-west-2 2>&1 | tail -1
+aws lambda get-account-settings --query AccountLimit.UnreservedConcurrentExecutions --output text
 date
 ```
 
@@ -84,6 +85,7 @@ Expect:
 - `arn:aws:iam::061051247394:user/Shina`;
 - `Stack with id discharge-eph-20260928 does not exist`;
 - `Not Found` (or a 404) for the bucket — a leftover bucket would make the deploy fail;
+- **105 or more**. Below that, stop: the worker can't reserve its five;
 - a time well clear of 02:00 and, on a Monday, 03:00.
 
 ## Step 2 — package and deploy

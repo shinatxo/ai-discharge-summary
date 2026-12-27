@@ -6,6 +6,8 @@ This is a lightweight STRIDE-style threat model for a portfolio NHS-flavoured ap
 
 > ⚠️ **Corrected 11 Sep 2026.** The diagram and the spoofing mitigations below previously described an **S3 documents bucket** holding generated outputs, reachable by short-lived signed URLs with a Glacier lifecycle. **No such bucket has ever existed** — outputs live in a 24-hour-TTL DynamoDB table, and the only S3 bucket in the stack is the WORM ledger. The signed-URL line was the more serious of the two: it credited this analysis with a control that was never deployed. Both are corrected in place; retention is now specified in **ADR-007**.
 
+> ⚠️ **Corrected 26 Dec 2026.** The denial-of-service mitigations below previously listed API Gateway throttling and usage plans, and a Lambda concurrency limit. **None of them was ever built**, and an HTTP API, the type used here, has no usage plans. The gap is a known issue at [HAZ-14](WS4-HAZARD-LOG.md#haz-14--service-unavailable-at-the-point-of-discharge) in the hazard log.
+
 ## System summary (what we are protecting)
 
 ```
@@ -67,8 +69,8 @@ Ledger Lambda ──► S3 LedgerBucket (Object Lock / WORM, versioned, KMS-CMK)
 ### D — Denial of service (availability)
 
 - **Threat:** the service is overwhelmed or made unavailable, or runaway cost is induced.
-- **Mitigations:** API Gateway throttling and usage plans; Lambda reserved/maximum concurrency to cap blast radius and cost; Bedrock service quotas; CloudFront in front of the static frontend; Cognito's built-in rate limiting. A WAF on CloudFront/API Gateway is a recommended addition.
-- **Residual / to do:** add WAF rules; set billing/anomaly alarms (a portfolio-relevant cost-control control).
+- **Mitigations:** on 26 Dec 2026 only AWS's own account limits capped the load on the live app: 10 Lambda functions running at once, shared by the whole account, and the Bedrock request quota. For the live app's current position, see [`main`'s copy of this file](https://github.com/shinatxo/ai-discharge-summary/blob/main/docs/THREAT_MODEL.md#d--denial-of-service-availability). CloudFront in front of the static frontend; Cognito's built-in rate limiting. A WAF on CloudFront/API Gateway is a recommended addition.
+- **Residual / to do:** on 26 Dec 2026 the live app set no limit of its own on requests or on generations running at once. So one signed-in user could use up the service for everyone and run up the Bedrock bill. Both limits are in this branch's `infra/template.yaml` and are not live from it before the W11 cut-over. All users share them, so a limit per user is still to be built before then. Add WAF rules. The $80 monthly budget alert ([cost guide](COST_OPTIMISATION_GUIDE.md)) only sends an email.
 
 ### E — Elevation of privilege
 

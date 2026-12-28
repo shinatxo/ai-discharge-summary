@@ -78,7 +78,7 @@ Outputs are scored on five dimensions, three of which carry **auto-fail gates**:
 - **Run 3** (expansion S8–S18, *cold* independent generation, v0.5): **11/11 PASS, no auto-fails**, reading ages FK 3.6–6.2. The cold run additionally **caught five errors in the hand-drafted gold reference itself** (two invented resus statuses, three unfounded "None known" allergy lines), which were corrected — evidence the harness and prompt discipline are working.
 - **Run 4** (independent **clinician** review, closed 2026-05-28): of 11 specialty-matched reviewer packs sent to practising clinicians, **1 returned substantive feedback** (general surgery, scenario S16) — flagging that the patient version had added standard-of-care advice not present in the source notes. This drove the **v0.6** prompt fix (no model-added clinical advice) and the architectural **Patient v2** second pass; a cold regression then held **5/5** on the rule. Independent multi-clinician scoring remains a documented gap (1 of 11 responded). Full failure→fix→verify writeup in [`EVAL_RESULTS.md`](../evals/EVAL_RESULTS.md) §6.2.
 - **October 2026 baseline** (all 18 scenarios, five cold runs each, **v0.7** on the deployed path): the safety-net gate passed **89 of 90** outputs. It has to pass every one, so [safety case condition 5](WS4-SAFETY-CASE.md#123-the-conditions-that-would-change-this-statement) is **not met**. Drug reconciliation **failed in 15 of 90**. A second scoring by an AI judge, on a stricter rubric, failed **78 of 90** for content the notes don't contain, and 54 of those had a year added to a date. The [run log](../evals/EVAL_RESULTS.md#5-run-log) has both results and their limits (7 and 17 October).
-- **S19** (a separate incident case, 15 December 2026): **all three v0.7 runs failed** drug reconciliation. Three incidents on the released version are open (27 December 2026), one of them for the October baseline above: see the [incident log](WS4-SAFETY-INCIDENT-LOG.md#3-the-log).
+- **S19** (a separate incident case, 15 December 2026): **all three v0.7 runs failed** drug reconciliation. Four incidents on the released version are open (28 December 2026), one of them for the October baseline above: see the [incident log](WS4-SAFETY-INCIDENT-LOG.md#3-the-log).
 
 **Reading age:** Flesch–Kincaid 2.3–6.2 in earlier runs and 5.6–7.3 for S19 (target ≤ 8), computed with the standard formula.
 
@@ -95,8 +95,8 @@ Outputs are scored on five dimensions, three of which carry **auto-fail gates**:
 
 - Every generation is marked `draft = true` in the audit log (with a `reviewed_at` field reserved for the sign-off), and the clinician is the author of record throughout.
 - **Designed, not yet wired into the deployed SPA:** an explicit per-tab "I have reviewed and edited this output" capture that records `reviewed_at` and unlocks download. The deployed SPA today renders the three drafts for review without yet capturing that sign-off — the review-gate UI is a documented next step (see the README "what's not done").
-- The model is instructed throughout that every output is a draft for clinician review; the draft status and the model version / timestamp accompany every output.
-- Regenerating an output resets its review state.
+- The model is instructed throughout that every output is a draft for clinician review. The live page shows the model version, and a banner says that every output is a draft. It doesn't show when a draft was made, and a page left open keeps showing a draft after 24 hours ([INC-2026-007](WS4-SAFETY-INCIDENT-LOG.md#3-the-log); corrected 28 Dec 2026).
+- Every draft starts unreviewed and stays so, because the sign-off above isn't live. *(Corrected 28 Dec 2026: this line said that regenerating an output resets its review state. The live version records none.)*
 
 ## 9. Data handling and privacy
 
